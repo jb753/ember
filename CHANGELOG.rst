@@ -24,6 +24,11 @@ public API without a deprecation period.
   that twist round the annulus, the data interpolated along the rows by
   monotone cubics at a multiple of the theta density. Off by default, as it
   costs accuracy where flow features twist with the grid
+* Add ``cut.structured_multiblock``: any cut, through blades and tip gaps
+  too, as structured 2D blocks built from the grid's own lines. Where the
+  cut makes one sheet it is that of ``cut.structured_traverse``; where it
+  meets a solid, the sheet is split at the solid, and a tip gap meshed in
+  blocks of its own comes back as a block of its own
 * Add ``Grid.snap_periodic``: move every periodically paired node onto the
   mean of its copies, so nodes a mesher meant to coincide do so exactly
 

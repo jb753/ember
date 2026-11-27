@@ -923,6 +923,54 @@ def structured_traverse(grid, xr_cut, factor=1, untwist=0):
     return ember._traverse.traverse(grid, xr_cut, factor, untwist)
 
 
+def structured_multiblock(grid, xr_cut, factor=1):
+    r"""Cut a grid into structured 2D blocks, through blades as well.
+
+    Where the cut makes one sheet, the result is exactly that of
+    :func:`structured_traverse`. Where it meets a solid, it is the pieces of
+    the same exact patches and filled holes, split at each solid: a blade or
+    cusp in an H-mesh, between the two faces it leaves, and a blade inside an
+    O-grid, between the patches either side of it. Pieces with fewer
+    spanwise nodes than the rest, as the cut makes across a tip gap meshed in
+    blocks of its own, are blocks of their own. Every node is either
+    interpolated along one grid edge or filled from the cut's triangles as in
+    :func:`structured_traverse`.
+
+    Each block runs from hub to casing along axis 0 and up in :math:`\theta`
+    along axis 1. Pieces that meet share their nodes along the side between
+    them.
+
+    Parameters
+    ----------
+    grid : Grid or Block
+        Grid to cut, or a single block, its periodic pairs snapped as for
+        :func:`structured_traverse`.
+    xr_cut : array_like, shape (n_points, 2)
+        Meridional :math:`(x, r)` curve defining the cut surface, carried on
+        straight past both ends.
+    factor : int, default 1
+        Cells across a filled region per grid cell along its endwalls.
+
+    Returns
+    -------
+    Grid
+        The 2D structured blocks of the cut.
+
+    Raises
+    ------
+    ValueError
+        If the cut misses the grid, or leaves a gap between its pieces that
+        is neither fluid nor a solid.
+    """
+    if isinstance(grid, Block):
+        grid = [grid]
+    blocks = ember._traverse.multiblock(grid, xr_cut, factor)
+    # A piece can span several of the grid's blocks, so none of their labels
+    for n, block in enumerate(blocks):
+        block.set_label(f"cut{n}")
+    return ember.grid.Grid(blocks)
+
+
 def interpolate_to_structured(
     unstructured_block, interp_shape, Beta=0.0, periodic=True, rtol=0.05
 ):

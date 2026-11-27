@@ -43,6 +43,18 @@ Test cases:
   sheet comes from the spanwise rows, linear fields reproduced
 - test_an_unsnapped_ragged_grid_is_refused: an interface out by much more
   than round-off leaves a gap, and the error points to Grid.snap_periodic
+- test_multiblock_is_the_traverse_sheet_where_there_is_one: one block,
+  node for node the traverse sheet
+- test_multiblock_ends_on_the_faces_of_an_h_mesh_blade: a passage narrower
+  than the pitch, refused by structured_traverse, cut into one block from
+  one blade face round to the other; linear fields reproduced
+- test_multiblock_runs_round_the_pitch_over_a_tip_gap: the rows over a blade
+  stop at its faces, those above it in the tip gap run the whole pitch
+- test_multiblock_ends_on_blade_faces_that_are_not_opposite: blade faces
+  whose nodes on the cut do not coincide, told from the walls the sides
+  lie on
+- test_multiblock_returns_a_tip_gap_block_of_its_own: a tip block with fewer
+  spanwise nodes than the passage comes back as a block of its own
 - test_untwist_slides_rows_into_straight_columns: grid lines twisted round
   the annulus, every column at one theta, at twice the density, the hub
   row's own nodes kept exactly
@@ -469,6 +481,103 @@ def test_an_unsnapped_ragged_grid_is_refused():
     blocks[2].set_x(x)
     with pytest.raises(ValueError, match="snap_periodic"):
         ember.cut.structured_traverse(blocks, [[0.4, 0.4], [0.6, 1.1]])
+
+
+def _with(block, x=None, r=None, t=None):
+    """The block with new coordinates, its fields linear and periodic in them."""
+    x = np.asarray(block.x, float) if x is None else x
+    r = np.asarray(block.r, float) if r is None else r
+    t = np.asarray(block.t, float) if t is None else t
+    block.set_x(x)
+    block.set_r(r)
+    block.set_t(t)
+    block.set_conserved(_linear(x, r, t, ct=0.0))
+    return block
+
+
+def _assert_linear(sheet):
+    want = _linear(*(np.asarray(v, float) for v in (sheet.x, sheet.r, sheet.t)), ct=0.0)
+    np.testing.assert_allclose(sheet.conserved, want, rtol=1e-5)
+
+
+def test_multiblock_is_the_traverse_sheet_where_there_is_one():
+    blocks = [
+        _faces(_block(x_lim, [0.0, PITCH], (5, 6, 9), lean=0.3, ct=0.0), i=i, k=(0, -1))
+        for x_lim, i in (([0.0, 0.5], (-1,)), ([0.5, 1.0], (0,)))
+    ]
+    xr_cut = [[0.35, 0.4], [0.65, 1.1]]
+    sheet = ember.cut.structured_traverse(blocks, xr_cut, untwist=0)
+    cut = ember.cut.structured_multiblock(blocks, xr_cut)
+
+    assert len(cut) == 1
+    np.testing.assert_array_equal(cut[0]._data, sheet._data)
+
+
+def test_multiblock_ends_on_the_faces_of_an_h_mesh_blade():
+    # A passage 0.8 of a pitch wide, walls on both k faces: the blade
+    block = _block([0.0, 1.0], [0.0, 0.8 * PITCH], (5, 6, 9), ct=0.0)
+    xr_cut = [[0.5, 0.4], [0.5, 1.1]]
+    with pytest.raises(ValueError, match="close round the pitch"):
+        ember.cut.structured_traverse(block, xr_cut)
+    cut = ember.cut.structured_multiblock(block, xr_cut)
+
+    assert len(cut) == 1 and cut[0].shape == (6, 9)
+    t = np.asarray(cut[0].t, float)
+    np.testing.assert_allclose(t[:, -1] - t[:, 0], 0.8 * PITCH, rtol=1e-5)
+    _assert_linear(cut[0])
+
+
+def test_multiblock_runs_round_the_pitch_over_a_tip_gap():
+    # The blade spans j < 4; above it the k faces are periodic, the pitch whole
+    block = _block([0.0, 1.0], [0.0, PITCH], (5, 6, 9), ct=0.0)
+    t = np.asarray(block.t, float)
+    j_tip = 4
+    t[:, :j_tip] *= 0.8
+    block = _with(block, t=t)
+    for k in (0, -1):
+        block.patches.append(PeriodicPatch(i=(0, -1), j=(j_tip, -1), k=k))
+    cut = ember.cut.structured_multiblock(block, [[0.5, 0.4], [0.5, 1.1]])
+
+    assert len(cut) == 1 and cut[0].shape == (6, 9)
+    tc = np.asarray(cut[0].t, float)
+    width = (tc[:, -1] - tc[:, 0]) / PITCH
+    np.testing.assert_allclose(width[:j_tip], 0.8, rtol=1e-5)
+    np.testing.assert_allclose(width[j_tip:], 1.0, rtol=1e-5)
+    _assert_linear(cut[0])
+
+
+def test_multiblock_ends_on_blade_faces_that_are_not_opposite():
+    # The pressure face moved in r between the endwalls: where the cut meets
+    # it, its nodes are not where the suction face's are, as either side of
+    # a blade inside an O-grid, so the solid is told from the walls the two
+    # sides lie on
+    block = _block([0.0, 1.0], [0.0, 0.8 * PITCH], (5, 6, 9), ct=0.0)
+    r = np.asarray(block.r, float)
+    span = (r - 0.5) / 0.5
+    r += 0.02 * np.sin(np.pi * span) * np.linspace(0.0, 1.0, block.shape[2])
+    cut = ember.cut.structured_multiblock(_with(block, r=r), [[0.5, 0.4], [0.5, 1.1]])
+
+    assert len(cut) == 1 and cut[0].shape == (6, 9)
+    _assert_linear(cut[0])
+
+
+def test_multiblock_returns_a_tip_gap_block_of_its_own():
+    # The passage beside a blade spanning r < 0.9, and a tip block of two
+    # spanwise nodes over the blade, matching the passage's k faces above it
+    passage = _block([0.0, 1.0], [0.0, 0.8 * PITCH], (5, 6, 9), ct=0.0)
+    tip = _block([0.0, 1.0], [0.8 * PITCH, PITCH], (5, 2, 4), ct=0.0)
+    tip = _with(tip, r=0.9 + 0.1 * (np.asarray(tip.r, float) - 0.5) / 0.5)
+    for k in (0, -1):
+        passage.patches.append(PeriodicPatch(i=(0, -1), j=(4, -1), k=k))
+        tip.patches.append(PeriodicPatch(i=(0, -1), j=(0, -1), k=k))
+    xr_cut = [[0.5, 0.4], [0.5, 1.1]]
+    with pytest.raises(ValueError, match="spanwise nodes"):
+        ember.cut.structured_traverse([passage, tip], xr_cut)
+    cut = ember.cut.structured_multiblock([passage, tip], xr_cut)
+
+    assert sorted(b.shape for b in cut) == [(2, 4), (6, 9)]
+    for b in cut:
+        _assert_linear(b)
 
 
 def test_untwist_slides_rows_into_straight_columns():
