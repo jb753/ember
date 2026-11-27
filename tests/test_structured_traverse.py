@@ -31,6 +31,10 @@ Test cases:
   linear in x and r reproduced
 - test_the_seam_bounds_a_cut_with_no_clean_block: two blocks one behind the
   other, crossed part-way by an inclined cut; closes round one pitch
+- test_a_cut_crossing_each_block_part_way_keeps_exact_nodes: the same pair,
+  grid lines leaning round the annulus, every spanwise surface crossed
+  cleanly in one block or the other; a field like a sine round the pitch
+  comes back at every node to well within its amplitude
 - test_an_unsnapped_ragged_grid_is_refused: an interface out by much more
   than round-off leaves a gap, and the error points to Grid.snap_periodic
 - test_untwist_slides_rows_into_straight_columns: grid lines twisted round
@@ -370,6 +374,36 @@ def test_the_seam_bounds_a_cut_with_no_clean_block():
     np.testing.assert_allclose(t[:, -1] - t[:, 0], PITCH, rtol=1e-5)
     want = _linear(np.asarray(sheet.x, float), np.asarray(sheet.r, float), t, ct=0.0)
     np.testing.assert_allclose(sheet.conserved, want, rtol=1e-4)
+
+
+def test_a_cut_crossing_each_block_part_way_keeps_exact_nodes():
+    # Two blocks one behind the other, grid lines leaning round the annulus,
+    # crossed by an inclined cut: the front block near the hub, the back one
+    # near the casing. Every spanwise surface is crossed cleanly round the
+    # pitch in one block or the other, so every node can be interpolated
+    # along a grid edge. The field varies like a sine round the pitch, which
+    # interpolation across theta does not reproduce.
+    amp = np.array([0.05, 2.0, 1.0, 1.0, 5e2])
+
+    def wavy(x, r, t):
+        wave = np.sin(4 * np.pi * t / PITCH)[..., None]
+        return _linear(x, r, t, ct=0.0) + amp * wave
+
+    blocks = []
+    for x_lim, i in (([0.0, 0.5], (-1,)), ([0.5, 1.0], (0,))):
+        block = _faces(
+            _block(x_lim, [0.0, PITCH], (5, 6, 9), lean=0.3, ct=0.0), i=i, k=(0, -1)
+        )
+        block.set_conserved(
+            wavy(*(np.asarray(v, float) for v in (block.x, block.r, block.t)))
+        )
+        blocks.append(block)
+
+    sheet = ember.cut.structured_traverse(blocks, [[0.35, 0.4], [0.65, 1.1]], untwist=0)
+
+    want = wavy(*(np.asarray(v, float) for v in (sheet.x, sheet.r, sheet.t)))
+    err = np.abs(np.asarray(sheet.conserved, float) - want) / amp
+    assert err.max() < 1e-3
 
 
 def test_an_unsnapped_ragged_grid_is_refused():

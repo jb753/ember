@@ -8,12 +8,21 @@ crossed only part-way that crosses once from endwall to endwall. Patches that
 share a side, across an interface or a periodic face, are stitched into
 chains. What lies between chains is a hole, filled from the marching cubes
 triangles of the ragged blocks along rows that start and end on the chains'
-exact nodes; with no chain at all, the hole runs the whole pitch between two
-copies of the periodic seam.
+exact nodes.
+
+With no patch at all, as where an inclined cut crosses one block near the
+hub and the next near the casing, the sheet is built from its spanwise
+surfaces instead. On each, the runs of lines that cross once give exact row
+segments, stitched across interfaces and periodic faces into rings round the
+pitch; each ring starts on the grid line the one below starts on, matched by
+position where blocks meet. A surface that no ring covers is cut alone by
+marching squares and its loop resampled at thetas blended from the rows
+either side. Where that cannot be done, or with no chain at all otherwise,
+the hole runs the whole pitch between two copies of the periodic seam.
 
 Anything that scales with the grid is done in the kernels of
-``_fortran/traverse.f90``; this module handles only the patches and their
-sides.
+``_fortran/traverse.f90``; this module handles only the patches, their
+sides, and the few surfaces cut alone.
 """
 
 import numpy as np
@@ -75,24 +84,28 @@ def _patch(block, dist, sgn, ax, nth, p=None, q=None):
 def block_patches(block, xr_cut):
     """Exact patches of the cut through one block, and how it was crossed.
 
-    Returns (patches, status), status "miss" where the cut does not cross
-    the block, "clean" where one axis's lines all cross it the same number
-    of times, one patch per crossing, and "ragged" otherwise, the patches
-    then those of the runs that do cross cleanly.
+    Returns (patches, status, crossings), status "miss" where the cut does
+    not cross the block, "clean" where one axis's lines all cross it the
+    same number of times, one patch per crossing, and "ragged" otherwise,
+    the patches then those of the runs that do cross cleanly. crossings is
+    the block's (distance, signs, counts per line of each axis), for the
+    rows of a ragged block to be taken from.
     """
     dist = _distance(xr_cut, block)
     sgn, cnt, n_pos = _counts(dist, block.shape)
+    crossings = (dist, sgn, cnt)
     if n_pos == 0 or n_pos == sgn.size:
-        return [], "miss"
+        return [], "miss", crossings
     uniform = [
         (int(c.flat[0]), ax)
         for ax, c in enumerate(cnt)
         if c.size and c.flat[0] > 0 and c.min() == c.max()
     ]
     if not uniform:
-        return _sub_patches(block, dist, sgn, cnt), "ragged"
+        return _sub_patches(block, dist, sgn, cnt), "ragged", crossings
     m, ax = min(uniform)
-    return [_patch(block, dist, sgn, ax, n) for n in range(1, m + 1)], "clean"
+    patches = [_patch(block, dist, sgn, ax, n) for n in range(1, m + 1)]
+    return patches, "clean", crossings
 
 
 def _ends_on_walls(block, axis):
@@ -542,6 +555,354 @@ def _seam(tri, ix, pitch):
     return L, R
 
 
+def _face(arr, axis, end):
+    """The face of a block array at index `end` along `axis`, a view."""
+    return arr[(slice(None),) * axis + (end,)]
+
+
+def _span_axis(block, xr_nd, ix):
+    """The one axis whose faces at both ends are walls, and whether its index
+    runs casing to hub along the cut; None if there is not exactly one."""
+    axes = [a for a in range(3) if _ends_on_walls(block, a)]
+    if len(axes) != 1:
+        return None
+    s = axes[0]
+    ends = np.stack(
+        [
+            _face(block._data, s, e)[..., ix[:2]].reshape(-1, 2).mean(axis=0)
+            for e in (0, -1)
+        ]
+    )
+    arc = _arc(xr_nd, ends)
+    return s, bool(arc[0] > arc[1])
+
+
+def _strips(block, crossings, lines, xr_nd, ix):
+    """Exact strips of a block's spanwise surfaces, and its axes.
+
+    On each surface of constant span index, a run of lines along the
+    crossing axis that each cross the cut once gives an exact row segment;
+    consecutive surfaces with the same runs make a strip. The crossing axis
+    is the one of the two that are not the span whose lines cross once most
+    often; the other is the pitch axis. Each strip carries two more
+    variables after the data: its hub-first span index and the number of
+    the grid line, along the span at a pitch index, that each node is on,
+    numbered from `lines`. Returns (strips, (span, crossing, pitch axis,
+    flipped)), or None where the block has no single span axis.
+    """
+    got = _span_axis(block, xr_nd, ix)
+    if got is None:
+        return None
+    s, flip = got
+    dist, sgn, cnt = crossings
+    ax = max((a for a in range(3) if a != s), key=lambda a: int((cnt[a] == 1).sum()))
+    w = 3 - s - ax
+    # Lines along ax are indexed by the other two axes in order
+    once = cnt[ax] == 1 if s < w else (cnt[ax] == 1).T
+    n_s = block.shape[s]
+    strips = []
+    j0 = 0
+    while j0 < n_s:
+        j1 = j0 + 1
+        while j1 < n_s and np.array_equal(once[j1], once[j0]):
+            j1 += 1
+        for a, b in _runs(once[j0]):
+            p, q = ((j0, j1), (a, b)) if s < w else ((a, b), (j0, j1))
+            P = _patch(block, dist, sgn, ax, 1, p, q)
+            if s > w:
+                P = np.swapaxes(P, 0, 1)
+            J = np.arange(j0, j1)
+            if flip:
+                P, J = P[::-1], n_s - 1 - J[::-1]
+            extra = np.empty((*P.shape[:2], 2), dtype=F32)
+            extra[..., 0] = J[:, None]
+            extra[..., 1] = lines + np.arange(a, b)[None]
+            strips.append(np.concatenate([P, extra], axis=-1))
+        j0 = j1
+    return strips, (s, ax, w, flip)
+
+
+def _split(strips, jc):
+    """The strips cut wherever any strip's span range starts or ends, so that
+    those of different blocks on the same surfaces have whole sides alike."""
+    cuts = sorted(
+        {int(S[0, 0, jc]) for S in strips} | {int(S[-1, 0, jc]) + 1 for S in strips}
+    )
+    out = []
+    for S in strips:
+        j = S[:, 0, jc].astype(int)
+        for lo, hi in zip(cuts[:-1], cuts[1:]):
+            keep = (j >= lo) & (j < hi)
+            if keep.any():
+                out.append(S[keep])
+    return out
+
+
+def _ring(chain, ix, pitch, tol, jc):
+    """A stitched chain turned to (span, pitch), hub first and theta rising,
+    if it runs once round the pitch, its last column its first a pitch on,
+    over consecutive span surfaces; else None."""
+    J = chain[..., jc]
+    if np.ptp(J[0]) > 0 or (chain.shape[0] > 1 and np.ptp(J[:, 0]) == 0):
+        chain = np.swapaxes(chain, 0, 1)
+        J = chain[..., jc]
+    if J[0, 0] > J[-1, 0]:
+        chain, J = chain[::-1], J[::-1]
+    if chain[0, -1, ix[2]] < chain[0, 0, ix[2]]:
+        chain = chain[:, ::-1]
+    if np.any(np.diff(J[:, 0]) != 1):
+        return None
+    if _side_match(chain[:, -1], chain[:, 0], ix, pitch, tol) != 1:
+        return None
+    return np.ascontiguousarray(chain)
+
+
+def _line_numbers(info, ix, pitch, n_line, j):
+    """Each grid line's number, the least of those it shares across faces.
+
+    A line along the span at a pitch index of one block ends its crossing
+    lines on the faces normal to the crossing axis; where another block's
+    such face shares the nodes, the two lines are one. The faces normal to
+    the pitch axis join the end lines of neighbours the same way, and of a
+    block round the whole pitch with itself. A face of one kind is not
+    joined to one of the other, which would fold a whole face onto a line.
+    Lines that meet meet on every spanwise surface, so the faces' nodes on
+    the one of hub-first index `j` are enough.
+    """
+    pts, nums, kinds = [], [], []
+    for block, (s, ax, w, flip), lines, _ in info:
+        surf = _face(block._data, s, block.shape[s] - 1 - j if flip else j)
+        # Axes of the surface, the span taken out
+        ax2, w2 = ax - (ax > s), w - (w > s)
+        num = lines + np.arange(block.shape[w])
+        num = np.broadcast_to(num[None] if w2 else num[:, None], surf.shape[:2])
+        for kind, f in ((0, ax2), (1, w2)):
+            for end in (0, -1):
+                pts.append(_face(surf, f, end)[..., ix])
+                nums.append(_face(num, f, end))
+                kinds.append(np.full(nums[-1].size, kind, dtype=np.int8))
+    p = np.concatenate(pts)
+    nums, kinds = np.concatenate(nums), np.concatenate(kinds)
+    big = np.abs(p).max(axis=0).astype(F32)
+    tol = 4.0 * float(
+        max(np.spacing(big[0]), np.spacing(big[1]), big[1] * np.spacing(big[2]))
+    )
+    emb = _embed(p, pitch)
+    k = min(8, len(emb))
+    dist, idx = KDTree(emb).query(emb, k=k)
+    near = (dist <= tol) & (idx != np.arange(len(emb))[:, None])
+    a = np.repeat(np.arange(len(emb)), k)[near.ravel()]
+    b = idx[near]
+    same = kinds[a] == kinds[b]
+    label = np.empty(n_line, dtype=np.int32)
+    parent = np.empty(n_line, dtype=np.int32)
+    ember.fortran.union_labels(
+        np.ascontiguousarray(nums[a[same]], dtype=np.int32),
+        np.ascontiguousarray(nums[b[same]], dtype=np.int32),
+        label,
+        parent,
+    )
+    return label
+
+
+def _roll(ring, c, t_ref, ix, pitch):
+    """A ring started at column `c`, whole pitches off so its first hub node
+    is within half a pitch of theta `t_ref`; the last column its first a
+    pitch on."""
+    body = ring[:, :-1]
+    tail = body[:, :c].copy()
+    tail[..., ix[2]] += F32(pitch)
+    head = body[:, c:]
+    end = head[:, :1].copy()
+    end[..., ix[2]] += F32(pitch)
+    ring = np.concatenate([head, tail, end], axis=1)
+    ring[..., ix[2]] -= F32(pitch * np.round((ring[0, 0, ix[2]] - t_ref) / pitch))
+    return ring
+
+
+def _surface_loop(info, j, ix, pitch):
+    """The cut's exact loop on span surface `j`, every block's part joined:
+    (theta in pitches rising, data), the first node not repeated; None if
+    it is not one loop once round the pitch."""
+    verts, segs, n = [], [], 0
+    for block, (s, _, _, flip), _, crossings in info:
+        a, b, (na, nb, c0) = crossings[0]
+        n1, n2 = (block.shape[x] for x in range(3) if x != s)
+        nvar = block._data.shape[-1]
+        js = (block.shape[s] - 1 - j if flip else j) + 1
+        vert = np.empty((nvar, (n1 - 1) * n2 + n1 * (n2 - 1)), dtype=F32, order="F")
+        seg = np.empty((2, max(2 * (n1 - 1) * (n2 - 1), 1)), dtype=np.int32, order="F")
+        n_vert, n_seg = ember.fortran.surface_cut(
+            a,
+            b,
+            na,
+            nb,
+            c0,
+            np.asfortranarray(block._data, dtype=F32),
+            s + 1,
+            js,
+            np.empty((n1, n2), dtype=F32, order="F"),
+            np.empty((n1, n2, 2), dtype=np.int32, order="F"),
+            vert,
+            seg,
+        )
+        verts.append(vert[:, :n_vert].T)
+        segs.append(seg[:, :n_seg].T + n)
+        n += n_vert
+    if n < 3:
+        return None
+    V = np.concatenate(verts)
+    S = np.concatenate(segs)
+
+    # The copies of a vertex on an edge shared by two blocks coincide
+    xrt = V[:, ix]
+    big = np.abs(xrt).max(axis=0)
+    tol = 4.0 * float(
+        max(np.spacing(big[0]), np.spacing(big[1]), big[1] * np.spacing(big[2]))
+    )
+    emb = _embed(xrt, pitch)
+    k = min(4, len(emb))
+    dist, idx = KDTree(emb).query(emb, k=k)
+    near = (dist <= tol) & (idx != np.arange(len(emb))[:, None])
+    mid = np.empty(len(emb), dtype=np.int32)
+    parent = np.empty(len(emb), dtype=np.int32)
+    n_mid = ember.fortran.union_labels(
+        np.repeat(np.arange(len(emb), dtype=np.int32), k)[near.ravel()],
+        idx[near].astype(np.int32),
+        mid,
+        parent,
+    )
+    S = mid[S]
+    S = np.unique(np.sort(S[S[:, 0] != S[:, 1]], axis=1), axis=0)
+    first = np.empty(n_mid, dtype=np.int64)
+    first[mid[::-1]] = np.arange(len(mid))[::-1]
+
+    order = np.empty(n_mid, dtype=np.int32)
+    n_order, status = ember.fortran.loop_order(
+        np.asfortranarray(S.T, dtype=np.int32),
+        np.empty((2, n_mid), dtype=np.int32, order="F"),
+        order,
+    )
+    if status != 0:
+        return None
+    L = V[first[order[:n_order]]]
+    t = L[:, ix[2]].astype(float) / pitch
+    dt = np.diff(np.append(t, t[0]))
+    dt -= np.round(dt)
+    if abs(abs(dt.sum()) - 1.0) > 1e-3:
+        return None
+    if dt.sum() < 0:
+        L, t = L[::-1], t[::-1]
+        dt = np.diff(np.append(t, t[0]))
+        dt -= np.round(dt)
+    if np.any(dt <= 0.0):
+        return None
+    t = t[0] + np.concatenate([[0.0], np.cumsum(dt[:-1])])
+    return t, L
+
+
+def _rings(ragged, ix, pitch, xr_nd):
+    """The sheet from rows round the pitch, where no block is crossed endwall
+    to endwall; None where the blocks do not make one.
+
+    A cut that crosses one block near the hub and another near the casing,
+    as an inclined one does across an interface, gives no exact patch from
+    endwall to endwall, though nearly every spanwise surface is crossed
+    cleanly round the pitch in one block or another. Each block's exact
+    strips are stitched across interfaces and periodic faces into rings,
+    each running once round the pitch over a range of spanwise surfaces.
+    Every ring is started on the grid line the one below it starts on, so
+    that the columns follow the grid's own lines up the span. A surface
+    no ring covers, where the cut crosses the interface between two blocks,
+    is cut alone by marching squares, every vertex exact, and its row
+    interpolated round the loop at thetas blended from the rows either
+    side.
+
+    The rows must all have the same number of nodes, and the hub and casing
+    rows must be exact. The blocks must share one span axis of the same
+    size, both of its faces walls.
+    """
+    info, lines, strips = [], 0, []
+    n_span = None
+    for block, crossings in ragged:
+        got = _strips(block, crossings, lines, xr_nd, ix)
+        if got is None:
+            return None
+        ss, axes = got
+        if n_span is None:
+            n_span = block.shape[axes[0]]
+        elif block.shape[axes[0]] != n_span:
+            return None
+        info.append((block, axes, lines, crossings))
+        lines += block.shape[axes[2]]
+        strips += ss
+    if not strips:
+        return None
+
+    nvar = strips[0].shape[-1] - 2
+    jc, lc = nvar, nvar + 1
+    chains, tol = stitch(_split(strips, jc), ix, pitch)
+    # Chains that do not close round the pitch leave their surfaces to be
+    # cut alone below, with the rest no ring covers
+    found = [r for r in (_ring(c, ix, pitch, tol, jc) for c in chains) if r is not None]
+    if not found:
+        return None
+    found.sort(key=lambda r: r[0, 0, jc])
+    if len({r.shape[1] for r in found}) > 1:
+        return None
+    lo = [int(r[0, 0, jc]) for r in found]
+    hi = [int(r[-1, 0, jc]) for r in found]
+    if (
+        lo[0] != 0
+        or hi[-1] != n_span - 1
+        or any(b <= a for a, b in zip(hi[:-1], lo[1:]))
+    ):
+        return None
+
+    # Each ring on the grid line the one below starts on, else the nearest
+    number = None
+    if len(found) > 1:
+        number = _line_numbers(info, ix, pitch, lines, n_span // 2)
+    rows = [found[0]]
+    for ring in found[1:]:
+        below = rows[-1]
+        start = number[int(below[0, 0, lc])]
+        hit = np.nonzero(number[ring[0, :-1, lc].astype(int)] == start)[0]
+        t_ref = float(below[-1, 0, ix[2]])
+        if len(hit):
+            c = int(hit[0])
+        else:
+            dt = np.mod(ring[0, :-1, ix[2]] - t_ref + 0.5 * pitch, pitch) - 0.5 * pitch
+            c = int(np.argmin(np.abs(dt)))
+        rows.append(_roll(ring, c, t_ref, ix, pitch))
+
+    # The surfaces between rings: their exact loops at blended thetas
+    sheet = [rows[0][..., :nvar]]
+    for below, above in zip(rows[:-1], rows[1:]):
+        ja, jb = int(below[-1, 0, jc]), int(above[0, 0, jc])
+        ta = below[-1, :, ix[2]].astype(float) / pitch
+        tb = above[0, :, ix[2]].astype(float) / pitch
+        for j in range(ja + 1, jb):
+            got = _surface_loop(info, j, ix, pitch)
+            if got is None:
+                return None
+            t, L = got
+            u = (j - ja) / (jb - ja)
+            tq = (1.0 - u) * ta + u * tb
+            out = np.empty((len(tq), nvar), dtype=F32, order="F")
+            ember.fortran.resample_loop(
+                np.asfortranarray(t, dtype=F32),
+                np.asfortranarray(L, dtype=F32),
+                np.asfortranarray(tq, dtype=F32),
+                ix[2] + 1,
+                F32(pitch),
+                out,
+            )
+            sheet.append(out[None])
+        sheet.append(above[..., :nvar])
+    return np.concatenate(sheet, axis=0)
+
+
 def traverse(grid, xr_cut, factor=1, untwist=0):
     """One structured sheet of the cut through `grid`, as a 2D Block."""
     xr_cut = np.asarray(xr_cut, dtype=float)
@@ -551,12 +912,12 @@ def traverse(grid, xr_cut, factor=1, untwist=0):
     for bid, block in enumerate(grid):
         if not ember.cut._cut_reaches_block(xr_ext, block):
             continue
-        ps, status = block_patches(block, xr_ext)
+        ps, status, crossings = block_patches(block, xr_ext)
         if status == "miss":
             continue
         touched.append(block)
         if status == "ragged":
-            ragged.append(block)
+            ragged.append((block, crossings))
         patches += ps
     if not touched:
         raise ValueError("The cut does not cross the grid.")
@@ -567,9 +928,19 @@ def traverse(grid, xr_cut, factor=1, untwist=0):
     ix = [tmpl._data_inds[k] for k in ("x", "r", "t")]
     xr_nd = np.ascontiguousarray(xr_ext / tmpl.L_ref)
 
+    # No block crossed endwall to endwall: try the rows round the pitch
+    if not patches:
+        sheet = _rings(ragged, ix, pitch, xr_nd)
+        if sheet is not None:
+            T = sheet[..., ix[2]].astype(float) / pitch
+            return _finish(
+                tmpl, _roll_to_start(sheet, T, ix, pitch), ix, pitch, untwist
+            )
+
     chains, tol = stitch(patches, ix, pitch)
     chains = [orient(c, ix, xr_nd, pitch) for c in chains]
 
+    ragged = [block for block, _ in ragged]
     tri = _triangles(ragged, xr_ext, ix, pitch, xr_nd) if ragged else None
     if tri is not None:
         if tri["status"] != 0:

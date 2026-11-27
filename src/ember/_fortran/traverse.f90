@@ -1,5 +1,6 @@
 ! Structured traverse cuts: where a cut crosses each family of grid lines,
-! the patches those crossings make, and the arc length along the cut curve
+! the patches those crossings make, the arc length along the cut curve, and
+! the loop a cut makes on a single surface of constant index
 
 subroutine crossing_counts( &
     a, b, na, nb, c0, sgn, cnt_i, cnt_j, cnt_k, prev_j, prev_k, n_pos, &
@@ -761,3 +762,297 @@ contains
     end function width
 
 end subroutine slide_rows
+
+
+subroutine surface_cut( &
+    a, b, na, nb, c0, data, s_ax, js, d2, eid, vert, seg, n_vert, n_seg, &
+    ni, nj, nk, nvar, n1, n2, cap_v, cap_s)
+    ! Cut one surface of constant index by marching squares.
+    !
+    ! The surface is the one-based station js along axis s_ax (1, 2 or 3 for
+    ! i, j, k). Its nodes are indexed (p, q) by the other two axes in order,
+    ! n1 by n2. The cut is the zero level of d = na a + nb b - c0, a node on
+    ! the positive side where d >= 0, as crossing_counts has it. Each edge of
+    ! the surface whose ends differ in sign gets a vertex, every variable
+    ! interpolated from the edge's negative end to its positive end as in
+    ! crossing_patch, so blocks that share the edge give the same vertex.
+    ! Each cell joins its crossed edges in pairs by segments; a cell crossed
+    ! on all four is split by the side its corners' mean lies on.
+    !
+    ! The vertices come back in vert, n_vert of them, and the segments as
+    ! pairs of zero-based vertex numbers in seg, n_seg of them. Room for
+    ! (n1 - 1) n2 + n1 (n2 - 1) vertices and 2 (n1 - 1)(n2 - 1) segments is
+    ! enough. d2 and eid are caller scratch: the distance over the surface,
+    ! and the vertex on each node's edge along p and along q, -1 for none.
+
+    implicit none
+
+    integer, intent(in) :: ni, nj, nk, nvar, n1, n2, cap_v, cap_s
+    real, intent(in) :: a(ni, nj, nk), b(ni, nj, nk)
+    real, intent(in) :: na, nb, c0
+    real, intent(in) :: data(ni, nj, nk, nvar)
+    integer, intent(in) :: s_ax, js
+    real, intent(inout) :: d2(n1, n2)
+    integer, intent(inout) :: eid(n1, n2, 2)
+    real, intent(inout) :: vert(nvar, cap_v)
+    integer, intent(inout) :: seg(2, cap_s)
+    integer, intent(out) :: n_vert, n_seg
+
+    integer :: p, q, i, j, k, e(4), h(4), n_hit, r
+    real :: centre
+
+    do q = 1, n2
+        do p = 1, n1
+            call node(p, q, i, j, k)
+            d2(p, q) = na * a(i, j, k) + nb * b(i, j, k) - c0
+        end do
+    end do
+
+    ! A vertex on every crossed edge, along p and along q
+    n_vert = 0
+    eid = -1
+    do q = 1, n2
+        do p = 1, n1
+            if (p < n1) then
+                if ((d2(p, q) >= 0.0) .neqv. (d2(p + 1, q) >= 0.0)) then
+                    call vertex(p, q, p + 1, q)
+                    eid(p, q, 1) = n_vert - 1
+                end if
+            end if
+            if (q < n2) then
+                if ((d2(p, q) >= 0.0) .neqv. (d2(p, q + 1) >= 0.0)) then
+                    call vertex(p, q, p, q + 1)
+                    eid(p, q, 2) = n_vert - 1
+                end if
+            end if
+        end do
+    end do
+
+    ! Segments across each cell: its edges below, right, above and left
+    n_seg = 0
+    do q = 1, n2 - 1
+        do p = 1, n1 - 1
+            e(1) = eid(p, q, 1)
+            e(2) = eid(p + 1, q, 2)
+            e(3) = eid(p, q + 1, 1)
+            e(4) = eid(p, q, 2)
+            n_hit = 0
+            do r = 1, 4
+                if (e(r) >= 0) then
+                    n_hit = n_hit + 1
+                    h(n_hit) = e(r)
+                end if
+            end do
+            if (n_hit == 2) then
+                call add_seg(h(1), h(2))
+            else if (n_hit == 4) then
+                ! Corners (p, q) and (p + 1, q + 1) share a side, opposite
+                ! the other two. Where the middle is on their side, the cut
+                ! goes round each of the other corners; else round these.
+                centre = 0.25 * (d2(p, q) + d2(p + 1, q) &
+                    + d2(p, q + 1) + d2(p + 1, q + 1))
+                if ((centre >= 0.0) .eqv. (d2(p, q) >= 0.0)) then
+                    call add_seg(e(1), e(2))
+                    call add_seg(e(4), e(3))
+                else
+                    call add_seg(e(1), e(4))
+                    call add_seg(e(2), e(3))
+                end if
+            end if
+        end do
+    end do
+
+contains
+
+    subroutine node(p0, q0, i0, j0, k0)
+        ! Block indices of surface node (p0, q0)
+        integer, intent(in) :: p0, q0
+        integer, intent(out) :: i0, j0, k0
+        if (s_ax == 1) then
+            i0 = js; j0 = p0; k0 = q0
+        else if (s_ax == 2) then
+            i0 = p0; j0 = js; k0 = q0
+        else
+            i0 = p0; j0 = q0; k0 = js
+        end if
+    end subroutine node
+
+    subroutine vertex(p0, q0, p1, q1)
+        ! Data at the crossing of the edge from (p0, q0) to (p1, q1)
+        integer, intent(in) :: p0, q0, p1, q1
+        integer :: ia, ja, ka, ib, jb, kb, v
+        real :: da, db, f
+        if (d2(p0, q0) < 0.0) then
+            call node(p0, q0, ia, ja, ka)
+            call node(p1, q1, ib, jb, kb)
+            da = d2(p0, q0)
+            db = d2(p1, q1)
+        else
+            call node(p1, q1, ia, ja, ka)
+            call node(p0, q0, ib, jb, kb)
+            da = d2(p1, q1)
+            db = d2(p0, q0)
+        end if
+        if (da == db) then
+            f = 0.5
+        else
+            f = min(max(da / (da - db), 0.0), 1.0)
+        end if
+        n_vert = n_vert + 1
+        do v = 1, nvar
+            vert(v, n_vert) = data(ia, ja, ka, v) &
+                + (data(ib, jb, kb, v) - data(ia, ja, ka, v)) * f
+        end do
+    end subroutine vertex
+
+    subroutine add_seg(u, w)
+        integer, intent(in) :: u, w
+        n_seg = n_seg + 1
+        seg(1, n_seg) = u
+        seg(2, n_seg) = w
+    end subroutine add_seg
+
+end subroutine surface_cut
+
+
+subroutine loop_order(seg, nbr, order, n_order, status, n, nseg)
+    ! Put the vertices of one closed loop in order from its segments.
+    !
+    ! seg holds pairs of zero-based vertex numbers. Every vertex must end
+    ! exactly two segments, else status is 1; the walk from vertex 0 must
+    ! come back to it having passed every vertex once, else status is 2.
+    ! order gets the zero-based vertices along the walk, n_order of them;
+    ! nbr is caller scratch for each vertex's two neighbours.
+
+    implicit none
+
+    integer, intent(in) :: n, nseg
+    integer, intent(in) :: seg(2, nseg)
+    integer, intent(inout) :: nbr(2, n), order(n)
+    integer, intent(out) :: n_order, status
+
+    integer :: s, e, u, v, prev, cur, nxt
+
+    status = 0
+    n_order = 0
+    nbr = -1
+    do s = 1, nseg
+        do e = 1, 2
+            u = seg(e, s) + 1
+            v = seg(3 - e, s)
+            if (nbr(1, u) < 0) then
+                nbr(1, u) = v
+            else if (nbr(2, u) < 0) then
+                nbr(2, u) = v
+            else
+                status = 1
+                return
+            end if
+        end do
+    end do
+    do u = 1, n
+        if (nbr(2, u) < 0) then
+            status = 1
+            return
+        end if
+    end do
+
+    prev = -1
+    cur = 0
+    do while (n_order < n)
+        n_order = n_order + 1
+        order(n_order) = cur
+        nxt = nbr(1, cur + 1)
+        if (nxt == prev) nxt = nbr(2, cur + 1)
+        prev = cur
+        cur = nxt
+        if (cur == 0) exit
+    end do
+    if (n_order /= n .or. cur /= 0) status = 2
+
+end subroutine loop_order
+
+
+subroutine resample_loop(tn, data, tq, it, pitch, out, m, nvar, nq)
+    ! Interpolate a closed row at given thetas.
+    !
+    ! The row has m nodes, its first not repeated a pitch on, at theta tn in
+    ! pitches, rising by less than a pitch from first to last. Every variable
+    ! is interpolated at each tq, in pitches, by the periodic monotone cubic
+    ! Hermite of slide_rows; variable it, theta in radians, is set from tq.
+
+    implicit none
+
+    integer, intent(in) :: m, nvar, nq, it
+    real, intent(in) :: tn(m), data(m, nvar), tq(nq), pitch
+    real, intent(inout) :: out(nq, nvar)
+
+    integer :: q, lo, hi, mid, k0, k1, km, kp, v
+    real :: xs, h0, hm, hp, s, d0, dm, dp, m0, m1
+    real :: h00, h10, h01, h11
+
+    do q = 1, nq
+        ! Interval of the row's nodes holding tq, a pitch round
+        xs = tn(1) + modulo(tq(q) - tn(1), 1.0)
+        lo = 1
+        hi = m + 1
+        do while (hi - lo > 1)
+            mid = (lo + hi) / 2
+            if (tn(mid) <= xs) then
+                lo = mid
+            else
+                hi = mid
+            end if
+        end do
+        k0 = lo
+        k1 = mod(lo, m) + 1
+        km = mod(lo - 2 + m, m) + 1
+        kp = mod(lo + 1, m) + 1
+
+        h0 = width(k0)
+        hm = width(km)
+        hp = width(k1)
+        s = (xs - tn(k0)) / h0
+        h00 = (2.0 * s - 3.0) * s * s + 1.0
+        h10 = ((s - 2.0) * s + 1.0) * s
+        h01 = (3.0 - 2.0 * s) * s * s
+        h11 = (s - 1.0) * s * s
+
+        do v = 1, nvar
+            d0 = (data(k1, v) - data(k0, v)) / h0
+            dm = (data(k0, v) - data(km, v)) / hm
+            dp = (data(kp, v) - data(k1, v)) / hp
+            m0 = slope(dm, d0, hm, h0)
+            m1 = slope(d0, dp, h0, hp)
+            out(q, v) = h00 * data(k0, v) + h10 * h0 * m0 &
+                + h01 * data(k1, v) + h11 * h0 * m1
+        end do
+        out(q, it) = tq(q) * pitch
+    end do
+
+contains
+
+    real function slope(dl, dr, hl, hr)
+        ! As in slide_rows
+        real, intent(in) :: dl, dr, hl, hr
+        real :: wl, wr
+        if (dl * dr <= 0.0) then
+            slope = 0.0
+        else
+            wl = 2.0 * hr + hl
+            wr = hr + 2.0 * hl
+            slope = (wl + wr) / (wl / dl + wr / dr)
+        end if
+    end function slope
+
+    real function width(k)
+        ! Width of the row's interval from node k, the last one wrapping
+        integer, intent(in) :: k
+        if (k < m) then
+            width = tn(k + 1) - tn(k)
+        else
+            width = tn(1) + 1.0 - tn(m)
+        end if
+    end function width
+
+end subroutine resample_loop

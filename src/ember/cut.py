@@ -863,11 +863,15 @@ def structured_traverse(grid, xr_cut, factor=1, untwist=0):
     sheet is a linear interpolation along one grid edge, exactly as the
     vertices of :func:`unstructured` are. These exact patches are joined across
     interfaces and periodic faces. Between them, where the cut crosses the
-    grid lines only part-way, as it does near an O-grid's nose or across an
-    interface it meets at an angle, the sheet is filled from the cut's
-    triangles along rows that start and end on the exact nodes either side;
-    with no exact patch at all, the rows run between two copies of the
-    periodic seam. The sheet runs once round the pitch.
+    grid lines only part-way, as it does near an O-grid's nose, the sheet is
+    filled from the cut's triangles along rows that start and end on the
+    exact nodes either side. With no exact patch at all, as where an inclined
+    cut crosses one block near the hub and the next near the casing, each
+    spanwise surface crossed cleanly round the pitch gives an exact row on
+    the grid lines of the row below; one crossed part-way, at the interface,
+    is cut alone and interpolated round the pitch between its neighbours.
+    Failing that, the sheet is filled between two copies of the periodic
+    seam. The sheet runs once round the pitch.
 
     Axis 0 of the result runs from hub to casing and axis 1 up in
     :math:`\theta`, with the last column the first a pitch on. Rows follow the
@@ -892,7 +896,7 @@ def structured_traverse(grid, xr_cut, factor=1, untwist=0):
         straight past both ends.
     factor : int, default 1
         Cells across a filled region per grid cell along its endwalls. The
-        exact patches are the grid's own lines and are not refined.
+        exact patches and rows are the grid's own lines and are not refined.
     untwist : int, default 0
         If not zero, slide the rows round so the columns lie at constant
         :math:`\theta`, each interval along a row split into this many, the

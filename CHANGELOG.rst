@@ -14,9 +14,10 @@ public API without a deprecation period.
   structured 2D block, hub to casing by once round the pitch, built from the
   grid's own lines. Where a block's grid lines cross the cut cleanly, each
   node is interpolated along one grid edge, as a vertex of ``cut.unstructured``
-  is; only where they cross it part-way, near an O-grid's nose or across an
-  interface met at an angle, is the sheet filled from the cut's triangles.
-  Far more accurate and faster than ``cut.unstructured`` followed by
+  is; only where they cross it part-way, as near an O-grid's nose, is the
+  sheet filled from the cut's triangles. An inclined cut that crosses one
+  block near the hub and the next near the casing is built a spanwise surface
+  at a time, every row but the one at the interface exact. Far more accurate and faster than ``cut.unstructured`` followed by
   ``cut.interpolate_to_structured``
 * Add ``untwist`` to ``cut.structured_traverse``: slide each row of the sheet
   round so its columns lie at constant theta rather than following grid lines
