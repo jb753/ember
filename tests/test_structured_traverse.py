@@ -35,6 +35,12 @@ Test cases:
   grid lines leaning round the annulus, every spanwise surface crossed
   cleanly in one block or the other; a field like a sine round the pitch
   comes back at every node to well within its amplitude
+- test_a_surface_crossed_part_way_in_each_block_is_cut_alone: the pair with
+  spanwise surfaces wobbling in r, so the one at the interface is crossed
+  partly in each block and cut alone; linear fields reproduced
+- test_a_block_crossed_only_along_its_span_lines_is_ragged: three blocks in
+  series, the middle one's patch across its streamwise and pitch axes; the
+  sheet comes from the spanwise rows, linear fields reproduced
 - test_an_unsnapped_ragged_grid_is_refused: an interface out by much more
   than round-off leaves a gap, and the error points to Grid.snap_periodic
 - test_untwist_slides_rows_into_straight_columns: grid lines twisted round
@@ -75,14 +81,19 @@ def _linear(x, r, t, ct=1.0):
     )
 
 
-def _block(x_lim, t_lim, shape=(9, 6, 11), lean=0.0, ct=1.0):
-    """An annular block, theta turning by `lean` pitches from hub to casing."""
+def _block(x_lim, t_lim, shape=(9, 6, 11), lean=0.0, ct=1.0, wobble=0.0):
+    """An annular block, theta turning by `lean` pitches from hub to casing;
+    with `wobble`, the spanwise surfaces between the endwalls move in r
+    round the pitch by up to that fraction of the span, so they are not
+    surfaces of revolution."""
     block = Block(shape=shape)
     block.set_Nb(NB)
     block.set_fluid(ember.fluid.PerfectFluid(cp=1005.0, gamma=1.4, mu=1e-5, Pr=0.72))
     xrt = util.linmesh3(x_lim, [0.5, 1.0], t_lim, shape)
     span = (xrt[..., 1] - 0.5) / 0.5
     xrt[..., 2] += lean * PITCH * span
+    bump = np.sin(np.pi * span) * np.sin(2 * np.pi * xrt[..., 2] / PITCH)
+    xrt[..., 1] += wobble * 0.5 * bump
     block.set_x(xrt[..., 0])
     block.set_r(xrt[..., 1])
     block.set_t(xrt[..., 2])
@@ -404,6 +415,50 @@ def test_a_cut_crossing_each_block_part_way_keeps_exact_nodes():
     want = wavy(*(np.asarray(v, float) for v in (sheet.x, sheet.r, sheet.t)))
     err = np.abs(np.asarray(sheet.conserved, float) - want) / amp
     assert err.max() < 1e-3
+
+
+def test_a_surface_crossed_part_way_in_each_block_is_cut_alone():
+    # Spanwise surfaces that wobble in r round the pitch: where the cut meets
+    # the interface, one surface is crossed partly in each block, so no ring
+    # covers it and it is cut by marching squares. Fields linear in x and r
+    # come through its row's interpolation round the pitch exactly.
+    blocks = [
+        _faces(
+            _block(x_lim, [0.0, PITCH], (9, 11, 17), ct=0.0, wobble=0.08),
+            i=i,
+            k=(0, -1),
+        )
+        for x_lim, i in (([0.0, 0.5], (-1,)), ([0.5, 1.0], (0,)))
+    ]
+    sheet = ember.cut.structured_traverse(blocks, [[0.35, 0.4], [0.65, 1.1]], untwist=0)
+
+    assert sheet.shape == (11, 17)
+    t = np.asarray(sheet.t, float)
+    assert (np.diff(t, axis=1) > 0).all()
+    np.testing.assert_allclose(t[:, -1] - t[:, 0], PITCH, rtol=1e-5)
+    want = _linear(np.asarray(sheet.x, float), np.asarray(sheet.r, float), t, ct=0.0)
+    np.testing.assert_allclose(sheet.conserved, want, rtol=1e-5)
+
+
+def test_a_block_crossed_only_along_its_span_lines_is_ragged():
+    # Three blocks one behind the other, the middle one short enough that
+    # every line along its span crosses the cut once: a patch across its
+    # streamwise and pitch axes, reaching neither endwall. It is built from
+    # the spanwise rows with the blocks either side.
+    x_lims = ([0.0, 0.4], [0.4, 0.6], [0.6, 1.0])
+    faces = ((-1,), (0, -1), (0,))
+    ni = (4, 3, 4)
+    blocks = [
+        _faces(_block(x, [0.0, PITCH], (n, 7, 9), lean=0.3, ct=0.0), i=f, k=(0, -1))
+        for x, f, n in zip(x_lims, faces, ni)
+    ]
+    sheet = ember.cut.structured_traverse(blocks, [[0.3, 0.4], [0.7, 1.1]], untwist=0)
+
+    assert sheet.shape == (7, 9)
+    t = np.asarray(sheet.t, float)
+    np.testing.assert_allclose(t[:, -1] - t[:, 0], PITCH, rtol=1e-5)
+    want = _linear(np.asarray(sheet.x, float), np.asarray(sheet.r, float), t, ct=0.0)
+    np.testing.assert_allclose(sheet.conserved, want, rtol=1e-5)
 
 
 def test_an_unsnapped_ragged_grid_is_refused():

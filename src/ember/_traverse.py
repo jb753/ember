@@ -104,6 +104,10 @@ def block_patches(block, xr_cut):
     if not uniform:
         return _sub_patches(block, dist, sgn, cnt), "ragged", crossings
     m, ax = min(uniform)
+    # Lines that run endwall to endwall, crossing the cut part-way up the
+    # span, make a patch that reaches neither wall: the block is ragged
+    if [a for a in range(3) if _ends_on_walls(block, a)] == [ax]:
+        return [], "ragged", crossings
     patches = [_patch(block, dist, sgn, ax, n) for n in range(1, m + 1)]
     return patches, "clean", crossings
 
