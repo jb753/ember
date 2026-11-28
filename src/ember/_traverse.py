@@ -1161,7 +1161,7 @@ def traverse(grid, xr_cut, factor=1, untwist=0, cache=None):
         if tri is None:
             raise ValueError(
                 "The cut does not close round the pitch: it meets a blade or "
-                "other solid, which structured_meridional can cut."
+                "other solid, which structured_multiblock can cut."
             )
         pieces.append(_fill(tri, L, R, factor, ix, pitch)[:, 1:-1])
     first = order[0][0][:, :1].copy()
@@ -1174,7 +1174,7 @@ def traverse(grid, xr_cut, factor=1, untwist=0, cache=None):
     if _side_match(sheet[:, -1], sheet[:, 0], ix, pitch, tol) != 1:
         raise ValueError(
             "The cut does not close round the pitch: it meets a blade or other "
-            "solid, which structured_meridional can cut."
+            "solid, which structured_multiblock can cut."
         )
     return _finish(tmpl, _roll_to_start(sheet, T, ix, pitch), ix, pitch, untwist)
 

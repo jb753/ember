@@ -59,8 +59,11 @@ Test cases:
 - test_multiblock_returns_a_tip_gap_block_of_its_own: a tip block with fewer
   spanwise nodes than the passage comes back as a block of its own
 - test_multiblock_cuts_the_blade_to_blade_surface: a cut at constant r
-  through a passage with a blade comes back on the spanwise lines, node
-  for node as structured_meridional has it
+  through a passage with a blade comes back on the spanwise lines, the
+  data interpolated along each to where it crosses
+- test_multiblock_cuts_each_blade_row_alone: a cut at constant r through
+  two rows of different blade counts comes back a block per row, inlet to
+  outlet, each on its own spanwise lines and once round its own pitch
 - test_untwist_slides_rows_into_straight_columns: grid lines twisted round
   the annulus, every column at one theta, at twice the density, the hub
   row's own nodes kept exactly
@@ -76,8 +79,12 @@ import pytest
 import ember.cut
 import ember.fluid
 import ember.fortran
+import ember.grid
 from ember import util
 from ember.block import Block
+from ember.inlet import InletPatch
+from ember.mixing import MixingPatch
+from ember.outlet import OutletPatch
 from ember.periodic import PeriodicPatch
 
 NB = 12
@@ -626,10 +633,24 @@ def test_multiblock_returns_a_tip_gap_block_of_its_own():
         _assert_linear(b)
 
 
+def _at_radius(block, r0):
+    """The data where each line along j passes radius r0, r rising along it."""
+    r = np.asarray(block.r, float)
+    data = np.asarray(block._data, float)
+    ni, _, nk = block.shape
+    want = np.empty((ni, nk, data.shape[-1]))
+    for i in range(ni):
+        for k in range(nk):
+            j = np.searchsorted(r[i, :, k], r0) - 1
+            f = (r0 - r[i, j, k]) / (r[i, j + 1, k] - r[i, j, k])
+            want[i, k] = data[i, j, k] + (data[i, j + 1, k] - data[i, j, k]) * f
+    return want
+
+
 def test_multiblock_cuts_the_blade_to_blade_surface():
     # Constant r along x, between two spanwise grid surfaces of a passage
     # with a blade: every spanwise line crosses once, so the cut is the
-    # patch on them, as structured_meridional has it. Open faces at either
+    # data interpolated to the cut along them. Open faces at either
     # end and periodic ones ahead of the blade leave the span the one axis
     # with walls at both ends, as in an H-mesh.
     block = _faces(_block([0.0, 1.0], [0.0, 0.8 * PITCH], (5, 6, 9), ct=0.0), i=(0, -1))
@@ -637,12 +658,40 @@ def test_multiblock_cuts_the_blade_to_blade_surface():
         block.patches.append(PeriodicPatch(i=(0, 1), j=(0, -1), k=k))
     xr_cut = [[-0.5, 0.75], [1.5, 0.75]]
     cut = ember.cut.structured_multiblock(block, xr_cut)
-    ref = ember.cut.structured_meridional(block, xr_cut)
 
     assert len(cut) == 1 and cut[0].shape == (5, 9)
-    np.testing.assert_allclose(cut[0]._data, ref[0]._data, rtol=1e-6, atol=1e-7)
+    np.testing.assert_allclose(
+        cut[0]._data, _at_radius(block, 0.75), rtol=1e-5, atol=1e-6
+    )
     np.testing.assert_allclose(np.asarray(cut[0].r, float), 0.75, rtol=1e-6)
     _assert_linear(cut[0])
+
+
+def test_multiblock_cuts_each_blade_row_alone():
+    # Passages of two rows of different blade counts, a mixing plane between
+    # them: a cut at constant r through both is taken a row at a time, inlet
+    # to outlet, each row's block on its own lines and once round its pitch
+    rows = []
+    for x_lim, nb in (((0.0, 1.0), NB), ((1.0, 2.0), 2 * NB)):
+        block = _block(x_lim, [0.0, 2 * np.pi / nb], (5, 6, 9), ct=0.0)
+        block.set_Nb(nb)
+        rows.append(_faces(block, k=(0, -1)))
+    a, b = rows
+    for block, patch in ((a, InletPatch(i=0)), (a, MixingPatch(i=-1))):
+        block.patches.append(patch)
+    for block, patch in ((b, MixingPatch(i=0)), (b, OutletPatch(i=-1))):
+        block.patches.append(patch)
+    grid = ember.grid.Grid([b, a])
+    assert grid.n_row == 2
+    cut = ember.cut.structured_multiblock(grid, [[-0.5, 0.75], [2.5, 0.75]])
+
+    assert len(cut) == 2
+    for got, block in zip(cut, (a, b)):
+        assert got.shape == (5, 9)
+        np.testing.assert_allclose(
+            got._data, _at_radius(block, 0.75), rtol=1e-5, atol=1e-6
+        )
+        np.testing.assert_allclose(float(np.ptp(got.t)), block.pitch, rtol=1e-6)
 
 
 def test_untwist_slides_rows_into_straight_columns():

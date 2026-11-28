@@ -539,7 +539,7 @@ def _distance_args(xr_cut, block):
     default coefficients take as it is.
 
     Returns the positional arguments ``(a, [b, coeffs])`` that follow the
-    data in :func:`_marching_cubes` and :func:`_first_j_crossing`.
+    data in :func:`_marching_cubes`.
     """
     xr_cut_nd = xr_cut / block.L_ref
     xrt_nd = block.xrt_nd
@@ -578,9 +578,11 @@ def _cut_field(xr_cut, xr_query):
         Signed distance, in single precision.
     """
     xr_cut = np.asfortranarray(xr_cut, dtype=np.float32)
-    keep = np.empty(xr_cut.shape[0] + 1, dtype=np.int32)
+    n_piece = xr_cut.shape[0] + 1
+    keep = np.empty(n_piece, dtype=np.int32)
+    pieces = np.empty((n_piece, 14), dtype=np.float32, order="F")
     return ember.fortran.cut_distance(
-        xr_cut, np.asfortranarray(xr_query, dtype=np.float32), keep
+        xr_cut, np.asfortranarray(xr_query, dtype=np.float32), keep, pieces
     )
 
 
@@ -746,112 +748,6 @@ def unstructured(grid, xr_cut):
 
     # Return None if no triangles found
     return None
-
-
-def _first_j_crossing(data, a, b=None, coeffs=(1.0, 0.0, 0.0)):
-    r"""Interpolate a block's data to the first sign change along ``j``.
-
-    Walks every :math:`(i, k)` grid line, finds the first ``j`` interval over
-    which the signed distance changes sign, and interpolates the data linearly
-    to the zero. Lines with no sign change, and lines whose bracketing
-    distances are too close together to interpolate between, come back as NaN.
-
-    The kernel forms the distance ``na * a + nb * b - c0`` node by node, as
-    :func:`_marching_cubes` does, so with only `a` given that is `a` itself.
-
-    Parameters
-    ----------
-    data : Array, shape (ni, nj, nk, nvar)
-        Nodal block data to interpolate.
-    a, b : Array, shape (ni, nj, nk)
-        Fields the signed distance is formed from, zero on the cut.
-    coeffs : tuple of float
-        ``(na, nb, c0)``. The default makes the distance `a`.
-
-    Returns
-    -------
-    Array, shape (ni, nk, nvar)
-        Data on the cut, NaN on the lines that do not cross it.
-
-    """
-    a = np.asfortranarray(a, dtype=np.float32)
-    b = a if b is None else np.asfortranarray(b, dtype=np.float32)
-    ni, nj, nk = a.shape
-
-    j_cut = np.empty((ni, nk), dtype=np.int32, order="F")
-    frac = np.empty((ni, nk), dtype=np.float32, order="F")
-    d_lo = np.empty(ni, dtype=np.float32)
-    n_cut = ember.fortran.first_j_crossing(a, b, *coeffs, j_cut, frac, d_lo)
-
-    cut_data = util.full((ni, nk, data.shape[-1]), np.nan)
-    if n_cut:
-        # Interpolate every variable across each crossed line's bracketing
-        # pair of j stations, done here so the data keeps its own precision.
-        # Lines and nodes are both flattened i fastest, as the data is
-        # stored, so the flattened data are a view.
-        line = np.flatnonzero(j_cut.ravel(order="F") >= 0)
-        i, k = line % ni, line // ni
-        lo = i + ni * (j_cut.ravel(order="F")[line] + nj * k)
-        flat = data.reshape(-1, data.shape[-1], order="F")
-        data_lo = flat[lo]
-        data_hi = flat[lo + ni]
-        out = cut_data.reshape(-1, data.shape[-1], order="F")
-        out[line] = data_lo + (data_hi - data_lo) * frac.ravel(order="F")[line, None]
-
-    return cut_data
-
-
-def structured_meridional(grid, xr_cut):
-    r"""Slice a grid along a meridional curve into structured 2D cuts.
-
-    For each block, walks every :math:`(i, k)` grid line and linearly
-    interpolates to the first ``j`` location where the signed distance to the
-    cut curve changes sign, producing one structured ``(ni, nk)`` cut per
-    intersected block. Within a block the curve reaches, the cut runs on
-    past both ends straight along the end segments, as in
-    :func:`unstructured`, so a single straight segment cuts along its whole
-    line.
-
-    Parameters
-    ----------
-    grid : Grid or Block
-        Grid containing blocks to cut, or a single block.
-    xr_cut : array_like, shape (n_segments, 2)
-        Meridional :math:`(x, r)` curve segments defining the cut surface.
-
-    Returns
-    -------
-    cut : Grid
-        Grid of 2D structured blocks, each shape (ni, nk), holding the cut
-        data. Blocks that the curve does not intersect are omitted, so the
-        grid is empty when there is no intersection.
-    """
-    # Convert single Block to list for consistent handling
-    if isinstance(grid, Block):
-        grid = [grid]
-
-    xr_cut = np.asarray(xr_cut, dtype=float)
-    cut_blocks = []
-
-    for block in grid:
-        # Reject the blocks the curve does not reach before building any
-        # distance field, as in unstructured() above
-        if not _cut_reaches_block(xr_cut, block):
-            continue
-
-        ni, _, nk = block.shape
-
-        # Interpolate to the first j crossing on every (i, k) line
-        cut_data = _first_j_crossing(block._data, *_distance_args(xr_cut, block))
-
-        # Check if we found any valid cuts
-        if not np.all(np.isnan(cut_data[..., 0])):
-            # Create output block
-            out_block = block.empty(shape=(ni, nk))
-            out_block._data = cut_data
-            cut_blocks.append(out_block)
-
-    return ember.grid.Grid(cut_blocks)
 
 
 def structured_traverse(grid, xr_cut, factor=1, untwist=0):

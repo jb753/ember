@@ -29,6 +29,14 @@ public API without a deprecation period.
   cut makes one sheet it is that of ``cut.structured_traverse``; where it
   meets a solid, the sheet is split at the solid, and a tip gap meshed in
   blocks of its own comes back as a block of its own
+* Remove ``cut.structured_meridional``: ``cut.structured_multiblock`` gives
+  the same blade-to-blade cut on the spanwise lines, as fast, and also cuts
+  through O-grids and tip gaps without NaN padding. It raises where the cut
+  misses the grid, rather than returning an empty ``Grid``
+* Speedup every cut along a curve of more than one segment: its distance
+  field is screened in smaller tiles, against pieces of the curve set up
+  once, so a mid-span cut through a radial impeller's O-grid takes 20 ms
+  rather than 32 ms to find where it crosses the grid
 * Add ``Grid.snap_periodic``: move every periodically paired node onto the
   mean of its copies, so nodes a mesher meant to coincide do so exactly
 

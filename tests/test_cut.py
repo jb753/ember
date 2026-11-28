@@ -31,13 +31,10 @@ Test cases:
 - test_unstructured_sets_triangulated_flag: Verify unstructured() returns an UnstructuredBlock
 - test_unstructured_multiblock_triangulated_flag: Same, for multi-block
 - test_large_grid_handling: Unstructured function with larger grid
-- test_horizontal_cut: Structured meridional cut with horizontal line
-- test_vertical_cut: Structured meridional cut with vertical line
 - test_no_intersection_structured: Structured cut with no intersection
 - test_multi_block_structured: Structured cut across multiple blocks
 - test_empty_grid_structured: Structured cut with empty grid
 - test_unstructured_no_intersection_definitive: Unstructured with cuts that definitely don't intersect
-- test_structured_meridional_no_intersection_definitive: Structured_meridional with cuts that definitely don't intersect
 - test_edge_tangent_cases: Cuts that just touch the boundary
 - test_interpolate_basic_functionality: Basic interpolation from unstructured to structured
 - test_interpolate_shape_validation: Interpolation handles different shapes properly
@@ -70,14 +67,12 @@ from ember.cut import (
     _marching_cubes,
     _TRITABLE,
     unstructured,
-    structured_meridional,
     interpolate_to_structured,
     triangulate_to_unstructured,
     _vijk,
     _eijk,
     signed_distance,
     _cut_reaches_block,
-    _first_j_crossing,
     _pitchwise_fluid,
     _line_distance,
     _line_normal,
@@ -656,84 +651,6 @@ class TestUnstructuredPerformance:
             assert np.all(np.isfinite(valid_data))
 
 
-class TestStructuredMeridional:
-    """Test structured_meridional function."""
-
-    def test_horizontal_cut(self, simple_block):
-        """Test structured meridional cut with horizontal line."""
-        grid = ember.grid.Grid([simple_block])
-
-        # Cut through middle of r-range
-        r_mid = 1.0  # Middle of [0.5, 1.5] range
-        xr_cut = np.array([[0.0, r_mid], [1.0, r_mid]])
-
-        result = structured_meridional(grid, xr_cut)
-
-        if result is not None:
-            assert len(result) == 1  # Should have one block
-            cut_block = result[0]
-            assert cut_block.shape == (3, 3)  # 2D structured cut
-            assert cut_block._data.shape == (3, 3, simple_block.nvar)
-
-            # Check valid data (excluding NaN components)
-            valid_data = cut_block._data[..., :8]
-            finite_mask = np.isfinite(valid_data)
-            if np.any(finite_mask):
-                assert np.all(np.isfinite(valid_data[finite_mask]))
-
-    def test_vertical_cut(self, simple_block):
-        """Test structured meridional cut with vertical line."""
-        grid = ember.grid.Grid([simple_block])
-
-        # Cut through middle of x-range
-        x_mid = 0.5
-        xr_cut = np.array([[x_mid, 0.5], [x_mid, 1.5]])
-
-        result = structured_meridional(grid, xr_cut)
-
-        if result is not None:
-            assert len(result) >= 0
-            if len(result) > 0:
-                cut_block = result[0]
-                assert len(cut_block.shape) == 2  # 2D result
-
-    def test_no_intersection_structured(self, simple_block):
-        """Test structured cut with no intersection."""
-        grid = ember.grid.Grid([simple_block])
-
-        # Cut completely outside domain
-        xr_cut = np.array([[2.0, 2.0], [3.0, 3.0]])
-
-        result = structured_meridional(grid, xr_cut)
-        # Function may still return a result even when cut is outside domain
-        # This is acceptable behavior for the current implementation
-        if result is not None:
-            assert len(result) >= 0
-
-    def test_multi_block_structured(self, multi_block_grid):
-        """Test structured cut across multiple blocks."""
-        # Cut that might intersect both blocks
-        xr_cut = np.array([[0.25, 0.75], [0.75, 0.75]])
-
-        result = structured_meridional(multi_block_grid, xr_cut)
-
-        if result is not None:
-            assert len(result) >= 0
-            for cut_block in result:
-                assert len(cut_block.shape) == 2
-
-    def test_empty_grid_structured(self):
-        """Test structured cut with empty grid."""
-        grid = ember.grid.Grid([])
-        xr_cut = np.array([[0.5, 1.0], [0.5, 1.5]])
-
-        result = structured_meridional(grid, xr_cut)
-        # Should return empty grid, not None
-        assert isinstance(result, ember.grid.Grid)
-        assert len(result) == 0
-        assert not result  # Empty grid should be falsey
-
-
 class TestNonIntersectionBehavior:
     """Specific tests to verify None return for non-intersecting cuts."""
 
@@ -785,46 +702,6 @@ class TestNonIntersectionBehavior:
                     # Most coordinates should be outside domain for non-intersecting cut
                     assert np.sum(coords_in_domain) <= result.n_vert * 0.1
 
-    def test_structured_meridional_no_intersection_definitive(self, simple_block):
-        """Test structured_meridional with cuts that definitely don't intersect."""
-        grid = ember.grid.Grid([simple_block])
-
-        # Get grid bounds
-        x_min, x_max = (
-            np.min(simple_block.xrt[..., 0]),
-            np.max(simple_block.xrt[..., 0]),
-        )
-        r_min, r_max = (
-            np.min(simple_block.xrt[..., 1]),
-            np.max(simple_block.xrt[..., 1]),
-        )
-
-        # Test cuts that are clearly outside
-        non_intersecting_cuts = [
-            # Completely to the left
-            np.array([[x_min - 2.0, r_min], [x_min - 2.0, r_max]]),
-            # Completely to the right
-            np.array([[x_max + 2.0, r_min], [x_max + 2.0, r_max]]),
-            # Completely below
-            np.array([[x_min, r_min - 2.0], [x_max, r_min - 2.0]]),
-            # Completely above
-            np.array([[x_min, r_max + 2.0], [x_max, r_max + 2.0]]),
-        ]
-
-        for i, xr_cut in enumerate(non_intersecting_cuts):
-            result = structured_meridional(grid, xr_cut)
-            # Check behavior - should return None or empty/all-NaN result
-            if result is not None:
-                if len(result) > 0:
-                    # Check if result contains valid data
-                    cut_block = result[0]
-                    valid_data = cut_block._data[..., :8]
-                    finite_count = np.sum(np.isfinite(valid_data))
-                    total_count = valid_data.size
-
-                    # For non-intersecting cuts, most data should be NaN
-                    assert finite_count <= total_count * 0.1
-
     def test_edge_tangent_cases(self, simple_block):
         """Test cuts that just touch the boundary."""
         grid = ember.grid.Grid([simple_block])
@@ -853,14 +730,11 @@ class TestNonIntersectionBehavior:
 
         for i, xr_cut in enumerate(boundary_cuts):
             result_unstr = unstructured(grid, xr_cut)
-            result_struct = structured_meridional(grid, xr_cut)
 
             # Boundary cuts may or may not return results depending on numerics
             # Both functions should handle these gracefully
             if result_unstr is not None:
                 assert result_unstr.faces.shape[1] == 3
-            if result_struct is not None:
-                assert len(result_struct) >= 0
 
 
 def _part_pitch_block(t_lo, t_hi):
@@ -1663,7 +1537,7 @@ class TestTriangulate:
 
 
 class TestSingleBlockAcceptance:
-    """Test that unstructured and structured_meridional accept a single Block."""
+    """Test that unstructured accepts a single Block."""
 
     def test_unstructured_single_block(self, simple_block):
         """Test that unstructured() accepts a single Block."""
@@ -1718,65 +1592,6 @@ class TestSingleBlockAcceptance:
             assert isinstance(result, UnstructuredBlock)
             assert result.faces.shape[1] == 3
 
-    def test_structured_meridional_single_block(self, simple_block):
-        """Test that structured_meridional() accepts a single Block."""
-        xr_cut = np.array([[0.5, 1.0], [0.5, 1.0]])
-
-        # Call with single Block instead of Grid
-        result = structured_meridional(simple_block, xr_cut)
-
-        # Should work and return a Grid
-        assert isinstance(result, ember.grid.Grid)
-        # Result may be empty or have cut blocks
-        if len(result) > 0:
-            for cut_block in result:
-                assert len(cut_block.shape) == 2  # 2D result
-
-    def test_structured_meridional_single_block_equivalence(self, simple_block):
-        """Test that single Block gives same result as Grid with one Block."""
-        xr_cut = np.array([[0.5, 1.0], [0.5, 1.0]])
-
-        # Result with Grid
-        grid = ember.grid.Grid([simple_block])
-        result_grid = structured_meridional(grid, xr_cut)
-
-        # Result with single Block
-        result_block = structured_meridional(simple_block, xr_cut)
-
-        # Both should return Grids
-        assert isinstance(result_grid, ember.grid.Grid)
-        assert isinstance(result_block, ember.grid.Grid)
-
-        # Both should have same number of blocks
-        assert len(result_grid) == len(result_block)
-
-        # If they have blocks, the blocks should have same shape
-        if len(result_grid) > 0:
-            for i in range(len(result_grid)):
-                assert result_grid[i].shape == result_block[i].shape
-                # Data should be approximately equal
-                np.testing.assert_allclose(
-                    result_grid[i]._data, result_block[i]._data, rtol=1e-5
-                )
-
-    def test_structured_meridional_horizontal_cut_single_block(self, simple_block):
-        """Test structured cut with horizontal line on single Block."""
-        r_mid = 1.0
-        xr_cut = np.array([[0.0, r_mid], [1.0, r_mid]])
-
-        result = structured_meridional(simple_block, xr_cut)
-
-        assert isinstance(result, ember.grid.Grid)
-
-    def test_structured_meridional_vertical_cut_single_block(self, simple_block):
-        """Test structured cut with vertical line on single Block."""
-        x_mid = 0.5
-        xr_cut = np.array([[x_mid, 0.5], [x_mid, 1.5]])
-
-        result = structured_meridional(simple_block, xr_cut)
-
-        assert isinstance(result, ember.grid.Grid)
-
     def test_unstructured_no_intersection_single_block(self, simple_block):
         """Test unstructured with non-intersecting cut on single Block."""
         # Cut completely outside the grid
@@ -1788,15 +1603,6 @@ class TestSingleBlockAcceptance:
         if result is not None:
             # If not None, should be empty or have very few triangles
             assert result.n_face < 5
-
-    def test_structured_meridional_no_intersection_single_block(self, simple_block):
-        """Test structured with non-intersecting cut on single Block."""
-        xr_cut = np.array([[2.0, 2.0], [3.0, 3.0]])
-
-        result = structured_meridional(simple_block, xr_cut)
-
-        # Should return Grid (possibly empty)
-        assert isinstance(result, ember.grid.Grid)
 
     def test_unstructured_single_block_preserves_data(self, simple_block):
         """Test that single Block approach preserves data correctly."""
@@ -2155,145 +1961,6 @@ class TestCutScreen:
         # The screen keeps the block out, so no spurious cut comes back
         assert not _cut_reaches_block(self.ZIGZAG, block)
         assert unstructured(ember.grid.Grid([block]), self.ZIGZAG) is None
-        assert len(structured_meridional(ember.grid.Grid([block]), self.ZIGZAG)) == 0
-
-
-def _first_j_crossing_loop(data, dist):
-    """Reference for :func:`ember.cut._first_j_crossing`, kept for comparison.
-
-    The per-``(i, k)`` Python walk that ``structured_meridional`` used before
-    it was vectorised. Retained here, and nowhere in the package, purely so
-    the kernel can be checked against it.
-    """
-    ni, nj, nk = dist.shape
-    cut_data = np.full((ni, nk, data.shape[-1]), np.nan)
-
-    for i in range(ni):
-        for k in range(nk):
-            # Get distance along j-direction for this (i, k) line
-            dist_line = dist[i, :, k]
-
-            # Find where distance changes sign
-            sign_changes = np.where(np.diff(np.sign(dist_line)) != 0)[0]
-
-            if len(sign_changes) > 0:
-                # Take the first sign change
-                j_cut = sign_changes[0]
-
-                # Avoid division by zero
-                d1, d2 = dist_line[j_cut], dist_line[j_cut + 1]
-                if abs(d2 - d1) < 1e-12:
-                    continue
-
-                # Linear interpolation
-                frac = -d1 / (d2 - d1)
-
-                # Clamp fraction to [0, 1]
-                frac = max(0.0, min(1.0, frac))
-
-                # Interpolate all data variables
-                data1 = data[i, j_cut, k, :]
-                data2 = data[i, j_cut + 1, k, :]
-                cut_data[i, k, :] = data1 + (data2 - data1) * frac
-
-    return cut_data
-
-
-class TestFirstJCrossing:
-    """The (i, k) walk behind structured_meridional."""
-
-    @staticmethod
-    def _fields(shape, style, rng):
-        """A distance field of the given awkward shape, plus data to carry."""
-        if style == "smooth":
-            # One clean crossing partway along every line
-            dist = np.linspace(-1.0, 1.0, shape[1])[None, :, None] + rng.normal(
-                0.0, 0.05, shape
-            )
-        elif style == "many_crossings":
-            dist = rng.normal(0.0, 1.0, shape)
-        elif style == "exact_zeros":
-            # Nodes sitting exactly on the curve, which count as a sign change
-            # on both sides of themselves
-            dist = rng.normal(0.0, 1.0, shape)
-            dist[rng.random(shape) < 0.25] = 0.0
-        elif style == "no_crossing":
-            dist = np.abs(rng.normal(0.0, 1.0, shape)) + 0.1
-        elif style == "degenerate":
-            # Bracketing distances too close together to interpolate between
-            dist = np.sign(rng.normal(0.0, 1.0, shape)) * 1e-18
-        else:
-            dist = rng.choice([-1e-13, 1e-13, -1.0, 1.0], size=shape)
-
-        return dist, rng.normal(0.0, 1.0, shape + (7,))
-
-    def test_matches_the_python_walk(self):
-        """The vectorised walk reproduces the loop it replaced, exactly."""
-        rng = np.random.default_rng(0)
-        styles = (
-            "smooth",
-            "many_crossings",
-            "exact_zeros",
-            "no_crossing",
-            "degenerate",
-            "near_degenerate",
-        )
-
-        for shape in [(4, 5, 3), (3, 2, 2), (6, 9, 4), (1, 7, 1)]:
-            for style in styles:
-                for _ in range(20):
-                    # In single precision, as the kernel works
-                    dist, data = (
-                        v.astype(np.float32) for v in self._fields(shape, style, rng)
-                    )
-
-                    expected = _first_j_crossing_loop(data, dist)
-                    actual = _first_j_crossing(data, dist)
-
-                    # Uncut lines must be NaN in exactly the same places
-                    assert np.array_equal(np.isnan(expected), np.isnan(actual)), (
-                        shape,
-                        style,
-                    )
-
-                    # The kernel may divide by multiplying by a reciprocal
-                    cut = ~np.isnan(expected)
-                    np.testing.assert_allclose(
-                        actual[cut], expected[cut], rtol=1e-6, atol=1e-6
-                    )
-
-    def test_takes_the_first_crossing_not_the_nearest(self):
-        """A line crossing several times is cut at the first crossing."""
-        # Crosses between j=1 and j=2, then again between j=3 and j=4
-        dist = np.array([2.0, 1.0, -1.0, -2.0, 3.0]).reshape(1, 5, 1)
-        data = np.arange(5, dtype=float).reshape(1, 5, 1, 1)
-
-        cut = _first_j_crossing(data, dist)
-
-        # Halfway between j=1 and j=2, where the data is 1.0 and 2.0
-        assert cut.shape == (1, 1, 1)
-        assert cut[0, 0, 0] == pytest.approx(1.5)
-
-    def test_degenerate_line_is_left_uncut(self):
-        """Bracketing distances too close to interpolate leave the line NaN.
-
-        The line does change sign, and later crosses cleanly, but the walk
-        does not move on to that second crossing.
-        """
-        dist = np.array([1e-18, -1e-18, 1.0, -1.0]).reshape(1, 4, 1)
-        data = np.arange(4, dtype=float).reshape(1, 4, 1, 1)
-
-        assert np.all(np.isnan(_first_j_crossing(data, dist)))
-
-    def test_single_j_station_cuts_nothing(self):
-        """One j station spans no interval, so no line can cross."""
-        dist = np.array([-1.0]).reshape(1, 1, 1)
-        data = np.zeros((1, 1, 1, 3))
-
-        cut = _first_j_crossing(data, dist)
-
-        assert cut.shape == (1, 1, 3)
-        assert np.all(np.isnan(cut))
 
 
 # Which edges each of the 256 corner sign patterns cuts. ember.cut carried
