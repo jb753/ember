@@ -57,6 +57,12 @@ public API without a deprecation period.
   field is screened in smaller tiles, against pieces of the curve set up
   once, so a mid-span cut through a radial impeller's O-grid takes 20 ms
   rather than 32 ms to find where it crosses the grid
+* Fix ``Grid.rows`` splitting a grid into one row per block wherever its
+  periodic patches failed to pair, or its blocks had none: rows are now
+  separated by mixing planes only, so a grid with none is one row, and a
+  patch that fails to pair, a grid with mixing planes but no inlet or
+  outlet, or a block joined to no row raises ``ValueError``. Cusp patches
+  join blocks within a row, as periodic ones do
 * Add ``Grid.snap_periodic``: move every periodically paired node onto the
   mean of its copies, so nodes a mesher meant to coincide do so exactly
 

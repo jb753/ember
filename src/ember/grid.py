@@ -253,30 +253,32 @@ class Grid(_LabelledList):
         return f"Grid(blocks={len(self)}, labels={labels})"
 
     def _find_periodic_connected_components(self):
-        """Find connected components of blocks linked by periodic patches.
+        """Find connected components of blocks linked within a row.
 
-        Blocks connected by periodic or non-matching patches are in the same
-        blade row: both join faces in one frame of reference, unlike a mixing
-        plane. Uses BFS to find connected components in that connectivity graph.
+        Blocks connected by periodic, cusp or non-matching patches are in the
+        same blade row: all join faces in one frame of reference, unlike a
+        mixing plane. Uses BFS to find connected components in that
+        connectivity graph. A patch that fails to pair raises, rather than
+        leaving its blocks in rows of their own.
 
         Returns
         -------
         List[List[int]]
             List of row groups, where each group is a list of block indices.
-            Blocks within a group are connected by periodic or non-matching
-            patches.
+            Blocks within a group are connected by periodic, cusp or
+            non-matching patches.
         """
         if len(self) == 0:
             return []
 
-        # Get periodic and non-matching connectivity
+        # Get the connectivity within rows
         row_conn = {}
-        for conn in (self.connectivity.periodic, self.connectivity.nonmatch):
-            try:
-                row_conn.update(conn.pair())
-            except ValueError:
-                # If pairing fails (unmatched patches), treat each block as separate
-                pass
+        for conn in (
+            self.connectivity.periodic,
+            self.connectivity.cusp,
+            self.connectivity.nonmatch,
+        ):
+            row_conn.update(conn.pair())
 
         # Build adjacency list for block-to-block connections within a row
         adjacency = {bid: set() for bid in range(len(self))}
@@ -329,12 +331,7 @@ class Grid(_LabelledList):
 
         # Get mixing connectivity: rows are separated by mixing planes, which
         # join row groups.
-        mixing_conn = {}
-        try:
-            mixing_conn.update(self.connectivity.mixing.pair())
-        except ValueError:
-            # No mixing patches, or unmatched ones
-            pass
+        mixing_conn = self.connectivity.mixing.pair()
 
         # Build mapping from block ID to row group index
         bid_to_group = {}
@@ -373,9 +370,11 @@ class Grid(_LabelledList):
             if outlet_row_idx is not None:
                 break
 
-        # If no inlet or outlet found, return groups as-is
         if inlet_row_idx is None or outlet_row_idx is None:
-            return row_groups
+            raise ValueError(
+                "Cannot order the blade rows from inlet to outlet: the grid has "
+                "mixing planes but no inlet or no outlet patch."
+            )
 
         # BFS from inlet to outlet to order rows
         ordered = []
@@ -393,10 +392,14 @@ class Grid(_LabelledList):
                     visited.add(neighbor_idx)
                     queue.append(neighbor_idx)
 
-        # Add any unvisited groups at the end (orphan blocks)
-        for group_idx, group in enumerate(row_groups):
-            if group_idx not in visited:
-                ordered.append(group)
+        # Every group must be reached through the mixing planes: one that is
+        # not is a block joined to nothing within its row
+        orphans = [g for i, g in enumerate(row_groups) if i not in visited]
+        if orphans:
+            raise ValueError(
+                f"Blocks {sorted(b for g in orphans for b in g)} are joined to the "
+                "inlet neither within a row nor through mixing planes."
+            )
 
         return ordered
 
@@ -2162,7 +2165,7 @@ class Grid(_LabelledList):
         Returns
         -------
         int
-            Number of blade rows (groups of blocks connected by periodic patches).
+            Number of blade rows, separated by mixing planes: see :attr:`rows`.
 
         Examples
         --------
@@ -2229,18 +2232,26 @@ class Grid(_LabelledList):
 
     @property
     def rows(self):
-        """Get blade rows by grouping blocks connected by periodic patches.
+        """Get blade rows: groups of blocks separated by mixing planes.
 
-        Blocks connected by periodic patches are in the same blade row.
-        Multiple rows are separated by mixing patches. Rows are ordered
-        from inlet to outlet based on mixing patch connectivity.
+        A grid with no mixing patches is one row, however its blocks are
+        joined. Otherwise, blocks connected by periodic, cusp or non-matching
+        patches are in the same row, and the rows are ordered from inlet to
+        outlet through the mixing planes between them.
 
         Returns
         -------
         List[List[Block]]
-            List of blade rows, where each row is a list of Block objects.
-            Blocks within a row are connected by periodic patches.
-            Rows are ordered from inlet (upstream) to outlet (downstream).
+            List of blade rows, where each row is a list of Block objects,
+            ordered from inlet (upstream) to outlet (downstream).
+
+        Raises
+        ------
+        ValueError
+            If a periodic, cusp, non-matching or mixing patch fails to pair;
+            if a grid with mixing planes has no inlet or no outlet patch; or
+            if a block is joined to the inlet neither within a row nor
+            through mixing planes.
 
         Examples
         --------
@@ -2255,7 +2266,11 @@ class Grid(_LabelledList):
         if len(self) == 0:
             return []
 
-        # Find groups of blocks connected by periodic patches
+        # Rows are separated by mixing planes, so without any there is one
+        if not self.patches.mixing:
+            return [list(self)]
+
+        # Find groups of blocks connected within a row
         row_groups = self._find_periodic_connected_components()
 
         # Order the groups from inlet to outlet

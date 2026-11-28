@@ -41,6 +41,7 @@ import numpy as np
 
 import ember._traverse
 import ember.fortran
+import ember.grid
 from ember.block import Block
 from ember.unstructured import UnstructuredBlock, _nodes_like
 
@@ -726,7 +727,7 @@ def unstructured(grid, xr_cut):
     """
     if isinstance(grid, Block):
         grid = [grid]
-    rows = ember._traverse.blade_rows(grid)
+    rows = grid.rows if isinstance(grid, ember.grid.Grid) else [grid]
 
     # A cut curve usually ends on an endwall, but where that wall is sloped the
     # wall cells straddling the cut have nodes past the end of the curve. The

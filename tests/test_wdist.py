@@ -333,7 +333,7 @@ def test_cusp_invalid_on_j_face(block):
 def test_all_permeable_raises(passage_block):
     """Grid with all six faces permeable raises ValueError (no wall nodes)."""
     passage_block.patches.append(InletPatch(i=0))
-    passage_block.patches.append(MixingPatch(i=-1))
+    passage_block.patches.append(OutletPatch(i=-1))
     passage_block.patches.append(PeriodicPatch(j=0))
     passage_block.patches.append(NonMatchPatch(j=-1))
     passage_block.patches.append(NonMatchPatch(k=0))
