@@ -416,8 +416,9 @@ def resample(block, factors, ijk_crit=None, mult=1):
     """Resample 3D block with vectorized interpolation while preserving patch connectivity.
 
     Creates a new block by resampling with given factor(s). Critical indices from
-    patch boundaries are preserved to maintain connectivity. Uses scipy.interpn
-    for efficient multi-dimensional interpolation.
+    patch boundaries are preserved to maintain connectivity. Flow variables are
+    interpolated trilinearly and coordinates by monotone cubics, both in
+    Fortran.
 
     Parameters
     ----------
