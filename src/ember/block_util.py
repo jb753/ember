@@ -842,9 +842,9 @@ def to_tm3(block, filename, clip_quantile=0.01, **kwargs):
         to [q, 1-q] percentiles so that extreme outliers do not dominate
         the colour scale. Default is 0.01 (1%). Set to 0 to use the
         full min/max range.
-    **kwargs : array_like, shape (n_vert,)
+    **kwargs : array_like, shape (n_node,)
         Exactly one keyword argument: the key is used as the property name
-        in the file, the value is the per-vertex scalar array.
+        in the file, the value is the per-node scalar array.
 
     Raises
     ------
@@ -862,17 +862,18 @@ def to_tm3(block, filename, clip_quantile=0.01, **kwargs):
 
     prop_name, values = next(iter(kwargs.items()))
     values = np.asarray(values)
-    if values.shape != block.shape:
+    pts = block.nodes
+    if values.shape != pts.shape:
         raise ValueError(
-            f"Property array shape {values.shape} does not match block shape {block.shape}"
+            f"Property array shape {values.shape} does not match node shape {pts.shape}"
         )
 
     n_face = block.n_face
-    n_vert = block.n_vert
+    n_node = block.n_node
 
-    # Cartesian vertex coordinates, shape (n_vert, 3)
-    nodes = np.stack([block.x, block.y, block.z], axis=-1).astype(np.float32)
-    indices = block.faces
+    # Cartesian node coordinates, shape (n_node, 3)
+    nodes = np.stack([pts.x, pts.y, pts.z], axis=-1).astype(np.float32)
+    indices = block.i_face
 
     # Bounding geometry
     rmax = np.sqrt((nodes**2).sum(axis=1)).max()
@@ -885,13 +886,13 @@ def to_tm3(block, filename, clip_quantile=0.01, **kwargs):
     q_hi = float(np.percentile(values_flat, 100.0 * (1.0 - clip_quantile)))
     prange_ = np.array([q_lo, q_hi], dtype=np.float32)
 
-    surface_name = block.label if block.label is not None else "surface"
+    surface_name = pts.label if pts.label is not None else "surface"
 
     with open(filename, "wb") as f:
         f.write(np.int32(1).tobytes())  # nsteps
         f.write(np.int32(1).tobytes())  # nsurfaces
         f.write(np.array(surface_name, dtype="S96").tobytes())  # surface name
-        f.write(np.int32(n_vert).tobytes())  # nverts
+        f.write(np.int32(n_node).tobytes())  # nverts
         f.write(np.int32(n_face).tobytes())  # ntris
         f.write(np.int32(1).tobytes())  # nprops
         f.write(np.float32(rmax).tobytes())  # rmax

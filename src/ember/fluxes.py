@@ -18,6 +18,15 @@ from ember.unstructured import UnstructuredBlock
 f32 = np.float32
 
 
+def _flow(block):
+    """The :class:`~ember.block.Block` holding the flow of `block`.
+
+    That is the nodes of an :class:`~ember.unstructured.UnstructuredBlock`,
+    and a structured block itself.
+    """
+    return block.nodes if isinstance(block, UnstructuredBlock) else block
+
+
 def flux_ref(block):
     r"""Reference scales of the five conserved-flux columns, shape (5,).
 
@@ -31,14 +40,15 @@ def flux_ref(block):
     so the ``_nd`` functions carry the implementations and their dimensional
     counterparts are one-line wrappers over them.
     """
-    rhoV_ref = block.fluid.rhoV_ref
-    V_ref = block.fluid.V_ref
+    flow = _flow(block)
+    rhoV_ref = flow.fluid.rhoV_ref
+    V_ref = flow.fluid.V_ref
     return np.array(
         [
             rhoV_ref,
             rhoV_ref * V_ref,
             rhoV_ref * V_ref,
-            rhoV_ref * V_ref * block.L_ref,
+            rhoV_ref * V_ref * flow.L_ref,
             rhoV_ref * V_ref**2,
         ],
         dtype=f32,
@@ -210,7 +220,7 @@ def get_mass_flux(block):
     :func:`get_flux_nd`, which is cold post-processing rather than the logged
     path.
     """
-    if block.ndim == 2 and not isinstance(block, UnstructuredBlock):
+    if not isinstance(block, UnstructuredBlock) and block.ndim == 2:
         # 4-corner average of nodal rho*V onto quad-cell centres.
         mass_flux = block.Vxrt * block.rho[..., None]  # (ni, nj, 3)
         return (
@@ -219,13 +229,13 @@ def get_mass_flux(block):
             + mass_flux[:-1, 1:]
             + mass_flux[1:, 1:]
         ) / 4  # (ni-1, nj-1, 3)
-    return get_flux_nd(block)[..., 0] * block.fluid.rhoV_ref
+    return get_flux_nd(block)[..., 0] * _flow(block).fluid.rhoV_ref
 
 
 def get_flux_tri_nd(block):
     """Calculate nondimensional flux on the faces of an unstructured block.
 
-    Vertex values are averaged onto each triangular face, as
+    Node values are averaged onto each triangular face, as
     :func:`get_flux_quad_nd` averages the corners of a quad. See
     :func:`flux_ref` for the scaling to dimensional units.
 
@@ -244,17 +254,18 @@ def get_flux_tri_nd(block):
             "get_flux_tri_nd only for unstructured blocks, use get_flux_quad_nd for structured"
         )
 
-    # Compute mass flux at vertices
-    mass_flux = block.Vxrt_nd * block.rho_nd[..., None]
+    # Compute mass flux at nodes
+    nodes = block.nodes
+    mass_flux = nodes.Vxrt_nd * nodes.rho_nd[..., None]
 
-    # Conserved variables per unit mass at vertices
+    # Conserved variables per unit mass at nodes
     cons_per_mass = np.stack(
         (
-            np.ones_like(block.rho_nd),  # mass per unit mass
-            block.Vxrt_nd[..., 0],  # axial momentum per unit mass
-            block.Vxrt_nd[..., 1],  # radial momentum per unit mass
-            block.Vxrt_nd[..., 2] * block.r_nd,  # angular momentum per unit mass
-            block.ho_nd,  # energy per unit mass
+            np.ones_like(nodes.rho_nd),  # mass per unit mass
+            nodes.Vxrt_nd[..., 0],  # axial momentum per unit mass
+            nodes.Vxrt_nd[..., 1],  # radial momentum per unit mass
+            nodes.Vxrt_nd[..., 2] * nodes.r_nd,  # angular momentum per unit mass
+            nodes.ho_nd,  # energy per unit mass
         ),
         axis=-1,
     )
@@ -267,12 +278,12 @@ def get_flux_tri_nd(block):
     flux = mass_flux_avg[..., None] * cons_per_mass_avg[:, None, :]
 
     # Add pressure contributions
-    p_avg = block._to_faces(block.P_nd)  # (n_face,)
-    r_avg = block._to_faces(block.r_nd)  # (n_face,)
+    p_avg = block._to_faces(nodes.P_nd)  # (n_face,)
+    r_avg = block._to_faces(nodes.r_nd)  # (n_face,)
     flux[:, 0, 1] += p_avg  # x-momentum flux
     flux[:, 1, 2] += p_avg  # r-momentum flux
     flux[:, 2, 3] += p_avg * r_avg  # angular momentum flux (with radius factor)
-    flux[:, 2, 4] += block.Omega_nd * r_avg * p_avg  # energy flux (with rotation)
+    flux[:, 2, 4] += nodes.Omega_nd * r_avg * p_avg  # energy flux (with rotation)
 
     return flux
 

@@ -25,7 +25,7 @@ import ember._traverse
 import ember.fortran
 import ember.grid
 from ember.block import Block
-from ember.unstructured import _like
+from ember.unstructured import UnstructuredBlock
 
 _TRITABLE = np.array(
     [
@@ -351,6 +351,20 @@ _VERT_IJK = np.array(
 _EDGE_IJK = np.array([_eijk(0, 0, 0, e) for e in range(12)], dtype=np.int32)
 
 
+def _nodes_like(block, n_node):
+    """New 1D :class:`~ember.block.Block` carrying the point metadata of `block`.
+
+    The fluid, length scale, rotation, blade count and label come across;
+    the patches of `block` do not. The data are left NaN for the caller to
+    fill, and are marked set, as :meth:`Block.empty
+    <ember._struct.StructuredData.empty>` marks them.
+    """
+    out = Block((n_node,))
+    out._metadata.update({k: v for k, v in block._metadata.items() if k != "patches"})
+    out._versions = block._versions.copy()
+    return out
+
+
 def _marching_cubes(data, a, b=None, coeffs=(1.0, 0.0, 0.0)):
     """Take an unstructured cut of 3D data using a signed distance field.
 
@@ -662,7 +676,7 @@ def unstructured(grid, xr_cut):
     # Loop over blocks
     verts = []
     faces = []
-    n_vert = 0
+    n_node = 0
     last_block = None
     for block in grid:
         # Reject the blocks the curve does not reach before building any
@@ -679,17 +693,15 @@ def unstructured(grid, xr_cut):
         # kept once per block.
         if cut_block is not None:
             verts.append(cut_block[0])
-            faces.append(cut_block[1] + n_vert)
-            n_vert += cut_block[0].shape[0]
+            faces.append(cut_block[1] + n_node)
+            n_node += cut_block[0].shape[0]
             last_block = block
 
     # Join all blocks into one
     if verts:
-        out = _like(last_block, n_vert)
-        out._data[:] = np.concatenate(verts)
-        out.set_faces(np.concatenate(faces))
-
-        return out
+        nodes = _nodes_like(last_block, n_node)
+        nodes._data[:] = np.concatenate(verts)
+        return UnstructuredBlock(nodes, np.concatenate(faces))
 
     # Return None if no triangles found
     return None
@@ -826,7 +838,7 @@ def triangulate_to_unstructured(block):
     Returns
     -------
     cut : UnstructuredBlock
-        Unstructured block with ``n_vert = ni * nj`` vertices.
+        Unstructured block with ``n_node = ni * nj`` nodes.
     """
     # Only work on 2D cuts
     assert block.ndim == 2
@@ -843,8 +855,8 @@ def triangulate_to_unstructured(block):
     nvar = block._data.shape[-1]
 
     # Vertices in Fortran order, so node (i, j) is vertex i + ni * j
-    out = _like(block, ni * nj)
-    out._data[:] = block._data.reshape(ni * nj, nvar, order="F")
+    nodes = _nodes_like(block, ni * nj)
+    nodes._data[:] = block._data.reshape(ni * nj, nvar, order="F")
 
     # Corner vertices of every quad, i varying slowest
     i, j = np.meshgrid(np.arange(ni - 1), np.arange(nj - 1), indexing="ij")
@@ -858,5 +870,4 @@ def triangulate_to_unstructured(block):
     faces = np.empty((2 * v00.size, 3), dtype=np.int32)
     faces[0::2] = np.column_stack([v00, v01, v11])
     faces[1::2] = np.column_stack([v00, v11, v10])
-    out.set_faces(faces)
-    return out
+    return UnstructuredBlock(nodes, faces)

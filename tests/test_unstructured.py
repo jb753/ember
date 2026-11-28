@@ -3,16 +3,14 @@
 Module tested: ember.unstructured
 
 Test cases:
-- test_set_faces_validates: dtype, shape and index range are checked
+- test_constructor_validates: node block, face dtype, shape and index range are checked
 - test_faces_read_only_copy: faces are stored as a locked int32 copy
-- test_faces_unset_raises: reading faces before set_faces raises
-- test_dA_follows_new_faces: replacing the faces changes the area vectors
-- test_reorders_raise: indexing, flip, reshape and the like raise
+- test_nodes_held_by_reference: the nodes are shared, and cannot be replaced
+- test_dA_follows_face_order: reversing the faces reverses the area vectors
 - test_concatenate_raises: block concatenation rejects unstructured blocks
-- test_empty_keeps_mesh: empty() gives a fresh block on the same mesh
-- test_mix_out_and_regrid_carry_metadata: results are Blocks with the cut's metadata
-- test_copy_freeze_pickle_keep_faces: faces survive copy, freeze and pickle
-- test_shared_vertices: triangulating a structured cut stores each node once
+- test_mix_out_carries_metadata: the result is a Block with the cut's metadata
+- test_copy_and_pickle_keep_faces: faces survive copy and pickle, copy owns its nodes
+- test_shared_nodes: triangulating a structured cut stores each node once
 - test_matches_structured: integrals and averages agree with the structured cut
 """
 
@@ -53,56 +51,48 @@ def tri(cut):
     return triangulate_to_unstructured(cut)
 
 
-def test_set_faces_validates():
-    u = UnstructuredBlock(4)
+def test_constructor_validates():
+    nodes = Block((4,))
+    with pytest.raises(TypeError, match="one-dimensional"):
+        UnstructuredBlock(Block((2, 2)), [[0, 1, 2]])
+    with pytest.raises(TypeError, match="one-dimensional"):
+        UnstructuredBlock(np.zeros(4), [[0, 1, 2]])
     with pytest.raises(TypeError, match="integer"):
-        u.set_faces(np.zeros((2, 3)))
+        UnstructuredBlock(nodes, np.zeros((2, 3)))
     with pytest.raises(ValueError, match="shape"):
-        u.set_faces(np.zeros((2, 4), dtype=int))
+        UnstructuredBlock(nodes, np.zeros((2, 4), dtype=int))
     with pytest.raises(ValueError, match="lie in"):
-        u.set_faces([[0, 1, 4]])
+        UnstructuredBlock(nodes, [[0, 1, 4]])
     with pytest.raises(ValueError, match="lie in"):
-        u.set_faces([[0, -1, 2]])
-    u.set_faces([[0, 1, 2], [1, 2, 3]])
+        UnstructuredBlock(nodes, [[0, -1, 2]])
+    u = UnstructuredBlock(nodes, [[0, 1, 2], [1, 2, 3]])
     assert u.n_face == 2
-    assert u.n_vert == 4
+    assert u.n_node == 4
 
 
 def test_faces_read_only_copy():
-    u = UnstructuredBlock(3)
-    faces = np.array([[0, 1, 2]], dtype=np.int64)
-    u.set_faces(faces)
-    faces[0, 0] = 2
-    assert u.faces[0, 0] == 0
-    assert u.faces.dtype == np.int32
+    i_face = np.array([[0, 1, 2]], dtype=np.int64)
+    u = UnstructuredBlock(Block((3,)), i_face)
+    i_face[0, 0] = 2
+    assert u.i_face[0, 0] == 0
+    assert u.i_face.dtype == np.int32
     with pytest.raises(ValueError):
-        u.faces[0, 0] = 1
+        u.i_face[0, 0] = 1
 
 
-def test_faces_unset_raises():
-    with pytest.raises(ValueError, match="set_faces"):
-        _ = UnstructuredBlock(3).faces
-
-
-def test_dA_follows_new_faces(tri):
+def test_nodes_held_by_reference(tri):
+    nodes = tri.nodes
     dA = tri.dA.copy()
-    tri.set_faces(tri.faces[:, ::-1])
-    np.testing.assert_allclose(tri.dA, -dA)
+    nodes.set_r(np.asarray(nodes.r) * 2.0)
+    assert tri.nodes is nodes
+    assert not np.allclose(tri.dA, dA)
+    with pytest.raises(AttributeError):
+        tri.nodes = Block((3,))
 
 
-def test_reorders_raise(tri):
-    with pytest.raises(TypeError):
-        _ = tri[0]
-    for op in (
-        lambda b: b.flip(0),
-        lambda b: b.reshape((2, -1)),
-        lambda b: b.squeeze(),
-        lambda b: b.transpose(),
-        lambda b: b.mean(),
-        lambda b: b.nanmean(),
-    ):
-        with pytest.raises(TypeError, match="UnstructuredBlock"):
-            op(tri)
+def test_dA_follows_face_order(tri):
+    rev = UnstructuredBlock(tri.nodes, tri.i_face[:, ::-1])
+    np.testing.assert_allclose(rev.dA, -tri.dA)
 
 
 def test_concatenate_raises(tri):
@@ -110,52 +100,41 @@ def test_concatenate_raises(tri):
         ember.block_util.concatenate(tri, tri)
 
 
-def test_empty_keeps_mesh(tri):
-    out = tri.empty()
-    assert type(out) is UnstructuredBlock
-    assert out.n_vert == tri.n_vert
-    np.testing.assert_array_equal(out.faces, tri.faces)
-    assert out.fluid is tri.fluid
-    assert out.Nb == tri.Nb
-    assert np.all(np.isnan(out._data[:, 0]))  # fresh coordinates
-    # No other shape: a block of another shape has no faces to index
-    with pytest.raises(TypeError):
-        tri.empty(shape=(2, 3))
-
-
 def test_mix_out_carries_metadata(tri):
-    tri.set_Omega(10.0)
-    tri.set_label("cut")
-    for out in (ember.average.mix_out(tri),):
-        assert type(out) is Block
-        assert out.fluid is tri.fluid
-        assert (out.L_ref, out.Omega, out.Nb, out.label) == (
-            tri.L_ref,
-            tri.Omega,
-            tri.Nb,
-            "cut",
-        )
-        assert len(out.patches) == 0
+    tri.nodes.set_Omega(10.0)
+    tri.nodes.set_label("cut")
+    out = ember.average.mix_out(tri)
+    assert type(out) is Block
+    assert out.fluid is tri.nodes.fluid
+    assert (out.L_ref, out.Omega, out.Nb, out.label) == (
+        tri.nodes.L_ref,
+        tri.nodes.Omega,
+        tri.nodes.Nb,
+        "cut",
+    )
+    assert len(out.patches) == 0
 
 
-def test_copy_freeze_pickle_keep_faces(tri):
-    for other in (tri.copy(), tri.freeze(), pickle.loads(pickle.dumps(tri))):
+def test_copy_and_pickle_keep_faces(tri):
+    for other in (tri.copy(), pickle.loads(pickle.dumps(tri))):
         assert isinstance(other, UnstructuredBlock)
-        np.testing.assert_array_equal(other.faces, tri.faces)
-        assert not other.faces.flags.writeable
+        np.testing.assert_array_equal(other.i_face, tri.i_face)
+        assert not other.i_face.flags.writeable
         np.testing.assert_allclose(other.dA, tri.dA)
-    with pytest.raises(ValueError, match="frozen"):
-        tri.freeze().set_faces(tri.faces)
+    other = tri.copy()
+    assert other.nodes is not tri.nodes
+    other.nodes.set_r(np.asarray(other.nodes.r) * 2.0)
+    assert not np.allclose(other.dA, tri.dA)
 
 
-def test_shared_vertices(cut, tri):
+def test_shared_nodes(cut, tri):
     ni, nj = cut.shape
-    assert tri.n_vert == ni * nj
+    assert tri.n_node == ni * nj
     assert tri.n_face == 2 * (ni - 1) * (nj - 1)
-    # Node (i, j) is vertex i + ni * j
-    np.testing.assert_allclose(tri.P, np.asarray(cut.P).ravel(order="F"))
-    # Every vertex is used, and only the nodes' own values appear
-    assert np.unique(tri.faces).size == tri.n_vert
+    # Node (i, j) is node i + ni * j of the unstructured block
+    np.testing.assert_allclose(tri.nodes.P, np.asarray(cut.P).ravel(order="F"))
+    # Every node is used
+    assert np.unique(tri.i_face).size == tri.n_node
 
 
 def test_matches_structured(cut, tri):
@@ -163,9 +142,9 @@ def test_matches_structured(cut, tri):
     np.testing.assert_allclose(av.total_area(tri), av.total_area(cut), rtol=1e-6)
     np.testing.assert_allclose(av.flow_mass(tri), av.flow_mass(cut), rtol=1e-3)
     np.testing.assert_allclose(
-        av.mass_average(tri.s, tri), av.mass_average(cut.s, cut), rtol=1e-3
+        av.mass_average(tri.nodes.s, tri), av.mass_average(cut.s, cut), rtol=1e-3
     )
     np.testing.assert_allclose(
-        av.area_average(tri.P, tri), av.area_average(cut.P, cut), rtol=1e-4
+        av.area_average(tri.nodes.P, tri), av.area_average(cut.P, cut), rtol=1e-4
     )
     np.testing.assert_allclose(av.mix_out(tri).P, av.mix_out(cut).P, rtol=1e-4)

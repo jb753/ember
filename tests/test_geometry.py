@@ -378,7 +378,7 @@ def test_get_dA_tri_integration():
     tri_block = triangulate_to_unstructured(block)
 
     # Gather the vertex coordinates onto each face, shape (n_face, 3, 3)
-    tri_coords = tri_block._data[..., :3][tri_block.faces]
+    tri_coords = tri_block.nodes._data[..., :3][tri_block.i_face]
 
     # Calculate triangle areas
     dA_tri = ember.block._get_da_tri(tri_coords)
@@ -649,7 +649,7 @@ def test_radial_momentum_flux_pressure():
     radial_momentum_flux_tri = flux_tri[
         :, 1, 2
     ]  # component [1,2] is r-momentum in r-direction
-    pressure_tri = tri_block.P[tri_block.faces].mean(axis=1)  # Per triangle
+    pressure_tri = tri_block.nodes.P[tri_block.i_face].mean(axis=1)  # Per triangle
     print(f"2D triangulated radial momentum flux: {radial_momentum_flux_tri[0]:.1f}")
     print(f"2D triangulated pressure: {pressure_tri[0]:.1f}")
 

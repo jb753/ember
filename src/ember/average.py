@@ -108,7 +108,7 @@ def _node_to_face_2d(nodal_data):
 def _node_to_face(nodal_data, block):
     """Distribute nodal data to faces."""
     if isinstance(block, UnstructuredBlock):
-        # Average over each face's vertices
+        # Average over each face's nodes
         return block._to_faces(nodal_data)
     else:
         # Use 2D node_to_face distribution
@@ -181,7 +181,9 @@ def flow_conserved(block, axes=None):
         Integrated conserved flows
     """
     return (
-        flow_conserved_nd(block, axes) * ember_fluxes.flux_ref(block) * block.L_ref**2
+        flow_conserved_nd(block, axes)
+        * ember_fluxes.flux_ref(block)
+        * ember_fluxes._flow(block).L_ref ** 2
     )
 
 
@@ -209,7 +211,7 @@ def mass_average(scalar_node, block, axes=None):
 
     Parameters
     ----------
-    scalar_node : Array, shape (ni, nj) or (n_vert,)
+    scalar_node : Array, shape (ni, nj) or (n_node,)
         Scalar field values at grid nodes
     block : Block, shape (ni, nj), or UnstructuredBlock
         2D structured block or unstructured surface
@@ -400,7 +402,7 @@ def area_average(scalar_node, block, axes=None):
 
     Parameters
     ----------
-    scalar_node : Array, shape (ni, nj) or (n_vert,)
+    scalar_node : Array, shape (ni, nj) or (n_node,)
         Scalar field values at grid nodes
     block : Block, shape (ni, nj), or UnstructuredBlock
         2D structured block or unstructured surface
@@ -439,7 +441,7 @@ def total_area(block):
     A : Array, shape (3,)
         Total area of the cut [m^2] in polar coordinates (Ax, Ar, At)
     """
-    return total_area_nd(block) * block.L_ref**2
+    return total_area_nd(block) * ember_fluxes._flow(block).L_ref ** 2
 
 
 def total_area_nd(block):
@@ -514,19 +516,22 @@ def mix_out(block, AR=1.0):
     A = A[:2]  # Drop theta component
     A_ref = np.linalg.norm(A)
 
+    # The flow of the cut, held at its nodes if it is unstructured
+    pts = ember_fluxes._flow(block)
+
     # Allocate a scalar block for the mixed-out state, with the metadata of
     # the cut
     mix = Block()
-    mix.set_fluid(block.fluid)
-    mix.set_L_ref(block.L_ref)
-    mix.set_Omega(block.Omega)
-    mix.set_Nb(block.Nb)
-    mix.set_label(block.label)
+    mix.set_fluid(pts.fluid)
+    mix.set_L_ref(pts.L_ref)
+    mix.set_Omega(pts.Omega)
+    mix.set_Nb(pts.Nb)
+    mix.set_label(pts.label)
 
     # Mixed out coordinates
-    rmix = np.sqrt(np.mean(np.array([block.r.min(), block.r.max()]) ** 2))
-    xmix = util.extent(block.x).mean()
-    tmix = util.extent(block.t).mean()
+    rmix = np.sqrt(np.mean(np.array([pts.r.min(), pts.r.max()]) ** 2))
+    xmix = util.extent(pts.x).mean()
+    tmix = util.extent(pts.t).mean()
     mix.set_x(xmix)
     mix.set_r(rmix)
     mix.set_t(tmix)
@@ -535,7 +540,7 @@ def mix_out(block, AR=1.0):
     # ND storage. This skips set_conserved's density/finite validation, which
     # a mean of valid input data cannot trip, and the loop's own mix.rho check
     # still guards against Newton-step divergence below.
-    cons_nd = block.conserved_nd
+    cons_nd = pts.conserved_nd
     mix.conserved_nd[...] = cons_nd.mean(axis=tuple(range(cons_nd.ndim - 1)))
     mix.update_cached_conserved()
 
@@ -551,7 +556,7 @@ def mix_out(block, AR=1.0):
                 rhoV_ref,
                 rhoVsq_ref,
                 rhoVsq_ref,
-                rhoVsq_ref * block.r_mid_nd,
+                rhoVsq_ref * pts.r_mid_nd,
                 de_ref,
             ]
         )

@@ -39,6 +39,11 @@ public API without a deprecation period.
 * Remove ``cut.signed_distance``, whose sign, taken from the nearest
   segment, could change away from the cut; the cuts measure their own
 * Make ``cut.CUT_EXTEND`` private
+* ``UnstructuredBlock`` now wraps a 1D ``Block`` rather than subclassing one:
+  the flow is set and read through ``nodes``, and the faces are given to the
+  constructor, ``UnstructuredBlock(nodes, i_face)``. ``set_faces``,
+  ``faces``, ``n_vert`` and ``empty`` are replaced by ``i_face`` and
+  ``n_node``, and the array operations that raised are gone
 * Speedup every cut along a curve of more than one segment: its distance
   field is screened in smaller tiles, against pieces of the curve set up
   once, so a mid-span cut through a radial impeller's O-grid takes 20 ms

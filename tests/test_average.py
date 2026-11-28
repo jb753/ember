@@ -330,7 +330,7 @@ def test_invalid_axes():
     from ember.unstructured import UnstructuredBlock
 
     structured = Block(shape=(2, 2))
-    unstructured = UnstructuredBlock(3)
+    unstructured = UnstructuredBlock(Block((3,)), [[0, 1, 2]])
 
     # axes > 1 should error
     with pytest.raises(ValueError):
@@ -457,8 +457,8 @@ def test_mix_out_structured():
 
     C = block
 
-    print(C.conserved.mean(axis=(0, 1)))
-    print(C.xrt.mean(axis=(0, 1)))
+    print(C.nodes.conserved.mean(axis=(0, 1)))
+    print(C.nodes.xrt.mean(axis=(0, 1)))
     print(ember.average.total_area(C))
     print(ember.average.flow_conserved(C))
 
