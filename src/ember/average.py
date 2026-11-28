@@ -483,18 +483,22 @@ def mix_out(block, AR=1.0):
 
     for the five conserved flows (mass, axial and radial momentum, angular
     momentum and energy), where :math:`\mathcal{F}` is the flux tensor of
-    :func:`flow_conserved`. The five equations are solved iteratively by
-    Newton steps on :math:`\mathcal{U}`. Mixing to uniformity generates
-    entropy, so the result has higher entropy than the original state.
+    :func:`flow_conserved`, by Newton steps with a backtracking line search.
+
+    Two uniform states carry the flows, one subsonic and one supersonic
+    through the cut, linked by a normal shock. The result is supersonic if
+    the mass-averaged Mach number through the cut exceeds one and the
+    supersonic state does not lower the entropy below the cut's mass average,
+    which mixing cannot do; otherwise subsonic. A near-sonic cut may have
+    neither: it is choked, and :class:`RuntimeError` is raised.
 
     The optional area ratio ``AR`` then contracts (``AR<1``) or expands the
     uniform state isentropically from :math:`\mathbf{A}` to ``AR`` times
     :math:`\mathbf{A}`, conserving mass, stagnation enthalpy, entropy and
     angular momentum :math:`r V_\theta` (at fixed radius) while holding the
     pitch angle :math:`\beta`. This second step is reversible, so the mixing
-    loss is independent of ``AR`` and ``AR=1`` recovers the plain mix-out. The
-    contraction is implemented only for subsonic meridional flow, and stays on
-    the subsonic branch.
+    loss is independent of ``AR``. It stays on the meridional branch of the
+    mixed-out state, and raises :class:`RuntimeError` if it would choke.
 
     Parameters
     ----------
@@ -516,10 +520,8 @@ def mix_out(block, AR=1.0):
         If `AR` is not positive, or the cut has significant projected area in
         the circumferential direction.
     RuntimeError
-        If the Newton iteration diverges or fails to converge, or if the
-        contraction to ``AR * A`` would choke the flow.
-    NotImplementedError
-        If ``AR != 1`` and the mixed-out meridional flow is supersonic.
+        If the Newton iteration fails to converge, as when the cut is choked,
+        or if the contraction to ``AR * A`` would choke the flow.
 
     """
     if not AR > 0.0:
@@ -529,7 +531,11 @@ def mix_out(block, AR=1.0):
     # below runs nondimensionally, matching the ND Jacobian from
     # ember.perturbation, so no reference scales appear in it at all.
     A = total_area_nd(block)
-    flow = flow_conserved_nd(block)
+    face_flow = _dot_conserved(
+        ember_fluxes.get_flux_nd(block), _get_dA_nd(block), axes=()
+    )
+    flow = np.sum(face_flow, axis=_get_axes(None, block))
+    flow_gross = np.sum(np.abs(face_flow), axis=_get_axes(None, block))
 
     # Ensure that mass flow is positive
     if flow[0] <= 0.0:
@@ -592,97 +598,148 @@ def mix_out(block, AR=1.0):
         * 1e-4
     )
 
+    # No tighter than float32 can resolve the flows. At low Mach number the
+    # momentum and energy flows are almost all pressure and static enthalpy,
+    # which the dynamic scales above leave out, and one rounding of them
+    # exceeds those scales below Ma=0.02 or so.
+    atol = np.maximum(atol, 4.0 * np.finfo(np.float32).eps * flow_gross)
+
     # The Newton step works in the frame of the cut's own normal, fixed, so
     # one rotation serves every iteration. Not the flow's pitch angle: through
     # a cut the flow crosses obliquely, as at a radial impeller exit, the
     # Jacobian there is the flux through the wrong face and the steps wander
     # off rather than converge.
-    rot_to, rot_from = util.rotation_matrices(np.arctan2(A[1], A[0]))
+    chi = np.arctan2(A[1], A[0])
+    rot_to, rot_from = util.rotation_matrices(chi)
 
-    # Iteratively adjust conserved variables to match total flow
-    rf = 0.1
-    max_iter = 10000
-    n_stall = 50
-    err_flow = np.inf
-    best_err = np.inf
-    best_iter = 0
-    best_cons = mix.conserved_nd.copy()
-    best_err_flow = err_flow
-    for niter in range(max_iter):
-        # Calculate current fluxes and flows (xr system)
+    def residual():
+        """Error in the five flows, and its largest component over atol."""
         flux_mix = ember_fluxes.get_flux_nd(mix)[:2, :]
-        flow_mix = _dot_conserved(flux_mix, A, axes=())
-        err_flow = flow - flow_mix
-        err_flux = err_flow / A_ref
+        err_flow = flow - _dot_conserved(flux_mix, A, axes=())
+        return err_flow, np.max(np.abs(err_flow) / atol)
 
-        # Stop once the residual stops improving, not the moment it first
-        # drops below atol: breaking at the crossing makes the answer depend on
-        # which iterate lands inside the tolerance ball first, and so on input
-        # ordering. Iterating to the float32 fixed point removes that. atol
-        # survives below as the scale that makes the five residuals comparable
-        # and as the post-loop divergence check.
-        # The best iterate is kept, and returned, because the residual need
-        # not fall monotonically and the stall may end on a worse one.
-        err_scaled = np.max(np.abs(err_flow) / atol)
-        if err_scaled < best_err * (1.0 - 1e-6):
-            best_err = err_scaled
-            best_iter = niter
-            best_cons[...] = mix.conserved_nd
-            best_err_flow = err_flow
-        elif niter - best_iter > n_stall:
-            break
+    def Ma_normal(Vx, Vr, a):
+        """Mach number through the cut."""
+        return (Vx * np.cos(chi) + Vr * np.sin(chi)) / a
 
-        # Resolve to velocities through and along the cut, the frame in which
-        # the Jacobian below is the flux through it. The momentum errors are
-        # turned into the same frame, so each correction lands on the
-        # component it belongs to.
-        block_util.resolve_to_interface(mix, rot_to)
-        err_flux[1:3] = rot_to @ err_flux[1:3]
+    def supersonic():
+        """Whether the mixed-out flow through the cut is supersonic."""
+        return Ma_normal(mix.Vx, mix.Vr, mix.a) > 1.0
 
-        # Calculate Jacobian of conserved/flux transformation (nondimensional)
-        f2c = perturbation.flux_to_conserved(mix)
+    # Constant-area mixing has a subsonic and a supersonic solution, linked by
+    # a normal shock. The branch is chosen by the mass-averaged Mach number
+    # through the cut: an integral over the faces, so independent of how the
+    # nodes are spaced, as the unweighted mean of the initial guess is not. A
+    # subsonic cut cannot mix out supersonic, as mixing at constant area
+    # drives the flow towards sonic from either side but not across. A cut
+    # carrying no net mass flow has no mass average, and is taken as
+    # subsonic: no flow crosses it to be supersonic.
+    dm = _face_mass_flow(block)
+    if np.abs(np.sum(dm)) > 1e-6 * np.sum(np.abs(dm)):
+        Ma_cut = mass_average(Ma_normal(pts.Vx, pts.Vr, pts.a), block)
+    else:
+        Ma_cut = 0.0
+    cons_guess = mix.conserved_nd.copy()
 
-        # Apply the ND Jacobian to the (already ND) flux error to get the ND
-        # conserved correction directly
-        dcons_nd = util.matvec(f2c, err_flux)
+    def solve(target):
+        """Newton-solve for the mixed-out state on one branch.
 
-        # Apply relaxation to avoid overshoot, direct on the ND storage
-        mix.conserved_nd[...] += rf * dcons_nd
+        Returns the scaled flow errors and the iteration count. The guess is
+        the mean state, its velocity through the cut moved across sonic if it
+        lies on the other branch, keeping its static state and its velocity
+        along the cut. The Newton steps are then held on the branch.
+        """
+        mix.conserved_nd[...] = cons_guess
         mix.update_cached_conserved()
+        if supersonic() != target:
+            c = mix.conserved_nd
+            rho = c[0]
+            Vn = (c[1] * np.cos(chi) + c[2] * np.sin(chi)) / rho
+            Vn_new = mix.a_nd * (max(Ma_cut, 1.1) if target else min(Ma_cut, 0.9))
+            c[1] += rho * (Vn_new - Vn) * np.cos(chi)
+            c[2] += rho * (Vn_new - Vn) * np.sin(chi)
+            c[4] += 0.5 * rho * (Vn_new**2 - Vn**2)
+            mix.update_cached_conserved()
 
-        # Written so that a NaN density fails the test too
-        if not mix.rho > 0.0:
-            raise RuntimeError(
-                f"Mixing diverged to non-positive density at iteration {niter}: "
-                f"rho={mix.rho:.6g}, dcons_nd={dcons_nd}"
-            )
+        # Newton with a backtracking line search: the full step is halved
+        # until it lands on a positive density, on the branch, and reduces the
+        # largest scaled residual. A Newton step shrinks every residual to
+        # first order, so a short one always does, until round-off: when none
+        # does, the float32 fixed point is reached. Running to it, not merely
+        # into atol, keeps the answer independent of input ordering; atol
+        # scales the five residuals and checks convergence.
+        max_iter = 100
+        n_halve = 12
+        err_flow, err = residual()
+        for niter in range(max_iter):
+            # Resolve to velocities through and along the cut, the frame in
+            # which the Jacobian below is the flux through it. The momentum
+            # errors are turned into the same frame, so each correction lands
+            # on the component it belongs to, and the correction is turned
+            # back.
+            err_flux = err_flow / A_ref
+            err_flux[1:3] = rot_to @ err_flux[1:3]
+            block_util.resolve_to_interface(mix, rot_to)
+            dcons_nd = util.matvec(perturbation.flux_to_conserved(mix), err_flux)
+            block_util.resolve_from_interface(mix, rot_from)
+            dcons_nd[1:3] = rot_from @ dcons_nd[1:3]
 
-        # Resolve back to physical velocities
-        block_util.resolve_from_interface(mix, rot_from)
+            # A trial step can land outside the range of a real fluid's fit,
+            # and its NaN properties are rejected like any other failed step
+            cons0 = mix.conserved_nd.copy()
+            step = 1.0
+            with np.errstate(invalid="ignore", over="ignore", divide="ignore"):
+                for _ in range(n_halve):
+                    mix.conserved_nd[...] = cons0 + step * dcons_nd
+                    mix.update_cached_conserved()
+                    if mix.rho > 0.0 and supersonic() == target:
+                        err_flow_trial, err_trial = residual()
+                        if err_trial < err:
+                            break
+                    step *= 0.5
+                else:
+                    mix.conserved_nd[...] = cons0
+                    mix.update_cached_conserved()
+                    break
+            err_flow, err = err_flow_trial, err_trial
+        return err_flow, niter + 1
 
-    # Restore the best iterate. Written as `not all(... < atol)` so that a NaN
-    # residual counts as a failure rather than slipping past a `>=` test.
-    mix.conserved_nd[...] = best_cons
-    mix.update_cached_conserved()
-    if not np.all(np.abs(best_err_flow) < atol):
+    err_flow, niter = solve(Ma_cut > 1.0)
+
+    # The supersonic solution can lower the entropy, when a strong shear
+    # layer would have to accelerate past every stream in it to mix out
+    # supersonic. No such flow exists: it must shock, and the subsonic
+    # solution is the mixed-out state. The margin admits round-off in the
+    # reversible limit of a uniform supersonic cut, which mixes out to itself.
+    if supersonic():
+        s_cut = mass_average(pts.s, block)
+        if mix.s < s_cut - 1e-4 * mix.Rgas:
+            err_flow, niter = solve(False)
+
+    # Written as `not all(... < atol)` so that a NaN residual counts as a
+    # failure rather than slipping past a `>=` test.
+    if not np.all(np.abs(err_flow) < atol):
+        Ma_mix = float(Ma_normal(mix.Vx, mix.Vr, mix.a))
+        choked = (
+            f" The flow through the cut has been driven to Ma={Ma_mix:.3f}, so"
+            " the cut is probably choked: no uniform state at constant area"
+            " carries its flows."
+            if abs(Ma_mix - 1.0) < 0.1
+            else ""
+        )
         raise RuntimeError(
-            f"Failed to converge mixing after {niter + 1} iterations, "
-            f"err_flow={best_err_flow}, atol={atol}, conserved={mix.conserved}"
+            f"Failed to converge mixing after {niter} iterations, "
+            f"err_flow={err_flow}, atol={atol}, conserved={mix.conserved}." + choked
         )
 
     # Optionally contract the uniform mixed-out state isentropically from area
     # A to AR*A. This is a reversible second step that leaves the mixing loss
     # (computed above at the true area) unchanged.
     if AR != 1.0:
-        # Only subsonic meridional flow is supported by the contraction solver.
-        if mix.Vm >= mix.a:
-            raise NotImplementedError(
-                "Isentropic contraction (AR != 1) is only supported for "
-                f"subsonic meridional flow (got Vm={mix.Vm:.6g} >= a={mix.a:.6g})."
-            )
-
         # Meridional mass flux through the contracted area AR*A. Mass is
-        # conserved, so rho*Vm scales as 1/AR.
+        # conserved, so rho*Vm scales as 1/AR. The area change is isentropic,
+        # so it cannot carry the flow across sonic: it stays on the branch it
+        # starts on, and chokes if AR is below the sonic area ratio.
         rhoVm_target = mix.rho * mix.Vm / AR
 
         set_iterative.set_ho_s_rhoVm_Vt_Beta(
@@ -692,6 +749,7 @@ def mix_out(block, AR=1.0):
             rhoVm_target,
             mix.Vt,
             Beta=mix.Beta,
+            supersonic=bool(mix.Vm > mix.a),
         )
 
     return mix

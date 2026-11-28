@@ -69,10 +69,25 @@ public API without a deprecation period.
   names the axis kept, the opposite sense to ``axes`` in the averaging
   functions
 * Fix ``average.mix_out`` returning a NaN state as converged: a NaN residual
-  or density now raises ``RuntimeError``, as a negative density does in
-  place of a bare ``Exception``, and nothing is printed. The best iterate is
-  returned rather than the last, and a non-positive ``AR`` or a cut with
-  circumferential projected area raises ``ValueError``
+  now raises ``RuntimeError``, and nothing is printed. A non-positive ``AR``
+  or a cut with circumferential projected area raises ``ValueError``
+* Speedup ``average.mix_out`` about tenfold: Newton steps with a
+  backtracking line search, held on the subsonic or supersonic branch of the
+  cut, converge in three to seven steps where a fixed relaxation took about
+  160. Its tolerance is floored at float32 resolution of the flows, so a cut
+  below Ma=0.02 or so no longer fails to converge
+* Fix ``average.mix_out`` choosing between its subsonic and supersonic
+  solutions by an unweighted mean over the nodes, so that clustering nodes
+  into the boundary layers could turn a supersonic mixed-out state
+  subsonic. The branch is now that of the mass-averaged Mach number through
+  the cut, and a supersonic state that would lower the entropy, as across a
+  strong shear layer, gives way to the subsonic one. Transonic cuts may now
+  mix out supersonic, with a lower loss, where they mixed out subsonic. A
+  choked cut, with neither, says so in its ``RuntimeError``
+* Add ``supersonic`` to ``set_iterative.set_ho_s_rhoVm_Vt_Beta``, to solve
+  for the supersonic meridional branch, and with it support ``AR != 1`` in
+  ``average.mix_out`` for a supersonic mixed-out state, which raised
+  ``NotImplementedError``
 * Fix the zero-net-flux checks in ``average.mass_average`` and
   ``average.mass_band`` depending on the scale of the case: the net flow is
   now compared with the gross face flow. Nodal data of the wrong shape for

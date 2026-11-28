@@ -414,6 +414,7 @@ def set_ho_s_rhoVm_Vt_Beta(
     Beta=0.0,
     max_iter=_DEFAULT_MAX_ITER,
     tol=_DEFAULT_TOL,
+    supersonic=False,
 ):
     r"""Set the flow field from stagnation enthalpy, entropy, meridional mass flux and fixed swirl.
 
@@ -423,9 +424,10 @@ def set_ho_s_rhoVm_Vt_Beta(
     rather than the yaw angle conserves angular momentum at fixed radius, unlike
     :func:`set_ho_s_rhoVm_Alpha_Beta`.
 
-    Only the subsonic meridional branch is solved. :math:`\rho V_m` is maximised
-    at meridional Mach number unity; a :class:`RuntimeError` is raised if the
-    requested value exceeds that sonic maximum.
+    :math:`\rho V_m` is maximised at meridional Mach number unity, so below
+    that maximum two states carry it, one subsonic and one supersonic;
+    `supersonic` selects which. A :class:`RuntimeError` is raised if the
+    requested value exceeds the sonic maximum.
 
     Parameters
     ----------
@@ -447,6 +449,8 @@ def set_ho_s_rhoVm_Vt_Beta(
         Maximum number of iterations before a :class:`RuntimeError` is raised.
     tol : float, default 1e-6
         Relative convergence tolerance on density.
+    supersonic : bool, default False
+        Solve for the supersonic meridional branch rather than the subsonic.
     """
 
     # Nondimensionalise inputs
@@ -489,21 +493,35 @@ def set_ho_s_rhoVm_Vt_Beta(
             f"rhoVm_max={rhoVm_max * fluid.rhoV_ref} [kg/m^2/s])."
         )
 
-    # Seed the subsonic branch from the stagnation state (low velocity, high
-    # density). The density fixed-point iteration below is stable on, and
-    # converges to, the subsonic root.
-    rho, u = fluid.set_h_s(ho_m_nd, s_nd)
+    # Two fixed-point maps on density solve the mass flux and energy with
+    # fixed swirl, each the inverse of the other. Along the isentrope dh =
+    # a^2 drho / rho, so the subsonic map -- velocity from the mass flux, then
+    # density from the energy -- has slope Ma^2, and the supersonic map --
+    # velocity from the energy, then density from the mass flux -- slope
+    # 1/Ma^2. Each is a contraction on its own branch, and both are monotone,
+    # so seeded on a branch neither crosses sonic. The subsonic map is seeded
+    # from the stagnation state, the supersonic from the sonic state.
+    if supersonic:
+        rho, u = rho_sonic, u_sonic
+    else:
+        rho, u = fluid.set_h_s(ho_m_nd, s_nd)
 
-    # Iterate density to satisfy mass flux and energy with fixed swirl.
     for _ in range(max_iter):
         rho_old = rho.copy()
 
-        # Meridional velocity from the mass-flux constraint
-        Vm = rhoVm_nd / rho
-
-        # Energy balance for the meridional component
-        h_static = ho_m_nd - f32(0.5) * Vm**2
-        rho_new, u_new = fluid.set_h_s(h_static, s_nd)
+        if supersonic:
+            # Velocity from the energy balance at this density, then the
+            # density that carries the mass flux at that velocity. Density
+            # stays at or below sonic, so the static enthalpy stays below the
+            # meridional stagnation enthalpy and the root is real.
+            h_static = fluid.get_h(*fluid.set_rho_s(rho, s_nd))
+            Vm = np.sqrt(np.maximum(f32(2.0) * (ho_m_nd - h_static), f32(0.0)))
+            rho_new, u_new = fluid.set_rho_s(rhoVm_nd / Vm, s_nd)
+        else:
+            # Velocity from the mass flux, then density from the energy balance
+            Vm = rhoVm_nd / rho
+            h_static = ho_m_nd - f32(0.5) * Vm**2
+            rho_new, u_new = fluid.set_h_s(h_static, s_nd)
 
         # Under-relaxation for stability
         rho = f32(0.5) * rho_new + f32(0.5) * rho

@@ -39,7 +39,16 @@ Test cases:
 - test_mass_average_wrong_shape: Nodal data not matching the block is refused
 - test_mix_out_area_ratio_nonpositive_raises: A zero or negative area ratio is refused
 - test_mix_out_nan_input_raises: NaN flow is reported, not returned as converged
+- test_mix_out_realistic: Wakes and boundary layers, perfect and real gas, over Ma and pitch angle
+- test_mix_out_realistic_hard: Deep wakes, high yaw, very low and very high Mach
+- test_mix_out_branch_matches_analytic_root: The perfect-gas branch picked is the one the rule names
+- test_mix_out_shear_layer_branch: Strong shear mixes out supersonic only where entropy allows
+- test_mix_out_branch_independent_of_clustering: Packing nodes into the boundary layers keeps the branch
+- test_mix_out_choked_raises: A near-sonic cut with no mixed-out state says it is choked
+- test_mix_out_area_ratio_supersonic: Isentropic area change stays on the supersonic branch
 """
+
+import functools
 
 import numpy as np
 import pytest
@@ -1265,3 +1274,381 @@ def test_mix_out_nan_input_raises():
     cut.update_cached_conserved()
     with pytest.raises((RuntimeError, ValueError)):
         average.mix_out(cut)
+
+
+@functools.lru_cache(maxsize=None)
+def _fluid(name):
+    """A perfect gas, or a real gas fitted to a van der Waals model."""
+    if name == "perfect":
+        return ember.fluid.PerfectFluid(cp=1005.0, gamma=1.4, mu=1e-5, Pr=0.72)
+    from conftest import VanDerWaals, fit_real_fluid
+
+    return fit_real_fluid(VanDerWaals(), (1.0, 150.0), (3.0e5, 5.0e5))
+
+
+def _realistic_cut(
+    fluid_name,
+    Ma,
+    pitch_deg,
+    yaw_deg=40.0,
+    deficit=0.35,
+    cluster=0.0,
+    rho_real=75.0,
+    n_span=33,
+    n_pitch=41,
+):
+    """A blade-row exit traverse with a wake and endwall boundary layers.
+
+    The cut's normal lies at `pitch_deg` from the axis in the meridional
+    plane, 0 an axial cut and 90 a radial one, and the flow crosses it at about
+    that pitch angle, deviating by a few degrees across the span. Over the
+    blade pitch it carries a Gaussian wake of the given `deficit` in speed,
+    over the span 1/7-power boundary layers down to no slip at hub and
+    casing, a spanwise pressure gradient and a pitchwise potential ripple. The
+    yaw angle varies over the span and overturns in the boundary layers and
+    the wake. `Ma` is the free-stream Mach number, so the meridional Mach
+    number of the free stream is ``Ma * cos(yaw_deg)``.
+
+    The perfect gas is air at 1 bar and 300 K. The real gas is a fitted van
+    der Waals gas at density `rho_real`; at the default, in the middle of its
+    fit box, its compressibility factor is near 1.1 and its speed of sound
+    near 137 m/s. Its stagnation density leaves the fit box above Ma=1.1 or
+    so, which the isentropic area change needs, so a lower `rho_real` is
+    used to test that. `cluster` packs the spanwise nodes towards the walls
+    by a tanh stretching of that strength, without changing the flow.
+    """
+    beta0 = np.radians(pitch_deg)
+    along = np.array([-np.sin(beta0), np.cos(beta0)])
+    span = np.linspace(0.0, 1.0, n_span)
+    if cluster:
+        span = 0.5 + 0.5 * np.tanh(cluster * (2.0 * span - 1.0)) / np.tanh(cluster)
+    span = span[:, None, None]
+    pitch = np.linspace(0.0, 1.0, n_pitch)[None, None, :]
+    shape = (n_span, 2, n_pitch)
+    z = np.zeros(shape)
+    Nb = 31
+
+    fluid = _fluid(fluid_name)
+    block = Block(shape=shape)
+    block.set_x(0.1 + 0.04 * span * along[0] + z)
+    block.set_r(0.3 + 0.04 * span * along[1] + z)
+    block.set_t(z + pitch * 2.0 * np.pi / Nb)
+    block.set_Nb(Nb)
+    block.set_fluid(fluid)
+
+    dp = 0.04 * (span - 0.5) + 0.02 * np.cos(2.0 * np.pi * pitch)
+    dT = 0.01 * (span - 0.5)
+    if fluid_name == "perfect":
+        block.set_P_T(1.0e5 * (1.0 + dp) + z, 300.0 * (1.0 + dT) + z)
+    else:
+        # Internal energy on the fluid's own datum, centred in the fit box
+        block.set_rho_u(rho_real * (1.0 + dp) + z, 4.0e5 * dT + z)
+
+    d_wall = np.minimum(span, 1.0 - span)
+    bl = np.minimum(d_wall / 0.12, 1.0) ** (1.0 / 7.0)
+    wake = 1.0 - deficit * np.exp(-(((pitch - 0.4) / 0.07) ** 2))
+    V = Ma * block.a * bl * wake + z
+    yaw = np.radians(
+        yaw_deg + 8.0 * (span - 0.5) + 10.0 * (1.0 - bl) + 4.0 * (1.0 - wake) + z
+    )
+    beta = beta0 + np.radians(6.0 * (span - 0.5) + z)
+    Vm = V * np.cos(yaw)
+    block.set_Vx(Vm * np.cos(beta))
+    block.set_Vr(Vm * np.sin(beta))
+    block.set_Vt(V * np.sin(yaw))
+    return block[:, 0, :]
+
+
+def _check_realistic_mix(cut, monkeypatch):
+    """Mix out `cut`, check the physics, and return the mixed Mach number.
+
+    Checks the mixed-out state carries the cut's five flows, to a tenth of the
+    dynamic tolerance mix_out itself converges to, or where that is below
+    float32 resolution, as at low Mach, to a few roundings of the gross flow
+    over the faces; that mixing generates entropy over
+    the mass average; that the flow leaves through the cut; and that the line
+    search gets there in a handful of Newton steps, as the fixed relaxation
+    it replaced took over a hundred.
+    """
+    from ember import fluxes as ember_fluxes
+    from ember import perturbation
+
+    n_jac = [0]
+    flux_to_conserved = perturbation.flux_to_conserved
+
+    def counted(block):
+        n_jac[0] += 1
+        return flux_to_conserved(block)
+
+    monkeypatch.setattr(average.perturbation, "flux_to_conserved", counted)
+    mix = average.mix_out(cut)
+    assert n_jac[0] <= 12
+
+    A = average.total_area_nd(cut)
+    flow = average.flow_conserved_nd(cut)
+    flow_mix = average._dot_conserved(
+        ember_fluxes.get_flux_nd(mix)[:2, :], A[:2], axes=()
+    )
+    rho, V = float(mix.rho_nd), float(mix.V_nd)
+    scale = np.array(
+        [rho * V, rho * V**2, rho * V**2, rho * V**2 * cut.r_mid_nd, rho * V**3]
+    ) * np.linalg.norm(A[:2])
+    face_flow = average._dot_conserved(
+        ember_fluxes.get_flux_nd(cut), cut.dA_quad_nd, axes=()
+    )
+    floor = 4.0 * np.finfo(np.float32).eps * np.sum(np.abs(face_flow), axis=(0, 1))
+    np.testing.assert_array_less(
+        np.abs(flow - flow_mix), np.maximum(1e-5 * scale, floor)
+    )
+
+    assert float(mix.s) > float(average.mass_average(cut.s, cut))
+
+    chi = np.arctan2(A[1], A[0])
+    assert float(mix.Vx) * np.cos(chi) + float(mix.Vr) * np.sin(chi) > 0.0
+    return float(mix.Vm / mix.a)
+
+
+@pytest.mark.parametrize("pitch_deg", [0.0, 30.0, 60.0, 90.0])
+@pytest.mark.parametrize("Ma", [0.3, 0.7, 0.9, 1.6])
+@pytest.mark.parametrize("fluid_name", ["perfect", "real"])
+def test_mix_out_realistic(fluid_name, Ma, pitch_deg, monkeypatch):
+    """A blade-row exit traverse mixes out conservatively at any pitch angle.
+
+    At a yaw of 40 degrees the free stream is meridionally subsonic up to
+    Ma=0.9 and supersonic at Ma=1.6, and the mixed-out state stays on the
+    branch of the cut it came from.
+    """
+    cut = _realistic_cut(fluid_name, Ma, pitch_deg)
+    Mam = _check_realistic_mix(cut, monkeypatch)
+    assert (Mam > 1.0) == (Ma * np.cos(np.radians(40.0)) > 1.0)
+
+
+@pytest.mark.parametrize(
+    "Ma, yaw_deg, deficit, pitch_deg",
+    [
+        (0.05, 75.0, 0.8, 0.0),  # Low speed, high yaw: the residual is tiny
+        (0.005, 75.0, 0.8, 0.0),  # Below float32 resolution of the dynamic scales
+        (0.95, 0.0, 0.8, 90.0),  # Deep wake through a radial cut
+        (1.5, 70.0, 0.6, 30.0),  # Supersonic, but meridionally subsonic
+        (1.3, 0.0, 0.6, 0.0),  # Supersonic through the cut, deep wake
+        (3.0, 20.0, 0.6, 60.0),  # Strongly supersonic
+    ],
+)
+@pytest.mark.parametrize("fluid_name", ["perfect", "real"])
+def test_mix_out_realistic_hard(
+    fluid_name, Ma, yaw_deg, deficit, pitch_deg, monkeypatch
+):
+    """Deep wakes, high yaw and extremes of Mach number mix out too.
+
+    The Ma=0.05 case failed to converge under the fixed relaxation the line
+    search replaced, and at Ma=0.005 the dynamic tolerance alone is finer
+    than float32 can resolve the pressure-dominated momentum flow.
+    """
+    cut = _realistic_cut(fluid_name, Ma, pitch_deg, yaw_deg=yaw_deg, deficit=deficit)
+    Mam = _check_realistic_mix(cut, monkeypatch)
+    assert (Mam > 1.0) == (Ma * np.cos(np.radians(yaw_deg)) > 1.0)
+
+
+def _shear_cut(fluid_name, Ma_fast, Ma_slow):
+    """An axial cut carrying two uniform streams side by side over the pitch.
+
+    Static state as for :func:`_realistic_cut`, no boundary layers, and no
+    yaw, so a strong shear layer whose supersonic mixed-out state can fall
+    below the entropy of the streams.
+    """
+    cut = _realistic_cut(fluid_name, 1.0, 0.0, yaw_deg=0.0, deficit=0.0)
+    pitch = np.linspace(0.0, 1.0, cut.shape[1])[None, :] + 0.0 * cut.x
+    Ma = np.where(pitch < 0.5, Ma_fast, Ma_slow)
+    cut.set_Vx(Ma * cut.a)
+    cut.set_Vr(0.0 * cut.a)
+    cut.set_Vt(0.0 * cut.a)
+    return cut
+
+
+def _Ma_normal(block, cut):
+    """Mach number through the cut of a state or of the cut's own nodes."""
+    A = average.total_area(cut)[:2]
+    n = A / np.linalg.norm(A)
+    return (block.Vx * n[0] + block.Vr * n[1]) / block.a
+
+
+def _perfect_gas_roots(cut):
+    """Both constant-area mixed-out states of a perfect-gas cut, analytically.
+
+    Through the cut, per unit area, the mass flux m = rho Vn and normal
+    impulse In = rho Vn^2 + p are fixed, as are the velocities along the cut
+    and in theta and the stagnation enthalpy. With p = rho (g - 1)/g h, a
+    quadratic in the velocity through the cut,
+
+        (g + 1)/(2 g) m Vn^2 - In Vn + (g - 1)/g m h' = 0,
+
+    with h' the stagnation enthalpy less the kinetic energy along the cut
+    and in theta. Returns the (subsonic, supersonic) pair of Mach numbers
+    through the cut and entropies, or None if the cut is choked.
+    """
+    g, cp = 1.4, 1005.0
+    A = average.total_area(cut)[:2]
+    F = average.flow_conserved(cut)
+    An = np.linalg.norm(A)
+    n = A / An
+    t = np.array([-n[1], n[0]])
+    r = np.sqrt(np.mean(np.array([cut.r.min(), cut.r.max()]) ** 2))
+    m = F[0] / An
+    In = (F[1] * n[0] + F[2] * n[1]) / An
+    Vs = (F[1] * t[0] + F[2] * t[1]) / An / m
+    Vt = F[3] / F[0] / r
+
+    # Enthalpy is on the fluid's datum; shift to h = cp T for the quadratic
+    ref = Block()
+    ref.set_fluid(cut.fluid)
+    ref.set_P_T(1e5, 300.0)
+    h = F[4] / F[0] - 0.5 * (Vs**2 + Vt**2) - (float(ref.h) - cp * 300.0)
+
+    a, b, c = (g + 1.0) / (2.0 * g) * m, -In, (g - 1.0) / g * m * h
+    disc = b * b - 4.0 * a * c
+    if disc < 0.0:
+        return None
+    out = []
+    for Vn in ((-b - np.sqrt(disc)) / (2.0 * a), (-b + np.sqrt(disc)) / (2.0 * a)):
+        rho, p = m / Vn, In - m * Vn
+        state = Block()
+        state.set_fluid(cut.fluid)
+        state.set_P_T(p, p / rho / (cp * (g - 1.0) / g))
+        out.append((Vn / np.sqrt(g * p / rho), float(state.s)))
+    return out
+
+
+@pytest.mark.parametrize(
+    "Ma, deficit, supersonic",
+    [
+        (0.9, 0.35, False),  # Subsonic, its supersonic root lowers entropy
+        (1.0, 0.35, False),  # Subsonic, though its supersonic root would not
+        (1.05, 0.35, False),  # Mostly supersonic, but mass-averaged subsonic
+        (1.1, 0.35, True),  # Mass-averaged supersonic: the mean guess was not
+        (1.1, 0.6, True),
+        (1.5, 0.35, True),
+        (2.0, 0.6, True),
+    ],
+)
+def test_mix_out_branch_matches_analytic_root(Ma, deficit, supersonic):
+    """A transonic perfect-gas traverse mixes out to the root the rule names.
+
+    The branch is that of the mass-averaged Mach number through the cut. At
+    Ma=1.1 the unweighted mean of the nodes, which once chose the branch, is
+    subsonic though the mass average is not, and the subsonic root it gave
+    over-states the mixing loss.
+    """
+    cut = _realistic_cut("perfect", Ma, 0.0, yaw_deg=0.0, deficit=deficit)
+    Ma_cut = float(average.mass_average(_Ma_normal(cut, cut), cut))
+    assert (Ma_cut > 1.0) == supersonic
+
+    mix = average.mix_out(cut)
+    (Ma_sub, s_sub), (Ma_sup, s_sup) = _perfect_gas_roots(cut)
+    Ma_expect, s_expect = (Ma_sup, s_sup) if supersonic else (Ma_sub, s_sub)
+    assert float(_Ma_normal(mix, cut)) == pytest.approx(Ma_expect, abs=1e-3)
+    assert float(mix.s) == pytest.approx(s_expect, abs=1e-2)
+
+
+@pytest.mark.parametrize(
+    "Ma_fast, Ma_slow, supersonic",
+    [
+        (1.6, 1.6, True),  # Uniform: mixes out to itself, the reversible limit
+        (2.0, 0.5, True),
+        (1.3, 0.7, True),
+        (1.2, 0.9, True),
+        (2.0, 0.2, False),  # Supersonic root lowers entropy: must shock
+        (1.5, 0.3, False),
+    ],
+)
+@pytest.mark.parametrize("fluid_name", ["perfect", "real"])
+def test_mix_out_shear_layer_branch(fluid_name, Ma_fast, Ma_slow, supersonic):
+    """A supersonic shear layer mixes out supersonic only if entropy allows.
+
+    Every case is mass-averaged supersonic. Where the slow stream is slow
+    enough, the supersonic state that carries the flows would be faster than
+    either stream and lower the entropy, which mixing cannot do; the flow
+    must shock, and the subsonic state is taken. The perfect gas is checked
+    against the analytic roots, the real gas against the rule itself.
+    """
+    cut = _shear_cut(fluid_name, Ma_fast, Ma_slow)
+    assert float(average.mass_average(_Ma_normal(cut, cut), cut)) > 1.0
+
+    mix = average.mix_out(cut)
+    Ma_mix = float(_Ma_normal(mix, cut))
+    assert (Ma_mix > 1.0) == supersonic
+
+    # Mixing never lowers the entropy, to round-off in the uniform case
+    s_cut = float(average.mass_average(cut.s, cut))
+    assert float(mix.s) > s_cut - 1e-4 * float(mix.Rgas)
+
+    if fluid_name == "perfect":
+        (Ma_sub, s_sub), (Ma_sup, s_sup) = _perfect_gas_roots(cut)
+        assert Ma_mix == pytest.approx(Ma_sup if supersonic else Ma_sub, abs=1e-3)
+        assert (s_sup >= s_cut - 1e-4 * float(mix.Rgas)) == supersonic
+
+
+@pytest.mark.parametrize("Ma", [1.1, 1.15, 1.2])
+@pytest.mark.parametrize("fluid_name", ["perfect", "real"])
+def test_mix_out_branch_independent_of_clustering(fluid_name, Ma):
+    """Packing the spanwise nodes into the boundary layers keeps the branch.
+
+    The mixed-out state once took the branch of an unweighted mean over the
+    nodes, which clustering weights towards the slow flow at the walls: the
+    same flow at Ma=1.15 mixed out supersonic on a uniform grid and subsonic
+    on a clustered one. The mixed Mach number still moves with clustering,
+    as the boundary layers are better resolved, but not across sonic.
+    """
+    Ma_mix = []
+    for cluster in (0.0, 1.5, 2.5, 3.5):
+        cut = _realistic_cut(fluid_name, Ma, 0.0, yaw_deg=0.0, cluster=cluster)
+        Ma_mix.append(float(_Ma_normal(average.mix_out(cut), cut)))
+    assert min(Ma_mix) > 1.0
+    assert max(Ma_mix) - min(Ma_mix) < 0.1
+
+
+def test_mix_out_choked_raises():
+    """A sonic cut, slightly non-uniform, has no mixed-out state at constant
+    area, and the error says it is choked rather than merely unconverged.
+
+    The perfect-gas quadratic confirms there is no root. Choking is a narrow
+    case: two streams either side of sonic each keep a root, as does the
+    real gas here with its own ripple in the static state.
+    """
+    cut = _realistic_cut("perfect", 1.0, 0.0, yaw_deg=0.0, deficit=0.0)
+    cut.set_Vx(cut.a)
+    cut.set_Vr(0.0 * cut.a)
+    cut.set_Vt(0.0 * cut.a)
+    assert _perfect_gas_roots(cut) is None
+    with pytest.raises(RuntimeError, match="choked"):
+        average.mix_out(cut)
+
+
+@pytest.mark.parametrize("fluid_name", ["perfect", "real"])
+def test_mix_out_area_ratio_supersonic(fluid_name):
+    """The isentropic area change of a supersonic mixed-out state stays
+    supersonic: expanding accelerates it, contracting decelerates it towards
+    sonic, and contracting below the sonic area ratio chokes it.
+
+    Mass flux scales as 1/AR, and stagnation enthalpy, entropy and swirl are
+    held, as for the subsonic branch.
+    """
+    cut = _realistic_cut(fluid_name, 1.6, 20.0, yaw_deg=20.0, rho_real=25.0)
+    mix = average.mix_out(cut)
+    Mam = float(mix.Vm / mix.a)
+    assert Mam > 1.2
+
+    for AR, faster in ((1.1, True), (0.97, False)):
+        mix_AR = average.mix_out(cut, AR=AR)
+        Mam_AR = float(mix_AR.Vm / mix_AR.a)
+        assert Mam_AR > 1.0
+        assert (Mam_AR > Mam) == faster
+        np.testing.assert_allclose(
+            mix_AR.rho * mix_AR.Vm, mix.rho * mix.Vm / AR, rtol=1e-4
+        )
+        np.testing.assert_allclose(mix_AR.ho, mix.ho, rtol=1e-5)
+        np.testing.assert_allclose(mix_AR.s, mix.s, atol=1e-2)
+        np.testing.assert_allclose(mix_AR.Vt, mix.Vt, rtol=1e-5)
+        np.testing.assert_allclose(mix_AR.Beta, mix.Beta, atol=1e-3)
+
+    with pytest.raises(RuntimeError, match="chok"):
+        average.mix_out(cut, AR=0.5)
