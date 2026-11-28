@@ -794,12 +794,12 @@ def test_grid_write_plot3d_interface():
 
 
 def _make_tri_block():
-    """Return a minimal triangulated block via triangulate_to_unstructured."""
+    """Return a minimal triangulated block via UnstructuredBlock.from_structured."""
     import ember.block as _eb
     import ember.fluid as _ef
-    from ember.cut import triangulate_to_unstructured
+    from ember.unstructured import UnstructuredBlock
 
-    shape = (5, 6)  # 2D block required by triangulate_to_unstructured
+    shape = (5, 6)  # 2D block required by from_structured
     b = _eb.Block(shape=shape)
     fluid = _ef.PerfectFluid(cp=1005.0, gamma=1.4, mu=1e-5, Pr=0.72)
     b.set_fluid(fluid)
@@ -811,14 +811,14 @@ def _make_tri_block():
     b.set_r(_xrt[..., 1])
     b.set_t(_xrt[..., 2])
     b.set_P_T(101325.0, 300.0)
-    return triangulate_to_unstructured(b)
+    return UnstructuredBlock.from_structured(b)
 
 
 def test_to_tm3_roundtrip(tmp_path):
     """to_tm3 writes a readable binary file with correct vertex and triangle counts."""
     tri = _make_tri_block()
     ntri = tri.n_face
-    values = np.ones(tri.shape, dtype=np.float32)
+    values = np.ones(tri.nodes.shape, dtype=np.float32)
     path = tmp_path / "out.tm3"
     to_tm3(tri, str(path), Ma=values)
 
@@ -831,7 +831,7 @@ def test_to_tm3_roundtrip(tmp_path):
     ntris_file = raw[2 + 24 + 1]
     assert nsteps == 1
     assert nsurfaces == 1
-    assert nverts == tri.n_vert
+    assert nverts == tri.n_node
     assert ntris_file == ntri
 
 
@@ -855,13 +855,13 @@ def test_to_tm3_requires_one_kwarg(tmp_path):
     with pytest.raises(ValueError, match="exactly one keyword argument"):
         to_tm3(tri, path)
     with pytest.raises(ValueError, match="exactly one keyword argument"):
-        to_tm3(tri, path, Ma=np.ones(tri.shape), P=np.ones(tri.shape))
+        to_tm3(tri, path, Ma=np.ones(tri.nodes.shape), P=np.ones(tri.nodes.shape))
 
 
 def test_to_tm3_shape_mismatch(tmp_path):
     """to_tm3 raises ValueError when property array shape does not match block."""
     tri = _make_tri_block()
-    wrong = np.ones(tri.n_vert + 1)
+    wrong = np.ones(tri.n_node + 1)
     with pytest.raises(ValueError, match="shape"):
         to_tm3(tri, str(tmp_path / "out.tm3"), Ma=wrong)
 

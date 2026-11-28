@@ -3,6 +3,8 @@
 Test cases:
 - test_rows_property: Grid.rows property functionality
 - test_n_row_single_row/two_rows/three_rows: Grid.n_row for 1, 2, 3 blade rows
+- test_n_row_without_mixing_is_one: blocks without mixing planes are one row
+- test_rows_raise_*: an unmatched patch, a missing inlet or an orphan block raises
 - test_get_r_ref_empty_grid: Empty grid reference radius handling
 - test_get_r_ref_with_blocks: Reference radius calculation with blocks
 - test_write_fvbnd_delegation: FVBND writing delegation functionality
@@ -107,12 +109,10 @@ class TestGridProperties:
 
         # Should return a list of rows
         assert isinstance(result, list)
-        # Without periodic patches connecting blocks, each block is in its own row
-        assert len(result) == 2
-        assert len(result[0]) == 1  # First row has one block
-        assert len(result[1]) == 1  # Second row has one block
+        # Rows are separated by mixing planes, so without any there is one
+        assert len(result) == 1
         assert result[0][0] is block1
-        assert result[1][0] is block2
+        assert result[0][1] is block2
 
     def test_rows_returns_views_not_copies(self):
         """Test that Grid.rows returns views (references) to original blocks, not copies."""
@@ -146,7 +146,7 @@ class TestGridProperties:
             "Modifying block through rows should affect original block1"
         )
 
-        # Test 2: Multi-row case without periodic connections
+        # Test 2: Several blocks with no patches, still one row
         block2 = Block(shape=(2, 2, 2))
         block3 = Block(shape=(2, 2, 2))
 
@@ -162,23 +162,23 @@ class TestGridProperties:
         grid2 = Grid([block2, block3])
         rows2 = grid2.rows
 
-        # Without periodic patches, each block is in its own row
-        assert len(rows2) == 2, "Should have 2 rows without periodic connectivity"
+        # Without mixing planes, every block is in the one row
+        assert len(rows2) == 1, "Should have 1 row without mixing planes"
 
-        # Verify object identity for multi-row case
-        assert rows2[0][0] is grid2[0], "First row first block should be grid2[0]"
-        assert rows2[1][0] is grid2[1], "Second row first block should be grid2[1]"
-        assert rows2[0][0] is block2, "First row should contain original block2"
-        assert rows2[1][0] is block3, "Second row should contain original block3"
+        # Verify object identity for the blocks of the row
+        assert rows2[0][0] is grid2[0], "First block should be grid2[0]"
+        assert rows2[0][1] is grid2[1], "Second block should be grid2[1]"
+        assert rows2[0][0] is block2, "Row should contain original block2"
+        assert rows2[0][1] is block3, "Row should contain original block3"
 
-        # Verify modifications work in multi-row case
+        # Verify modifications work through the row
         fluid2 = PerfectFluid(cp=1010.0, gamma=1.35, mu=2e-5, Pr=0.71)
-        rows2[1][0].set_fluid(fluid2)
+        rows2[0][1].set_fluid(fluid2)
         assert grid2[1].fluid is fluid2, (
-            "Modifying block in second row should affect grid2[1]"
+            "Modifying block in the row should affect grid2[1]"
         )
         assert block3.fluid is fluid2, (
-            "Modifying block in second row should affect original block3"
+            "Modifying block in the row should affect original block3"
         )
 
         # Test 3: Verify that calling grid.rows multiple times still returns views
@@ -243,6 +243,40 @@ class TestGridNRow:
         grid.connectivity.periodic.pair()
         grid.connectivity.mixing.pair()
         assert grid.n_row == 3
+
+    def test_n_row_without_mixing_is_one(self):
+        # Rows are separated by mixing planes, however the blocks are joined
+        L = 0.1
+        grid = Grid([_make_row(0.0, L, L), _make_row(2 * L, 3 * L, L)])
+        assert grid.n_row == 1
+
+    @staticmethod
+    def _two_rows():
+        L = 0.1
+        b1 = _make_row(0.0, L, L)
+        b2 = _make_row(L, 2 * L, L)
+        b1.patches.append(MixingPatch(i=-1))
+        b2.patches.extend([MixingPatch(i=0), OutletPatch(i=-1)])
+        return L, b1, b2
+
+    def test_rows_raise_for_an_unmatched_patch(self):
+        # One stray periodic patch must not split every block into its own row
+        L, b1, b2 = self._two_rows()
+        b1.patches.extend([InletPatch(i=0), PeriodicPatch(j=0)])
+        with pytest.raises(ValueError, match="Unmatched"):
+            Grid([b1, b2]).rows
+
+    def test_rows_raise_without_an_inlet(self):
+        L, b1, b2 = self._two_rows()
+        with pytest.raises(ValueError, match="no inlet"):
+            Grid([b1, b2]).rows
+
+    def test_rows_raise_for_an_orphan_block(self):
+        # A row of its own that no mixing plane joins to the others
+        L, b1, b2 = self._two_rows()
+        b1.patches.append(InletPatch(i=0))
+        with pytest.raises(ValueError, match=r"Blocks \[2\]"):
+            Grid([b1, b2, _make_row(5 * L, 6 * L, L)]).rows
 
 
 class TestGridGetRRef:

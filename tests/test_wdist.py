@@ -1,5 +1,5 @@
 """Tests for Grid.calculate_wdist() and the node-smearing logic in
-ember.fluxes.get_ijk_wall_distance.
+Block._get_wall_nodes.
 
 ## Node smearing
 
@@ -26,7 +26,7 @@ wall, so all nodes on it stay at near-zero distance (float32 KDTree noise,
 < 1e-5).
 
 Test cases:
-Node smearing (via get_ijk_wall_distance):
+Node smearing (via Block._get_wall_nodes):
 - test_smear_no_patches_all_boundary_nodes_are_walls
 - test_smear_interior_nodes_never_walls
 - test_smear_face_centre_freed_by_single_permeable_face
@@ -333,7 +333,7 @@ def test_cusp_invalid_on_j_face(block):
 def test_all_permeable_raises(passage_block):
     """Grid with all six faces permeable raises ValueError (no wall nodes)."""
     passage_block.patches.append(InletPatch(i=0))
-    passage_block.patches.append(MixingPatch(i=-1))
+    passage_block.patches.append(OutletPatch(i=-1))
     passage_block.patches.append(PeriodicPatch(j=0))
     passage_block.patches.append(NonMatchPatch(j=-1))
     passage_block.patches.append(NonMatchPatch(k=0))

@@ -30,6 +30,9 @@ Test cases for set_ho_s_rhoVm_Alpha_Beta:
 - test_set_ho_s_rhoVm_nonzero_alpha: Vm = V * cos(Alpha) relationship with non-zero yaw angles
 - test_set_ho_s_rhoVm_nonzero_beta: Meridional velocity with non-zero pitch angles
 - test_set_ho_s_rhoVm_combined_angles: Combined non-zero Alpha and Beta angles
+- test_set_ho_s_rhoVm_Vt_Beta_round_trip_both_branches: Subsonic and supersonic states recovered
+- test_set_ho_s_rhoVm_Vt_Beta_choke_raises_on_either_branch: Above the sonic mass flux, either branch chokes
+- test_set_ho_s_rhoVm_Vt_Beta_branch_per_element: An array of branches solves each state on its own
 """
 
 import numpy as np
@@ -1540,3 +1543,105 @@ def test_setter_non_broadcastable_shape_rejected(setter_name):
 
 if __name__ == "__main__":
     pytest.main([__file__])
+
+
+@pytest.mark.parametrize("Mam", [0.5, 0.95, 1.05, 1.3, 2.0])
+@pytest.mark.parametrize("fluid_kind", ["perfect", "real"])
+def test_set_ho_s_rhoVm_Vt_Beta_round_trip_both_branches(fluid_kind, Mam):
+    """A state's own ho, s, rhoVm, Vt and pitch angle give it back, on either
+    meridional branch, as `supersonic` selects.
+
+    The real gas is a fitted van der Waals gas at a density low enough that
+    the stagnation state of the sonic search stays inside its fit box.
+    """
+    from conftest import VanDerWaals, fit_real_fluid
+
+    if fluid_kind == "perfect":
+        fluid = ember.fluid.PerfectFluid(cp=1005.0, gamma=1.4, mu=1e-5, Pr=0.72)
+    else:
+        fluid = fit_real_fluid(VanDerWaals(), (1.0, 150.0), (3.0e5, 5.0e5))
+
+    ref = ember.block.Block()
+    ref.set_fluid(fluid)
+    if fluid_kind == "perfect":
+        ref.set_P_T(1e5, 300.0)
+    else:
+        ref.set_rho_u(25.0, 0.0)
+    a, beta = float(ref.a), 20.0
+    ref.set_Vx(Mam * a * np.cos(np.radians(beta)))
+    ref.set_Vr(Mam * a * np.sin(np.radians(beta)))
+    ref.set_Vt(0.4 * a)
+
+    block = ember.block.Block()
+    block.set_fluid(fluid)
+    ember.set_iterative.set_ho_s_rhoVm_Vt_Beta(
+        block,
+        ref.ho,
+        ref.s,
+        ref.rho * ref.Vm,
+        ref.Vt,
+        Beta=beta,
+        supersonic=Mam > 1.0,
+    )
+    # Convergence slows as 1/Ma^2 or Ma^2 tends to one, hence the looser
+    # tolerance near sonic
+    rtol = 3e-5 if abs(Mam - 1.0) < 0.1 else 3e-6
+    np.testing.assert_allclose(block.Vm, ref.Vm, rtol=rtol)
+    np.testing.assert_allclose(block.P, ref.P, rtol=rtol)
+    np.testing.assert_allclose(block.Vt, ref.Vt, rtol=1e-6)
+
+
+@pytest.mark.parametrize("supersonic", [False, True])
+def test_set_ho_s_rhoVm_Vt_Beta_choke_raises_on_either_branch(supersonic):
+    """A mass flux above the sonic maximum chokes on either branch."""
+    fluid = ember.fluid.PerfectFluid(cp=1005.0, gamma=1.4, mu=1e-5, Pr=0.72)
+    ref = ember.block.Block()
+    ref.set_fluid(fluid)
+    ref.set_P_T(1e5, 300.0)
+    ref.set_Vx(float(ref.a))
+    ref.set_Vr(0.0)
+    ref.set_Vt(0.0)
+    block = ember.block.Block()
+    block.set_fluid(fluid)
+    with pytest.raises(RuntimeError, match="chok"):
+        ember.set_iterative.set_ho_s_rhoVm_Vt_Beta(
+            block,
+            ref.ho,
+            ref.s,
+            1.01 * ref.rho * ref.Vm,
+            0.0,
+            supersonic=supersonic,
+        )
+
+
+@pytest.mark.parametrize("fluid_kind", ["perfect", "real"])
+def test_set_ho_s_rhoVm_Vt_Beta_branch_per_element(fluid_kind):
+    """With `supersonic` an array, each state is solved on its own branch,
+    as it is alone: subsonic and supersonic states side by side, near sonic
+    and far from it."""
+    from conftest import VanDerWaals, fit_real_fluid
+
+    if fluid_kind == "perfect":
+        fluid = ember.fluid.PerfectFluid(cp=1005.0, gamma=1.4, mu=1e-5, Pr=0.72)
+    else:
+        fluid = fit_real_fluid(VanDerWaals(), (1.0, 150.0), (3.0e5, 5.0e5))
+    Mam = np.array([0.5, 1.3, 0.95, 2.0, 1.05])
+
+    ref = ember.block.Block(shape=Mam.shape)
+    ref.set_fluid(fluid)
+    if fluid_kind == "perfect":
+        ref.set_P_T(np.full(Mam.shape, 1e5), np.full(Mam.shape, 300.0))
+    else:
+        ref.set_rho_u(np.full(Mam.shape, 25.0), np.zeros(Mam.shape))
+    a = ref.a
+    ref.set_Vx(Mam * a)
+    ref.set_Vr(0.0 * a)
+    ref.set_Vt(0.4 * a)
+
+    block = ember.block.Block(shape=Mam.shape)
+    block.set_fluid(fluid)
+    ember.set_iterative.set_ho_s_rhoVm_Vt_Beta(
+        block, ref.ho, ref.s, ref.rho * ref.Vm, ref.Vt, supersonic=Mam > 1.0
+    )
+    np.testing.assert_allclose(block.Vm, ref.Vm, rtol=3e-5)
+    np.testing.assert_allclose(block.P, ref.P, rtol=3e-5)

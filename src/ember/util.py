@@ -695,7 +695,7 @@ def unwrap_meridional(xr_curve, xr_query):
     point is referred to one datum by one integration, so points from
     different blocks --- or from different cuts of the same machine --- come
     back on a common scale with nothing to match up afterwards. Where the
-    curve is the same one passed to :func:`ember.cut.structured_meridional`,
+    curve is the same one passed to :func:`ember.cut.structured_multiblock`,
     the coordinate and the surface it describes are exactly consistent.
 
     Query points are projected onto the curve and their perpendicular offset

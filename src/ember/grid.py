@@ -94,6 +94,10 @@ outlet; :attr:`Grid.n_row` is their count. The first row's upstream face is the
 domain inlet and the last row's downstream face is the domain outlet. Both
 properties will pair the periodic patches for themselves.
 
+Periodic patches pair within a tolerance. :meth:`Grid.snap_periodic` moves every
+paired node onto the mean of its copies, a whole pitch apart or none, so nodes
+that a mesher meant to coincide do so exactly.
+
 .. autosummary::
 
    Grid.connectivity
@@ -101,6 +105,7 @@ properties will pair the periodic patches for themselves.
    Grid.patches
    Grid.row_station_bid_pid
    Grid.rows
+   Grid.snap_periodic
 
 Global flow field setting
 ==========================
@@ -248,30 +253,32 @@ class Grid(_LabelledList):
         return f"Grid(blocks={len(self)}, labels={labels})"
 
     def _find_periodic_connected_components(self):
-        """Find connected components of blocks linked by periodic patches.
+        """Find connected components of blocks linked within a row.
 
-        Blocks connected by periodic or non-matching patches are in the same
-        blade row: both join faces in one frame of reference, unlike a mixing
-        plane. Uses BFS to find connected components in that connectivity graph.
+        Blocks connected by periodic, cusp or non-matching patches are in the
+        same blade row: all join faces in one frame of reference, unlike a
+        mixing plane. Uses BFS to find connected components in that
+        connectivity graph. A patch that fails to pair raises, rather than
+        leaving its blocks in rows of their own.
 
         Returns
         -------
         List[List[int]]
             List of row groups, where each group is a list of block indices.
-            Blocks within a group are connected by periodic or non-matching
-            patches.
+            Blocks within a group are connected by periodic, cusp or
+            non-matching patches.
         """
         if len(self) == 0:
             return []
 
-        # Get periodic and non-matching connectivity
+        # Get the connectivity within rows
         row_conn = {}
-        for conn in (self.connectivity.periodic, self.connectivity.nonmatch):
-            try:
-                row_conn.update(conn.pair())
-            except ValueError:
-                # If pairing fails (unmatched patches), treat each block as separate
-                pass
+        for conn in (
+            self.connectivity.periodic,
+            self.connectivity.cusp,
+            self.connectivity.nonmatch,
+        ):
+            row_conn.update(conn.pair())
 
         # Build adjacency list for block-to-block connections within a row
         adjacency = {bid: set() for bid in range(len(self))}
@@ -324,12 +331,7 @@ class Grid(_LabelledList):
 
         # Get mixing connectivity: rows are separated by mixing planes, which
         # join row groups.
-        mixing_conn = {}
-        try:
-            mixing_conn.update(self.connectivity.mixing.pair())
-        except ValueError:
-            # No mixing patches, or unmatched ones
-            pass
+        mixing_conn = self.connectivity.mixing.pair()
 
         # Build mapping from block ID to row group index
         bid_to_group = {}
@@ -368,9 +370,11 @@ class Grid(_LabelledList):
             if outlet_row_idx is not None:
                 break
 
-        # If no inlet or outlet found, return groups as-is
         if inlet_row_idx is None or outlet_row_idx is None:
-            return row_groups
+            raise ValueError(
+                "Cannot order the blade rows from inlet to outlet: the grid has "
+                "mixing planes but no inlet or no outlet patch."
+            )
 
         # BFS from inlet to outlet to order rows
         ordered = []
@@ -388,10 +392,14 @@ class Grid(_LabelledList):
                     visited.add(neighbor_idx)
                     queue.append(neighbor_idx)
 
-        # Add any unvisited groups at the end (orphan blocks)
-        for group_idx, group in enumerate(row_groups):
-            if group_idx not in visited:
-                ordered.append(group)
+        # Every group must be reached through the mixing planes: one that is
+        # not is a block joined to nothing within its row
+        orphans = [g for i, g in enumerate(row_groups) if i not in visited]
+        if orphans:
+            raise ValueError(
+                f"Blocks {sorted(b for g in orphans for b in g)} are joined to the "
+                "inlet neither within a row nor through mixing planes."
+            )
 
         return ordered
 
@@ -1496,6 +1504,117 @@ class Grid(_LabelledList):
                     xs=util.carve_view(block.scratch, (ni, nj, kr)),
                 )
 
+    def snap_periodic(self):
+        r"""Make the coordinates of periodically paired nodes agree exactly.
+
+        Periodic patches pair within a tolerance, so nodes that a mesher meant
+        to coincide, across an interface between blocks or a pitch apart
+        across a passage's periodic faces, may differ by more than round-off.
+        Every set of nodes the pairs join, including the corners where several
+        patches meet, takes the mean of its members' :math:`(x, r)`, and the
+        mean of their :math:`\theta` once each is moved onto the same pitch.
+        Each member then takes that :math:`\theta` back with its own whole
+        number of pitches added. Afterwards :math:`x` and :math:`r` agree
+        exactly, and :math:`\theta` to within the float32 rounding of adding
+        the pitches.
+
+        Only nodes on paired periodic patches move, and by no more than the
+        tolerance they were paired within. Cusp, mixing and non-matching
+        patches are left alone. The grid is modified in place.
+
+        Returns
+        -------
+        float
+            The furthest any node moved [m], measured as
+            :math:`\sqrt{\delta x^2 + \delta r^2 + (r\,\delta\theta)^2}`;
+            zero if there are no pairs.
+        """
+        blocks = list(self)
+        offset = np.concatenate([[0], np.cumsum([b.size for b in blocks])])
+
+        # Global node ids, i fastest within each block as the data is stored,
+        # of every node and the node it is paired with
+        a, b = [], []
+        pairs = self.connectivity.periodic._compute_pairs(strict=False)
+        for (bid, pid), ((obid, opid), (perm, flip)) in pairs.items():
+            src = self[bid].patches[pid].get_ijk_node().reshape(-1, 3)
+            tgt = util.apply_perm_flip(
+                self[obid].patches[opid].get_ijk_node(), perm, flip
+            ).reshape(-1, 3)
+            a.append(
+                offset[bid]
+                + np.ravel_multi_index(tuple(src.T), blocks[bid].shape, order="F")
+            )
+            b.append(
+                offset[obid]
+                + np.ravel_multi_index(tuple(tgt.T), blocks[obid].shape, order="F")
+            )
+        if not a:
+            return 0.0
+        a = np.concatenate(a)
+        b = np.concatenate(b)
+
+        # Label every node with the least id joined to it, through any chain
+        # of pairs, by passing the least label across each pair until none
+        # changes
+        label = np.arange(offset[-1])
+        while True:
+            least = np.minimum(label[a], label[b])
+            new = label.copy()
+            np.minimum.at(new, a, least)
+            np.minimum.at(new, b, least)
+            new = new[new]
+            if np.array_equal(new, label):
+                break
+            label = new
+
+        # Coordinates of every paired node, in double precision
+        nodes = np.unique(np.concatenate([a, b]))
+        bid = np.searchsorted(offset, nodes, side="right") - 1
+        xrt = np.empty((nodes.size, 3))
+        pitch = np.empty(nodes.size)
+        for ib in np.unique(bid):
+            m = bid == ib
+            flat = blocks[ib].xrt.reshape(-1, 3, order="F")
+            xrt[m] = flat[nodes[m] - offset[ib]]
+            pitch[m] = blocks[ib].pitch
+
+        # Each set's least node is its reference: move every member onto the
+        # reference's pitch, average, and move each back by its own pitches
+        _, group = np.unique(label[nodes], return_inverse=True)
+        ref = np.searchsorted(nodes, label[nodes])
+        n_pitch = np.round((xrt[:, 2] - xrt[ref, 2]) / pitch)
+        t_ref = xrt[:, 2] - n_pitch * pitch
+        count = np.bincount(group)
+        mean = np.column_stack(
+            [
+                np.bincount(group, weights=v) / count
+                for v in (xrt[:, 0], xrt[:, 1], t_ref)
+            ]
+        )
+        snapped = mean[group]
+        snapped[:, 2] += n_pitch * pitch
+
+        moved = np.sqrt(
+            (snapped[:, 0] - xrt[:, 0]) ** 2
+            + (snapped[:, 1] - xrt[:, 1]) ** 2
+            + (xrt[:, 1] * (snapped[:, 2] - xrt[:, 2])) ** 2
+        ).max()
+
+        for ib in np.unique(bid):
+            m = bid == ib
+            block = blocks[ib]
+            idx = np.unravel_index(nodes[m] - offset[ib], block.shape, order="F")
+            x, r, t = (
+                np.array(v, dtype=np.float64) for v in (block.x, block.r, block.t)
+            )
+            x[idx], r[idx], t[idx] = snapped[m, 0], snapped[m, 1], snapped[m, 2]
+            block.set_x(x)
+            block.set_r(r)
+            block.set_t(t)
+
+        return float(moved)
+
     @util.profile
     def update_bconds(self, freeze=False, cfl=1.0):
         """Refresh boundary-condition targets across the grid once.
@@ -2046,7 +2165,7 @@ class Grid(_LabelledList):
         Returns
         -------
         int
-            Number of blade rows (groups of blocks connected by periodic patches).
+            Number of blade rows, separated by mixing planes: see :attr:`rows`.
 
         Examples
         --------
@@ -2113,18 +2232,26 @@ class Grid(_LabelledList):
 
     @property
     def rows(self):
-        """Get blade rows by grouping blocks connected by periodic patches.
+        """Get blade rows: groups of blocks separated by mixing planes.
 
-        Blocks connected by periodic patches are in the same blade row.
-        Multiple rows are separated by mixing patches. Rows are ordered
-        from inlet to outlet based on mixing patch connectivity.
+        A grid with no mixing patches is one row, however its blocks are
+        joined. Otherwise, blocks connected by periodic, cusp or non-matching
+        patches are in the same row, and the rows are ordered from inlet to
+        outlet through the mixing planes between them.
 
         Returns
         -------
         List[List[Block]]
-            List of blade rows, where each row is a list of Block objects.
-            Blocks within a row are connected by periodic patches.
-            Rows are ordered from inlet (upstream) to outlet (downstream).
+            List of blade rows, where each row is a list of Block objects,
+            ordered from inlet (upstream) to outlet (downstream).
+
+        Raises
+        ------
+        ValueError
+            If a periodic, cusp, non-matching or mixing patch fails to pair;
+            if a grid with mixing planes has no inlet or no outlet patch; or
+            if a block is joined to the inlet neither within a row nor
+            through mixing planes.
 
         Examples
         --------
@@ -2139,7 +2266,11 @@ class Grid(_LabelledList):
         if len(self) == 0:
             return []
 
-        # Find groups of blocks connected by periodic patches
+        # Rows are separated by mixing planes, so without any there is one
+        if not self.patches.mixing:
+            return [list(self)]
+
+        # Find groups of blocks connected within a row
         row_groups = self._find_periodic_connected_components()
 
         # Order the groups from inlet to outlet
