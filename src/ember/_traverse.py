@@ -30,6 +30,7 @@ from pykdtree.kdtree import KDTree
 
 import ember.cut
 import ember.fortran
+import ember.grid
 from ember.nonmatch import NonMatchPatch
 from ember.nonreflecting import NonReflectingPatch
 from ember.notwall import NotWallPatch
@@ -68,19 +69,27 @@ def _counts(dist, shape):
     return sgn, cnt, n_pos
 
 
-def _open_face(block, o, end):
-    """Which nodes of the block's face at index `end` along axis `o` an open
-    patch covers, over the other two axes in order."""
-    a, b = (x for x in range(3) if x != o)
-    mask = np.zeros((block.shape[a], block.shape[b]), dtype=bool)
-    for patch in block.patches:
-        lim = patch.ijk_lim_abs
-        if isinstance(patch, _OPEN) and lim[o][0] == lim[o][1] == end:
-            mask[lim[a][0] : lim[a][1] + 1, lim[b][0] : lim[b][1] + 1] = True
-    return mask
+def _open_faces(block):
+    """Which nodes of each face of the block an open patch covers: for each
+    (axis, end), a mask over the other two axes in order."""
+    lims = [
+        (patch, patch.ijk_lim_abs)
+        for patch in block.patches
+        if isinstance(patch, _OPEN)
+    ]
+    out = {}
+    for o in range(3):
+        a, b = (x for x in range(3) if x != o)
+        for end in (0, block.shape[o] - 1):
+            mask = np.zeros((block.shape[a], block.shape[b]), dtype=bool)
+            for _, lim in lims:
+                if lim[o][0] == lim[o][1] == end:
+                    mask[lim[a][0] : lim[a][1] + 1, lim[b][0] : lim[b][1] + 1] = True
+            out[o, end] = mask
+    return out
 
 
-def _solid_flags(block, sgn, ax, nth, p, q):
+def _solid_flags(block, sgn, ax, nth, p, q, open_faces):
     """1 at the nodes of a patch that lie on a solid face of the block, else 0.
 
     A patch's first or last row or column lies on the block's face when its
@@ -98,7 +107,7 @@ def _solid_flags(block, sgn, ax, nth, p, q):
                 continue
             # Signs and coverage over the face, axis `ax` first
             face = _face(sgn, o, end)
-            opened = _open_face(block, o, end)
+            opened = open_faces[o, end]
             if ax > other:
                 face, opened = face.T, opened.T
             change = np.cumsum(np.diff(face.astype(np.int8), axis=0) != 0, axis=0)
@@ -112,12 +121,13 @@ def _solid_flags(block, sgn, ax, nth, p, q):
     return flags
 
 
-def _patch(block, dist, sgn, ax, nth, p=None, q=None, solid=False):
+def _patch(block, dist, sgn, ax, nth, p=None, q=None, solid=None):
     """Block data at the nth crossing of every line along axis `ax`.
 
     The lines are indexed by the other two axes in order; `p` and `q` are
-    (start, stop) ranges along them, the whole axis by default. With `solid`,
-    one more variable after the data marks the nodes on a solid face.
+    (start, stop) ranges along them, the whole axis by default. Given the
+    block's open faces as `solid`, one more variable after the data marks
+    the nodes on a solid face.
     """
     others = [s for s in range(3) if s != ax]
     p = p or (0, block.shape[others[0]])
@@ -132,26 +142,37 @@ def _patch(block, dist, sgn, ax, nth, p=None, q=None, solid=False):
     ember.fortran.crossing_patch(
         a, b, na, nb, c0, sgn, data, ax + 1, nth, p[0], q[0], out, edge, cnt
     )
-    if solid:
-        flags = _solid_flags(block, sgn, ax, nth, p, q)
+    if solid is not None:
+        flags = _solid_flags(block, sgn, ax, nth, p, q, solid)
         out = np.concatenate([out, flags[..., None]], axis=-1)
     return out
 
 
-def block_patches(block, xr_cut, solid=False):
+def block_patches(
+    block, xr_cut, solid=False, span_lines=False, crossings=None, dist=None
+):
     """Exact patches of the cut through one block, and how it was crossed.
 
     Returns (patches, status, crossings), status "miss" where the cut does
     not cross the block, "clean" where one axis's lines all cross it the
     same number of times, one patch per crossing, and "ragged" otherwise,
     the patches then those of the runs that do cross cleanly. crossings is
-    the block's (distance, signs, counts per line of each axis), for the
-    rows of a ragged block to be taken from. With `solid`, each patch has
-    one more variable marking its nodes on a solid face.
+    the block's (distance, signs, counts per line of each axis, positive
+    nodes), for the rows of a ragged block to be taken from. With `solid`, each patch has
+    one more variable marking its nodes on a solid face. A block whose lines
+    along its span are the ones crossing makes a patch across its other two
+    axes, reaching neither endwall, which one sheet from hub to casing cannot
+    use: it is ragged, unless `span_lines` keeps the patch, as a cut along
+    the blade-to-blade surface wants; it is then "span". `crossings` from
+    an earlier call on the same cut are reused, or failing those its
+    distance `dist`.
     """
-    dist = _distance(xr_cut, block)
-    sgn, cnt, n_pos = _counts(dist, block.shape)
-    crossings = (dist, sgn, cnt)
+    if crossings is None:
+        dist = _distance(xr_cut, block) if dist is None else dist
+        sgn, cnt, n_pos = _counts(dist, block.shape)
+        crossings = (dist, sgn, cnt, n_pos)
+    dist, sgn, cnt, n_pos = crossings
+    solid = _open_faces(block) if solid else None
     if n_pos == 0 or n_pos == sgn.size:
         return [], "miss", crossings
     uniform = [
@@ -163,11 +184,12 @@ def block_patches(block, xr_cut, solid=False):
         return _sub_patches(block, dist, sgn, cnt, solid), "ragged", crossings
     m, ax = min(uniform)
     # Lines that run endwall to endwall, crossing the cut part-way up the
-    # span, make a patch that reaches neither wall: the block is ragged
-    if [a for a in range(3) if _ends_on_walls(block, a)] == [ax]:
+    # span, make a patch that reaches neither wall
+    along_span = [a for a in range(3) if _ends_on_walls(block, a)] == [ax]
+    if along_span and not span_lines:
         return [], "ragged", crossings
     patches = [_patch(block, dist, sgn, ax, n, solid=solid) for n in range(1, m + 1)]
-    return patches, "clean", crossings
+    return patches, "span" if along_span else "clean", crossings
 
 
 def _ends_on_walls(block, axis):
@@ -177,6 +199,13 @@ def _ends_on_walls(block, axis):
     for patch in block.patches:
         if not isinstance(patch, PeriodicPatch):
             continue
+        # Only a patch on a face of this axis can say; resolving every
+        # patch's limits costs more than the rest of a cut through a block
+        try:
+            if patch.const_dim != axis:
+                continue
+        except ValueError:
+            pass
         lim = patch.ijk_lim_abs[axis]
         if lim[0] == lim[1] and lim[0] in (0, n - 1):
             return False
@@ -248,12 +277,36 @@ def _side_match(sa, sb, ix, pitch, tol):
     return n
 
 
-def _find_join(A, B, ix, pitch, tol):
+def _corners(P, ix):
+    """x and r of a patch's corners, as plain floats: (0, 0), (0, -1),
+    (-1, 0) and (-1, -1)."""
+    return P[[0, 0, -1, -1], [0, -1, 0, -1]][:, ix[:2]].astype(float).tolist()
+
+
+# The corners each of a patch's four sides, as _sides lists them, runs between
+_SIDE_ENDS = ((0, 1), (2, 3), (0, 2), (1, 3))
+
+
+def _find_join(A, B, ix, pitch, tol, corners_a=None, corners_b=None):
     """(side of A, side of B, whether B's runs the other way, pitches) of a
-    side the two patches share, or None."""
+    side the two patches share, or None. Sides are compared node for node
+    only where their two ends coincide, from the patches' corners."""
+    ca = _corners(A, ix) if corners_a is None else corners_a
+    cb = _corners(B, ix) if corners_b is None else corners_b
+    sides_b = _sides(B)
     for sa, side_a in enumerate(_sides(A)):
-        for sb, side_b in enumerate(_sides(B)):
+        (ax0, ar0), (ax1, ar1) = (ca[c] for c in _SIDE_ENDS[sa])
+        for sb, side_b in enumerate(sides_b):
+            if side_a.shape[0] != side_b.shape[0]:
+                continue
+            e0, e1 = _SIDE_ENDS[sb]
             for flip in (False, True):
+                (bx0, br0), (bx1, br1) = (cb[e1], cb[e0]) if flip else (cb[e0], cb[e1])
+                if (
+                    max(abs(ax0 - bx0), abs(ar0 - br0), abs(ax1 - bx1), abs(ar1 - br1))
+                    > tol[0]
+                ):
+                    continue
                 n = _side_match(
                     side_a, side_b[::-1] if flip else side_b, ix, pitch, tol
                 )
@@ -272,21 +325,40 @@ def stitch(patches, ix, pitch):
     """
     if not patches:
         return [], (0.0, 0.0)
-    allx = np.concatenate([np.abs(p[..., ix].reshape(-1, 3)) for p in patches])
-    big = allx.max(axis=0)
+    big = np.max([np.abs(p[..., ix]).max(axis=(0, 1)) for p in patches], axis=0)
     tol = (
         4 * float(np.spacing(F32(big[:2].max()))),
         4 * float(np.spacing(F32(big[2]))),
     )
     items = list(patches)
+
+    # The box in x and r of each patch's sides: two whose boxes are apart
+    # share no side
+    def box(p):
+        e = np.concatenate([S[:, ix[:2]] for S in _sides(p)])
+        return np.concatenate([e.min(axis=0), e.max(axis=0)]).astype(float).tolist()
+
+    boxes = [box(p) for p in items]
+    corners = [_corners(p, ix) for p in items]
+
+    def apart(u, v):
+        return (
+            u[0] > v[2] + tol[0]
+            or v[0] > u[2] + tol[0]
+            or u[1] > v[3] + tol[0]
+            or v[1] > u[3] + tol[0]
+        )
+
     joined = True
     while joined:
         joined = False
         for a in range(len(items)):
             for b in range(len(items)):
-                if a == b:
+                if a == b or apart(boxes[a], boxes[b]):
                     continue
-                join = _find_join(items[a], items[b], ix, pitch, tol)
+                join = _find_join(
+                    items[a], items[b], ix, pitch, tol, corners[a], corners[b]
+                )
                 if join is None:
                     continue
                 sa, sb, flip, n = join
@@ -296,7 +368,15 @@ def stitch(patches, ix, pitch):
                 B = B.copy()
                 B[..., ix[2]] += F32(n * pitch)
                 items[a] = np.concatenate([A, B[1:]])
-                del items[b]
+                u, v = boxes[a], boxes[b]
+                boxes[a] = [
+                    min(u[0], v[0]),
+                    min(u[1], v[1]),
+                    max(u[2], v[2]),
+                    max(u[3], v[3]),
+                ]
+                corners[a] = _corners(items[a], ix)
+                del items[b], boxes[b], corners[b]
                 joined = True
                 break
             if joined:
@@ -322,6 +402,29 @@ def orient(chain, ix, xr_cut_nd, pitch):
     if T[:, 0].mean() > T[:, -1].mean():
         chain, Z, T = chain[:, ::-1], Z[:, ::-1], T[:, ::-1]
     return chain, Z, T
+
+
+def _orientation(chain, ix, xr_cut_nd, pitch):
+    """A chain turned as :func:`orient` turns it, judged from its four sides
+    alone: axis 0 along the cut, running on along it, theta rising on axis 1."""
+    sides = _sides(chain)
+    xq = np.asfortranarray(np.concatenate([S[:, ix[:2]] for S in sides]), dtype=F32)
+    arc = np.empty(len(xq), dtype=F32)
+    ember.fortran.polyline_arc(np.asfortranarray(xr_cut_nd, dtype=F32), xq, arc)
+    n1, n2 = chain.shape[:2]
+    Z = np.split(arc.astype(float), np.cumsum([n2, n2, n1]))
+    T = [S[:, ix[2]].astype(float) / pitch for S in sides]
+    # Rows first and last, columns first and last
+    along_rows = np.abs(np.diff(Z[0])).mean() + np.abs(np.diff(Z[1])).mean()
+    along_cols = np.abs(np.diff(Z[2])).mean() + np.abs(np.diff(Z[3])).mean()
+    if along_rows > along_cols:
+        chain = np.swapaxes(chain, 0, 1)
+        Z, T = [Z[2], Z[3], Z[0], Z[1]], [T[2], T[3], T[0], T[1]]
+    if Z[0].mean() > Z[1].mean():
+        chain, T = chain[::-1], [T[1], T[0], T[2][::-1], T[3][::-1]]
+    if T[2].mean() > T[3].mean():
+        chain = chain[:, ::-1]
+    return chain
 
 
 def _roll_to_start(sheet, T, ix, pitch):
@@ -362,16 +465,18 @@ def _embed(xrt, pitch):
 def _triangles(blocks, xr_ext, ix, pitch, xr_nd):
     """Marching cubes triangles of the ragged blocks, merged and described.
 
+    `blocks` are (block, crossings) pairs, the cut's distance at the nodes
+    taken from the crossings.
+
     Vertex copies within a few single precision steps of each other, modulo
     a pitch, share a merged id: the grid is snapped, so copies across an
     interface or a periodic face coincide to that. The merged mesh's edges
     give its Euler characteristic and its boundary loops, in order.
     """
     verts, faces, n = [], [], 0
-    for block in blocks:
-        out = ember.cut._marching_cubes(
-            block._data, *ember.cut._distance_args(xr_ext, block)
-        )
+    for block, crossings in blocks:
+        a, b, coeffs = crossings[0]
+        out = ember.cut._marching_cubes(block._data, a, b, coeffs)
         if out is None:
             continue
         v, f = out
@@ -656,7 +761,7 @@ def _strips(block, crossings, lines, xr_nd, ix):
     if got is None:
         return None
     s, flip = got
-    dist, sgn, cnt = crossings
+    dist, sgn, cnt, _ = crossings
     ax = max((a for a in range(3) if a != s), key=lambda a: int((cnt[a] == 1).sum()))
     w = 3 - s - ax
     # Lines along ax are indexed by the other two axes in order
@@ -965,8 +1070,12 @@ def _rings(ragged, ix, pitch, xr_nd):
     return np.concatenate(sheet, axis=0)
 
 
-def traverse(grid, xr_cut, factor=1, untwist=0):
-    """One structured sheet of the cut through `grid`, as a 2D Block."""
+def traverse(grid, xr_cut, factor=1, untwist=0, cache=None):
+    """One structured sheet of the cut through `grid`, as a 2D Block.
+
+    `cache` maps id(block) to the block's crossings of this cut, reused
+    where present and filled in where not."""
+    cache = {} if cache is None else cache
     xr_cut = np.asarray(xr_cut, dtype=float)
     xr_ext = ember.cut._extend_ends(xr_cut, ember.cut.CUT_EXTEND)
 
@@ -974,7 +1083,10 @@ def traverse(grid, xr_cut, factor=1, untwist=0):
     for bid, block in enumerate(grid):
         if not ember.cut._cut_reaches_block(xr_ext, block):
             continue
-        ps, status, crossings = block_patches(block, xr_ext)
+        ps, status, crossings = block_patches(
+            block, xr_ext, crossings=cache.get(id(block))
+        )
+        cache[id(block)] = crossings
         if status == "miss":
             continue
         touched.append(block)
@@ -1002,7 +1114,6 @@ def traverse(grid, xr_cut, factor=1, untwist=0):
     chains, tol = stitch(patches, ix, pitch)
     chains = [orient(c, ix, xr_nd, pitch) for c in chains]
 
-    ragged = [block for block, _ in ragged]
     tri = _triangles(ragged, xr_ext, ix, pitch, xr_nd) if ragged else None
     if tri is not None:
         if tri["status"] != 0:
@@ -1123,6 +1234,88 @@ def _across(Ld, Rd, extra, sc, ix, pitch, tol):
 
 
 def multiblock(grid, xr_cut, factor=1):
+    """The cut through every blade row of `grid` that it meets, as a list of
+    2D sheets: see :func:`_row_multiblock`, which cuts one row."""
+    rows = grid.rows if isinstance(grid, ember.grid.Grid) and grid.n_row > 1 else [grid]
+    sheets, missed = [], None
+    for row in rows:
+        try:
+            sheets += _row_multiblock(row, xr_cut, factor)
+        except ValueError as exc:
+            if "does not cross" not in str(exc):
+                raise
+            missed = exc
+    if not sheets:
+        raise missed
+    return sheets
+
+
+def _endwall_axis(block):
+    """The one axis whose faces at both ends no open patch touches, as the
+    span's hub and casing faces; None unless there is exactly one."""
+    touched = set()
+    for patch in block.patches:
+        if isinstance(patch, _OPEN):
+            lim = patch.ijk_lim_abs
+            touched.update((o, lim[o][0]) for o in range(3) if lim[o][0] == lim[o][1])
+    axes = [
+        o
+        for o in range(3)
+        if (o, 0) not in touched and (o, block.shape[o] - 1) not in touched
+    ]
+    return axes[0] if len(axes) == 1 else None
+
+
+def _span_patch(block, xr_ext, dist=None):
+    """The cut on a block's lines along its span: the data where each crosses,
+    if every one crosses exactly once; "miss" where the cut misses the block;
+    None otherwise. One pass of the axis_crossing kernel."""
+    s = _endwall_axis(block)
+    if s is None:
+        return None
+    dist = _distance(xr_ext, block) if dist is None else dist
+    a, b, (na, nb, c0) = dist
+    n1, n2 = (block.shape[x] for x in range(3) if x != s)
+    out = np.empty((n1, n2, block._data.shape[-1]), dtype=F32, order="F")
+    cnt = np.empty((n1, n2), dtype=np.int32, order="F")
+    n_pos, n_min, n_max = ember.fortran.axis_crossing(
+        a,
+        b,
+        na,
+        nb,
+        c0,
+        np.asfortranarray(block._data, dtype=F32),
+        s + 1,
+        out,
+        cnt,
+        np.empty_like(cnt),
+        np.empty(block.shape[:2], dtype=np.int8, order="F"),
+    )
+    if n_pos == 0 or n_pos == a.size:
+        return "miss"
+    return out if n_min == n_max == 1 else None
+
+
+def _along_span(grid, xr_ext, dists):
+    """The patches of a cut that every block it reaches crosses exactly once
+    along its span, as a blade-to-blade cut is, or None. A block crossed any
+    other way stops the search at once, so a traverse plane costs one pass.
+    Each block's distance to the cut is kept in `dists`, by id(block)."""
+    patches, tmpl = [], None
+    for block in grid:
+        if not ember.cut._cut_reaches_block(xr_ext, block):
+            continue
+        dists[id(block)] = _distance(xr_ext, block)
+        got = _span_patch(block, xr_ext, dists[id(block)])
+        if got is None:
+            return None
+        if isinstance(got, np.ndarray):
+            patches.append(got)
+            tmpl = tmpl or block
+    return (patches, tmpl) if patches else None
+
+
+def _row_multiblock(grid, xr_cut, factor=1):
     """The cut through `grid` as a list of 2D sheets, from the grid's lines.
 
     One sheet where traverse makes one. Otherwise its pieces: the exact
@@ -1138,25 +1331,57 @@ def multiblock(grid, xr_cut, factor=1):
     The chains are split into sheets at each solid.
     """
     xr_cut = np.asarray(xr_cut, dtype=float)
-    try:
-        return [traverse(grid, xr_cut, factor, 0)]
-    except ValueError as exc:
-        refused = exc
     xr_ext = ember.cut._extend_ends(xr_cut, ember.cut.CUT_EXTEND)
 
-    patches, ragged, tmpl = [], [], None
+    # Blade-to-blade: every block crossed once along its span, nothing to fill
+    dists = {}
+    span = _along_span(grid, xr_ext, dists)
+    if span is not None:
+        patches, tmpl = span
+        pitch = float(tmpl.pitch)
+        ix = [tmpl._data_inds[k] for k in ("x", "r", "t")]
+        xr_nd = np.ascontiguousarray(xr_ext / tmpl.L_ref)
+        chains = stitch(patches, ix, pitch)[0] if len(patches) > 1 else patches
+        chains = [_orientation(c, ix, xr_nd, pitch) for c in chains]
+        return [_finish(tmpl, c, ix, pitch, 0) for c in chains]
+
+    # The crossings of every block the cut reaches, and how each is crossed
+    touched, cache, statuses = [], {}, []
     for block in grid:
         if not ember.cut._cut_reaches_block(xr_ext, block):
             continue
-        ps, status, _ = block_patches(block, xr_ext, solid=True)
-        if status == "miss":
-            continue
-        tmpl = tmpl or block
+        _, status, crossings = block_patches(
+            block, xr_ext, span_lines=True, dist=dists.get(id(block))
+        )
+        cache[id(block)] = crossings
+        if status != "miss":
+            touched.append(block)
+            statuses.append(status)
+    if not touched:
+        raise ValueError("The cut does not cross the grid.")
+
+    # One sheet where traverse makes one; never where every block is crossed
+    # along its span lines, as a blade-to-blade cut is
+    refused = None
+    if any(s != "span" for s in statuses):
+        try:
+            return [traverse(grid, xr_cut, factor, 0, cache)]
+        except ValueError as exc:
+            refused = exc
+
+    # The exact patches again, now marking their nodes on solid faces
+    patches, ragged = [], []
+    for block in touched:
+        crossings = cache[id(block)]
+        ps, status, _ = block_patches(
+            block, xr_ext, solid=True, span_lines=True, crossings=crossings
+        )
         patches += ps
         if status == "ragged":
-            ragged.append(block)
+            ragged.append((block, crossings))
     if not patches:
         raise refused
+    tmpl = touched[0]
     pitch = float(tmpl.pitch)
     ix = [tmpl._data_inds[k] for k in ("x", "r", "t")]
     xr_nd = np.ascontiguousarray(xr_ext / tmpl.L_ref)
@@ -1164,7 +1389,11 @@ def multiblock(grid, xr_cut, factor=1):
 
     chains, tol = stitch(patches, ix, pitch)
     chains = [orient(c, ix, xr_nd, pitch) for c in chains]
-    tri = _triangles(ragged, xr_ext, ix, pitch, xr_nd) if ragged else None
+    # With every block crossed cleanly there is nothing to fill: the chains,
+    # each exact, are the cut, however they lie
+    if not ragged:
+        return [_finish(tmpl, c[0][..., :sc], ix, pitch, 0) for c in chains]
+    tri = _triangles(ragged, xr_ext, ix, pitch, xr_nd)
 
     n_main = max(c[0].shape[0] for c in chains)
     extra = [c[0] for c in chains if c[0].shape[0] != n_main]

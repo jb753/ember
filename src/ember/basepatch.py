@@ -190,6 +190,9 @@ class Patch(ABC):
         self._block_view = None
         self._block_view_offset_1 = None
 
+        # The last absolute limits and what they were resolved from
+        self._lim_abs_memo = None
+
         self._setup()
 
     def _setup(self):
@@ -205,6 +208,7 @@ class Patch(ABC):
         objects missing whatever attributes were added since, raising
         AttributeError the first time solver code reads one of them.
         """
+        self._lim_abs_memo = None
         self._setup()
         self.__dict__.update(state)
 
@@ -647,7 +651,14 @@ class Patch(ABC):
     @property
     def ijk_lim_abs(self):
         """Limits with negative indices resolved to positive; ``ndarray`` of shape ``(3, 2)``."""
-        return self._validate_and_resolve_limits()
+        # Resolving and validating costs far more than the arithmetic, and
+        # depends only on the limits and the block's shape: keep the last
+        # result against both, and hand out a copy so no caller can change it
+        shape = None if self._block_ref is None else self.block.shape
+        key = (self._ijk_lim.tobytes(), shape)
+        if self._lim_abs_memo is None or self._lim_abs_memo[0] != key:
+            self._lim_abs_memo = (key, self._validate_and_resolve_limits())
+        return self._lim_abs_memo[1].copy()
 
     @property
     def ist(self):

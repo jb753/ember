@@ -1056,3 +1056,146 @@ contains
     end function width
 
 end subroutine resample_loop
+
+
+subroutine axis_crossing( &
+    a, b, na, nb, c0, data, ax, out, cnt, edge, prev, n_pos, n_min, n_max, &
+    ni, nj, nk, nvar, n1, n2)
+    ! Every line along one axis: how often it crosses a cut, and the data
+    ! where it first does, in one pass over the block.
+    !
+    ! The cut is the zero level of d = na a + nb b - c0, a node positive where
+    ! d >= 0, as crossing_counts has it. The lines run along axis ax (1, 2 or
+    ! 3) and are indexed by the other two axes in order, n1 by n2. Lines along
+    ! j and k are walked a row or a plane at a time, comparing each node's
+    ! side with the one before it kept in caller scratch, so those loops run
+    ! over i, read contiguously and have no branch to stop them vectorising;
+    ! lines along i are walked a node at a time. Each line's first crossing
+    ! is then interpolated, from the edge's negative end to its positive end
+    ! as in crossing_patch, into out; a line that never crosses is left as
+    ! it was.
+    ! n_pos counts the positive nodes, to tell a block the cut misses, and
+    ! n_min and n_max are the fewest and most crossings on any line.
+
+    implicit none
+
+    integer, intent(in) :: ni, nj, nk, nvar, n1, n2, ax
+    real, intent(in) :: a(ni, nj, nk), b(ni, nj, nk)
+    real, intent(in) :: na, nb, c0
+    real, intent(in) :: data(ni, nj, nk, nvar)
+    real, intent(inout) :: out(n1, n2, nvar)
+    integer, intent(inout) :: cnt(n1, n2), edge(n1, n2)
+    integer(kind=1), intent(inout) :: prev(ni, nj)
+    integer, intent(out) :: n_pos, n_min, n_max
+
+    integer :: i, j, k, p, q, s, v, i0, j0, k0, i1, j1, k1, ia, ja, ka, ib, jb, kb
+    integer(kind=1) :: sg
+    real :: da, db, f
+
+    n_pos = 0
+    cnt = 0
+    edge = 0
+
+    ! One loop nest per axis, each running over i with no branch in it, so
+    ! that gfortran vectorises it: a change of side bumps the line's count,
+    ! and its first sets the edge
+    if (ax == 1) then
+        ! Line (j, k), along i: walked a node at a time
+        do k = 1, nk
+            do j = 1, nj
+                sg = int(merge(1, 0, na * a(1, j, k) + nb * b(1, j, k) - c0 >= 0.0), kind=1)
+                n_pos = n_pos + sg
+                do i = 2, ni
+                    prev(i, 1) = int(merge(1, 0, &
+                        na * a(i, j, k) + nb * b(i, j, k) - c0 >= 0.0), kind=1)
+                end do
+                prev(1, 1) = sg
+                do i = 2, ni
+                    n_pos = n_pos + prev(i, 1)
+                    if (prev(i, 1) /= prev(i - 1, 1)) then
+                        cnt(j, k) = cnt(j, k) + 1
+                        if (cnt(j, k) == 1) edge(j, k) = i - 1
+                    end if
+                end do
+            end do
+        end do
+    else if (ax == 2) then
+        ! Line (i, k), along j: a row of i at a time against the row before
+        do k = 1, nk
+            do i = 1, ni
+                prev(i, 1) = int(merge(1, 0, &
+                    na * a(i, 1, k) + nb * b(i, 1, k) - c0 >= 0.0), kind=1)
+                n_pos = n_pos + prev(i, 1)
+            end do
+            do j = 2, nj
+                do i = 1, ni
+                    sg = int(merge(1, 0, &
+                        na * a(i, j, k) + nb * b(i, j, k) - c0 >= 0.0), kind=1)
+                    n_pos = n_pos + sg
+                    edge(i, k) = merge(j - 1, edge(i, k), &
+                        sg /= prev(i, 1) .and. cnt(i, k) == 0)
+                    cnt(i, k) = cnt(i, k) + merge(1, 0, sg /= prev(i, 1))
+                    prev(i, 1) = sg
+                end do
+            end do
+        end do
+    else
+        ! Line (i, j), along k: a plane at a time against the plane before
+        do j = 1, nj
+            do i = 1, ni
+                prev(i, j) = int(merge(1, 0, &
+                    na * a(i, j, 1) + nb * b(i, j, 1) - c0 >= 0.0), kind=1)
+                n_pos = n_pos + prev(i, j)
+            end do
+        end do
+        do k = 2, nk
+            do j = 1, nj
+                do i = 1, ni
+                    sg = int(merge(1, 0, &
+                        na * a(i, j, k) + nb * b(i, j, k) - c0 >= 0.0), kind=1)
+                    n_pos = n_pos + sg
+                    edge(i, j) = merge(k - 1, edge(i, j), &
+                        sg /= prev(i, j) .and. cnt(i, j) == 0)
+                    cnt(i, j) = cnt(i, j) + merge(1, 0, sg /= prev(i, j))
+                    prev(i, j) = sg
+                end do
+            end do
+        end do
+    end if
+
+    n_min = huge(n_min)
+    n_max = 0
+    do q = 1, n2
+        do p = 1, n1
+            n_min = min(n_min, cnt(p, q))
+            n_max = max(n_max, cnt(p, q))
+            if (cnt(p, q) == 0) cycle
+            s = edge(p, q)
+            if (ax == 1) then
+                i0 = s; j0 = p; k0 = q; i1 = s + 1; j1 = p; k1 = q
+            else if (ax == 2) then
+                i0 = p; j0 = s; k0 = q; i1 = p; j1 = s + 1; k1 = q
+            else
+                i0 = p; j0 = q; k0 = s; i1 = p; j1 = q; k1 = s + 1
+            end if
+            da = na * a(i0, j0, k0) + nb * b(i0, j0, k0) - c0
+            db = na * a(i1, j1, k1) + nb * b(i1, j1, k1) - c0
+            if (da < 0.0) then
+                ia = i0; ja = j0; ka = k0; ib = i1; jb = j1; kb = k1
+            else
+                ia = i1; ja = j1; ka = k1; ib = i0; jb = j0; kb = k0
+                f = da; da = db; db = f
+            end if
+            if (da == db) then
+                f = 0.5
+            else
+                f = min(max(da / (da - db), 0.0), 1.0)
+            end if
+            do v = 1, nvar
+                out(p, q, v) = data(ia, ja, ka, v) &
+                    + (data(ib, jb, kb, v) - data(ia, ja, ka, v)) * f
+            end do
+        end do
+    end do
+
+end subroutine axis_crossing

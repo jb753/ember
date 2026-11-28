@@ -936,8 +936,8 @@ def structured_multiblock(grid, xr_cut, factor=1):
     interpolated along one grid edge or filled from the cut's triangles as in
     :func:`structured_traverse`.
 
-    Each block runs from hub to casing along axis 0 and up in :math:`\theta`
-    along axis 1. Pieces that meet share their nodes along the side between
+    Each block runs along the cut curve on axis 0, from hub to casing for a
+    traverse plane, and up in :math:`\theta` on axis 1. Pieces that meet share their nodes along the side between
     them.
 
     Parameters

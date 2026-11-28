@@ -8,6 +8,9 @@ Test cases:
   along each axis, and the positive nodes, agree with numpy
 - test_crossing_patch_matches_numpy: kernel interpolation to the nth crossing
   along each axis agrees with a numpy walk
+- test_axis_crossing_matches_numpy: kernel crossing counts along each axis,
+  positive nodes, and the data at each line's first crossing agree with
+  numpy
 - test_polyline_arc_matches_numpy: kernel arc lengths agree with a direct
   projection, beyond both ends included
 - test_a_ring_comes_back_on_the_blocks_own_lines: one block a pitch wide,
@@ -55,6 +58,9 @@ Test cases:
   lie on
 - test_multiblock_returns_a_tip_gap_block_of_its_own: a tip block with fewer
   spanwise nodes than the passage comes back as a block of its own
+- test_multiblock_cuts_the_blade_to_blade_surface: a cut at constant r
+  through a passage with a blade comes back on the spanwise lines, node
+  for node as structured_meridional has it
 - test_untwist_slides_rows_into_straight_columns: grid lines twisted round
   the annulus, every column at one theta, at twice the density, the hub
   row's own nodes kept exactly
@@ -177,6 +183,46 @@ def test_crossing_patch_matches_numpy(ax):
                 f = A[p, q, lo] / (A[p, q, lo] - A[p, q, hi])
                 want[p, q] = D[p, q, lo] + (D[p, q, hi] - D[p, q, lo]) * f
         np.testing.assert_allclose(out, want, rtol=1e-5, atol=1e-6)
+
+
+@pytest.mark.parametrize("ax", [0, 1, 2])
+def test_axis_crossing_matches_numpy(ax):
+    rng = np.random.default_rng(3)
+    shape = (6, 7, 5)
+    a = np.asfortranarray(rng.standard_normal(shape), dtype=np.float32)
+    data = np.asfortranarray(rng.random((*shape, 3)), dtype=np.float32)
+    others = [n for n in range(3) if n != ax]
+    n1, n2 = shape[others[0]], shape[others[1]]
+    out = np.zeros((n1, n2, 3), dtype=np.float32, order="F")
+    cnt = np.empty((n1, n2), dtype=np.int32, order="F")
+    n_pos, n_min, n_max = ember.fortran.axis_crossing(
+        a,
+        a,
+        1.0,
+        0.0,
+        0.0,
+        data,
+        ax + 1,
+        out,
+        cnt,
+        np.empty_like(cnt),
+        np.empty(shape[:2], dtype=np.int8, order="F"),
+    )
+
+    # Lines along ax, indexed by the other two axes in order
+    d = np.moveaxis(a, ax, -1).astype(float)
+    v = np.moveaxis(data, ax, -2).astype(float)
+    pos = d >= 0
+    change = pos[..., 1:] != pos[..., :-1]
+    assert n_pos == pos.sum()
+    np.testing.assert_array_equal(cnt, change.sum(axis=-1))
+    assert (n_min, n_max) == (change.sum(axis=-1).min(), change.sum(axis=-1).max())
+    for p, q in zip(*np.nonzero(change.any(axis=-1))):
+        s = int(np.argmax(change[p, q]))
+        lo, hi = (s, s + 1) if d[p, q, s] < 0 else (s + 1, s)
+        f = d[p, q, lo] / (d[p, q, lo] - d[p, q, hi])
+        want = v[p, q, lo] + (v[p, q, hi] - v[p, q, lo]) * f
+        np.testing.assert_allclose(out[p, q], want, rtol=1e-5, atol=1e-6)
 
 
 def test_polyline_arc_matches_numpy():
@@ -578,6 +624,25 @@ def test_multiblock_returns_a_tip_gap_block_of_its_own():
     assert sorted(b.shape for b in cut) == [(2, 4), (6, 9)]
     for b in cut:
         _assert_linear(b)
+
+
+def test_multiblock_cuts_the_blade_to_blade_surface():
+    # Constant r along x, between two spanwise grid surfaces of a passage
+    # with a blade: every spanwise line crosses once, so the cut is the
+    # patch on them, as structured_meridional has it. Open faces at either
+    # end and periodic ones ahead of the blade leave the span the one axis
+    # with walls at both ends, as in an H-mesh.
+    block = _faces(_block([0.0, 1.0], [0.0, 0.8 * PITCH], (5, 6, 9), ct=0.0), i=(0, -1))
+    for k in (0, -1):
+        block.patches.append(PeriodicPatch(i=(0, 1), j=(0, -1), k=k))
+    xr_cut = [[-0.5, 0.75], [1.5, 0.75]]
+    cut = ember.cut.structured_multiblock(block, xr_cut)
+    ref = ember.cut.structured_meridional(block, xr_cut)
+
+    assert len(cut) == 1 and cut[0].shape == (5, 9)
+    np.testing.assert_allclose(cut[0]._data, ref[0]._data, rtol=1e-6, atol=1e-7)
+    np.testing.assert_allclose(np.asarray(cut[0].r, float), 0.75, rtol=1e-6)
+    _assert_linear(cut[0])
 
 
 def test_untwist_slides_rows_into_straight_columns():
