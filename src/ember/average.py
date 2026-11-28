@@ -113,24 +113,51 @@ def _node_to_face(nodal_data, block):
         return _node_to_face_2d(nodal_data)
 
 
+def _face_corners(nodal, block):
+    """Nodal scalar at the corners of each face, shape ``(*faces, n_corner)``."""
+    nodal = np.asarray(nodal)
+    if isinstance(block, UnstructuredBlock):
+        return nodal[block._i_face]
+    return np.stack(
+        [nodal[:-1, :-1], nodal[1:, :-1], nodal[1:, 1:], nodal[:-1, 1:]], axis=-1
+    )
+
+
+def _group(face, block, axes):
+    """Gather a face array into the groups of faces summed over `axes`.
+
+    Returns `face`, of shape ``(*faces, ...)``, reshaped to ``(n_group,
+    n_per_group, ...)``, and the shape of the groups: the face axes not in
+    `axes`, so ``()`` when every face is summed into one group.
+    """
+    axes = _get_axes(axes, block)
+    n_axes = 1 if isinstance(block, UnstructuredBlock) else 2
+    keep = [ax for ax in range(n_axes) if ax not in axes]
+    face = np.moveaxis(face, keep + list(axes), list(range(n_axes)))
+    group_shape = face.shape[: len(keep)]
+    n_per = int(np.prod(face.shape[len(keep) : n_axes]))
+    grouped = face.reshape((int(np.prod(group_shape)), n_per) + face.shape[n_axes:])
+    return grouped, group_shape
+
+
 def _face_mass_flow(block):
     """Mass flow through each face, rho V dotted with the face area."""
     return util.dot(ember_fluxes.get_mass_flux(block), _get_dA(block))
 
 
 def _negligible(net, gross):
-    """Whether a net mass flow is negligible next to the gross face flow.
+    """Whether each net mass flow is negligible next to its gross face flow.
 
     Relative rather than absolute, so the test does not depend on the scale
     of the case. The float32 face flows cancel no better than about one part
     in a million, so a net flow below that is indistinguishable from zero.
     """
-    return np.any(np.abs(net) <= 1e-6 * gross)
+    return np.abs(net) <= 1e-6 * gross
 
 
 def _check_net_flow(net, gross, what):
     """Raise if the net mass flow is negligible, see :func:`_negligible`."""
-    if _negligible(net, gross):
+    if np.any(_negligible(net, gross)):
         raise ValueError(f"Net mass flux through the block is zero, {what}")
 
 
@@ -398,7 +425,7 @@ def mass_average(scalar_node, block, axes=None):
     return numerator / _trailing(denominator, numerator)
 
 
-def mix_out(block, AR=1.0):
+def mix_out(block, AR=1.0, axes=None):
     r"""Mix out a 2D cut to uniformity, optionally then changing its area.
 
     The mixed-out state is the uniform flow that, passed through the total
@@ -414,6 +441,8 @@ def mix_out(block, AR=1.0):
     for the five conserved flows (mass, axial and radial momentum, angular
     momentum and energy), where :math:`\mathcal{F}` is the flux tensor of
     :func:`flow_conserved`, by Newton steps with a backtracking line search.
+    With `axes`, each strip of faces summed over them is mixed out on its own,
+    as a pitchwise mix-out gives one state per strip along the span.
 
     Two uniform states carry the flows, one subsonic and one supersonic
     through the cut, linked by a normal shock. The result is supersonic if
@@ -422,113 +451,129 @@ def mix_out(block, AR=1.0):
     which mixing cannot do; otherwise subsonic. A near-sonic cut may have
     neither: it is choked, and :class:`RuntimeError` is raised.
 
-    The optional area ratio ``AR`` then contracts (``AR<1``) or expands the
-    uniform state isentropically from :math:`\mathbf{A}` to ``AR`` times
-    :math:`\mathbf{A}`, conserving mass, stagnation enthalpy, entropy and
-    angular momentum :math:`r V_\theta` (at fixed radius) while holding the
-    pitch angle :math:`\beta`. This second step is reversible, so the mixing
-    loss is independent of ``AR``. It stays on the meridional branch of the
-    mixed-out state, and raises :class:`RuntimeError` if it would choke.
+    The optional area ratio ``AR`` then takes the uniform state isentropically
+    to ``AR`` times its area, conserving mass, stagnation enthalpy, entropy
+    and angular momentum :math:`r V_\theta` while holding the pitch angle
+    :math:`\beta`. This step is reversible, so the mixing loss is independent
+    of ``AR``. It stays on the meridional branch of the mixed-out state, and
+    raises :class:`RuntimeError` if it would choke.
 
     Parameters
     ----------
     block : Block, shape (ni, nj), or UnstructuredBlock
         2D structured block or unstructured surface.
     AR : float, default 1.0
-        Area ratio for the isentropic contraction applied after mixing out.
-        ``AR=1`` retains the constant-area mix-out; ``AR<1`` contracts the
-        uniform state to area ``AR * A``.
+        Area ratio of the isentropic area change after mixing out; ``AR<1``
+        contracts the uniform state, ``AR=1`` leaves it at constant area.
+    axes : tuple of int, optional
+        For a structured block, the face axes to mix over: ``(1,)`` mixes
+        each strip of faces along axis 1, one state per strip along axis 0,
+        ``(0,)`` the reverse, and the default ``(0, 1)`` the whole cut. For
+        an unstructured block, must be None.
 
     Returns
     -------
-    mix : Block, shape ()
-        New scalar block holding the mixed-out state, with the fluid,
-        reference length, rotation speed, blade count and label of the cut.
-        It sits at the root mean square of the cut's least and greatest
-        radius, and the midpoints of its axial and circumferential extents.
-        Velocities are absolute, as on the cut.
+    mix : Block, shape () or (n,)
+        New block holding the mixed-out state, or one per strip, with the
+        fluid, reference length, rotation speed, blade count and label of the
+        cut. Each state sits at the root mean square of its faces' least and
+        greatest radius, and the midpoints of their axial and circumferential
+        extents. Velocities are absolute, as on the cut.
 
     Raises
     ------
     ValueError
-        If `AR` is not positive, or the cut has significant projected area in
-        the circumferential direction.
+        If `AR` is not positive, or the cut is not a surface of revolution:
+        its faces have area in the circumferential direction.
     RuntimeError
-        If the Newton iteration fails to converge, as when the cut is choked,
-        or if the contraction to ``AR * A`` would choke the flow.
+        If the Newton iteration fails to converge for any state, as when its
+        strip is choked, or if the area change would choke the flow.
 
     """
     if not AR > 0.0:
         raise ValueError(f"Area ratio must be positive, got AR={AR}.")
 
-    # Calculate total area and conserved quantities. The whole Newton loop
-    # below runs nondimensionally, matching the ND Jacobian from
-    # ember.perturbation, so no reference scales appear in it at all.
-    A = _total_area_nd(block)
+    # Every face array is gathered into groups, one per mixed-out state: the
+    # whole cut is one group, a pitchwise mix-out one per spanwise strip. All
+    # that follows runs per group, nondimensionally, as does the Jacobian from
+    # ember.perturbation, so no reference scales appear in it.
+    pts = ember_fluxes._flow(block)
     face_flow = _dot_conserved(
         ember_fluxes.get_flux_nd(block), _get_dA_nd(block), axes=()
     )
-    flow = np.sum(face_flow, axis=_get_axes(None, block))
-    flow_gross = np.sum(np.abs(face_flow), axis=_get_axes(None, block))
+    face_flow, group_shape = _group(face_flow, block, axes)
 
-    # Ensure that mass flow is positive
-    if flow[0] <= 0.0:
-        A *= -1.0
-        flow *= -1.0
+    def grouped(face):
+        return _group(face, block, axes)[0]
 
-    # Do not allow significant projected area in theta direction
-    if not np.abs(A[2]) < 1e-6 * np.linalg.norm(A[:2]):
+    def total(grouped_face):
+        """Sum over each group's faces, accumulated in float64. The faces of
+        a group lie along a strided axis, which numpy would add one by one
+        in float32, losing the accuracy of its pairwise summation: on a
+        thousand faces, 1e-5 of the area, and the flows with it."""
+        return np.sum(grouped_face, axis=1, dtype=np.float64).astype(np.float32)
+
+    dA = grouped(_get_dA_nd(block))  # (n, faces per group, 3)
+    A = total(dA)
+    flow = total(face_flow)
+    flow_gross = total(np.abs(face_flow))
+    n = A.shape[0]
+
+    # Each group's mass flow positive
+    sign = np.where(flow[:, 0] <= 0.0, -1.0, 1.0)
+    A *= sign[:, None]
+    flow *= sign[:, None]
+
+    # The cut must be a surface of revolution, with no theta area on any face
+    # -- not merely in total, as a cut wavy round the pitch cancels in sum
+    # yet carries flow through its theta faces that no uniform state can.
+    # Gross rather than per face, at a tilt of 1e-3: float32 positions on a
+    # fine pitchwise mesh leave about 1e-4 of a face's area in theta.
+    tilt = total(np.abs(dA[..., 2])) / total(util.vecnorm(dA[..., :2]))
+    if not np.all(tilt < 1e-3):
         raise ValueError(
-            f"Block has significant projected area in theta direction: A={A}"
+            "Cut is not a surface of revolution: its faces have "
+            f"{np.max(tilt):.2e} of their meridional area in the theta direction."
         )
-    A = A[:2]  # Drop theta component
-    A_ref = np.linalg.norm(A)
+    A = A[:, :2]  # Drop theta component
+    A_ref = np.linalg.norm(A, axis=1)
 
-    # The flow of the cut, held at its nodes if it is unstructured
-    pts = ember_fluxes._flow(block)
-
-    # Allocate a scalar block for the mixed-out state, with the metadata of
-    # the cut
-    mix = Block()
+    # A block for the mixed-out states, with the metadata of the cut, each at
+    # the extents of its own group's faces
+    mix = Block(shape=(n,))
     mix.set_fluid(pts.fluid)
     mix.set_L_ref(pts.L_ref)
     mix.set_Omega(pts.Omega)
     mix.set_Nb(pts.Nb)
     mix.set_label(pts.label)
 
-    # Mixed out coordinates
-    rmix = np.sqrt(np.mean(np.array([pts.r.min(), pts.r.max()]) ** 2))
-    xmix = util.extent(pts.x).mean()
-    tmix = util.extent(pts.t).mean()
-    mix.set_x(xmix)
-    mix.set_r(rmix)
-    mix.set_t(tmix)
+    def extent(nodal):
+        corners = grouped(_face_corners(nodal, block))
+        return corners.min(axis=(1, 2)), corners.max(axis=(1, 2))
 
-    # Initial guess for conserved variables simple mean, written direct on the
-    # ND storage. This skips set_conserved's density/finite validation, which
-    # a mean of valid input data cannot trip; the line search rejects any
-    # step to a non-positive density.
-    cons_nd = pts.conserved_nd
-    mix.conserved_nd[...] = cons_nd.mean(axis=tuple(range(cons_nd.ndim - 1)))
+    r_lo, r_hi = extent(pts.r)
+    mix.set_r(np.sqrt(0.5 * (r_lo**2 + r_hi**2)))
+    mix.set_x(0.5 * np.add(*extent(pts.x)))
+    mix.set_t(0.5 * np.add(*extent(pts.t)))
+    r_mid_nd = 0.5 * np.add(*extent(pts.r_nd))
+
+    # Initial guess the mean of the face-averaged conserved variables, written
+    # direct on the ND storage. This skips set_conserved's density/finite
+    # validation, which a mean of valid input data cannot trip; the line
+    # search rejects any step to a non-positive density.
+    cons_face = grouped(_node_to_face(pts.conserved_nd, block))
+    cons_guess = total(cons_face) / cons_face.shape[1]
+    mix.conserved_nd[...] = cons_guess
     mix.update_cached_conserved()
 
-    # Get absolute tolerance for flows, on the same ND scale as the flows
-    rho_ref = mix.rho_nd
-    V_ref = mix.V_nd
-    rhoV_ref = rho_ref * V_ref
-    rhoVsq_ref = rho_ref * V_ref**2
-    de_ref = rho_ref * V_ref**3
+    # Absolute tolerances for the flows, on the same ND scale as the flows
+    rho, V = mix.rho_nd, mix.V_nd
     atol = (
-        np.array(
-            [
-                rhoV_ref,
-                rhoVsq_ref,
-                rhoVsq_ref,
-                rhoVsq_ref * pts.r_mid_nd,
-                de_ref,
-            ]
+        np.stack(
+            [rho * V, rho * V**2, rho * V**2, rho * V**2 * r_mid_nd, rho * V**3],
+            axis=-1,
         )
-        * A_ref
+        * A_ref[:, None]
         * 1e-4
     )
 
@@ -543,56 +588,68 @@ def mix_out(block, AR=1.0):
     # a cut the flow crosses obliquely, as at a radial impeller exit, the
     # Jacobian there is the flux through the wrong face and the steps wander
     # off rather than converge.
-    chi = np.arctan2(A[1], A[0])
+    chi = np.arctan2(A[:, 1], A[:, 0])
+    cos, sin = np.cos(chi), np.sin(chi)
     rot_to, rot_from = util.rotation_matrices(chi)
 
     def residual():
         """Error in the five flows, and its largest component over atol."""
-        flux_mix = ember_fluxes.get_flux_nd(mix)[:2, :]
+        flux_mix = ember_fluxes.get_flux_point_nd(mix)[:, :2, :]
         err_flow = flow - _dot_conserved(flux_mix, A, axes=())
-        return err_flow, np.max(np.abs(err_flow) / atol)
-
-    def Ma_normal(Vx, Vr, a):
-        """Mach number through the cut."""
-        return (Vx * np.cos(chi) + Vr * np.sin(chi)) / a
+        return err_flow, np.max(np.abs(err_flow) / atol, axis=1)
 
     def supersonic():
-        """Whether the mixed-out flow through the cut is supersonic."""
-        return Ma_normal(mix.Vx, mix.Vr, mix.a) > 1.0
+        """Whether each mixed-out flow through its faces is supersonic."""
+        return (mix.Vx * cos + mix.Vr * sin) / mix.a > 1.0
 
     # Constant-area mixing has a subsonic and a supersonic solution, linked by
     # a normal shock. The branch is chosen by the mass-averaged Mach number
-    # through the cut: an integral over the faces, so independent of how the
-    # nodes are spaced, as the unweighted mean of the initial guess is not. A
-    # subsonic cut cannot mix out supersonic, as mixing at constant area
-    # drives the flow towards sonic from either side but not across. A cut
-    # carrying no net mass flow has no mass average, and is taken as
-    # subsonic: no flow crosses it to be supersonic.
-    dm = _face_mass_flow(block)
-    if not _negligible(np.sum(dm), np.sum(np.abs(dm))):
-        Ma_cut = mass_average(Ma_normal(pts.Vx, pts.Vr, pts.a), block)
-    else:
-        Ma_cut = 0.0
-    cons_guess = mix.conserved_nd.copy()
+    # through the faces, independent of how the nodes are spaced; a subsonic
+    # group cannot mix out supersonic, mixing at constant area driving the
+    # flow towards sonic but not across. A group carrying no net mass flow
+    # has no mass average, and is taken as subsonic.
+    dm = grouped(_face_mass_flow(block))
+    net = total(dm)
+    has_flow = ~_negligible(net, total(np.abs(dm)))
+    net_or_one = np.where(has_flow, net, 1.0)
 
-    def solve(target):
-        """Newton-solve for the mixed-out state on one branch.
+    def mass_average_grouped(nodal):
+        return total(grouped(_node_to_face(nodal, block)) * dm) / net_or_one
 
-        Returns the scaled flow errors and the iteration count. The guess is
-        the mean state, its velocity through the cut moved across sonic if it
+    # The node sound speed once: for a real fluid it is a costly evaluation
+    a = pts.a
+    Ma_cut = np.where(
+        has_flow,
+        cos * mass_average_grouped(pts.Vx / a) + sin * mass_average_grouped(pts.Vr / a),
+        0.0,
+    )
+
+    def solve(target, which):
+        """Newton-solve the groups in `which` for the branches in `target`.
+
+        Returns the flow errors and the iteration count. The guess is the
+        mean state, its velocity through the faces moved across sonic if it
         lies on the other branch, keeping its static state and its velocity
-        along the cut. The Newton steps are then held on the branch.
+        along them. Each group keeps its own step length, and stops when no
+        step reduces its residual.
         """
-        mix.conserved_nd[...] = cons_guess
+        cons = mix.conserved_nd
+        cons[which] = cons_guess[which]
         mix.update_cached_conserved()
-        if supersonic() != target:
-            c = mix.conserved_nd
-            rho = c[0]
-            Vn = (c[1] * np.cos(chi) + c[2] * np.sin(chi)) / rho
-            Vn_new = mix.a_nd * (max(Ma_cut, 1.1) if target else min(Ma_cut, 0.9))
-            c[1] += rho * (Vn_new - Vn) * np.cos(chi)
-            c[2] += rho * (Vn_new - Vn) * np.sin(chi)
-            c[4] += 0.5 * rho * (Vn_new**2 - Vn**2)
+        move = which & (supersonic() != target)
+        if move.any():
+            c = cons[move]
+            Vn = (c[:, 1] * cos[move] + c[:, 2] * sin[move]) / c[:, 0]
+            Ma = np.where(
+                target[move],
+                np.maximum(Ma_cut[move], 1.1),
+                np.minimum(Ma_cut[move], 0.9),
+            )
+            dVn = mix.a_nd[move] * Ma - Vn
+            c[:, 1] += c[:, 0] * dVn * cos[move]
+            c[:, 2] += c[:, 0] * dVn * sin[move]
+            c[:, 4] += 0.5 * c[:, 0] * ((Vn + dVn) ** 2 - Vn**2)
+            cons[move] = c
             mix.update_cached_conserved()
 
         # Newton with a backtracking line search: the full step is halved
@@ -602,91 +659,105 @@ def mix_out(block, AR=1.0):
         # does, the float32 fixed point is reached. Running to it, not merely
         # into atol, keeps the answer independent of input ordering; atol
         # scales the five residuals and checks convergence.
-        max_iter = 100
-        n_halve = 12
         err_flow, err = residual()
-        for niter in range(max_iter):
-            # Resolve to velocities through and along the cut, the frame in
-            # which the Jacobian below is the flux through it. The momentum
+        active = which.copy()
+        niter = 0
+        while active.any() and niter < 100:
+            niter += 1
+
+            # Resolve to velocities through and along the faces, the frame in
+            # which the Jacobian below is the flux through them. The momentum
             # errors are turned into the same frame, so each correction lands
-            # on the component it belongs to, and the correction is turned
-            # back.
-            err_flux = err_flow / A_ref
-            err_flux[1:3] = rot_to @ err_flux[1:3]
+            # on the component it belongs to, and the correction turned back.
+            err_flux = err_flow / A_ref[:, None]
+            err_flux[:, 1:3] = util.matvec(rot_to, err_flux[:, 1:3])
             block_util.resolve_to_interface(mix, rot_to)
-            dcons_nd = util.matvec(perturbation.flux_to_conserved(mix), err_flux)
+            d = util.matvec(perturbation.flux_to_conserved(mix), err_flux)
             block_util.resolve_from_interface(mix, rot_from)
-            dcons_nd[1:3] = rot_from @ dcons_nd[1:3]
+            d[:, 1:3] = util.matvec(rot_from, d[:, 1:3])
 
-            # A trial step can land outside the range of a real fluid's fit,
-            # and its NaN properties are rejected like any other failed step
+            # One step length per group. A trial step can land outside the
+            # range of a real fluid's fit, and its NaN properties are rejected
+            # like any other failed step.
             cons0 = mix.conserved_nd.copy()
-            step = 1.0
+            accepted = cons0.copy()
+            step = np.ones(n)
+            pending = active.copy()
             with np.errstate(invalid="ignore", over="ignore", divide="ignore"):
-                for _ in range(n_halve):
-                    mix.conserved_nd[...] = cons0 + step * dcons_nd
+                for _ in range(12):
+                    trial = np.where(
+                        pending[:, None], cons0 + step[:, None] * d, accepted
+                    )
+                    mix.conserved_nd[...] = trial
                     mix.update_cached_conserved()
-                    if mix.rho > 0.0 and supersonic() == target:
-                        err_flow_trial, err_trial = residual()
-                        if err_trial < err:
-                            break
-                    step *= 0.5
-                else:
-                    mix.conserved_nd[...] = cons0
-                    mix.update_cached_conserved()
-                    break
-            err_flow, err = err_flow_trial, err_trial
-        return err_flow, niter + 1
+                    err_flow_trial, err_trial = residual()
+                    ok = pending & (mix.rho > 0.0) & (supersonic() == target)
+                    ok &= err_trial < err
+                    accepted[ok] = trial[ok]
+                    err_flow[ok], err[ok] = err_flow_trial[ok], err_trial[ok]
+                    pending &= ~ok
+                    if not pending.any():
+                        break
+                    step[pending] *= 0.5
+            active &= ~pending
+            mix.conserved_nd[...] = accepted
+            mix.update_cached_conserved()
+        return err_flow, niter
 
-    err_flow, niter = solve(Ma_cut > 1.0)
+    target = Ma_cut > 1.0
+    err_flow, niter = solve(target, np.ones(n, dtype=bool))
 
     # The supersonic solution can lower the entropy, when a strong shear
     # layer would have to accelerate past every stream in it to mix out
     # supersonic. No such flow exists: it must shock, and the subsonic
     # solution is the mixed-out state. The margin admits round-off in the
     # reversible limit of a uniform supersonic cut, which mixes out to itself.
-    if supersonic():
-        s_cut = mass_average(pts.s, block)
-        if mix.s < s_cut - 1e-4 * mix.Rgas:
-            err_flow, niter = solve(False)
+    shock = supersonic()
+    if shock.any():
+        shock &= mix.s < mass_average_grouped(pts.s) - 1e-4 * mix.Rgas
+    if shock.any():
+        err_shock, niter_shock = solve(target & ~shock, shock)
+        err_flow[shock] = err_shock[shock]
+        niter = max(niter, niter_shock)
 
     # Written as `not all(... < atol)` so that a NaN residual counts as a
     # failure rather than slipping past a `>=` test.
-    if not np.all(np.abs(err_flow) < atol):
-        Ma_mix = float(Ma_normal(mix.Vx, mix.Vr, mix.a))
+    failed = ~np.all(np.abs(err_flow) < atol, axis=1)
+    if failed.any():
+        idx = np.flatnonzero(failed)
+        Ma_mix = (mix.Vx * cos + mix.Vr * sin) / mix.a
+        near_sonic = idx[np.abs(Ma_mix[idx] - 1.0) < 0.1]
+        Ma_sonic = ", ".join(f"{m:.3f}" for m in Ma_mix[near_sonic])
         choked = (
-            f" The flow through the cut has been driven to Ma={Ma_mix:.3f}, so"
-            " the cut is probably choked: no uniform state at constant area"
-            " carries its flows."
-            if abs(Ma_mix - 1.0) < 0.1
+            f" The flow through the faces of states {near_sonic.tolist()} has been"
+            f" driven to Ma={Ma_sonic}, so they are probably choked: no uniform"
+            " state at constant area carries their flows."
+            if near_sonic.size
             else ""
         )
         raise RuntimeError(
-            f"Failed to converge mixing after {niter} iterations, "
-            f"err_flow={err_flow}, atol={atol}, conserved={mix.conserved}." + choked
+            f"Failed to converge mixing for states {idx.tolist()} of {n} after "
+            f"{niter} iterations, err_flow={err_flow[idx]}, atol={atol[idx]}, "
+            f"conserved={mix.conserved[idx]}." + choked
         )
 
-    # Optionally contract the uniform mixed-out state isentropically from area
-    # A to AR*A. This is a reversible second step that leaves the mixing loss
-    # (computed above at the true area) unchanged.
+    # Optionally take the uniform states isentropically from their areas to
+    # AR times them. This is a reversible second step that leaves the mixing
+    # loss unchanged. It cannot carry the flow across sonic, so stays on each
+    # state's branch, and chokes if AR is below the sonic area ratio.
     if AR != 1.0:
-        # Meridional mass flux through the contracted area AR*A. Mass is
-        # conserved, so rho*Vm scales as 1/AR. The area change is isentropic,
-        # so it cannot carry the flow across sonic: it stays on the branch it
-        # starts on, and chokes if AR is below the sonic area ratio.
-        rhoVm_target = mix.rho * mix.Vm / AR
-
         set_iterative.set_ho_s_rhoVm_Vt_Beta(
             mix,
             mix.ho,
             mix.s,
-            rhoVm_target,
+            mix.rho * mix.Vm / AR,
             mix.Vt,
             Beta=mix.Beta,
-            supersonic=bool(mix.Vm > mix.a),
+            supersonic=mix.Vm > mix.a,
         )
 
-    return mix
+    # One state per group: a 0D block when every face axis is mixed over
+    return mix[0].copy() if group_shape == () else mix
 
 
 def streamtube(block, lo, hi, along=0):

@@ -38,6 +38,13 @@ Test cases:
 - test_streamtube_structured_2d_only: Triangulated and 3D blocks are refused
 - test_streamtube_end_on_a_node: An end within round-off of a node leaves no sliver strip
 - test_average_stacked_fields: Fields stacked on trailing axes average as they do one by one
+- test_mix_out_refuses_cut_not_of_revolution: Faces with theta area are refused, even cancelling
+- test_mix_out_accepts_surface_of_revolution: Leaning grid lines and float32 noise are accepted
+- test_mix_out_axes_matches_slices: Strips mixed out together match each mixed out alone
+- test_mix_out_axes_area_ratio_matches_slices: The area change is taken per strip, on its own branch
+- test_mix_out_axes_choked_strip_raises: A choked strip raises, naming it
+- test_mix_out_axes_whole_cut: Mixing over both axes is the default whole-cut mix-out
+- test_mix_out_axes_unstructured_refused: An unstructured cut has no strips
 - test_mass_average_wrong_shape: Nodal data not matching the block is refused
 - test_mix_out_area_ratio_nonpositive_raises: A zero or negative area ratio is refused
 - test_mix_out_nan_input_raises: NaN flow is reported, not returned as converged
@@ -1388,20 +1395,20 @@ def _check_realistic_mix(cut, monkeypatch):
     mix = average.mix_out(cut)
     assert n_jac[0] <= 12
 
-    A = average._total_area_nd(cut)
-    flow = average._dot_conserved(
-        ember_fluxes.get_flux_nd(cut), cut.dA_quad_nd, axes=(0, 1)
+    # The cut's flows and area summed in float64, a reference free of the
+    # few ulps of float32 summation noise the floor below is set against
+    face_flow = average._dot_conserved(
+        ember_fluxes.get_flux_nd(cut), cut.dA_quad_nd, axes=()
     )
+    flow = np.sum(face_flow, axis=(0, 1), dtype=np.float64)
+    A = np.sum(cut.dA_quad_nd, axis=(0, 1), dtype=np.float64)
     flow_mix = average._dot_conserved(
-        ember_fluxes.get_flux_nd(mix)[:2, :], A[:2], axes=()
+        ember_fluxes.get_flux_nd(mix)[:2, :].astype(np.float64), A[:2], axes=()
     )
     rho, V = float(mix.rho_nd), float(mix.V_nd)
     scale = np.array(
         [rho * V, rho * V**2, rho * V**2, rho * V**2 * cut.r_mid_nd, rho * V**3]
     ) * np.linalg.norm(A[:2])
-    face_flow = average._dot_conserved(
-        ember_fluxes.get_flux_nd(cut), cut.dA_quad_nd, axes=()
-    )
     floor = 4.0 * np.finfo(np.float32).eps * np.sum(np.abs(face_flow), axis=(0, 1))
     np.testing.assert_array_less(
         np.abs(flow - flow_mix), np.maximum(1e-5 * scale, floor)
@@ -1705,3 +1712,184 @@ def test_average_stacked_fields(func, structured, axes):
     grid_avg = func(grid, cut, axes=axes)
     assert grid_avg.shape == one_by_one.shape[:-1] + (2, 2)
     np.testing.assert_array_equal(grid_avg.reshape(stacked.shape), stacked)
+
+
+def _annulus_plane(x_wave=0.0, x_ramp=0.0, lean=0.0, x_noise=0.0, nk=41):
+    """An i-plane of an annular block, one blade pitch round, with uniform
+    flow through it. Its x varies round the pitch by a sine wave of
+    amplitude `x_wave`, a ramp of `x_ramp` over the pitch, and random noise
+    of `x_noise`; its grid lines lean `lean` pitches round from hub to casing.
+    """
+    Nb = 31
+    pitch = 2.0 * np.pi / Nb
+    shape = (5, 9, nk)
+    xrt = util.linmesh3((0.0, 0.1), (0.3, 0.34), (0.0, pitch), shape)
+    q = xrt[..., 2] / pitch
+    span = (xrt[..., 1] - 0.3) / 0.04
+    xrt[..., 2] += lean * pitch * span
+    xrt[..., 0] += x_wave * np.sin(2.0 * np.pi * q) + x_ramp * q
+    xrt[..., 0] += x_noise * np.random.default_rng(1).standard_normal(shape)
+
+    block = Block(shape=shape)
+    block.set_Nb(Nb)
+    block.set_xrt(xrt)
+    block.set_fluid(ember.fluid.PerfectFluid(cp=1005.0, gamma=1.4, mu=1e-5, Pr=0.72))
+    block.set_P_T(1e5, 300.0)
+    block.set_Vx(100.0)
+    block.set_Vr(0.0)
+    block.set_Vt(50.0)
+    return block[2]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        dict(x_wave=5e-3),  # Cancels round the pitch: zero total theta area
+        dict(x_wave=5e-4),
+        dict(x_ramp=1e-3),  # A tilted plane, theta area all one sign
+    ],
+)
+@pytest.mark.parametrize("triangulated", [False, True])
+def test_mix_out_refuses_cut_not_of_revolution(kwargs, triangulated):
+    """A cut whose faces have area in theta is not a surface of revolution,
+    and is refused, even when that area cancels round the pitch as a wavy
+    cut's does. Its theta faces carry flow no uniform state can."""
+    from ember.unstructured import UnstructuredBlock
+
+    cut = _annulus_plane(**kwargs)
+    if triangulated:
+        cut = UnstructuredBlock.from_structured(cut)
+    with pytest.raises(ValueError, match="not a surface of revolution"):
+        average.mix_out(cut)
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        dict(),
+        dict(lean=1.5),  # Grid lines lean round the annulus: still of revolution
+        dict(x_noise=1e-7),  # float32 noise in x on a fine pitchwise mesh
+    ],
+)
+@pytest.mark.parametrize("triangulated", [False, True])
+def test_mix_out_accepts_surface_of_revolution(kwargs, triangulated):
+    """A surface of revolution mixes out, whichever way round the annulus its
+    grid lines lean, and with float32 noise in its node positions. A flow of
+    uniform velocity mixes out to the same Vx and pressure, and to its
+    mass-averaged angular momentum: uniform Vt over the span is not uniform
+    r Vt."""
+    from ember.unstructured import UnstructuredBlock
+
+    cut = _annulus_plane(nk=161, **kwargs)
+    if triangulated:
+        cut = UnstructuredBlock.from_structured(cut)
+    mix = average.mix_out(cut)
+    nodes = cut.nodes if triangulated else cut
+    rVt = float(average.mass_average(nodes.r * nodes.Vt, cut))
+    np.testing.assert_allclose([float(mix.Vx), float(mix.P)], [100.0, 1e5], rtol=1e-4)
+    np.testing.assert_allclose(float(mix.r * mix.Vt), rVt, rtol=1e-4)
+
+
+def _half_shear_cut(fluid_name):
+    """A shear layer, Ma 2.0 beside 0.2, in the lower half of the span only;
+    Ma 2.0 beside 1.8 in the upper half. Mixed over the pitch, the lower
+    strips must shock and the upper ones stay supersonic."""
+    cut = _shear_cut(fluid_name, 2.0, 0.2)
+    span = np.linspace(0.0, 1.0, cut.shape[0])[:, None] + 0.0 * cut.x
+    pitch = np.linspace(0.0, 1.0, cut.shape[1])[None, :] + 0.0 * cut.x
+    cut.set_Vx(np.where(pitch < 0.5, 2.0, np.where(span < 0.5, 0.2, 1.8)) * cut.a)
+    return cut
+
+
+def _slices(cut, axes, **kwargs):
+    """Mix out each strip of `cut` on its own, as a 2D cut one face wide."""
+    if axes == (1,):
+        strips = [cut[i : i + 2, :] for i in range(cut.shape[0] - 1)]
+    else:
+        strips = [cut[:, j : j + 2] for j in range(cut.shape[1] - 1)]
+    return [average.mix_out(strip, **kwargs) for strip in strips]
+
+
+def _assert_matches_slices(mix, ref):
+    """Strip states agree with those mixed out alone, to float32 round-off
+    on the scale of each conserved variable, and on the same branch."""
+    ref_c = np.stack([m.conserved for m in ref])
+    assert mix.shape == (len(ref),)
+    scale = np.max(np.abs(ref_c), axis=0)
+    scale[scale == 0.0] = 1.0
+    assert np.max(np.abs(mix.conserved - ref_c) / scale) < 5e-5
+    Mam_ref = np.array([float(m.Vm / m.a) for m in ref])
+    np.testing.assert_array_equal(mix.Vm / mix.a > 1.0, Mam_ref > 1.0)
+    for name in ("x", "r", "t"):
+        np.testing.assert_allclose(
+            getattr(mix, name), [float(getattr(m, name)) for m in ref], rtol=1e-6
+        )
+
+
+@pytest.mark.parametrize(
+    "case, axes",
+    [
+        ("subsonic", (1,)),
+        ("subsonic", (0,)),  # Across the pitch: one state per pitchwise strip
+        ("transonic", (1,)),  # Supersonic but for the boundary layers
+        ("radial", (1,)),
+        ("half_shear", (1,)),  # Some strips shock, some stay supersonic
+    ],
+)
+@pytest.mark.parametrize("fluid_name", ["perfect", "real"])
+def test_mix_out_axes_matches_slices(fluid_name, case, axes):
+    """Strips mixed out together match each mixed out alone, as a cut one
+    face wide: the same states, on the same branches, at the same places.
+    One solve serves every strip, each with its own line search and branch."""
+    cut = {
+        "subsonic": lambda: _realistic_cut(fluid_name, 0.7, 30.0),
+        "transonic": lambda: _realistic_cut(fluid_name, 1.15, 0.0, yaw_deg=0.0),
+        "radial": lambda: _realistic_cut(fluid_name, 0.7, 90.0),
+        "half_shear": lambda: _half_shear_cut(fluid_name),
+    }[case]()
+    mix = average.mix_out(cut, axes=axes)
+    _assert_matches_slices(mix, _slices(cut, axes))
+    if case == "half_shear":
+        Mam = mix.Vm / mix.a
+        assert np.any(Mam > 1.0) and np.any(Mam < 1.0)
+
+
+@pytest.mark.parametrize("fluid_name", ["perfect", "real"])
+def test_mix_out_axes_area_ratio_matches_slices(fluid_name):
+    """The isentropic area change is taken strip by strip, each on its own
+    meridional branch, as for each strip mixed out alone."""
+    cut = _realistic_cut(fluid_name, 1.15, 0.0, yaw_deg=0.0, rho_real=25.0)
+    mix = average.mix_out(cut, AR=1.05, axes=(1,))
+    Mam = mix.Vm / mix.a
+    assert np.any(Mam > 1.0) and np.any(Mam < 1.0)
+    _assert_matches_slices(mix, _slices(cut, (1,), AR=1.05))
+
+
+def test_mix_out_axes_choked_strip_raises():
+    """A strip with no mixed-out state raises, naming it, though every other
+    strip has one: across the pitch of a shear layer, the strip straddling
+    the step between the streams is choked."""
+    cut = _shear_cut("perfect", 2.0, 0.2)
+    with pytest.raises(
+        RuntimeError,
+        match=r"(?s)states \[19\] of 40.*Ma=1\.004, so they are probably choked",
+    ):
+        average.mix_out(cut, axes=(0,))
+
+
+def test_mix_out_axes_whole_cut():
+    """Mixing over both face axes is the default whole-cut mix-out, a 0D
+    block."""
+    cut = _realistic_cut("perfect", 0.7, 30.0)
+    mix = average.mix_out(cut, axes=(0, 1))
+    assert mix.shape == ()
+    np.testing.assert_array_equal(mix.conserved, average.mix_out(cut).conserved)
+
+
+def test_mix_out_axes_unstructured_refused():
+    """An unstructured cut has no strips to mix out one by one."""
+    from ember.unstructured import UnstructuredBlock
+
+    cut = UnstructuredBlock.from_structured(_realistic_cut("perfect", 0.7, 30.0))
+    with pytest.raises(ValueError, match="unstructured"):
+        average.mix_out(cut, axes=(0,))

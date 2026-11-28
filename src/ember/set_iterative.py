@@ -449,8 +449,9 @@ def set_ho_s_rhoVm_Vt_Beta(
         Maximum number of iterations before a :class:`RuntimeError` is raised.
     tol : float, default 1e-6
         Relative convergence tolerance on density.
-    supersonic : bool, default False
-        Solve for the supersonic meridional branch rather than the subsonic.
+    supersonic : bool or array-like of bool, default False
+        Solve for the supersonic meridional branch rather than the subsonic,
+        everywhere or element by element. Must broadcast to block shape.
     """
 
     # Nondimensionalise inputs
@@ -469,11 +470,24 @@ def set_ho_s_rhoVm_Vt_Beta(
     # sign of ho_m.
     ho_m_nd = ho_nd - f32(0.5) * Vt_nd**2
 
+    # Solve flat, over the broadcast shape of the inputs, so that each
+    # branch's map below can run on its own elements alone: the supersonic map
+    # on a subsonic state, or the reverse, can leave a real fluid's fit box.
+    shape = np.broadcast_shapes(
+        ho_m_nd.shape, s_nd.shape, rhoVm_nd.shape, np.shape(supersonic)
+    )
+    ho_m_nd, s_nd, rhoVm_nd = (
+        np.broadcast_to(q, shape).ravel() for q in (ho_m_nd, s_nd, rhoVm_nd)
+    )
+    sup = np.broadcast_to(np.asarray(supersonic, dtype=bool), shape).ravel()
+    sub = ~sup
+
     # The meridional mass flux rho*Vm is maximised at meridional Mach number
     # unity. Locate the sonic state (Vm = a) to check for choking. At the sonic
     # point, h_static = ho_m - 0.5*a^2 with a^2 = a(h_static, s)^2, solved by
     # simple fixed-point iteration.
-    rho_sonic, u_sonic = fluid.set_h_s(ho_m_nd, s_nd)
+    rho_stag, u_stag = fluid.set_h_s(ho_m_nd, s_nd)
+    rho_sonic, u_sonic = rho_stag, u_stag
     for _ in range(max_iter):
         a_sonic = fluid.get_a(rho_sonic, u_sonic)
         h_sonic = ho_m_nd - f32(0.5) * a_sonic**2
@@ -501,27 +515,27 @@ def set_ho_s_rhoVm_Vt_Beta(
     # 1/Ma^2. Each is a contraction on its own branch, and both are monotone,
     # so seeded on a branch neither crosses sonic. The subsonic map is seeded
     # from the stagnation state, the supersonic from the sonic state.
-    if supersonic:
-        rho, u = rho_sonic, u_sonic
-    else:
-        rho, u = fluid.set_h_s(ho_m_nd, s_nd)
+    rho = np.where(sup, rho_sonic, rho_stag).astype(f32)
+    u = np.where(sup, u_sonic, u_stag).astype(f32)
 
     for _ in range(max_iter):
         rho_old = rho.copy()
+        rho_new = np.empty_like(rho)
+        u_new = np.empty_like(u)
 
-        if supersonic:
+        if sub.any():
+            # Velocity from the mass flux, then density from the energy balance
+            Vm = rhoVm_nd[sub] / rho[sub]
+            h_static = ho_m_nd[sub] - f32(0.5) * Vm**2
+            rho_new[sub], u_new[sub] = fluid.set_h_s(h_static, s_nd[sub])
+        if sup.any():
             # Velocity from the energy balance at this density, then the
             # density that carries the mass flux at that velocity. Density
             # stays at or below sonic, so the static enthalpy stays below the
             # meridional stagnation enthalpy and the root is real.
-            h_static = fluid.get_h(*fluid.set_rho_s(rho, s_nd))
-            Vm = np.sqrt(np.maximum(f32(2.0) * (ho_m_nd - h_static), f32(0.0)))
-            rho_new, u_new = fluid.set_rho_s(rhoVm_nd / Vm, s_nd)
-        else:
-            # Velocity from the mass flux, then density from the energy balance
-            Vm = rhoVm_nd / rho
-            h_static = ho_m_nd - f32(0.5) * Vm**2
-            rho_new, u_new = fluid.set_h_s(h_static, s_nd)
+            h_static = fluid.get_h(*fluid.set_rho_s(rho[sup], s_nd[sup]))
+            Vm = np.sqrt(np.maximum(f32(2.0) * (ho_m_nd[sup] - h_static), f32(0.0)))
+            rho_new[sup], u_new[sup] = fluid.set_rho_s(rhoVm_nd[sup] / Vm, s_nd[sup])
 
         # Under-relaxation for stability
         rho = f32(0.5) * rho_new + f32(0.5) * rho
@@ -537,8 +551,10 @@ def set_ho_s_rhoVm_Vt_Beta(
             f"set_ho_s_rhoVm_Vt_Beta did not converge after {max_iter} iterations"
         )
 
-    # Decompose the converged meridional velocity by the pitch angle and apply
-    # the fixed swirl. Vt is set in dimensional form below.
+    # Back to the broadcast shape. Decompose the converged meridional velocity
+    # by the pitch angle and apply the fixed swirl. Vt is set in dimensional
+    # form below.
+    rho, u, rhoVm_nd = (q.reshape(shape) for q in (rho, u, rhoVm_nd))
     Vm = rhoVm_nd / rho
     beta_rad = np.radians(Beta)
     Vx = Vm * np.cos(beta_rad)

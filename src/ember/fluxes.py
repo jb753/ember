@@ -91,18 +91,8 @@ def get_flux_node_nd(block):
     )  # Shape: (..., 5)
 
     if block.ndim == 0:
-        # For 0D: return flux vector at single point
-        # flux[direction, conserved_var] = mass_flux[direction] * cons_per_mass[conserved_var]
-        # mass_flux is scalar (3,), cons_per_mass is scalar (5,)
-        flux = mass_flux[:, None] * cons_per_mass[None, :]  # (3, 5)
-
-        # Add pressure contributions
-        P = float(block.P_nd)
-        r = float(block.r_nd)
-        flux[0, 1] += P  # x-momentum flux
-        flux[1, 2] += P  # r-momentum flux
-        flux[2, 3] += P * r  # angular momentum flux (with radius factor)
-        flux[2, 4] += block.Omega_nd * r * P  # energy flux (with rotation)
+        # For 0D: the flux at the single point
+        flux = get_flux_point_nd(block)
 
     else:  # ndim == 1
         # For 1D: compute flux at each i-face by averaging adjacent nodes
@@ -120,6 +110,28 @@ def get_flux_node_nd(block):
         flux[:, 2, 3] += P_avg * r_avg  # angular momentum flux
         flux[:, 2, 4] += block.Omega_nd * r_avg * P_avg  # energy flux
 
+    return flux
+
+
+def get_flux_point_nd(block):
+    """Nondimensional flux tensor at every node of a block, shape (..., 3, 5).
+
+    The flux of each nodal state on its own, not averaged onto faces between
+    nodes as :func:`get_flux_node_nd` does for a 1D block: what a set of
+    uniform states, such as the mixed-out states of
+    :func:`ember.average.mix_out`, carry through a face. Any block shape.
+    """
+    V = block.Vxrt_nd
+    rho, r, P = block.rho_nd, block.r_nd, block.P_nd
+    cons_per_mass = np.stack(
+        (np.ones_like(rho), V[..., 0], V[..., 1], V[..., 2] * r, block.ho_nd),
+        axis=-1,
+    )
+    flux = (V * rho[..., None])[..., :, None] * cons_per_mass[..., None, :]
+    flux[..., 0, 1] += P
+    flux[..., 1, 2] += P
+    flux[..., 2, 3] += P * r
+    flux[..., 2, 4] += block.Omega_nd * r * P
     return flux
 
 

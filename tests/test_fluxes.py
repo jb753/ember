@@ -16,6 +16,7 @@ Test cases:
 - test_flux_nd_shapes: Nondimensional flux shapes match the dimensional ones
 - test_flux_nd_3d_error: Error handling for 3D nondimensional flux calculations
 - test_flux_nd_scales_to_dimensional: get_flux is get_flux_nd scaled by flux_ref
+- test_flux_point_is_each_state_alone: Per-node flux of a 1D block is each node's 0D flux
 
 Note: 3D Fortran-based flux calculations are tested in test_solver_block.py
 """
@@ -304,3 +305,24 @@ def test_flux_nd_scales_to_dimensional(
             rtol=1e-6,
             err_msg="get_flux should equal get_flux_nd scaled by flux_ref",
         )
+
+
+def test_flux_point_is_each_state_alone():
+    """get_flux_point_nd of a 1D block of states is the 0D flux of each state
+    alone, not averaged onto the faces between them, in a rotating frame."""
+    n = 6
+    block = ember.block.Block(shape=(n,))
+    block.set_fluid(ember.fluid.PerfectFluid(cp=1005.0, gamma=1.4, mu=1e-5, Pr=0.72))
+    block.set_x(np.linspace(0.0, 0.1, n))
+    block.set_r(np.linspace(0.3, 0.5, n))
+    block.set_t(np.zeros(n))
+    block.set_Omega(300.0)
+    block.set_P_T(np.linspace(1e5, 2e5, n), np.linspace(300.0, 400.0, n))
+    block.set_Vx(np.linspace(50.0, 150.0, n))
+    block.set_Vr(np.linspace(-20.0, 30.0, n))
+    block.set_Vt(np.linspace(10.0, 90.0, n))
+
+    flux = ember.fluxes.get_flux_point_nd(block)
+    assert flux.shape == (n, 3, 5)
+    for i in range(n):
+        np.testing.assert_array_equal(flux[i], ember.fluxes.get_flux_nd(block[i]))

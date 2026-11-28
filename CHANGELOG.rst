@@ -93,9 +93,21 @@ public API without a deprecation period.
   mix out supersonic, with a lower loss, where they mixed out subsonic. A
   choked cut, with neither, says so in its ``RuntimeError``
 * Add ``supersonic`` to ``set_iterative.set_ho_s_rhoVm_Vt_Beta``, to solve
-  for the supersonic meridional branch, and with it support ``AR != 1`` in
-  ``average.mix_out`` for a supersonic mixed-out state, which raised
-  ``NotImplementedError``
+  for the supersonic meridional branch, everywhere or element by element,
+  and with it support ``AR != 1`` in ``average.mix_out`` for a supersonic
+  mixed-out state, which raised ``NotImplementedError``
+* Add ``axes`` to ``average.mix_out``, as in the averaging functions: with
+  ``axes=(1,)`` each strip of faces along axis 1 is mixed out on its own, a
+  pitchwise mix-out giving one state per strip along the span. One solve
+  serves every strip, each with its own line search and branch, some twenty
+  times faster than mixing out the strips one by one; the whole-cut mix-out
+  is the case of a single strip. A strip that fails raises, naming it
+* Add ``fluxes.get_flux_point_nd``: the flux of each node's state on its
+  own, for a block of uniform states, of any shape
+* Fix ``average.mix_out`` accepting a cut that is not a surface of
+  revolution when its faces' theta area cancels round the pitch, as a cut
+  wavy in x does: the gross theta area of the faces, not their total, must
+  now be below 1e-3 of their meridional area
 * Fix the zero-net-flux checks in ``average.mass_average`` and
   ``average.streamtube`` depending on the scale of the case: the net flow is
   now compared with the gross face flow. Nodal data of the wrong shape for
