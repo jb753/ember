@@ -65,9 +65,14 @@ public API without a deprecation period.
   join blocks within a row, as periodic ones do
 * Add ``Grid.snap_periodic``: move every periodically paired node onto the
   mean of its copies, so nodes a mesher meant to coincide do so exactly
-* Rename the ``axis`` argument of ``average.mass_band`` to ``along``, as it
-  names the axis kept, the opposite sense to ``axes`` in the averaging
+* Rename ``average.mass_band`` to ``average.streamtube``, which says what it
+  returns, and its ``axis`` argument to ``along``, as it names the axis the
+  mass fraction runs along, the opposite sense to ``axes`` in the averaging
   functions
+* Remove ``average.flow_conserved_nd`` and ``average.total_area_nd``:
+  ``average.flow_conserved`` and ``average.total_area`` give the same in SI
+* Fix ``average.streamtube`` copying through a node that one end of the band
+  fell within round-off of, which made a strip of faces with next to no area
 * Fix ``average.mix_out`` returning a NaN state as converged: a NaN residual
   now raises ``RuntimeError``, and nothing is printed. A non-positive ``AR``
   or a cut with circumferential projected area raises ``ValueError``
@@ -89,7 +94,7 @@ public API without a deprecation period.
   ``average.mix_out`` for a supersonic mixed-out state, which raised
   ``NotImplementedError``
 * Fix the zero-net-flux checks in ``average.mass_average`` and
-  ``average.mass_band`` depending on the scale of the case: the net flow is
+  ``average.streamtube`` depending on the scale of the case: the net flow is
   now compared with the gross face flow. Nodal data of the wrong shape for
   the block raises ``ValueError``
 

@@ -211,10 +211,12 @@ def get_mass_flux(block):
     :func:`ember.average.mass_average` on the convergence-logging hot path. For a
     2D structured block it skips the ``cons_per_mass`` stack, the (..., 3, 5)
     outer product and the pressure terms that :func:`get_flux_quad` builds and
-    then discards, cutting the allocation and work by ~5x. The result is
+    then discards, cutting the allocation and work by ~5x. The face flux is
     bit-identical: the mass column's ``cons_per_mass`` factor is ``ones`` (so its
     4-corner average is exactly 1.0) and the pressure terms only touch the
-    momentum/energy columns.
+    momentum/energy columns. Integrated flows agree with
+    :func:`ember.average.flow_conserved` only to round-off, as that integrates
+    in nondimensional form and scales afterwards.
 
     Unstructured and 0D/1D blocks fall back to the general
     :func:`get_flux_nd`, which is cold post-processing rather than the logged

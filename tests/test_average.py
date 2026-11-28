@@ -28,14 +28,15 @@ Test cases:
 - test_mix_out_k_axis_flip_invariance: Verify mixing is invariant to k-axis flip
 - test_mix_out_k_axis_flip_invariance_negative_vt: Verify k-axis flip invariance with negative Vt
 - test_mix_out_flip_invariance_beats_atol: Verify mix_out reproducibility beats its own atol
-- test_mass_band_uniform_flow: The central band of a uniform flow carries its share
-- test_mass_band_sheared_flow: A band carries hi - lo of a spanwise-varying flow
-- test_mass_band_within_one_strip: Both ends of a band in the same strip
-- test_mass_band_whole_cut: The band from zero to one is the cut itself
-- test_mass_band_axis_one: Banding along axis 1 agrees with axis 0 on the transpose
-- test_mass_band_backflow: Backflow at the hub does not stop the band being found
-- test_mass_band_invalid_arguments: Fractions out of order or range are refused
-- test_mass_band_structured_2d_only: Triangulated and 3D blocks are refused
+- test_streamtube_uniform_flow: The central stream tube of a uniform flow carries its share
+- test_streamtube_sheared_flow: A stream tube carries hi - lo of a spanwise-varying flow
+- test_streamtube_within_one_strip: Both ends of a stream tube in the same strip
+- test_streamtube_whole_cut: The stream tube from zero to one is the cut itself
+- test_streamtube_axis_one: A stream tube along axis 1 agrees with axis 0 on the transpose
+- test_streamtube_backflow: Backflow at the hub does not stop the stream tube being found
+- test_streamtube_invalid_arguments: Fractions out of order or range are refused
+- test_streamtube_structured_2d_only: Triangulated and 3D blocks are refused
+- test_streamtube_end_on_a_node: An end within round-off of a node leaves no sliver strip
 - test_mass_average_wrong_shape: Nodal data not matching the block is refused
 - test_mix_out_area_ratio_nonpositive_raises: A zero or negative area ratio is refused
 - test_mix_out_nan_input_raises: NaN flow is reported, not returned as converged
@@ -757,8 +758,10 @@ def test_mix_out_conserves_flows_through_an_oblique_cut(chi_deg):
     cut = _oblique_cut(chi_deg)
     mix = average.mix_out(cut)
 
-    A = average.total_area_nd(cut)
-    flow = average.flow_conserved_nd(cut)
+    A = average._total_area_nd(cut)
+    flow = average._dot_conserved(
+        ember_fluxes.get_flux_nd(cut), cut.dA_quad_nd, axes=(0, 1)
+    )
     flow_mix = average._dot_conserved(
         ember_fluxes.get_flux_nd(mix)[:2, :], A[:2], axes=()
     )
@@ -1174,77 +1177,77 @@ def _sheared_cut(nr=41, Vx_hub=20.0, Vx_cas=60.0):
     return block[0]
 
 
-def _band_fraction(cut, lo, hi, along=0):
-    """Return the fraction of the mass flow through `cut` that its band carries."""
-    band = average.mass_band(cut, lo, hi, along=along)
-    return float(average.flow_mass(band) / average.flow_mass(cut))
+def _tube_fraction(cut, lo, hi, along=0):
+    """Return the fraction of the mass flow through `cut` that its stream tube carries."""
+    tube = average.streamtube(cut, lo, hi, along=along)
+    return float(average.flow_mass(tube) / average.flow_mass(cut))
 
 
-def test_mass_band_uniform_flow():
-    """The central band of a uniform flow carries its share of the mass."""
+def test_streamtube_uniform_flow():
+    """The central stream tube of a uniform flow carries its share of the mass."""
     cut = _low_mach_axial_cut()
-    assert _band_fraction(cut, 0.45, 0.55) == pytest.approx(0.1, rel=1e-6)
+    assert _tube_fraction(cut, 0.45, 0.55) == pytest.approx(0.1, rel=1e-6)
 
 
 @pytest.mark.parametrize("lo, hi", [(0.45, 0.55), (0.0, 0.3), (0.7, 1.0)])
-def test_mass_band_sheared_flow(lo, hi):
-    """A band carries hi - lo of the flow when the flux varies over the span."""
+def test_streamtube_sheared_flow(lo, hi):
+    """A stream tube carries hi - lo of the flow when the flux varies over the span."""
     cut = _sheared_cut()
-    assert _band_fraction(cut, lo, hi) == pytest.approx(hi - lo, rel=1e-6)
+    assert _tube_fraction(cut, lo, hi) == pytest.approx(hi - lo, rel=1e-6)
 
 
-def test_mass_band_within_one_strip():
-    """A band narrower than a strip is placed exactly, and has only two nodes."""
+def test_streamtube_within_one_strip():
+    """A stream tube narrower than a strip is placed exactly, and has only two nodes."""
     cut = _sheared_cut(nr=3)
-    band = average.mass_band(cut, 0.1, 0.2)
-    assert band.shape == (2, cut.shape[1])
-    assert _band_fraction(cut, 0.1, 0.2) == pytest.approx(0.1, rel=1e-6)
+    tube = average.streamtube(cut, 0.1, 0.2)
+    assert tube.shape == (2, cut.shape[1])
+    assert _tube_fraction(cut, 0.1, 0.2) == pytest.approx(0.1, rel=1e-6)
 
 
-def test_mass_band_whole_cut():
-    """The band from zero to one is the cut itself."""
+def test_streamtube_whole_cut():
+    """The stream tube from zero to one is the cut itself."""
     cut = _sheared_cut()
-    band = average.mass_band(cut, 0.0, 1.0)
-    assert band.shape == cut.shape
-    np.testing.assert_allclose(band._data, cut._data, rtol=1e-6)
+    tube = average.streamtube(cut, 0.0, 1.0)
+    assert tube.shape == cut.shape
+    np.testing.assert_allclose(tube._data, cut._data, rtol=1e-6)
     np.testing.assert_allclose(
-        average.mix_out(band).conserved, average.mix_out(cut).conserved, rtol=1e-6
+        average.mix_out(tube).conserved, average.mix_out(cut).conserved, rtol=1e-6
     )
 
 
-def test_mass_band_axis_one():
-    """Banding along axis 1 of the transposed cut is the same band."""
+def test_streamtube_axis_one():
+    """A stream tube along axis 1 of the transposed cut is the same one."""
     cut = _sheared_cut()
-    band0 = average.mass_band(cut, 0.45, 0.55, along=0)
-    band1 = average.mass_band(cut.transpose(), 0.45, 0.55, along=1)
-    np.testing.assert_allclose(band1.transpose()._data, band0._data, rtol=1e-6)
+    tube0 = average.streamtube(cut, 0.45, 0.55, along=0)
+    tube1 = average.streamtube(cut.transpose(), 0.45, 0.55, along=1)
+    np.testing.assert_allclose(tube1.transpose()._data, tube0._data, rtol=1e-6)
 
 
-def test_mass_band_backflow():
-    """A strip of backflow at the hub does not stop the band being found."""
+def test_streamtube_backflow():
+    """A strip of backflow at the hub does not stop the stream tube being found."""
     cut = _sheared_cut(Vx_hub=-20.0, Vx_cas=60.0)
-    assert _band_fraction(cut, 0.45, 0.55) == pytest.approx(0.1, rel=1e-6)
+    assert _tube_fraction(cut, 0.45, 0.55) == pytest.approx(0.1, rel=1e-6)
 
 
 @pytest.mark.parametrize(
     "lo, hi, along",
     [(0.55, 0.45, 0), (0.5, 0.5, 0), (-0.1, 0.5, 0), (0.5, 1.1, 0), (0.4, 0.6, 2)],
 )
-def test_mass_band_invalid_arguments(lo, hi, along):
+def test_streamtube_invalid_arguments(lo, hi, along):
     """Fractions out of order or range, and a third axis, are refused."""
     with pytest.raises(ValueError):
-        average.mass_band(_sheared_cut(), lo, hi, along=along)
+        average.streamtube(_sheared_cut(), lo, hi, along=along)
 
 
-def test_mass_band_structured_2d_only():
-    """A triangulated cut, or a 3D block, has no strips to band."""
+def test_streamtube_structured_2d_only():
+    """A triangulated cut, or a 3D block, has no strips to take a stream tube over."""
     from ember.unstructured import UnstructuredBlock
 
     cut = _sheared_cut()
     with pytest.raises(ValueError):
-        average.mass_band(UnstructuredBlock.from_structured(cut), 0.45, 0.55)
+        average.streamtube(UnstructuredBlock.from_structured(cut), 0.45, 0.55)
     with pytest.raises(ValueError):
-        average.mass_band(cut[None], 0.45, 0.55)
+        average.streamtube(cut[None], 0.45, 0.55)
 
 
 if __name__ == "__main__":
@@ -1384,8 +1387,10 @@ def _check_realistic_mix(cut, monkeypatch):
     mix = average.mix_out(cut)
     assert n_jac[0] <= 12
 
-    A = average.total_area_nd(cut)
-    flow = average.flow_conserved_nd(cut)
+    A = average._total_area_nd(cut)
+    flow = average._dot_conserved(
+        ember_fluxes.get_flux_nd(cut), cut.dA_quad_nd, axes=(0, 1)
+    )
     flow_mix = average._dot_conserved(
         ember_fluxes.get_flux_nd(mix)[:2, :], A[:2], axes=()
     )
@@ -1652,3 +1657,18 @@ def test_mix_out_area_ratio_supersonic(fluid_name):
 
     with pytest.raises(RuntimeError, match="chok"):
         average.mix_out(cut, AR=0.5)
+
+
+def test_streamtube_end_on_a_node():
+    """An end landing within round-off of a node is put on it, so the stream tube
+    has no sliver strip of faces with next to no area, and carries its flow.
+    """
+    cut = _sheared_cut()
+    dm = np.asarray(average.flow_mass(cut, axes=(1,)), dtype=float)
+    psi = np.cumsum(dm) / dm.sum()
+    lo = float(psi[9]) * (1.0 + 1e-13)
+    tube = average.streamtube(cut, lo, 0.8)
+
+    dr = np.diff(tube.r[:, 0])
+    assert np.min(np.abs(dr)) > 1e-3 * np.median(np.abs(dr))
+    assert _tube_fraction(cut, lo, 0.8) == pytest.approx(0.8 - lo, rel=1e-6)

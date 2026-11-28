@@ -1,15 +1,24 @@
-r"""Functions for integration and averaging over 2D blocks.
+r"""Integration and averaging over 2D cuts of the flow.
 
-This module implements averaging methods for reducing spatially-varying 2D flow fields
-to representative scalar quantities, essential for comparing CFD results with mean-line design
-points and experimental measurements. The module provides area averaging, mass-flux averaging,
-and mixed-out averaging methods following turbomachinery conventions. As discussed by
-:cite:t:`Cumpsty2005`, dimensional reduction from 2D to 0D inherently loses information, requiring
-careful selection of which flow properties to conserve. :cite:t:`Burdett2022` demonstrate
-that mixed-out averages minimize sensitivity to streamwise location variations. All averaging
-functions operate on 2D Block objects and support both absolute and relative reference frames
-for turbomachinery with rotating components, enabling consistent performance metric extraction
-across blade rows.
+Reduces a cut -- a structured 2D :class:`~ember.block.Block` or an
+:class:`~ember.unstructured.UnstructuredBlock` surface -- to the flows through
+it and to representative averages, for comparison with mean-line design points
+and measurements:
+
+* :func:`flow_mass`, :func:`flow_conserved` and :func:`total_area`, the mass
+  and conserved flows through the cut and its vector area;
+* :func:`area_average` and :func:`mass_average` of any nodal scalar;
+* :func:`mix_out`, the uniform state carrying the same conserved flows,
+  optionally taken isentropically to another area;
+* :func:`streamtube`, the part of a structured cut carrying a given fraction
+  of the mass flow, such as the stream tube at mid-span.
+
+As discussed by :cite:t:`Cumpsty2005`, reducing a non-uniform flow to a
+uniform one loses information, so the conserved quantities should be chosen
+for the purpose. :cite:t:`Burdett2022` show that mixed-out averages are the
+least sensitive to where along the flow the cut is taken. Averages are taken
+in whatever frame their argument is given: pass a relative-frame quantity for
+a relative-frame average.
 """
 
 import numpy as np
@@ -24,7 +33,11 @@ from ember.unstructured import UnstructuredBlock
 
 
 def _get_axes(axes, block):
-    """Helper to validate axes argument."""
+    """Validate `axes`, returning the face axes to sum over.
+
+    Unstructured blocks have one axis of faces, summed whole; structured 2D
+    blocks have two, either or both of which may be summed.
+    """
     if isinstance(block, UnstructuredBlock):
         if axes is not None:
             raise ValueError("For unstructured blocks, axes must be None.")
@@ -43,59 +56,14 @@ def _get_axes(axes, block):
     return axes
 
 
-def _face_mass_flow(block):
-    r"""Mass flow through each face, :math:`\rho \mathbf{V}\cdot\mathrm{d}\mathbf{A}`."""
-    return util.dot(ember_fluxes.get_mass_flux(block), _get_dA(block))
-
-
-def _check_net_flow(net, gross, what):
-    """Raise if the net mass flow is negligible next to the gross face flow.
-
-    Relative rather than absolute, so the check does not depend on the scale
-    of the case. The float32 face flows cancel no better than about one part in
-    a million, so a net flow below that is indistinguishable from zero.
-    """
-    if np.any(np.abs(net) <= 1e-6 * gross):
-        raise ValueError(f"Net mass flux through the block is zero, {what}")
-
-
 def _get_dA(block):
-    """Return face area array, dispatching on structured or unstructured block."""
+    """Face area vectors, quads of a structured block or triangles otherwise."""
     return block.dA if isinstance(block, UnstructuredBlock) else block.dA_quad
 
 
 def _get_dA_nd(block):
     """Nondimensional counterpart of :func:`_get_dA`."""
     return block.dA_nd if isinstance(block, UnstructuredBlock) else block.dA_quad_nd
-
-
-def _dot_conserved(flux, dA, axes):
-    """Specialized dot product for conserved variable fluxes."""
-    return np.sum(
-        np.einsum(
-            "...ij,...i->...j",
-            flux,
-            dA,
-        ),
-        axis=axes,
-    )
-
-
-def _integrate_scalar(scalar_face, dA_face, axes):
-    """Helper function to integrate scalar over faces.
-
-    Agnostic to quadrilateral vs triangular faces."""
-    assert scalar_face.ndim == dA_face.ndim - 1
-    assert dA_face.shape[-1] == 3
-    assert scalar_face.shape == dA_face.shape[:-1]
-    return np.sum(scalar_face * util.vecnorm(dA_face), axis=axes)
-
-
-def _integrate_vector(vector_face, dA_face, axes):
-    """Helper function to integrate vector flux over faces.
-
-    Agnostic to quadrilateral vs triangular faces."""
-    return np.sum(util.dot(vector_face, dA_face), axis=axes)
 
 
 def _node_to_face_2d(nodal_data):
@@ -142,6 +110,56 @@ def _node_to_face(nodal_data, block):
         return _node_to_face_2d(nodal_data)
 
 
+def _face_mass_flow(block):
+    """Mass flow through each face, rho V dotted with the face area."""
+    return util.dot(ember_fluxes.get_mass_flux(block), _get_dA(block))
+
+
+def _negligible(net, gross):
+    """Whether a net mass flow is negligible next to the gross face flow.
+
+    Relative rather than absolute, so the test does not depend on the scale
+    of the case. The float32 face flows cancel no better than about one part
+    in a million, so a net flow below that is indistinguishable from zero.
+    """
+    return np.any(np.abs(net) <= 1e-6 * gross)
+
+
+def _check_net_flow(net, gross, what):
+    """Raise if the net mass flow is negligible, see :func:`_negligible`."""
+    if _negligible(net, gross):
+        raise ValueError(f"Net mass flux through the block is zero, {what}")
+
+
+def _dot_conserved(flux, dA, axes):
+    """Dot the conserved flux tensor with face areas and sum over `axes`.
+
+    `flux` has shape ``(..., 3, 5)`` and `dA` ``(..., 3)``; the result has the
+    five conserved components last, the face axes in `axes` summed away.
+    """
+    return np.sum(
+        np.einsum(
+            "...ij,...i->...j",
+            flux,
+            dA,
+        ),
+        axis=axes,
+    )
+
+
+def _integrate_scalar(scalar_face, dA_face, axes):
+    """Integrate a face-centred scalar times face area magnitude over `axes`."""
+    assert scalar_face.ndim == dA_face.ndim - 1
+    assert dA_face.shape[-1] == 3
+    assert scalar_face.shape == dA_face.shape[:-1]
+    return np.sum(scalar_face * util.vecnorm(dA_face), axis=axes)
+
+
+def _integrate_vector(vector_face, dA_face, axes):
+    """Integrate a face-centred vector dotted with face area over `axes`."""
+    return np.sum(util.dot(vector_face, dA_face), axis=axes)
+
+
 def flow_mass(block, axes=None):
     r"""Integrate mass flow through faces of a 2D block.
 
@@ -151,18 +169,24 @@ def flow_mass(block, axes=None):
 
         \dot{m} = \int \rho \mathbf{V}\cdot\mathrm{d}\mathbf{A} \,.
 
+    This is the first component of :func:`flow_conserved`, but needs no
+    equation-of-state evaluation, so is several times cheaper on a structured
+    block: use it where only the mass flow is wanted.
+
     Parameters
     ----------
     block : Block, shape (ni, nj), or UnstructuredBlock
         2D structured block or unstructured surface.
-    axes : tuple of int, default (0, 1)
-        For structured grids, axes over which to sum the mass flow;
-        for unstructured blocks, should be None to sum over all faces.
+    axes : tuple of int, optional
+        For a structured block, the face axes to sum over: ``(0,)``, ``(1,)`` or
+        the default ``(0, 1)``, all of them. For an unstructured block,
+        must be None, and every face is summed.
 
     Returns
     -------
-    mass_flow: float
-        Mass flow rate through the block.
+    mass_flow : float or Array
+        Mass flow through the block [kg/s]: a scalar if every face axis is
+        summed, else one value per face along the axis not in `axes`.
 
     """
 
@@ -197,32 +221,102 @@ def flow_conserved(block, axes=None):
     ----------
     block : Block, shape (ni, nj), or UnstructuredBlock
         2D structured block or unstructured surface.
-    axes : tuple of int, default (0, 1)
-        For structured grids, axes over which to sum the flows;
-        for unstructured blocks, should be None to sum over all faces.
+    axes : tuple of int, optional
+        For a structured block, the face axes to sum over: ``(0,)``, ``(1,)`` or
+        the default ``(0, 1)``, all of them. For an unstructured block,
+        must be None, and every face is summed.
 
     Returns
     -------
-    flow_conserved : Array shape (5,)
-        Integrated conserved flows
-    """
-    return (
-        flow_conserved_nd(block, axes)
-        * ember_fluxes.flux_ref(block)
-        * ember_fluxes._flow(block).L_ref ** 2
-    )
-
-
-def flow_conserved_nd(block, axes=None):
-    r"""Nondimensional counterpart of :func:`flow_conserved`, shape (5,).
-
-    Scaled by ``fluxes.flux_ref(block) * block.L_ref**2``, this is
-    :func:`flow_conserved`. Working directly in this form lets :func:`mix_out`
-    run its Newton iteration without any reference-scale bookkeeping, since
-    the Jacobian from :mod:`ember.perturbation` is nondimensional too.
+    flow_conserved : Array, shape (5,) or (n, 5)
+        Flows of mass [kg/s], axial and radial momentum [N], angular momentum
+        [N m] and energy [W], summed over every face, or over `axes` leaving
+        one row per face along the other axis.
     """
     axes = _get_axes(axes, block)
-    return _dot_conserved(ember_fluxes.get_flux_nd(block), _get_dA_nd(block), axes)
+    flow_nd = _dot_conserved(ember_fluxes.get_flux_nd(block), _get_dA_nd(block), axes)
+    return flow_nd * ember_fluxes.flux_ref(block) * ember_fluxes._flow(block).L_ref ** 2
+
+
+def total_area(block):
+    r"""Compute total vector area of a 2D block.
+
+    Calculates the total vector area as the integral of the face area vectors,
+
+    .. math::
+
+        \mathbf{A} = \int \mathrm{d}\mathbf{A} \,.
+
+    For a cut of constant :math:`x` the axial component is its annulus area;
+    a cut that is not flat in the meridional plane has both axial and radial
+    components.
+
+    Parameters
+    ----------
+    block : Block, shape (ni, nj), or UnstructuredBlock
+        2D structured block or unstructured surface.
+
+    Returns
+    -------
+    A : Array, shape (3,)
+        Total vector area [m^2], components :math:`(A_x, A_r, A_\theta)`.
+
+    Raises
+    ------
+    ValueError
+        If `block` is structured but not 2D.
+    """
+    return _total_area_nd(block) * ember_fluxes._flow(block).L_ref ** 2
+
+
+def _total_area_nd(block):
+    r"""Total vector area over :math:`L_\mathrm{ref}^2`, shape (3,)."""
+    if not (isinstance(block, UnstructuredBlock) or block.ndim == 2):
+        raise ValueError(
+            f"Need a structured 2D or an unstructured block, got ndim={block.ndim}."
+        )
+    axes = _get_axes(None, block)
+    return np.sum(_get_dA_nd(block), axis=axes)
+
+
+def area_average(scalar_node, block, axes=None):
+    r"""Take area-weighted average of a 2D nodal scalar field.
+
+    Calculates the area-weighted average of the scalar field :math:`\phi`,
+
+    .. math::
+
+        \bar{\phi} = \frac{\int \phi\, \mathrm{d}A}{\int \mathrm{d}A} \,.
+
+    Parameters
+    ----------
+    scalar_node : Array, shape (ni, nj) or (n_node,)
+        Scalar field at the nodes of `block`, such as ``block.s``. Any
+        frame-dependent quantity is averaged in whatever frame it is given,
+        so pass ``block.ho_rel``, say, for a relative-frame average.
+    block : Block, shape (ni, nj), or UnstructuredBlock
+        2D structured block or unstructured surface.
+    axes : tuple of int, optional
+        For a structured block, the face axes to average over: ``(0,)``, ``(1,)`` or
+        the default ``(0, 1)``, all of them. For an unstructured block,
+        must be None, and every face is averaged.
+
+    Returns
+    -------
+    avg_scalar : float or Array
+        Area-weighted average: a scalar if every face axis is averaged,
+        else one value per face along the axis not in `axes`.
+
+    Raises
+    ------
+    ValueError
+        If `scalar_node` does not have one value per node.
+    """
+    axes = _get_axes(axes, block)
+    scalar_face = _node_to_face(scalar_node, block)
+    numerator = _integrate_scalar(scalar_face, _get_dA(block), axes)
+    denominator = _integrate_scalar(np.ones_like(scalar_face), _get_dA(block), axes)
+    return numerator / denominator
 
 
 def mass_average(scalar_node, block, axes=None):
@@ -238,22 +332,28 @@ def mass_average(scalar_node, block, axes=None):
     Parameters
     ----------
     scalar_node : Array, shape (ni, nj) or (n_node,)
-        Scalar field values at grid nodes
+        Scalar field at the nodes of `block`, such as ``block.s``. Any
+        frame-dependent quantity is averaged in whatever frame it is given,
+        so pass ``block.ho_rel``, say, for a relative-frame average.
     block : Block, shape (ni, nj), or UnstructuredBlock
-        2D structured block or unstructured surface
-    axes : tuple of int, default (0, 1)
-        For structured grids, axes over which to average;
-        for unstructured blocks, should be None to average over all faces
+        2D structured block or unstructured surface.
+    axes : tuple of int, optional
+        For a structured block, the face axes to average over: ``(0,)``, ``(1,)`` or
+        the default ``(0, 1)``, all of them. For an unstructured block,
+        must be None, and every face is averaged.
 
     Returns
     -------
-    avg_scalar :  float
-        Mass-weighted average value
+    avg_scalar : float or Array
+        Mass-weighted average: a scalar if every face axis is averaged,
+        else one value per face along the axis not in `axes`.
 
     Raises
     ------
     ValueError
-        If the net mass flux through the block is zero
+        If the net mass flux through the block is zero, or, for a partial
+        average, through any one strip; or if `scalar_node` does not have
+        one value per node.
     """
     axes = _get_axes(axes, block)
     scalar_face = _node_to_face(scalar_node, block)
@@ -273,203 +373,8 @@ def mass_average(scalar_node, block, axes=None):
     return numerator / denominator
 
 
-def mass_band(block, lo, hi, along=0):
-    r"""Extract the part of a structured 2D cut carrying a band of mass flow.
-
-    Integrates the mass flow strip by strip along axis `along`, summing across the
-    other axis, to give a cumulative mass fraction :math:`\psi` running from
-    zero at the first node to one at the last. The band is the region
-    :math:`\mathrm{lo} \le \psi \le \mathrm{hi}`, so ``lo=0.45, hi=0.55`` on a
-    hub-to-casing axis is the stream surface carrying the central tenth of the
-    flow.
-
-    The two ends of the band sit at fractional node positions inside the
-    strips where :math:`\psi` first reaches `lo` and `hi`. The data are
-    interpolated linearly to those two positions and the original nodes
-    between them are copied through, so the band keeps the resolution of the
-    cut it came from. Each end is placed by bisection on the mass flow of the
-    partial strip it bounds, integrated just as :func:`flow_mass` integrates
-    the band, so the band carries :math:`\mathrm{hi} - \mathrm{lo}` of the flow
-    to round-off --- not merely to within the variation of flux and face area
-    across a strip, which a linear interpolation of :math:`\psi` would leave.
-
-    The first crossing is taken rather than an inverse interpolation of
-    :math:`\psi`, which need not be monotonic: a strip of backflow in a corner
-    elsewhere on the cut does not stop the band being found.
-
-    Parameters
-    ----------
-    block : Block, shape (ni, nj)
-        Structured 2D block.
-    lo, hi : float
-        Mass fractions bounding the band, :math:`0 \le \mathrm{lo} <
-        \mathrm{hi} \le 1`.
-    along : int, default 0
-        Axis along which the mass fraction runs. The band spans the whole of
-        the other axis. Note the sense is opposite to ``axes`` in the
-        averaging functions, which names the axes summed over.
-
-    Returns
-    -------
-    band : Block, shape (nband, nj) or (ni, nband)
-        New block holding the band, with the metadata of `block`.
-
-    Raises
-    ------
-    ValueError
-        If `block` is unstructured or not 2D, if `along` is not 0 or 1, if the
-        fractions are out of order or out of range, or if the net mass flux
-        through the block is zero.
-    """
-    if isinstance(block, UnstructuredBlock) or block.ndim != 2:
-        raise ValueError("mass_band requires a structured 2D block.")
-    if along not in (0, 1):
-        raise ValueError(f"along must be 0 or 1, got {along}.")
-    if not 0.0 <= lo < hi <= 1.0:
-        raise ValueError(f"Need 0 <= lo < hi <= 1, got lo={lo}, hi={hi}.")
-
-    # Mass through each strip between adjacent nodes along `along`
-    dm_face = _face_mass_flow(block)
-    dm = np.sum(dm_face, axis=1 - along, dtype=float)
-    total = dm.sum()
-    _check_net_flow(total, np.sum(np.abs(dm_face)), "so it has no mass fraction.")
-
-    # Dividing by a signed total makes the fraction run zero to one whichever
-    # way the flow crosses the cut. The last node is pinned to one, so that
-    # round-off cannot leave hi=1 short of it.
-    psi = np.concatenate([[0.0], np.cumsum(dm)]) / total
-    psi[-1] = 1.0
-
-    # Rows along the band axis, so both ends are found and built the same way
-    # whichever axis the fraction runs along.
-    data = np.moveaxis(block._data, along, 0)
-
-    def fraction(p0, p1):
-        """Mass fraction between fractional positions p0 < p1 in one strip."""
-        return flow_mass(_interpolate_rows(block, data, [p0, p1], along)) / total
-
-    # The low end: the partial strip from it up to the next node must carry
-    # what that node's fraction exceeds `lo` by.
-    k = int(np.argmax(psi >= lo))
-    if psi[k] == lo:
-        pos_lo = float(k)
-    else:
-        need = psi[k] - lo
-        pos_lo = _bisect(lambda p: fraction(p, k) < need, k - 1, k)
-
-    # The high end: the partial strip up to it must carry what `hi` exceeds the
-    # start of that strip by. The strip starts at the low end if both ends fall
-    # in the same one.
-    k = int(np.argmax(psi >= hi))
-    if psi[k] == hi:
-        pos_hi = float(k)
-    else:
-        start = max(k - 1, pos_lo)
-        need = hi - max(psi[k - 1], lo)
-        pos_hi = _bisect(lambda p: fraction(start, p) >= need, start, k)
-
-    inner = np.arange(np.floor(pos_lo) + 1, np.ceil(pos_hi))
-    pos = np.concatenate([[pos_lo], inner, [pos_hi]])
-    return _interpolate_rows(block, data, pos, along)
-
-
-def _bisect(past, a, b, n=60):
-    """Return the point in [a, b] where the predicate `past` turns true.
-
-    `past` is false at `a` and true at `b`. Sixty halvings of a unit interval
-    reach the spacing of doubles, so the result is as exact as the predicate.
-    """
-    for _ in range(n):
-        p = 0.5 * (a + b)
-        if past(p):
-            b = p
-        else:
-            a = p
-    return 0.5 * (a + b)
-
-
-def _interpolate_rows(block, data, pos, axis):
-    """Return a block of `data` rows linearly interpolated to positions `pos`.
-
-    `data` has its interpolation axis first; the result has it back at `axis`.
-    A position on the last node is taken from the last strip rather than past
-    it.
-    """
-    pos = np.asarray(pos, dtype=float)
-    j0 = np.minimum(np.floor(pos).astype(int), data.shape[0] - 2)
-    w = (pos - j0)[:, None, None]
-    rows = np.moveaxis((1.0 - w) * data[j0] + w * data[j0 + 1], 0, axis)
-
-    out = block.empty(shape=rows.shape[:-1])
-    out._data = rows
-    return out
-
-
-def area_average(scalar_node, block, axes=None):
-    r"""Take area-weighted average of a 2D nodal scalar field.
-
-    Calculates the area-weighted average of the scalar field :math:`\phi`,
-
-    .. math::
-
-        \bar{\phi} = \frac{\int \phi\, \mathrm{d}A}{\int \mathrm{d}A} \,.
-
-    Parameters
-    ----------
-    scalar_node : Array, shape (ni, nj) or (n_node,)
-        Scalar field values at grid nodes
-    block : Block, shape (ni, nj), or UnstructuredBlock
-        2D structured block or unstructured surface
-    axes : tuple of int, default (0, 1)
-        For structured grids, axes over which to average;
-        for unstructured blocks, should be None to average over all faces
-
-    Returns
-    -------
-    avg_scalar : float
-        Area-weighted average value
-    """
-    axes = _get_axes(axes, block)
-    scalar_face = _node_to_face(scalar_node, block)
-    numerator = _integrate_scalar(scalar_face, _get_dA(block), axes)
-    denominator = _integrate_scalar(np.ones_like(scalar_face), _get_dA(block), axes)
-    return numerator / denominator
-
-
-def total_area(block):
-    r"""Compute total vector area of a 2D block.
-
-    Calculates the total vector area as the integral of the face area vectors,
-
-    .. math::
-
-        \mathbf{A} = \int \mathrm{d}\mathbf{A} \,.
-
-    Parameters
-    ----------
-    block : Block, shape (ni, nj), or UnstructuredBlock
-        2D structured block or unstructured surface
-
-    Returns
-    -------
-    A : Array, shape (3,)
-        Total area of the cut [m^2] in polar coordinates (Ax, Ar, At)
-    """
-    return total_area_nd(block) * ember_fluxes._flow(block).L_ref ** 2
-
-
-def total_area_nd(block):
-    r"""Nondimensional counterpart of :func:`total_area`, shape (3,).
-
-    Total vector area divided by :math:`L_\mathrm{ref}^2`.
-    """
-    assert isinstance(block, UnstructuredBlock) or block.ndim == 2
-    axes = _get_axes(None, block)
-    return np.sum(_get_dA_nd(block), axis=axes)
-
-
 def mix_out(block, AR=1.0):
-    r"""Mix out a 2D cut to uniformity, optionally through a contracted area.
+    r"""Mix out a 2D cut to uniformity, optionally then changing its area.
 
     The mixed-out state is the uniform flow that, passed through the total
     area :math:`\mathbf{A} = \int \mathrm{d}\mathbf{A}`, carries the same
@@ -512,7 +417,11 @@ def mix_out(block, AR=1.0):
     Returns
     -------
     mix : Block, shape ()
-        New scalar block with mixed-out uniform state.
+        New scalar block holding the mixed-out state, with the fluid,
+        reference length, rotation speed, blade count and label of the cut.
+        It sits at the root mean square of the cut's least and greatest
+        radius, and the midpoints of its axial and circumferential extents.
+        Velocities are absolute, as on the cut.
 
     Raises
     ------
@@ -530,7 +439,7 @@ def mix_out(block, AR=1.0):
     # Calculate total area and conserved quantities. The whole Newton loop
     # below runs nondimensionally, matching the ND Jacobian from
     # ember.perturbation, so no reference scales appear in it at all.
-    A = total_area_nd(block)
+    A = _total_area_nd(block)
     face_flow = _dot_conserved(
         ember_fluxes.get_flux_nd(block), _get_dA_nd(block), axes=()
     )
@@ -572,8 +481,8 @@ def mix_out(block, AR=1.0):
 
     # Initial guess for conserved variables simple mean, written direct on the
     # ND storage. This skips set_conserved's density/finite validation, which
-    # a mean of valid input data cannot trip, and the loop's own mix.rho check
-    # still guards against Newton-step divergence below.
+    # a mean of valid input data cannot trip; the line search rejects any
+    # step to a non-positive density.
     cons_nd = pts.conserved_nd
     mix.conserved_nd[...] = cons_nd.mean(axis=tuple(range(cons_nd.ndim - 1)))
     mix.update_cached_conserved()
@@ -635,7 +544,7 @@ def mix_out(block, AR=1.0):
     # carrying no net mass flow has no mass average, and is taken as
     # subsonic: no flow crosses it to be supersonic.
     dm = _face_mass_flow(block)
-    if np.abs(np.sum(dm)) > 1e-6 * np.sum(np.abs(dm)):
+    if not _negligible(np.sum(dm), np.sum(np.abs(dm))):
         Ma_cut = mass_average(Ma_normal(pts.Vx, pts.Vr, pts.a), block)
     else:
         Ma_cut = 0.0
@@ -753,3 +662,145 @@ def mix_out(block, AR=1.0):
         )
 
     return mix
+
+
+def streamtube(block, lo, hi, along=0):
+    r"""Extract the stream tube of a structured 2D cut between two mass fractions.
+
+    Integrates the mass flow strip by strip along axis `along`, summing across the
+    other axis, to give a cumulative mass fraction :math:`\psi` running from
+    zero at the first node to one at the last. The stream tube is the region
+    :math:`\mathrm{lo} \le \psi \le \mathrm{hi}`, so ``lo=0.45, hi=0.55`` on a
+    hub-to-casing axis is the stream tube carrying the central tenth of the
+    flow. It is bounded by surfaces of constant mass fraction, as in a
+    throughflow calculation, so is a true stream tube only as far as the flow
+    does not migrate across those surfaces; this cut alone cannot tell.
+
+    The two ends of the stream tube sit at fractional node positions inside the
+    strips where :math:`\psi` first reaches `lo` and `hi`. The data are
+    interpolated linearly to those two positions and the original nodes
+    between them are copied through, so the stream tube keeps the resolution of the
+    cut it came from. Each end is placed by bisection on the mass flow of the
+    partial strip it bounds, integrated just as :func:`flow_mass` integrates
+    the stream tube, so it carries :math:`\mathrm{hi} - \mathrm{lo}` of the flow
+    to round-off --- not merely to within the variation of flux and face area
+    across a strip, which a linear interpolation of :math:`\psi` would leave.
+
+    The first crossing is taken rather than an inverse interpolation of
+    :math:`\psi`, which need not be monotonic: a strip of backflow in a corner
+    elsewhere on the cut does not stop the stream tube being found.
+
+    Parameters
+    ----------
+    block : Block, shape (ni, nj)
+        Structured 2D block.
+    lo, hi : float
+        Mass fractions bounding the stream tube, :math:`0 \le \mathrm{lo} <
+        \mathrm{hi} \le 1`.
+    along : int, default 0
+        Axis along which the mass fraction runs. The stream tube spans the whole of
+        the other axis. Note the sense is opposite to ``axes`` in the
+        averaging functions, which names the axes summed over.
+
+    Returns
+    -------
+    tube : Block, shape (ntube, nj) or (ni, ntube)
+        New block holding the stream tube, with the metadata of `block`.
+
+    Raises
+    ------
+    ValueError
+        If `block` is unstructured or not 2D, if `along` is not 0 or 1, if the
+        fractions are out of order or out of range, or if the net mass flux
+        through the block is zero.
+    """
+    if isinstance(block, UnstructuredBlock) or block.ndim != 2:
+        raise ValueError("streamtube requires a structured 2D block.")
+    if along not in (0, 1):
+        raise ValueError(f"along must be 0 or 1, got {along}.")
+    if not 0.0 <= lo < hi <= 1.0:
+        raise ValueError(f"Need 0 <= lo < hi <= 1, got lo={lo}, hi={hi}.")
+
+    # Mass through each strip between adjacent nodes along `along`
+    dm_face = _face_mass_flow(block)
+    dm = np.sum(dm_face, axis=1 - along, dtype=float)
+    total = dm.sum()
+    _check_net_flow(total, np.sum(np.abs(dm_face)), "so it has no mass fraction.")
+
+    # Dividing by a signed total makes the fraction run zero to one whichever
+    # way the flow crosses the cut. The last node is pinned to one, so that
+    # round-off cannot leave hi=1 short of it.
+    psi = np.concatenate([[0.0], np.cumsum(dm)]) / total
+    psi[-1] = 1.0
+
+    # Rows along the mass-fraction axis, so both ends are found and built the same way
+    # whichever axis the fraction runs along.
+    data = np.moveaxis(block._data, along, 0)
+
+    def fraction(p0, p1):
+        """Mass fraction between fractional positions p0 < p1 in one strip."""
+        return flow_mass(_interpolate_rows(block, data, [p0, p1], along)) / total
+
+    # The low end: the partial strip from it up to the next node must carry
+    # what that node's fraction exceeds `lo` by.
+    k = int(np.argmax(psi >= lo))
+    if psi[k] == lo:
+        pos_lo = float(k)
+    else:
+        need = psi[k] - lo
+        pos_lo = _bisect(lambda p: fraction(p, k) < need, k - 1, k)
+
+    # The high end: the partial strip up to it must carry what `hi` exceeds the
+    # start of that strip by. The strip starts at the low end if both ends fall
+    # in the same one.
+    k = int(np.argmax(psi >= hi))
+    if psi[k] == hi:
+        pos_hi = float(k)
+    else:
+        start = max(k - 1, pos_lo)
+        need = hi - max(psi[k - 1], lo)
+        pos_hi = _bisect(lambda p: fraction(start, p) >= need, start, k)
+
+    # An end within float32 round-off of a node -- the bisection resolves it
+    # no closer than about 1e-7 of a strip -- is put on it. Left a hair
+    # short, the node would be copied through as well, making a strip of
+    # faces with next to no area. The mass this moves is below round-off.
+    pos_lo, pos_hi = (
+        float(np.round(p)) if abs(p - np.round(p)) < 1e-5 else p
+        for p in (pos_lo, pos_hi)
+    )
+    inner = np.arange(np.floor(pos_lo) + 1, np.ceil(pos_hi))
+    pos = np.concatenate([[pos_lo], inner, [pos_hi]])
+    return _interpolate_rows(block, data, pos, along)
+
+
+def _bisect(past, a, b, n=60):
+    """Return the point in [a, b] where the predicate `past` turns true.
+
+    `past` is false at `a` and true at `b`. Sixty halvings of a unit interval
+    reach the spacing of doubles, so the result is as exact as the predicate.
+    """
+    for _ in range(n):
+        p = 0.5 * (a + b)
+        if past(p):
+            b = p
+        else:
+            a = p
+    return 0.5 * (a + b)
+
+
+def _interpolate_rows(block, data, pos, axis):
+    """Return a block of `data` rows linearly interpolated to positions `pos`.
+
+    `data` has its interpolation axis first; the result has it back at `axis`.
+    A position on the last node is taken from the last strip rather than past
+    it.
+    """
+    pos = np.asarray(pos, dtype=float)
+    j0 = np.minimum(np.floor(pos).astype(int), data.shape[0] - 2)
+    w = (pos - j0)[:, None, None]
+    rows = np.moveaxis((1.0 - w) * data[j0] + w * data[j0 + 1], 0, axis)
+
+    out = block.empty(shape=rows.shape[:-1])
+    out._data = rows
+    return out
