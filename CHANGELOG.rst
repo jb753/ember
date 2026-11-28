@@ -5,9 +5,9 @@ ember roughly follows `semantic versioning <https://semver.org/>`_ starting at
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.
 
-.. _v0.5.1:
+.. _v0.6.0:
 
-0.5.1 (unreleased)
+0.6.0 (2026-11-28)
 ------------------
 
 * Add ``cut.structured_traverse``: a blade-free traverse cut as one
