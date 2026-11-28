@@ -97,7 +97,7 @@ print(f"Entropy rise on mixing: {entropy_rise:.3f} J/kg/K")
 # triangulation error and a sign convention.
 
 xr_cut = np.array([[0.02, 0.9], [0.08, 1.1]])  # (x, r) start and end points
-cut_unstr = ember.cut.unstructured(block, xr_cut)
+cut_unstr = ember.cut.unstructured(block, xr_cut)[0]  # one row, so one cut
 
 mdot_unstr = ember.average.flow_mass(cut_unstr)
 print(

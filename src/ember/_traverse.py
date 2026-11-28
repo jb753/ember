@@ -1233,10 +1233,21 @@ def _across(Ld, Rd, extra, sc, ix, pitch, tol):
     return any(_spans(e, a, b, ix, pitch, tol) for e in extra)
 
 
+def blade_rows(grid):
+    """The blade rows of `grid` to cut one at a time, from inlet to outlet.
+
+    Rows are separated by mixing planes, so a grid without mixing patches,
+    or a plain list of blocks, is one row however its blocks are joined.
+    """
+    if isinstance(grid, ember.grid.Grid) and grid.patches.mixing:
+        return grid.rows
+    return [grid]
+
+
 def multiblock(grid, xr_cut, factor=1):
     """The cut through every blade row of `grid` that it meets, as a list of
     2D sheets: see :func:`_row_multiblock`, which cuts one row."""
-    rows = grid.rows if isinstance(grid, ember.grid.Grid) and grid.n_row > 1 else [grid]
+    rows = blade_rows(grid)
     sheets, missed = [], None
     for row in rows:
         try:

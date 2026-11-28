@@ -667,10 +667,9 @@ def test_multiblock_cuts_the_blade_to_blade_surface():
     _assert_linear(cut[0])
 
 
-def test_multiblock_cuts_each_blade_row_alone():
-    # Passages of two rows of different blade counts, a mixing plane between
-    # them: a cut at constant r through both is taken a row at a time, inlet
-    # to outlet, each row's block on its own lines and once round its pitch
+def _two_rows():
+    """Passages of two rows of different blade counts, a mixing plane between
+    them, in a grid listing the outlet row first."""
     rows = []
     for x_lim, nb in (((0.0, 1.0), NB), ((1.0, 2.0), 2 * NB)):
         block = _block(x_lim, [0.0, 2 * np.pi / nb], (5, 6, 9), ct=0.0)
@@ -683,6 +682,13 @@ def test_multiblock_cuts_each_blade_row_alone():
         block.patches.append(patch)
     grid = ember.grid.Grid([b, a])
     assert grid.n_row == 2
+    return grid, a, b
+
+
+def test_multiblock_cuts_each_blade_row_alone():
+    # A cut at constant r through both rows is taken a row at a time, inlet
+    # to outlet, each row's block on its own lines and once round its pitch
+    grid, a, b = _two_rows()
     cut = ember.cut.structured_multiblock(grid, [[-0.5, 0.75], [2.5, 0.75]])
 
     assert len(cut) == 2
@@ -692,6 +698,24 @@ def test_multiblock_cuts_each_blade_row_alone():
             got._data, _at_radius(block, 0.75), rtol=1e-5, atol=1e-6
         )
         np.testing.assert_allclose(float(np.ptp(got.t)), block.pitch, rtol=1e-6)
+
+
+def test_unstructured_cuts_each_blade_row_alone():
+    # The same cut unstructured: one cut per row, inlet to outlet, each with
+    # its own row's blade count and lying within that row
+    grid, a, b = _two_rows()
+    cut = ember.cut.unstructured(grid, [[-0.5, 0.75], [2.5, 0.75]])
+
+    assert len(cut) == 2
+    for got, block in zip(cut, (a, b)):
+        assert got.nodes.Nb == block.Nb
+        x = np.asarray(got.nodes.x, float)
+        assert x.min() >= float(np.min(block.x)) - 1e-6
+        assert x.max() <= float(np.max(block.x)) + 1e-6
+        np.testing.assert_allclose(np.asarray(got.nodes.r, float), 0.75, rtol=1e-6)
+    # A traverse within the second row cuts only that row
+    [only] = ember.cut.unstructured(grid, [[1.5, 0.4], [1.5, 1.1]])
+    assert only.nodes.Nb == b.Nb
 
 
 def test_untwist_slides_rows_into_straight_columns():

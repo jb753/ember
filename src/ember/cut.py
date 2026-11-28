@@ -1,11 +1,27 @@
-"""Cuts through a grid along a curve in the meridional plane.
+r"""Cuts through a grid along a curve in the meridional plane.
 
 The cut is the surface of revolution swept by an :math:`(x, r)` curve, carried
-on straight past both ends. :func:`unstructured` returns it as triangles from
-marching cubes, an :class:`~ember.unstructured.UnstructuredBlock`;
-:func:`structured_traverse` and :func:`structured_multiblock` return it as
-structured 2D blocks built from the grid's own lines, every node interpolated
-along one grid edge where the grid lines cross the cut cleanly.
+on straight past both ends. Three functions take it, each from a grid or a
+single block:
+
+* :func:`structured_traverse` gives a blade-free traverse plane as one
+  structured 2D :class:`~ember.block.Block`, hub to casing by once round the
+  pitch, ready for the averages in :mod:`ember.average`.
+* :func:`structured_multiblock` gives any cut, through blades and tip gaps
+  too, as a list of structured 2D blocks, split at each solid and between
+  blade rows.
+* :func:`unstructured` gives any cut as triangles from marching cubes, a list
+  of :class:`~ember.unstructured.UnstructuredBlock`, one per blade row it
+  crosses. It makes no demands of the grid's topology, but triangles are
+  harder to plot and to work along than a structured sheet.
+
+The structured cuts are built from the grid's own lines, every node
+interpolated along one grid edge where the grid lines cross the cut cleanly,
+and need the grid's periodic pairs to coincide, as
+:meth:`ember.grid.Grid.snap_periodic` makes them. :func:`structured_multiblock`
+and :func:`unstructured` cut a grid of several blade rows, separated by mixing
+planes, a row at a time from inlet to outlet, so each piece carries one row's
+blade count and rotation.
 :meth:`UnstructuredBlock.from_structured
 <ember.unstructured.UnstructuredBlock.from_structured>` turns a structured 2D
 cut into triangles.
@@ -25,7 +41,6 @@ import numpy as np
 
 import ember._traverse
 import ember.fortran
-import ember.grid
 from ember.block import Block
 from ember.unstructured import UnstructuredBlock, _nodes_like
 
@@ -623,54 +638,19 @@ def _extend_ends(xr_cut, frac):
     return xr_cut
 
 
-def unstructured(grid, xr_cut):
-    r"""Take an unstructured cut through a grid using marching cubes.
+def _unstructured_row(blocks, xr_cut):
+    """The marching-cubes cut through one blade row, or None if it misses.
 
-    Extracts a triangulated isosurface where the meridional cut curve
-    intersects the grid, by running the marching cubes algorithm on the
-    signed distance field of each block. Triangles from all intersected
-    blocks are concatenated into a single unstructured block. Within each
-    block the curve reaches, or comes within a tenth of its end segments'
-    length of reaching, the cut runs on past both ends straight
-    along those segments, so a curve ending on an endwall cuts the wall cells
-    cleanly. A single straight segment is thus its whole line, which is also
-    the quicker case to evaluate.
-
-    Parameters
-    ----------
-    grid : Grid or Block
-        Grid containing blocks to cut, or a single block.
-    xr_cut : array_like, shape (n_segments, 2)
-        Meridional :math:`(x, r)` curve segments defining the cut surface.
-
-    Returns
-    -------
-    cut : UnstructuredBlock
-        Unstructured triangulated cut.
-
-    Raises
-    ------
-    ValueError
-        If the cut misses the grid.
+    `xr_cut` has already been carried on past its ends. The blocks are taken
+    to share their metadata, which the cut takes from the first block it
+    crosses; a row whose blocks the cut crosses with different blade counts,
+    rotation or length scales raises.
     """
-    # Convert single Block to list for consistent handling
-    if isinstance(grid, Block):
-        grid = [grid]
-
-    # A cut curve usually ends on an endwall, but where that wall is sloped the
-    # wall cells straddling the cut have nodes past the end of the curve. The
-    # cut runs on along the end segments in any block it reaches, so those
-    # cells are cut on the line through the walls. Carry the curve on a little
-    # before screening the blocks too, so that one whose wall cells are all
-    # that straddle it is still reached.
-    xr_cut = _extend_ends(np.asarray(xr_cut, dtype=float), _CUT_EXTEND)
-
-    # Loop over blocks
     verts = []
     faces = []
     n_node = 0
-    last_block = None
-    for block in grid:
+    crossed = []
+    for block in blocks:
         # Reject the blocks the curve does not reach before building any
         # distance field. This also keeps out a block that only the rays
         # running on from the curve's ends would cut.
@@ -680,22 +660,87 @@ def unstructured(grid, xr_cut):
         # Get triangles for this block, or None if the cut misses it
         cut_block = _marching_cubes(block._data, *_distance_args(xr_cut, block))
 
-        # Add them to the list, numbering this block's vertices after those
-        # of the blocks before. Vertices on an interface between blocks are
-        # kept once per block.
+        # Add them to the list, numbering this block's nodes after those of
+        # the blocks before. Nodes on an interface between blocks are kept
+        # once per block.
         if cut_block is not None:
             verts.append(cut_block[0])
             faces.append(cut_block[1] + n_node)
             n_node += cut_block[0].shape[0]
-            last_block = block
+            crossed.append(block)
 
-    if not verts:
-        raise ValueError("The cut misses the grid.")
+    if not crossed:
+        return None
 
-    # Join all blocks into one
-    nodes = _nodes_like(last_block, n_node)
+    # The nodes are stored nondimensionally, so blocks of one cut must agree
+    # on their scales as well as on what the averages read
+    first = crossed[0]
+    for block in crossed[1:]:
+        if (block.Nb, block.Omega, block.L_ref) != (first.Nb, first.Omega, first.L_ref):
+            raise ValueError(
+                "The cut crosses blocks of one row with different blade counts, "
+                "rotation or length scales."
+            )
+
+    nodes = _nodes_like(first, n_node)
     nodes._data[:] = np.concatenate(verts)
     return UnstructuredBlock(nodes, np.concatenate(faces))
+
+
+def unstructured(grid, xr_cut):
+    r"""Take an unstructured cut through a grid using marching cubes.
+
+    Extracts a triangulated isosurface where the meridional cut curve
+    intersects the grid, by running the marching cubes algorithm on the
+    signed distance field of each block. Within each block the curve
+    reaches, or comes within a tenth of its end segments' length of
+    reaching, the cut runs on past both ends straight along those segments,
+    so a curve ending on an endwall cuts the wall cells cleanly. A single
+    straight segment is thus its whole line, which is also the quicker case
+    to evaluate.
+
+    A grid of several blade rows is cut a row at a time, from inlet to
+    outlet, giving one unstructured block per row the cut crosses, with that
+    row's fluid, blade count and rotation; rows the cut misses give none.
+    Within a row, the triangles of every block the cut crosses are joined
+    into one block, a node on an interface between blocks being kept once
+    per block.
+
+    Parameters
+    ----------
+    grid : Grid or Block
+        Grid containing blocks to cut, or a single block.
+    xr_cut : array_like, shape (n_points, 2)
+        Meridional :math:`(x, r)` curve defining the cut surface.
+
+    Returns
+    -------
+    list of UnstructuredBlock
+        The triangulated cut through each row it crosses.
+
+    Raises
+    ------
+    ValueError
+        If the cut misses every row of the grid, or crosses blocks of one row
+        with different blade counts, rotation or length scales.
+    """
+    if isinstance(grid, Block):
+        grid = [grid]
+    rows = ember._traverse.blade_rows(grid)
+
+    # A cut curve usually ends on an endwall, but where that wall is sloped the
+    # wall cells straddling the cut have nodes past the end of the curve. The
+    # cut runs on along the end segments in any block it reaches, so those
+    # cells are cut on the line through the walls. Carry the curve on a little
+    # before screening the blocks too, so that one whose wall cells are all
+    # that straddle it is still reached.
+    xr_cut = _extend_ends(np.asarray(xr_cut, dtype=float), _CUT_EXTEND)
+
+    cuts = [_unstructured_row(row, xr_cut) for row in rows]
+    cuts = [cut for cut in cuts if cut is not None]
+    if not cuts:
+        raise ValueError("The cut misses the grid.")
+    return cuts
 
 
 def structured_traverse(grid, xr_cut, factor=1, untwist=0):
@@ -705,7 +750,7 @@ def structured_traverse(grid, xr_cut, factor=1, untwist=0):
     one family of a block's grid lines each crosses the cut the same number of
     times, or a run of them crosses once from hub to casing, each node of the
     sheet is a linear interpolation along one grid edge, exactly as the
-    vertices of :func:`unstructured` are. These exact patches are joined across
+    nodes of :func:`unstructured` are. These exact patches are joined across
     interfaces and periodic faces. Between them, where the cut crosses the
     grid lines only part-way, as it does near an O-grid's nose, the sheet is
     filled from the cut's triangles along rows that start and end on the
@@ -780,9 +825,15 @@ def structured_multiblock(grid, xr_cut, factor=1):
     interpolated along one grid edge or filled from the cut's triangles as in
     :func:`structured_traverse`.
 
+    A grid of several blade rows is cut a row at a time, from inlet to
+    outlet, so a blade-to-blade cut gives at least one block per row, each
+    with its own row's pitch; rows the cut misses give none.
+
     Each block runs along the cut curve on axis 0, from hub to casing for a
-    traverse plane, and up in :math:`\theta` on axis 1. Pieces that meet share their nodes along the side between
-    them.
+    traverse plane, and up in :math:`\theta` on axis 1. Pieces that meet
+    share their nodes along the side between them. The blocks are labelled
+    ``cut0``, ``cut1`` and so on, as a piece can span several of the grid's
+    blocks.
 
     Parameters
     ----------
@@ -797,14 +848,14 @@ def structured_multiblock(grid, xr_cut, factor=1):
 
     Returns
     -------
-    Grid
+    list of Block
         The 2D structured blocks of the cut.
 
     Raises
     ------
     ValueError
-        If the cut misses the grid, or leaves a gap between its pieces that
-        is neither fluid nor a solid.
+        If the cut misses every row of the grid, or leaves a gap between its
+        pieces that is neither fluid nor a solid.
     """
     if isinstance(grid, Block):
         grid = [grid]
@@ -812,4 +863,4 @@ def structured_multiblock(grid, xr_cut, factor=1):
     # A piece can span several of the grid's blocks, so none of their labels
     for n, block in enumerate(blocks):
         block.set_label(f"cut{n}")
-    return ember.grid.Grid(blocks)
+    return blocks

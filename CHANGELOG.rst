@@ -25,10 +25,11 @@ public API without a deprecation period.
   monotone cubics at a multiple of the theta density. Off by default, as it
   costs accuracy where flow features twist with the grid
 * Add ``cut.structured_multiblock``: any cut, through blades and tip gaps
-  too, as structured 2D blocks built from the grid's own lines. Where the
-  cut makes one sheet it is that of ``cut.structured_traverse``; where it
-  meets a solid, the sheet is split at the solid, and a tip gap meshed in
-  blocks of its own comes back as a block of its own
+  too, as a list of structured 2D blocks built from the grid's own lines.
+  Where the cut makes one sheet it is that of ``cut.structured_traverse``;
+  where it meets a solid, the sheet is split at the solid, and a tip gap
+  meshed in blocks of its own comes back as a block of its own. A grid of
+  several blade rows is cut a row at a time
 * Remove ``cut.structured_meridional``: ``cut.structured_multiblock`` gives
   the same blade-to-blade cut on the spanwise lines, as fast, and also cuts
   through O-grids and tip gaps without NaN padding. It raises where the cut
@@ -47,8 +48,11 @@ public API without a deprecation period.
 * Move ``cut.triangulate_to_unstructured(block)`` to
   ``UnstructuredBlock.from_structured(block)``, which raises ``ValueError``
   rather than ``AssertionError`` for a block that is not 2D
-* ``cut.unstructured`` raises ``ValueError`` where the cut misses the grid,
-  as the structured cuts do, rather than returning ``None``
+* ``cut.unstructured`` returns a list, one ``UnstructuredBlock`` per blade
+  row it crosses, each with its own row's metadata, rather than one block
+  joining every row with the metadata of the last block it crossed. It
+  raises ``ValueError`` where the cut misses the grid, as the structured
+  cuts do, rather than returning ``None``
 * Speedup every cut along a curve of more than one segment: its distance
   field is screened in smaller tiles, against pieces of the curve set up
   once, so a mid-span cut through a radial impeller's O-grid takes 20 ms

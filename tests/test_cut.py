@@ -212,7 +212,7 @@ class TestUnstructured:
         # Create horizontal cut line at x=0.5
         xr_cut = np.array([[0.5, 0.5], [0.5, 1.5]])
 
-        result = unstructured(grid, xr_cut)
+        [result] = unstructured(grid, xr_cut)
 
         # Check result shape
         assert isinstance(result, UnstructuredBlock)
@@ -228,7 +228,7 @@ class TestUnstructured:
         # Create vertical cut line at r=1.0
         xr_cut = np.array([[0.0, 1.0], [1.0, 1.0]])
 
-        result = unstructured(grid, xr_cut)
+        [result] = unstructured(grid, xr_cut)
 
         assert isinstance(result, UnstructuredBlock)
         assert result.i_face.shape[1] == 3
@@ -242,7 +242,7 @@ class TestUnstructured:
         # Create diagonal cut line
         xr_cut = np.array([[0.0, 0.5], [1.0, 1.5]])
 
-        result = unstructured(grid, xr_cut)
+        [result] = unstructured(grid, xr_cut)
 
         assert isinstance(result, UnstructuredBlock)
         assert result.i_face.shape[1] == 3
@@ -263,7 +263,7 @@ class TestUnstructured:
         # Cut that intersects both blocks
         xr_cut = np.array([[0.25, 0.6], [0.75, 0.9]])
 
-        result = unstructured(multi_block_grid, xr_cut)
+        [result] = unstructured(multi_block_grid, xr_cut)
 
         assert isinstance(result, UnstructuredBlock)
         assert result.i_face.shape[1] == 3
@@ -278,7 +278,7 @@ class TestUnstructured:
         # Cut line at the boundary
         xr_cut = np.array([[0.0, 0.5], [0.0, 1.5]])
 
-        result = unstructured(grid, xr_cut)
+        [result] = unstructured(grid, xr_cut)
         # May or may not return triangles depending on numerical precision
         assert isinstance(result, UnstructuredBlock)
         assert result.i_face.shape[1] == 3
@@ -293,8 +293,8 @@ class TestUnstructured:
         xr_cut1 = np.array([[0.5, 0.5], [0.5, 1.5]])
         xr_cut2 = np.array([[0.500001, 0.5], [0.500001, 1.5]])
 
-        result1 = unstructured(grid, xr_cut1)
-        result2 = unstructured(grid, xr_cut2)
+        [result1] = unstructured(grid, xr_cut1)
+        [result2] = unstructured(grid, xr_cut2)
 
         # They should have a similar number of triangles
         assert abs(result1.n_face - result2.n_face) <= 2
@@ -309,7 +309,7 @@ class TestUnstructured:
         # Cut at x=0.5 (middle), where the density is 1.5
         xr_cut = np.array([[0.5, 0.5], [0.5, 1.5]])
 
-        result = unstructured(grid, xr_cut)
+        [result] = unstructured(grid, xr_cut)
 
         np.testing.assert_allclose(result.nodes._data[..., 0], 0.5, atol=1e-6)
         np.testing.assert_allclose(result.nodes._data[..., 3], 1.5, atol=1e-6)
@@ -349,7 +349,7 @@ class TestUnstructuredEdgeCases:
 
         # This may raise an error or cut, both are acceptable
         try:
-            result = unstructured(grid, xr_cut)
+            [result] = unstructured(grid, xr_cut)
             assert isinstance(result, UnstructuredBlock)
         except (ValueError, IndexError, AssertionError):
             # Acceptable for degenerate input
@@ -438,7 +438,7 @@ class TestUnstructuredIntegration:
         # Simple horizontal cut
         xr_cut = np.array([[0.5, 0.5], [0.5, 1.5]])
 
-        result = unstructured(grid, xr_cut)
+        [result] = unstructured(grid, xr_cut)
 
         # Cut values should be within range of original data (ignoring NaN)
         valid_data = result.nodes._data[..., :8]
@@ -457,7 +457,7 @@ class TestUnstructuredIntegration:
         # Cut that should intersect the grid
         xr_cut = np.array([[0.25, 0.7], [0.75, 0.8]])
 
-        result = unstructured(multi_block_grid, xr_cut)
+        [result] = unstructured(multi_block_grid, xr_cut)
 
         # Each triangle should have 3 vertices
         assert result.i_face.shape[1] == 3
@@ -475,7 +475,7 @@ class TestUnstructuredIntegration:
 
         xr_cut = np.array([[0.5, 0.5], [0.5, 1.5]])
 
-        result = unstructured(grid, xr_cut)
+        [result] = unstructured(grid, xr_cut)
 
         # Result should be a StructuredData-like object
         assert hasattr(result.nodes, "_data")
@@ -515,7 +515,7 @@ class TestUnstructuredTriangulatedProperty:
         xr_cut = np.array([[0.3, 0.8], [0.7, 1.2]])
 
         # Perform unstructured cut
-        result = unstructured(grid, xr_cut)
+        [result] = unstructured(grid, xr_cut)
 
         # Verify the result is an unstructured block of triangles
         assert isinstance(result, UnstructuredBlock)
@@ -559,7 +559,7 @@ class TestUnstructuredTriangulatedProperty:
         # Cut that intersects both blocks
         xr_cut = np.array([[0.25, 0.6], [0.75, 0.9]])
 
-        result = unstructured(grid, xr_cut)
+        [result] = unstructured(grid, xr_cut)
 
         # Verify the result is an unstructured block of triangles
         assert isinstance(result, UnstructuredBlock)
@@ -596,7 +596,7 @@ class TestUnstructuredPerformance:
         # Cut that intersects the grid
         xr_cut = np.array([[1.0, 1.0], [1.0, 2.0]])
 
-        result = unstructured(grid, xr_cut)
+        [result] = unstructured(grid, xr_cut)
 
         assert result.i_face.shape[1] == 3
         assert result.nodes._data.shape[1] == block.nvar
@@ -668,7 +668,7 @@ class TestNonIntersectionBehavior:
         # its nodes lie on that boundary
         for xr_cut in boundary_cuts:
             try:
-                result = unstructured(grid, xr_cut)
+                [result] = unstructured(grid, xr_cut)
             except ValueError:
                 continue
             assert result.i_face.shape[1] == 3
@@ -712,7 +712,7 @@ def test_unstructured_cut_ending_on_sloped_wall():
     block.set_r(hub + xrt[..., 1] * (1.5 - hub))
 
     x_cut = 0.55
-    raw = unstructured(block, np.array([[x_cut, 0.72], [x_cut, 1.5]]))
+    [raw] = unstructured(block, np.array([[x_cut, 0.72], [x_cut, 1.5]]))
 
     np.testing.assert_allclose(raw.nodes.x, x_cut, atol=1e-6)
 
@@ -972,7 +972,7 @@ class TestSingleBlockAcceptance:
         xr_cut = np.array([[0.5, 0.5], [0.5, 1.5]])
 
         # Call with single Block instead of Grid
-        result = unstructured(simple_block, xr_cut)
+        [result] = unstructured(simple_block, xr_cut)
 
         # Should work and return a valid result
         assert isinstance(result, UnstructuredBlock)
@@ -984,10 +984,10 @@ class TestSingleBlockAcceptance:
 
         # Result with Grid
         grid = ember.grid.Grid([simple_block])
-        result_grid = unstructured(grid, xr_cut)
+        [result_grid] = unstructured(grid, xr_cut)
 
         # Result with single Block
-        result_block = unstructured(simple_block, xr_cut)
+        [result_block] = unstructured(simple_block, xr_cut)
 
         assert result_block.nodes.shape == result_grid.nodes.shape
         np.testing.assert_allclose(
@@ -998,7 +998,7 @@ class TestSingleBlockAcceptance:
         """Test unstructured with vertical cut on single Block."""
         xr_cut = np.array([[0.0, 1.0], [1.0, 1.0]])
 
-        result = unstructured(simple_block, xr_cut)
+        [result] = unstructured(simple_block, xr_cut)
 
         assert isinstance(result, UnstructuredBlock)
         assert result.i_face.shape[1] == 3
@@ -1007,7 +1007,7 @@ class TestSingleBlockAcceptance:
         """Test unstructured with diagonal cut on single Block."""
         xr_cut = np.array([[0.0, 0.5], [1.0, 1.5]])
 
-        result = unstructured(simple_block, xr_cut)
+        [result] = unstructured(simple_block, xr_cut)
 
         assert isinstance(result, UnstructuredBlock)
         assert result.i_face.shape[1] == 3
@@ -1024,7 +1024,7 @@ class TestSingleBlockAcceptance:
         """Test that single Block approach preserves data correctly."""
         xr_cut = np.array([[0.3, 0.8], [0.7, 1.2]])
 
-        result = unstructured(simple_block, xr_cut)
+        [result] = unstructured(simple_block, xr_cut)
 
         # Data should be within range of original block
         valid_data = result.nodes._data[..., :8]
@@ -1228,7 +1228,7 @@ class TestStraightCut:
     def test_short_segment_cuts_the_whole_block(self):
         """A segment ending inside a block still cuts right across it."""
         block = TestCutScreen._block_spanning([0.0, 1.0], [0.5, 1.5], (9, 9, 5))
-        cut = unstructured(block, np.array([[0.5, 0.9], [0.5, 1.1]]))
+        [cut] = unstructured(block, np.array([[0.5, 0.9], [0.5, 1.1]]))
 
         np.testing.assert_allclose(cut.nodes.x, 0.5, atol=1e-6)
         np.testing.assert_allclose(
