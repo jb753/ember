@@ -25,7 +25,6 @@ import ember.block_util
 import ember.fluid
 from ember import util
 from ember.block import Block
-from ember.cut import triangulate_to_unstructured
 from ember.unstructured import UnstructuredBlock
 
 
@@ -48,7 +47,7 @@ def cut():
 
 @pytest.fixture
 def tri(cut):
-    return triangulate_to_unstructured(cut)
+    return UnstructuredBlock.from_structured(cut)
 
 
 def test_constructor_validates():

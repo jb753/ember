@@ -407,7 +407,7 @@ def test_total_area():
 
 def test_total_area_triangulated():
     """Test total_area function returns shape (3,) for triangulated cuts."""
-    from ember.cut import triangulate_to_unstructured
+    from ember.unstructured import UnstructuredBlock
     import ember.fluid
 
     # Create a 2D block
@@ -422,7 +422,7 @@ def test_total_area_triangulated():
     block_2d.set_Vt(0.0)
 
     # Create triangulated block
-    tri_block = triangulate_to_unstructured(block_2d)
+    tri_block = UnstructuredBlock.from_structured(block_2d)
 
     # Test triangulated grid
     result = average.total_area(tri_block)
@@ -451,9 +451,9 @@ def test_mix_out_structured():
 
     block = block[0]  # Take a 2D cut
 
-    from ember.cut import triangulate_to_unstructured
+    from ember.unstructured import UnstructuredBlock
 
-    block = triangulate_to_unstructured(block)
+    block = UnstructuredBlock.from_structured(block)
 
     C = block
 
@@ -479,7 +479,7 @@ def test_mix_out_structured():
 
 def test_mix_out_triangulated_vs_structured():
     """Test that mix_out gives similar results for structured vs triangulated cuts."""
-    from ember.cut import triangulate_to_unstructured
+    from ember.unstructured import UnstructuredBlock
 
     shape = (7, 8, 9)
     xrt = util.linmesh3((0.0, 0.1), (0.9, 1.1), (0.0, 0.1), shape)
@@ -509,7 +509,7 @@ def test_mix_out_triangulated_vs_structured():
     mixed_structured = average.mix_out(block_structured)
 
     # Create triangulated version of same block
-    block_triangulated = triangulate_to_unstructured(block_structured)
+    block_triangulated = UnstructuredBlock.from_structured(block_structured)
 
     # Mix out triangulated version
     print("Mixing out tri block...")
@@ -1222,11 +1222,11 @@ def test_mass_band_invalid_arguments(lo, hi, axis):
 
 def test_mass_band_structured_2d_only():
     """A triangulated cut, or a 3D block, has no strips to band."""
-    from ember.cut import triangulate_to_unstructured
+    from ember.unstructured import UnstructuredBlock
 
     cut = _sheared_cut()
     with pytest.raises(ValueError):
-        average.mass_band(triangulate_to_unstructured(cut), 0.45, 0.55)
+        average.mass_band(UnstructuredBlock.from_structured(cut), 0.45, 0.55)
     with pytest.raises(ValueError):
         average.mass_band(cut[None], 0.45, 0.55)
 

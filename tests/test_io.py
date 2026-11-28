@@ -794,12 +794,12 @@ def test_grid_write_plot3d_interface():
 
 
 def _make_tri_block():
-    """Return a minimal triangulated block via triangulate_to_unstructured."""
+    """Return a minimal triangulated block via UnstructuredBlock.from_structured."""
     import ember.block as _eb
     import ember.fluid as _ef
-    from ember.cut import triangulate_to_unstructured
+    from ember.unstructured import UnstructuredBlock
 
-    shape = (5, 6)  # 2D block required by triangulate_to_unstructured
+    shape = (5, 6)  # 2D block required by from_structured
     b = _eb.Block(shape=shape)
     fluid = _ef.PerfectFluid(cp=1005.0, gamma=1.4, mu=1e-5, Pr=0.72)
     b.set_fluid(fluid)
@@ -811,7 +811,7 @@ def _make_tri_block():
     b.set_r(_xrt[..., 1])
     b.set_t(_xrt[..., 2])
     b.set_P_T(101325.0, 300.0)
-    return triangulate_to_unstructured(b)
+    return UnstructuredBlock.from_structured(b)
 
 
 def test_to_tm3_roundtrip(tmp_path):

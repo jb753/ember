@@ -6,7 +6,9 @@ marching cubes, an :class:`~ember.unstructured.UnstructuredBlock`;
 :func:`structured_traverse` and :func:`structured_multiblock` return it as
 structured 2D blocks built from the grid's own lines, every node interpolated
 along one grid edge where the grid lines cross the cut cleanly.
-:func:`triangulate_to_unstructured` turns a structured 2D cut into triangles.
+:meth:`UnstructuredBlock.from_structured
+<ember.unstructured.UnstructuredBlock.from_structured>` turns a structured 2D
+cut into triangles.
 
 Cuts along grid surfaces by index
 ---------------------------------
@@ -25,7 +27,7 @@ import ember._traverse
 import ember.fortran
 import ember.grid
 from ember.block import Block
-from ember.unstructured import UnstructuredBlock
+from ember.unstructured import UnstructuredBlock, _nodes_like
 
 _TRITABLE = np.array(
     [
@@ -351,20 +353,6 @@ _VERT_IJK = np.array(
 _EDGE_IJK = np.array([_eijk(0, 0, 0, e) for e in range(12)], dtype=np.int32)
 
 
-def _nodes_like(block, n_node):
-    """New 1D :class:`~ember.block.Block` carrying the point metadata of `block`.
-
-    The fluid, length scale, rotation, blade count and label come across;
-    the patches of `block` do not. The data are left NaN for the caller to
-    fill, and are marked set, as :meth:`Block.empty
-    <ember._struct.StructuredData.empty>` marks them.
-    """
-    out = Block((n_node,))
-    out._metadata.update({k: v for k, v in block._metadata.items() if k != "patches"})
-    out._versions = block._versions.copy()
-    return out
-
-
 def _marching_cubes(data, a, b=None, coeffs=(1.0, 0.0, 0.0)):
     """Take an unstructured cut of 3D data using a signed distance field.
 
@@ -657,9 +645,13 @@ def unstructured(grid, xr_cut):
 
     Returns
     -------
-    cut : UnstructuredBlock or None
-        Unstructured triangulated cut, or None if the curve does not
-        intersect any block.
+    cut : UnstructuredBlock
+        Unstructured triangulated cut.
+
+    Raises
+    ------
+    ValueError
+        If the cut misses the grid.
     """
     # Convert single Block to list for consistent handling
     if isinstance(grid, Block):
@@ -697,14 +689,13 @@ def unstructured(grid, xr_cut):
             n_node += cut_block[0].shape[0]
             last_block = block
 
-    # Join all blocks into one
-    if verts:
-        nodes = _nodes_like(last_block, n_node)
-        nodes._data[:] = np.concatenate(verts)
-        return UnstructuredBlock(nodes, np.concatenate(faces))
+    if not verts:
+        raise ValueError("The cut misses the grid.")
 
-    # Return None if no triangles found
-    return None
+    # Join all blocks into one
+    nodes = _nodes_like(last_block, n_node)
+    nodes._data[:] = np.concatenate(verts)
+    return UnstructuredBlock(nodes, np.concatenate(faces))
 
 
 def structured_traverse(grid, xr_cut, factor=1, untwist=0):
@@ -822,52 +813,3 @@ def structured_multiblock(grid, xr_cut, factor=1):
     for n, block in enumerate(blocks):
         block.set_label(f"cut{n}")
     return ember.grid.Grid(blocks)
-
-
-def triangulate_to_unstructured(block):
-    """Convert a structured 2D cut into a triangulated unstructured cut.
-
-    Every node becomes a vertex, and every structured quad face is split into
-    two triangles, giving ``n_face = 2 (ni - 1) (nj - 1)`` faces.
-
-    Parameters
-    ----------
-    block : Block, shape (ni, nj)
-        2D structured block to triangulate.
-
-    Returns
-    -------
-    cut : UnstructuredBlock
-        Unstructured block with ``n_node = ni * nj`` nodes.
-    """
-    # Only work on 2D cuts
-    assert block.ndim == 2
-
-    # Every structured quad becomes two triangles:
-    #
-    # i,j+1 +----+ i+1, j+1
-    #       |A / |
-    #       | / B|
-    #   i,j +----+ i+1, j
-    #
-
-    ni, nj = block.shape
-    nvar = block._data.shape[-1]
-
-    # Vertices in Fortran order, so node (i, j) is vertex i + ni * j
-    nodes = _nodes_like(block, ni * nj)
-    nodes._data[:] = block._data.reshape(ni * nj, nvar, order="F")
-
-    # Corner vertices of every quad, i varying slowest
-    i, j = np.meshgrid(np.arange(ni - 1), np.arange(nj - 1), indexing="ij")
-    v00 = (i + ni * j).ravel()
-    v01 = v00 + ni
-    v11 = v00 + ni + 1
-    v10 = v00 + 1
-
-    # Triangle A is (i,j), (i,j+1), (i+1,j+1); B is (i,j), (i+1,j+1), (i+1,j).
-    # Interleave A and B quad by quad.
-    faces = np.empty((2 * v00.size, 3), dtype=np.int32)
-    faces[0::2] = np.column_stack([v00, v01, v11])
-    faces[1::2] = np.column_stack([v00, v11, v10])
-    return UnstructuredBlock(nodes, faces)

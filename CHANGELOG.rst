@@ -44,6 +44,11 @@ public API without a deprecation period.
   constructor, ``UnstructuredBlock(nodes, i_face)``. ``set_faces``,
   ``faces``, ``n_vert`` and ``empty`` are replaced by ``i_face`` and
   ``n_node``, and the array operations that raised are gone
+* Move ``cut.triangulate_to_unstructured(block)`` to
+  ``UnstructuredBlock.from_structured(block)``, which raises ``ValueError``
+  rather than ``AssertionError`` for a block that is not 2D
+* ``cut.unstructured`` raises ``ValueError`` where the cut misses the grid,
+  as the structured cuts do, rather than returning ``None``
 * Speedup every cut along a curve of more than one segment: its distance
   field is screened in smaller tiles, against pieces of the curve set up
   once, so a mid-span cut through a radial impeller's O-grid takes 20 ms

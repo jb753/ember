@@ -236,11 +236,10 @@ def test_flux_1d(uniform_flow_block_1d):
 
 def test_flux_triangulated_shape(uniform_flow_block_2d):
     """Test that block.flux has correct shape (n_face, 3, 5) for triangulated cuts."""
-    from ember.cut import triangulate_to_unstructured
     from ember.unstructured import UnstructuredBlock
 
     # Create triangulated block from 2D structured block
-    tri_block = triangulate_to_unstructured(uniform_flow_block_2d)
+    tri_block = UnstructuredBlock.from_structured(uniform_flow_block_2d)
     assert isinstance(tri_block, UnstructuredBlock)
     ntri = tri_block.n_face
 
@@ -257,9 +256,9 @@ def test_flux_triangulated_shape(uniform_flow_block_2d):
 
 def test_flux_nd_shapes(scalar_block, uniform_flow_block_1d, uniform_flow_block_2d):
     """Test that get_flux_nd returns the same shapes as get_flux, all finite."""
-    from ember.cut import triangulate_to_unstructured
+    from ember.unstructured import UnstructuredBlock
 
-    tri_block = triangulate_to_unstructured(uniform_flow_block_2d)
+    tri_block = UnstructuredBlock.from_structured(uniform_flow_block_2d)
     for block in (
         scalar_block,
         uniform_flow_block_1d,
@@ -288,9 +287,9 @@ def test_flux_nd_scales_to_dimensional(
     dimensional flux tensor is the ND one times a constant (5,) vector -- this
     is what lets get_flux be a thin wrapper over the ND implementation.
     """
-    from ember.cut import triangulate_to_unstructured
+    from ember.unstructured import UnstructuredBlock
 
-    tri_block = triangulate_to_unstructured(uniform_flow_block_2d)
+    tri_block = UnstructuredBlock.from_structured(uniform_flow_block_2d)
     for block in (
         scalar_block,
         uniform_flow_block_1d,

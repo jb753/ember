@@ -32,6 +32,20 @@ import ember.block
 __all__ = ["UnstructuredBlock"]
 
 
+def _nodes_like(block, n_node):
+    """New 1D :class:`~ember.block.Block` carrying the point metadata of `block`.
+
+    The fluid, length scale, rotation, blade count and label come across;
+    the patches of `block` do not. The data are left NaN for the caller to
+    fill, and are marked set, as :meth:`Block.empty
+    <ember._struct.StructuredData.empty>` marks them.
+    """
+    out = ember.block.Block((n_node,))
+    out._metadata.update({k: v for k, v in block._metadata.items() if k != "patches"})
+    out._versions = block._versions.copy()
+    return out
+
+
 class UnstructuredBlock:
     def __init__(self, nodes, i_face):
         r"""Join flow data at a set of nodes into a triangulated surface.
@@ -87,6 +101,57 @@ class UnstructuredBlock:
     def _to_faces(self, nodal):
         """Average node values onto faces, shape ``(n_face, ...)``."""
         return np.mean(np.asarray(nodal)[self._i_face], axis=1)
+
+    @classmethod
+    def from_structured(cls, block):
+        """Triangulate a structured 2D cut.
+
+        Every node of `block` becomes a node of the result, and every quad
+        face is split into two triangles, giving ``n_face = 2 (ni - 1) (nj -
+        1)`` faces. The metadata of `block` come across, but not its patches.
+
+        Parameters
+        ----------
+        block : Block, shape (ni, nj)
+            2D structured block to triangulate.
+
+        Returns
+        -------
+        cut : UnstructuredBlock
+            Unstructured block with ``n_node = ni * nj`` nodes, node
+            ``(i, j)`` of `block` being node ``i + ni * j``.
+        """
+        if block.ndim != 2:
+            raise ValueError(f"Only a 2D block can be triangulated, got {block.ndim}D.")
+
+        # Every structured quad becomes two triangles:
+        #
+        # i,j+1 +----+ i+1, j+1
+        #       |A / |
+        #       | / B|
+        #   i,j +----+ i+1, j
+        #
+
+        ni, nj = block.shape
+        nvar = block._data.shape[-1]
+
+        # Nodes in Fortran order, so node (i, j) is node i + ni * j
+        nodes = _nodes_like(block, ni * nj)
+        nodes._data[:] = block._data.reshape(ni * nj, nvar, order="F")
+
+        # Corner nodes of every quad, i varying slowest
+        i, j = np.meshgrid(np.arange(ni - 1), np.arange(nj - 1), indexing="ij")
+        v00 = (i + ni * j).ravel()
+        v01 = v00 + ni
+        v11 = v00 + ni + 1
+        v10 = v00 + 1
+
+        # Triangle A is (i,j), (i,j+1), (i+1,j+1); B is (i,j), (i+1,j+1),
+        # (i+1,j). Interleave A and B quad by quad.
+        i_face = np.empty((2 * v00.size, 3), dtype=np.int32)
+        i_face[0::2] = np.column_stack([v00, v01, v11])
+        i_face[1::2] = np.column_stack([v00, v11, v10])
+        return cls(nodes, i_face)
 
     def copy(self):
         """Create a copy with its own nodes.

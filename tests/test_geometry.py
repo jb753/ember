@@ -352,7 +352,7 @@ def test_get_dA_tri_integration():
     # Create a test block for triangulation
     from ember.block import Block
     from ember.fluid import PerfectFluid
-    from ember.cut import triangulate_to_unstructured
+    from ember.unstructured import UnstructuredBlock
 
     shape = (4, 4)
     block = Block(shape=shape)
@@ -375,7 +375,7 @@ def test_get_dA_tri_integration():
     block.set_conserved(conserved)
 
     # Triangulate the block
-    tri_block = triangulate_to_unstructured(block)
+    tri_block = UnstructuredBlock.from_structured(block)
 
     # Gather the vertex coordinates onto each face, shape (n_face, 3, 3)
     tri_coords = tri_block.nodes._data[..., :3][tri_block.i_face]
@@ -420,10 +420,10 @@ def test_geometry_dA_tri_property():
     """Test the dA property of an UnstructuredBlock."""
     print("Testing UnstructuredBlock.dA property...")
 
-    # Create triangular block using triangulate_to_unstructured
+    # Create triangular block using UnstructuredBlock.from_structured
     from ember.block import Block
     from ember.fluid import PerfectFluid
-    from ember.cut import triangulate_to_unstructured
+    from ember.unstructured import UnstructuredBlock
 
     # Create source 2D block
     shape_2d = (3, 3)
@@ -440,7 +440,7 @@ def test_geometry_dA_tri_property():
     block_2d.set_conserved(conserved)
 
     # Get triangular block
-    tri_block = triangulate_to_unstructured(block_2d)
+    tri_block = UnstructuredBlock.from_structured(block_2d)
 
     # Test dA property access
     dA_tri = tri_block.dA
@@ -466,7 +466,7 @@ def test_geometry_dA_dispatch():
     """Test that _get_dA dispatches to dA_quad or dA on the block type."""
     from ember.block import Block
     from ember.average import _get_dA
-    from ember.cut import triangulate_to_unstructured
+    from ember.unstructured import UnstructuredBlock
 
     # Create 2D block for testing
     ni, nj = 4, 3
@@ -484,7 +484,7 @@ def test_geometry_dA_dispatch():
     np.testing.assert_array_equal(_get_dA(block), block.dA_quad)
 
     # Test triangular dispatch
-    tri_block = triangulate_to_unstructured(block)
+    tri_block = UnstructuredBlock.from_structured(block)
     np.testing.assert_array_equal(_get_dA(tri_block), tri_block.dA)
 
 
@@ -492,7 +492,7 @@ def test_structured_vs_triangulated_total_area():
     """Test that total area matches between structured and triangulated blocks."""
     print("Testing structured vs triangulated total area...")
 
-    from ember.cut import triangulate_to_unstructured
+    from ember.unstructured import UnstructuredBlock
     from ember.fluid import PerfectFluid
 
     # Use the same block setup as the mix_out test
@@ -523,7 +523,7 @@ def test_structured_vs_triangulated_total_area():
     area_structured = np.sum(block_structured.dA_quad, axis=(0, 1))
 
     # Create triangulated version
-    tri_block = triangulate_to_unstructured(block_structured)
+    tri_block = UnstructuredBlock.from_structured(block_structured)
 
     # Calculate triangulated total area
     area_triangulated = np.sum(tri_block.dA, axis=0)
@@ -546,7 +546,7 @@ def test_structured_vs_triangulated_flux():
     """Test that flux calculations match between structured and triangulated blocks for uniform flow."""
     print("Testing structured vs triangulated flux calculations...")
 
-    from ember.cut import triangulate_to_unstructured
+    from ember.unstructured import UnstructuredBlock
     from ember.fluid import PerfectFluid
     from ember import average
 
@@ -578,7 +578,7 @@ def test_structured_vs_triangulated_flux():
     flow_structured = average.flow_conserved(block_structured)
 
     # Create triangulated version
-    tri_block = triangulate_to_unstructured(block_structured)
+    tri_block = UnstructuredBlock.from_structured(block_structured)
 
     # Calculate triangulated conserved flows
     flow_triangulated = average.flow_conserved(tri_block)
@@ -601,7 +601,7 @@ def test_radial_momentum_flux_pressure():
     """Test that radial momentum flux equals pressure P when Vr=0 for 2D, but 0 for 3D."""
     print("Testing radial momentum flux vs pressure relationship...")
 
-    from ember.cut import triangulate_to_unstructured
+    from ember.unstructured import UnstructuredBlock
     from ember.fluid import PerfectFluid
 
     # Create 3D block with only axial velocity (Vr=0)
@@ -622,7 +622,7 @@ def test_radial_momentum_flux_pressure():
     block_2d = block_3d[2]  # Middle slice
 
     # Create triangulated version
-    tri_block = triangulate_to_unstructured(block_2d)
+    tri_block = UnstructuredBlock.from_structured(block_2d)
 
     # Test 2D structured case: radial momentum flux should equal pressure P
     flux_2d = ember.fluxes.get_flux(block_2d)

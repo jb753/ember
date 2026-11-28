@@ -57,7 +57,6 @@ from ember.cut import (
     _marching_cubes,
     _TRITABLE,
     unstructured,
-    triangulate_to_unstructured,
     _vijk,
     _eijk,
     _cut_reaches_block,
@@ -215,15 +214,12 @@ class TestUnstructured:
 
         result = unstructured(grid, xr_cut)
 
-        if result is not None:
-            # Check result shape
-            assert isinstance(result, UnstructuredBlock)
-            assert result.i_face.shape[1] == 3  # 3 vertices per triangle
-            # Check that we have valid data (ignoring possible NaN in unused components)
-            valid_data = result.nodes._data[
-                ..., :8
-            ]  # First 8 components should be valid
-            assert not np.any(np.isnan(valid_data))
+        # Check result shape
+        assert isinstance(result, UnstructuredBlock)
+        assert result.i_face.shape[1] == 3  # 3 vertices per triangle
+        # Check that we have valid data (ignoring possible NaN in unused components)
+        valid_data = result.nodes._data[..., :8]  # First 8 components should be valid
+        assert not np.any(np.isnan(valid_data))
 
     def test_vertical_cut(self, simple_block):
         """Test unstructured cut with vertical line."""
@@ -234,11 +230,10 @@ class TestUnstructured:
 
         result = unstructured(grid, xr_cut)
 
-        if result is not None:
-            assert isinstance(result, UnstructuredBlock)
-            assert result.i_face.shape[1] == 3
-            valid_data = result.nodes._data[..., :8]
-            assert not np.any(np.isnan(valid_data))
+        assert isinstance(result, UnstructuredBlock)
+        assert result.i_face.shape[1] == 3
+        valid_data = result.nodes._data[..., :8]
+        assert not np.any(np.isnan(valid_data))
 
     def test_diagonal_cut(self, simple_block):
         """Test unstructured cut with diagonal line."""
@@ -249,22 +244,19 @@ class TestUnstructured:
 
         result = unstructured(grid, xr_cut)
 
-        if result is not None:
-            assert isinstance(result, UnstructuredBlock)
-            assert result.i_face.shape[1] == 3
+        assert isinstance(result, UnstructuredBlock)
+        assert result.i_face.shape[1] == 3
 
     def test_no_intersection(self, simple_block):
         """Test case where cut line doesn't intersect the grid."""
         grid = ember.grid.Grid([simple_block])
 
-        # Cut line completely outside the grid
-        xr_cut = np.array([[2.0, 2.0], [3.0, 3.0]])
+        # A single segment cuts along its whole line, so take one whose line
+        # misses the block too
+        xr_cut = np.array([[2.0, 2.0], [2.0, 3.0]])
 
-        result = unstructured(grid, xr_cut)
-        # May return None or empty result when no intersection
-        if result is not None:
-            # If not None, should be empty or very small
-            assert result.n_face < 5
+        with pytest.raises(ValueError, match="misses"):
+            unstructured(grid, xr_cut)
 
     def test_multi_block_cut(self, multi_block_grid):
         """Test unstructured cut across multiple blocks."""
@@ -273,12 +265,11 @@ class TestUnstructured:
 
         result = unstructured(multi_block_grid, xr_cut)
 
-        if result is not None:
-            assert isinstance(result, UnstructuredBlock)
-            assert result.i_face.shape[1] == 3
-            # Should have triangles from potentially both blocks
-            valid_data = result.nodes._data[..., :8]
-            assert not np.any(np.isnan(valid_data))
+        assert isinstance(result, UnstructuredBlock)
+        assert result.i_face.shape[1] == 3
+        # Should have triangles from potentially both blocks
+        valid_data = result.nodes._data[..., :8]
+        assert not np.any(np.isnan(valid_data))
 
     def test_edge_case_tangent_cut(self, simple_block):
         """Test cut that just touches the edge of the domain."""
@@ -289,11 +280,10 @@ class TestUnstructured:
 
         result = unstructured(grid, xr_cut)
         # May or may not return triangles depending on numerical precision
-        if result is not None:
-            assert isinstance(result, UnstructuredBlock)
-            assert result.i_face.shape[1] == 3
-            valid_data = result.nodes._data[..., :8]
-            assert not np.any(np.isnan(valid_data))
+        assert isinstance(result, UnstructuredBlock)
+        assert result.i_face.shape[1] == 3
+        valid_data = result.nodes._data[..., :8]
+        assert not np.any(np.isnan(valid_data))
 
     def test_cut_consistency(self, simple_block):
         """Test that similar cuts produce consistent results."""
@@ -306,37 +296,23 @@ class TestUnstructured:
         result1 = unstructured(grid, xr_cut1)
         result2 = unstructured(grid, xr_cut2)
 
-        # Both should either be None or have similar structure
-        if result1 is None:
-            assert result2 is None or result2.n_face == 0
-        elif result2 is None:
-            assert result1.n_face == 0
-        else:
-            # If both have results, they should have similar number of triangles
-            assert abs(result1.n_face - result2.n_face) <= 2
+        # They should have a similar number of triangles
+        assert abs(result1.n_face - result2.n_face) <= 2
 
     def test_data_interpolation(self, simple_block):
         """Test that data is correctly interpolated at cut surface."""
         grid = ember.grid.Grid([simple_block])
 
-        # Set up a gradient in the data
-        for i in range(simple_block.shape[0]):
-            for j in range(simple_block.shape[1]):
-                for k in range(simple_block.shape[2]):
-                    # Create gradient in x-direction for first variable
-                    simple_block._data[i, j, k, 0] = i * 0.5 + 1.0
+        # Density varying linearly in x, from 1 to 2 across the block
+        simple_block._data[..., 3] = 1.0 + simple_block._data[..., 0]
 
-        # Cut at x=0.5 (middle)
+        # Cut at x=0.5 (middle), where the density is 1.5
         xr_cut = np.array([[0.5, 0.5], [0.5, 1.5]])
 
         result = unstructured(grid, xr_cut)
 
-        if result is not None:
-            # Check that interpolated values are reasonable
-            # At x=0.5, the first variable should be around 1.25
-            first_var_values = result.nodes._data[..., 0]
-            assert np.all(first_var_values >= 1.0)
-            assert np.all(first_var_values <= 1.5)
+        np.testing.assert_allclose(result.nodes._data[..., 0], 0.5, atol=1e-6)
+        np.testing.assert_allclose(result.nodes._data[..., 3], 1.5, atol=1e-6)
 
 
 class TestUnstructuredEdgeCases:
@@ -361,8 +337,8 @@ class TestUnstructuredEdgeCases:
         grid = ember.grid.Grid([])
         xr_cut = np.array([[0.5, 0.5], [0.5, 1.5]])
 
-        result = unstructured(grid, xr_cut)
-        assert result is None
+        with pytest.raises(ValueError, match="misses"):
+            unstructured(grid, xr_cut)
 
     def test_single_point_cut(self, simple_block):
         """Test cut defined by single point (degenerate case)."""
@@ -371,11 +347,10 @@ class TestUnstructuredEdgeCases:
         # Single point - should handle gracefully
         xr_cut = np.array([[0.5, 1.0]])
 
-        # This may raise an error or return None, both are acceptable
+        # This may raise an error or cut, both are acceptable
         try:
             result = unstructured(grid, xr_cut)
-            if result is not None:
-                assert isinstance(result, UnstructuredBlock)
+            assert isinstance(result, UnstructuredBlock)
         except (ValueError, IndexError, AssertionError):
             # Acceptable for degenerate input
             pass
@@ -387,7 +362,6 @@ class TestUnstructuredEdgeCases:
         # Wrong shape for cut line
         xr_cut = np.array([0.5, 1.0])  # Should be 2D
 
-        # Function should handle gracefully and return None
         with pytest.raises(AssertionError):
             unstructured(grid, xr_cut)
 
@@ -418,10 +392,9 @@ class TestMarchingCubesEdgeCases:
 
         # Should handle zero distance gracefully
         result = _marching_cubes(data, dist)
-        if result is not None:
-            verts, faces = result
-            assert faces.shape[1] == 3
-            assert verts.shape[1] == 1
+        verts, faces = result
+        assert faces.shape[1] == 3
+        assert verts.shape[1] == 1
 
     def test_minimum_size_data(self):
         """Test with minimum possible data size."""
@@ -430,10 +403,9 @@ class TestMarchingCubesEdgeCases:
         dist = np.array([[[-1.0, -1.0], [-1.0, -1.0]], [[1.0, 1.0], [1.0, 1.0]]])
 
         result = _marching_cubes(data, dist)
-        if result is not None:
-            verts, faces = result
-            assert faces.shape[1] == 3
-            assert verts.shape[1] == 1
+        verts, faces = result
+        assert faces.shape[1] == 3
+        assert verts.shape[1] == 1
 
     def test_interpolation_accuracy(self):
         """Test that linear interpolation is accurate."""
@@ -449,10 +421,9 @@ class TestMarchingCubesEdgeCases:
 
         result = _marching_cubes(data, dist)
 
-        if result is not None:
-            # All interpolated values should be 0.3 (linear interpolation)
-            expected_value = 0.3
-            np.testing.assert_allclose(result[0][..., 0], expected_value, atol=1e-10)
+        # All interpolated values should be 0.3 (linear interpolation)
+        expected_value = 0.3
+        np.testing.assert_allclose(result[0][..., 0], expected_value, atol=1e-10)
 
 
 class TestUnstructuredIntegration:
@@ -469,18 +440,17 @@ class TestUnstructuredIntegration:
 
         result = unstructured(grid, xr_cut)
 
-        if result is not None:
-            # Cut values should be within range of original data (ignoring NaN)
-            valid_data = result.nodes._data[..., :8]
-            cut_min = np.min(valid_data)
-            cut_max = np.max(valid_data)
+        # Cut values should be within range of original data (ignoring NaN)
+        valid_data = result.nodes._data[..., :8]
+        cut_min = np.min(valid_data)
+        cut_max = np.max(valid_data)
 
-            # Note: original_min/max include NaN, so use nanmin/nanmax
-            original_min_valid = np.nanmin(simple_block._data)
-            original_max_valid = np.nanmax(simple_block._data)
+        # Note: original_min/max include NaN, so use nanmin/nanmax
+        original_min_valid = np.nanmin(simple_block._data)
+        original_max_valid = np.nanmax(simple_block._data)
 
-            assert cut_min >= original_min_valid
-            assert cut_max <= original_max_valid
+        assert cut_min >= original_min_valid
+        assert cut_max <= original_max_valid
 
     def test_triangle_validity(self, multi_block_grid):
         """Test that generated triangles are valid."""
@@ -489,16 +459,15 @@ class TestUnstructuredIntegration:
 
         result = unstructured(multi_block_grid, xr_cut)
 
-        if result is not None:
-            # Each triangle should have 3 vertices
-            assert result.i_face.shape[1] == 3
+        # Each triangle should have 3 vertices
+        assert result.i_face.shape[1] == 3
 
-            # All valid data should be finite
-            valid_data = result.nodes._data[..., :8]
-            assert np.all(np.isfinite(valid_data))
+        # All valid data should be finite
+        valid_data = result.nodes._data[..., :8]
+        assert np.all(np.isfinite(valid_data))
 
-            # Should have positive number of triangles
-            assert result.nodes.shape[0] > 0
+        # Should have positive number of triangles
+        assert result.nodes.shape[0] > 0
 
     def test_block_inheritance(self, simple_block):
         """Test that result inherits properties from source block."""
@@ -508,12 +477,11 @@ class TestUnstructuredIntegration:
 
         result = unstructured(grid, xr_cut)
 
-        if result is not None:
-            # Result should be a StructuredData-like object
-            assert hasattr(result.nodes, "_data")
-            assert hasattr(result.nodes, "shape")
-            # Check that it has the expected number of variables (9 total, 8 valid)
-            assert result.nodes._data.shape[1] == simple_block.nvar
+        # Result should be a StructuredData-like object
+        assert hasattr(result.nodes, "_data")
+        assert hasattr(result.nodes, "shape")
+        # Check that it has the expected number of variables (9 total, 8 valid)
+        assert result.nodes._data.shape[1] == simple_block.nvar
 
 
 class TestUnstructuredTriangulatedProperty:
@@ -548,9 +516,6 @@ class TestUnstructuredTriangulatedProperty:
 
         # Perform unstructured cut
         result = unstructured(grid, xr_cut)
-
-        # Verify result is not None
-        assert result is not None, "Unstructured cut should produce a result"
 
         # Verify the result is an unstructured block of triangles
         assert isinstance(result, UnstructuredBlock)
@@ -633,15 +598,14 @@ class TestUnstructuredPerformance:
 
         result = unstructured(grid, xr_cut)
 
-        if result is not None:
-            assert result.i_face.shape[1] == 3
-            assert result.nodes._data.shape[1] == block.nvar
-            valid_data = result.nodes._data[..., :8]
-            assert np.all(np.isfinite(valid_data))
+        assert result.i_face.shape[1] == 3
+        assert result.nodes._data.shape[1] == block.nvar
+        valid_data = result.nodes._data[..., :8]
+        assert np.all(np.isfinite(valid_data))
 
 
 class TestNonIntersectionBehavior:
-    """Specific tests to verify None return for non-intersecting cuts."""
+    """Specific tests to verify that non-intersecting cuts raise."""
 
     def test_unstructured_no_intersection_definitive(self, simple_block):
         """Test unstructured with cuts that definitely don't intersect."""
@@ -657,7 +621,7 @@ class TestNonIntersectionBehavior:
             np.max(simple_block.xrt[..., 1]),
         )
 
-        # Test cuts that are clearly outside and should return None
+        # Test cuts that are clearly outside and should raise
         non_intersecting_cuts = [
             # Completely to the left
             np.array([[x_min - 2.0, r_min], [x_min - 2.0, r_max]]),
@@ -669,27 +633,9 @@ class TestNonIntersectionBehavior:
             np.array([[x_min, r_max + 2.0], [x_max, r_max + 2.0]]),
         ]
 
-        for i, xr_cut in enumerate(non_intersecting_cuts):
-            result = unstructured(grid, xr_cut)
-            # Check if result is None or effectively empty
-            if result is not None:
-                # If not None, should have no triangles or all NaN data
-                if result.n_face > 0:
-                    # Check if all interpolated coordinates are outside the domain
-                    coords = result.nodes._data[..., :3]  # x, r, t coordinates
-                    x_coords, r_coords = coords[..., 0], coords[..., 1]
-
-                    # Allow some tolerance for interpolation
-                    x_in_bounds = np.logical_and(
-                        x_coords >= x_min - 0.1, x_coords <= x_max + 0.1
-                    )
-                    r_in_bounds = np.logical_and(
-                        r_coords >= r_min - 0.1, r_coords <= r_max + 0.1
-                    )
-                    coords_in_domain = np.logical_and(x_in_bounds, r_in_bounds)
-
-                    # Most coordinates should be outside domain for non-intersecting cut
-                    assert np.sum(coords_in_domain) <= result.n_node * 0.1
+        for xr_cut in non_intersecting_cuts:
+            with pytest.raises(ValueError, match="misses"):
+                unstructured(grid, xr_cut)
 
     def test_edge_tangent_cases(self, simple_block):
         """Test cuts that just touch the boundary."""
@@ -717,13 +663,19 @@ class TestNonIntersectionBehavior:
             np.array([[x_min, r_max], [x_max, r_max]]),
         ]
 
-        for i, xr_cut in enumerate(boundary_cuts):
-            result_unstr = unstructured(grid, xr_cut)
-
-            # Boundary cuts may or may not return results depending on numerics
-            # Both functions should handle these gracefully
-            if result_unstr is not None:
-                assert result_unstr.i_face.shape[1] == 3
+        # Whether a cut along a boundary catches the nodes on it depends on
+        # which side a zero distance falls, but either it misses cleanly or
+        # its nodes lie on that boundary
+        for xr_cut in boundary_cuts:
+            try:
+                result = unstructured(grid, xr_cut)
+            except ValueError:
+                continue
+            assert result.i_face.shape[1] == 3
+            x, r = result.nodes._data[:, 0], result.nodes._data[:, 1]
+            on_x = np.allclose(x, xr_cut[0, 0]) and xr_cut[0, 0] == xr_cut[1, 0]
+            on_r = np.allclose(r, xr_cut[0, 1]) and xr_cut[0, 1] == xr_cut[1, 1]
+            assert on_x or on_r
 
 
 def _part_pitch_block(t_lo, t_hi):
@@ -792,7 +744,7 @@ class TestTriangulate:
         block.set_conserved(conserved)
 
         # Triangulate
-        result = triangulate_to_unstructured(block)
+        result = UnstructuredBlock.from_structured(block)
 
         # Check output shape - (ni-1)*(nj-1)*2 triangles, 3 vertices each
         expected_ntri = (shape[0] - 1) * (shape[1] - 1) * 2
@@ -835,7 +787,7 @@ class TestTriangulate:
         orig_max = np.max(block.conserved)
 
         # Triangulate
-        result = triangulate_to_unstructured(block)
+        result = UnstructuredBlock.from_structured(block)
 
         # Check that triangulated data is within original range
         tri_data = result.nodes._data[..., 3:8]  # Only conserved variables
@@ -861,7 +813,7 @@ class TestTriangulate:
         conserved = np.ones((*shape, 5))
         block.set_conserved(conserved)
 
-        result = triangulate_to_unstructured(block)
+        result = UnstructuredBlock.from_structured(block)
 
         # Should have (2-1)*(2-1)*2 = 2 triangles on the 4 nodes
         assert result.n_face == 2
@@ -902,7 +854,7 @@ class TestTriangulate:
         conserved[..., 0] = np.abs(conserved[..., 0]) + 0.1  # Ensure positive density
         block.set_conserved(conserved)
 
-        result = triangulate_to_unstructured(block)
+        result = UnstructuredBlock.from_structured(block)
 
         # Check triangle count: (5-1)*(4-1)*2 = 24 triangles
         expected_ntri = (shape[0] - 1) * (shape[1] - 1) * 2
@@ -919,8 +871,8 @@ class TestTriangulate:
         shape_3d = (3, 3, 3)
         block_3d = ember.block.Block(shape=shape_3d)
 
-        with pytest.raises(AssertionError):
-            triangulate_to_unstructured(block_3d)
+        with pytest.raises(ValueError, match="2D"):
+            UnstructuredBlock.from_structured(block_3d)
 
     def test_triangulate_minimal_grid(self):
         """Test triangulation on minimal 2x2 grid."""
@@ -937,14 +889,14 @@ class TestTriangulate:
         conserved = np.ones((*shape, 5))
         block.set_conserved(conserved)
 
-        result = triangulate_to_unstructured(block)
+        result = UnstructuredBlock.from_structured(block)
 
         # Should have exactly 2 triangles for 2x2 grid
         assert result.n_face == 2
         assert result.nodes._data.shape == (4, block.nvar)
 
     def test_triangulate_sets_triangulated_property(self):
-        """Test that triangulate_to_unstructured sets the triangulated property correctly."""
+        """Test that from_structured returns an UnstructuredBlock."""
         # Create 2D block
         shape = (3, 4)
         block = ember.block.Block(shape=shape)
@@ -965,7 +917,7 @@ class TestTriangulate:
         block.set_conserved(conserved)
 
         # Triangulate the block
-        result = triangulate_to_unstructured(block)
+        result = UnstructuredBlock.from_structured(block)
         assert isinstance(result, UnstructuredBlock)
 
         # n_face = (ni-1)*(nj-1)*2 on the ni*nj nodes
@@ -1000,7 +952,7 @@ class TestTriangulate:
             block.set_conserved(conserved)
 
             # Triangulate
-            result = triangulate_to_unstructured(block)
+            result = UnstructuredBlock.from_structured(block)
 
             # Expected number of triangles
             expected_ntri = (input_shape[0] - 1) * (input_shape[1] - 1) * 2
@@ -1022,10 +974,9 @@ class TestSingleBlockAcceptance:
         # Call with single Block instead of Grid
         result = unstructured(simple_block, xr_cut)
 
-        # Should work and return valid result or None
-        if result is not None:
-            assert isinstance(result, UnstructuredBlock)
-            assert result.i_face.shape[1] == 3
+        # Should work and return a valid result
+        assert isinstance(result, UnstructuredBlock)
+        assert result.i_face.shape[1] == 3
 
     def test_unstructured_single_block_equivalence(self, simple_block):
         """Test that single Block gives same result as Grid with one Block."""
@@ -1038,17 +989,10 @@ class TestSingleBlockAcceptance:
         # Result with single Block
         result_block = unstructured(simple_block, xr_cut)
 
-        # Both should be None or both should produce results
-        if result_grid is None:
-            assert result_block is None
-        else:
-            assert result_block is not None
-            # Should have same shape
-            assert result_block.nodes.shape == result_grid.nodes.shape
-            # Should have same data (approximately, allowing for small numerical differences)
-            np.testing.assert_allclose(
-                result_block.nodes._data, result_grid.nodes._data, rtol=1e-5
-            )
+        assert result_block.nodes.shape == result_grid.nodes.shape
+        np.testing.assert_allclose(
+            result_block.nodes._data, result_grid.nodes._data, rtol=1e-5
+        )
 
     def test_unstructured_vertical_cut_single_block(self, simple_block):
         """Test unstructured with vertical cut on single Block."""
@@ -1056,9 +1000,8 @@ class TestSingleBlockAcceptance:
 
         result = unstructured(simple_block, xr_cut)
 
-        if result is not None:
-            assert isinstance(result, UnstructuredBlock)
-            assert result.i_face.shape[1] == 3
+        assert isinstance(result, UnstructuredBlock)
+        assert result.i_face.shape[1] == 3
 
     def test_unstructured_diagonal_cut_single_block(self, simple_block):
         """Test unstructured with diagonal cut on single Block."""
@@ -1066,21 +1009,16 @@ class TestSingleBlockAcceptance:
 
         result = unstructured(simple_block, xr_cut)
 
-        if result is not None:
-            assert isinstance(result, UnstructuredBlock)
-            assert result.i_face.shape[1] == 3
+        assert isinstance(result, UnstructuredBlock)
+        assert result.i_face.shape[1] == 3
 
     def test_unstructured_no_intersection_single_block(self, simple_block):
         """Test unstructured with non-intersecting cut on single Block."""
-        # Cut completely outside the grid
-        xr_cut = np.array([[2.0, 2.0], [3.0, 3.0]])
+        # A line that misses the block, as a single segment cuts its whole line
+        xr_cut = np.array([[2.0, 2.0], [2.0, 3.0]])
 
-        result = unstructured(simple_block, xr_cut)
-
-        # Should return None or empty result
-        if result is not None:
-            # If not None, should be empty or have very few triangles
-            assert result.n_face < 5
+        with pytest.raises(ValueError, match="misses"):
+            unstructured(simple_block, xr_cut)
 
     def test_unstructured_single_block_preserves_data(self, simple_block):
         """Test that single Block approach preserves data correctly."""
@@ -1088,17 +1026,16 @@ class TestSingleBlockAcceptance:
 
         result = unstructured(simple_block, xr_cut)
 
-        if result is not None:
-            # Data should be within range of original block
-            valid_data = result.nodes._data[..., :8]
-            orig_min = np.nanmin(simple_block._data)
-            orig_max = np.nanmax(simple_block._data)
+        # Data should be within range of original block
+        valid_data = result.nodes._data[..., :8]
+        orig_min = np.nanmin(simple_block._data)
+        orig_max = np.nanmax(simple_block._data)
 
-            cut_min = np.nanmin(valid_data)
-            cut_max = np.nanmax(valid_data)
+        cut_min = np.nanmin(valid_data)
+        cut_max = np.nanmax(valid_data)
 
-            assert cut_min >= orig_min
-            assert cut_max <= orig_max
+        assert cut_min >= orig_min
+        assert cut_max <= orig_max
 
 
 class TestCutScreen:
@@ -1177,7 +1114,8 @@ class TestCutScreen:
 
         # The screen keeps the block out, so no spurious cut comes back
         assert not _cut_reaches_block(self.ZIGZAG, block)
-        assert unstructured(ember.grid.Grid([block]), self.ZIGZAG) is None
+        with pytest.raises(ValueError, match="misses"):
+            unstructured(ember.grid.Grid([block]), self.ZIGZAG)
 
 
 # Which edges each of the 256 corner sign patterns cuts. ember.cut carried
