@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Iterative flow-field setters &#8212; ember 0.4.11.dev20+g87aaec6a5 documentation</title>
+    <title>Iterative flow-field setters &#8212; ember 0.5.1.dev22+gcbc989a06 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=364d5ad8"></script>
+    <script src="../_static/documentation_options.js?v=2fd0ce1a"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -38,7 +38,7 @@
 
 
 
-<p class="blurb">Version 0.4.11.dev20+g87aaec6a5</p>
+<p class="blurb">Version 0.5.1.dev22+gcbc989a06</p>
 
 
 
@@ -287,16 +287,17 @@ block shape.</p></li>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="ember.set_iterative.set_ho_s_rhoVm_Vt_Beta">
-<span class="sig-prename descclassname"><span class="pre">set_iterative.</span></span><span class="sig-name descname"><span class="pre">set_ho_s_rhoVm_Vt_Beta</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">block</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ho</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rhoVm</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">Vt</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">Beta</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_iter</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">200</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tol</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1e-06</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/set_iterative.html#set_ho_s_rhoVm_Vt_Beta"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.set_iterative.set_ho_s_rhoVm_Vt_Beta" title="Link to this definition">¶</a></dt>
+<span class="sig-prename descclassname"><span class="pre">set_iterative.</span></span><span class="sig-name descname"><span class="pre">set_ho_s_rhoVm_Vt_Beta</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">block</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ho</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rhoVm</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">Vt</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">Beta</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_iter</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">200</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tol</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1e-06</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">supersonic</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/set_iterative.html#set_ho_s_rhoVm_Vt_Beta"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.set_iterative.set_ho_s_rhoVm_Vt_Beta" title="Link to this definition">¶</a></dt>
 <dd><p>Set the flow field from stagnation enthalpy, entropy, meridional mass flux and fixed swirl.</p>
 <p>The stagnation enthalpy, entropy and tangential velocity are held fixed
 while the meridional velocity and static state adjust to carry the
 prescribed meridional mass flux <span class="math notranslate nohighlight">\(\rho V_m\)</span>. Holding <span class="math notranslate nohighlight">\(V_\theta\)</span>
 rather than the yaw angle conserves angular momentum at fixed radius, unlike
 <a class="reference internal" href="#ember.set_iterative.set_ho_s_rhoVm_Alpha_Beta" title="ember.set_iterative.set_ho_s_rhoVm_Alpha_Beta"><code class="xref py py-func docutils literal notranslate"><span class="pre">set_ho_s_rhoVm_Alpha_Beta()</span></code></a>.</p>
-<p>Only the subsonic meridional branch is solved. <span class="math notranslate nohighlight">\(\rho V_m\)</span> is maximised
-at meridional Mach number unity; a <a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#RuntimeError" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">RuntimeError</span></code></a> is raised if the
-requested value exceeds that sonic maximum.</p>
+<p><span class="math notranslate nohighlight">\(\rho V_m\)</span> is maximised at meridional Mach number unity, so below
+that maximum two states carry it, one subsonic and one supersonic;
+<cite>supersonic</cite> selects which. A <a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#RuntimeError" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">RuntimeError</span></code></a> is raised if the
+requested value exceeds the sonic maximum.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -310,6 +311,8 @@ shape.</p></li>
 <li><p><strong>Beta</strong> (<em>array-like</em><em>, </em><em>default 0.0</em>) – Pitch angle [deg]. Must broadcast to block shape.</p></li>
 <li><p><strong>max_iter</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em>, </em><em>default 200</em>) – Maximum number of iterations before a <a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#RuntimeError" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">RuntimeError</span></code></a> is raised.</p></li>
 <li><p><strong>tol</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>default 1e-6</em>) – Relative convergence tolerance on density.</p></li>
+<li><p><strong>supersonic</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a><em> or </em><em>array-like</em><em> of </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a><em>, </em><em>default False</em>) – Solve for the supersonic meridional branch rather than the subsonic,
+everywhere or element by element. Must broadcast to block shape.</p></li>
 </ul>
 </dd>
 </dl>

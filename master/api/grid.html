@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Grid &#8212; ember 0.4.11.dev20+g87aaec6a5 documentation</title>
+    <title>Grid &#8212; ember 0.5.1.dev22+gcbc989a06 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=364d5ad8"></script>
+    <script src="../_static/documentation_options.js?v=2fd0ce1a"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -38,7 +38,7 @@
 
 
 
-<p class="blurb">Version 0.4.11.dev20+g87aaec6a5</p>
+<p class="blurb">Version 0.5.1.dev22+gcbc989a06</p>
 
 
 
@@ -97,6 +97,7 @@
 <li class="toctree-l3"><a class="reference internal" href="#ember.grid.Grid.interp_from_grid"><code class="docutils literal notranslate"><span class="pre">interp_from_grid()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.grid.Grid.resample"><code class="docutils literal notranslate"><span class="pre">resample()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.grid.Grid.smooth"><code class="docutils literal notranslate"><span class="pre">smooth()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="#ember.grid.Grid.snap_periodic"><code class="docutils literal notranslate"><span class="pre">snap_periodic()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.grid.Grid.update_bconds"><code class="docutils literal notranslate"><span class="pre">update_bconds()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.grid.Grid.update_cached_conserved"><code class="docutils literal notranslate"><span class="pre">update_cached_conserved()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.grid.Grid.update_residual"><code class="docutils literal notranslate"><span class="pre">update_residual()</span></code></a></li>
@@ -353,6 +354,9 @@ Rows are separated from one another by mixing patches, and
 outlet; <a class="reference internal" href="#ember.grid.Grid.n_row" title="ember.grid.Grid.n_row"><code class="xref py py-attr docutils literal notranslate"><span class="pre">Grid.n_row</span></code></a> is their count. The first row’s upstream face is the
 domain inlet and the last row’s downstream face is the domain outlet. Both
 properties will pair the periodic patches for themselves.</p>
+<p>Periodic patches pair within a tolerance. <a class="reference internal" href="#ember.grid.Grid.snap_periodic" title="ember.grid.Grid.snap_periodic"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Grid.snap_periodic()</span></code></a> moves every
+paired node onto the mean of its copies, a whole pitch apart or none, so nodes
+that a mesher meant to coincide do so exactly.</p>
 <table class="autosummary longtable docutils align-default">
 <tbody>
 <tr class="row-odd"><td><p><a class="reference internal" href="#ember.grid.Grid.connectivity" title="ember.grid.Grid.connectivity"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.connectivity</span></code></a></p></td>
@@ -368,7 +372,10 @@ properties will pair the periodic patches for themselves.</p>
 <td><p>Per-row upstream/downstream measurement-station patch identifiers.</p></td>
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="#ember.grid.Grid.rows" title="ember.grid.Grid.rows"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.rows</span></code></a></p></td>
-<td><p>Get blade rows by grouping blocks connected by periodic patches.</p></td>
+<td><p>groups of blocks separated by mixing planes.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#ember.grid.Grid.snap_periodic" title="ember.grid.Grid.snap_periodic"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.snap_periodic</span></code></a>()</p></td>
+<td><p>Make the coordinates of periodically paired nodes agree exactly.</p></td>
 </tr>
 </tbody>
 </table>
@@ -970,6 +977,35 @@ is False.</p></li>
 </dd></dl>
 
 <dl class="py method">
+<dt class="sig sig-object py" id="ember.grid.Grid.snap_periodic">
+<span class="sig-name descname"><span class="pre">snap_periodic</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/grid.html#Grid.snap_periodic"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.grid.Grid.snap_periodic" title="Link to this definition">¶</a></dt>
+<dd><p>Make the coordinates of periodically paired nodes agree exactly.</p>
+<p>Periodic patches pair within a tolerance, so nodes that a mesher meant
+to coincide, across an interface between blocks or a pitch apart
+across a passage’s periodic faces, may differ by more than round-off.
+Every set of nodes the pairs join, including the corners where several
+patches meet, takes the mean of its members’ <span class="math notranslate nohighlight">\((x, r)\)</span>, and the
+mean of their <span class="math notranslate nohighlight">\(\theta\)</span> once each is moved onto the same pitch.
+Each member then takes that <span class="math notranslate nohighlight">\(\theta\)</span> back with its own whole
+number of pitches added. Afterwards <span class="math notranslate nohighlight">\(x\)</span> and <span class="math notranslate nohighlight">\(r\)</span> agree
+exactly, and <span class="math notranslate nohighlight">\(\theta\)</span> to within the float32 rounding of adding
+the pitches.</p>
+<p>Only nodes on paired periodic patches move, and by no more than the
+tolerance they were paired within. Cusp, mixing and non-matching
+patches are left alone. The grid is modified in place.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Returns<span class="colon">:</span></dt>
+<dd class="field-odd"><p>The furthest any node moved [m], measured as
+<span class="math notranslate nohighlight">\(\sqrt{\delta x^2 + \delta r^2 + (r\,\delta\theta)^2}\)</span>;
+zero if there are no pairs.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)">float</a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
 <dt class="sig sig-object py" id="ember.grid.Grid.update_bconds">
 <span class="sig-name descname"><span class="pre">update_bconds</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">freeze</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cfl</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/grid.html#Grid.update_bconds"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.grid.Grid.update_bconds" title="Link to this definition">¶</a></dt>
 <dd><p>Refresh boundary-condition targets across the grid once.</p>
@@ -1187,7 +1223,7 @@ via patch-type-specific properties and methods.</p>
 <dd><p>Get the number of blade rows in the grid.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Returns<span class="colon">:</span></dt>
-<dd class="field-odd"><p>Number of blade rows (groups of blocks connected by periodic patches).</p>
+<dd class="field-odd"><p>Number of blade rows, separated by mixing planes: see <a class="reference internal" href="#ember.grid.Grid.rows" title="ember.grid.Grid.rows"><code class="xref py py-attr docutils literal notranslate"><span class="pre">rows</span></code></a>.</p>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
 <dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)">int</a></p>
@@ -1240,18 +1276,24 @@ Consumed by <a class="reference internal" href="#ember.grid.Grid.get_convergence
 <dl class="py property">
 <dt class="sig sig-object py" id="ember.grid.Grid.rows">
 <span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">rows</span></span><a class="headerlink" href="#ember.grid.Grid.rows" title="Link to this definition">¶</a></dt>
-<dd><p>Get blade rows by grouping blocks connected by periodic patches.</p>
-<p>Blocks connected by periodic patches are in the same blade row.
-Multiple rows are separated by mixing patches. Rows are ordered
-from inlet to outlet based on mixing patch connectivity.</p>
+<dd><p>groups of blocks separated by mixing planes.</p>
+<p>A grid with no mixing patches is one row, however its blocks are
+joined. Otherwise, blocks connected by periodic, cusp or non-matching
+patches are in the same row, and the rows are ordered from inlet to
+outlet through the mixing planes between them.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Returns<span class="colon">:</span></dt>
-<dd class="field-odd"><p>List of blade rows, where each row is a list of Block objects.
-Blocks within a row are connected by periodic patches.
-Rows are ordered from inlet (upstream) to outlet (downstream).</p>
+<dd class="field-odd"><p>List of blade rows, where each row is a list of Block objects,
+ordered from inlet (upstream) to outlet (downstream).</p>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
 <dd class="field-even"><p>List[List[<a class="reference internal" href="block.html#ember.block.Block" title="ember.block.Block">Block</a>]]</p>
+</dd>
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><strong>ValueError</strong></a> – If a periodic, cusp, non-matching or mixing patch fails to pair;
+    if a grid with mixing planes has no inlet or no outlet patch; or
+    if a block is joined to the inlet neither within a row nor
+    through mixing planes.</p>
 </dd>
 </dl>
 <p class="rubric">Examples</p>
@@ -1264,6 +1306,11 @@ Rows are ordered from inlet (upstream) to outlet (downstream).</p>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">rows</span> <span class="o">=</span> <span class="n">grid</span><span class="o">.</span><span class="n">rows</span>  <span class="c1"># Returns [[stator_blocks...], [rotor_blocks...]]</span>
 </pre></div>
 </div>
+<dl class="field-list simple">
+<dt class="field-odd">Type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Get blade rows</p>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py property">

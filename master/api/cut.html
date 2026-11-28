@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Cutting &#8212; ember 0.4.11.dev20+g87aaec6a5 documentation</title>
+    <title>Cutting &#8212; ember 0.5.1.dev22+gcbc989a06 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=364d5ad8"></script>
+    <script src="../_static/documentation_options.js?v=2fd0ce1a"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -38,7 +38,7 @@
 
 
 
-<p class="blurb">Version 0.4.11.dev20+g87aaec6a5</p>
+<p class="blurb">Version 0.5.1.dev22+gcbc989a06</p>
 
 
 
@@ -74,13 +74,9 @@
 <li class="toctree-l1"><a class="reference internal" href="average.html">Averaging</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Cutting</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="#cuts-along-grid-surfaces-by-index">Cuts along grid surfaces by index</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#ember.cut.signed_distance"><code class="docutils literal notranslate"><span class="pre">signed_distance()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="#ember.cut.CUT_EXTEND"><code class="docutils literal notranslate"><span class="pre">CUT_EXTEND</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="#ember.cut.unstructured"><code class="docutils literal notranslate"><span class="pre">unstructured()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="#ember.cut.structured_meridional"><code class="docutils literal notranslate"><span class="pre">structured_meridional()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="#ember.cut.interpolate_to_structured"><code class="docutils literal notranslate"><span class="pre">interpolate_to_structured()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="#ember.cut.N_REF_BIN"><code class="docutils literal notranslate"><span class="pre">N_REF_BIN</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="#ember.cut.triangulate_to_unstructured"><code class="docutils literal notranslate"><span class="pre">triangulate_to_unstructured()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#ember.cut.structured_traverse"><code class="docutils literal notranslate"><span class="pre">structured_traverse()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#ember.cut.structured_multiblock"><code class="docutils literal notranslate"><span class="pre">structured_multiblock()</span></code></a></li>
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="unstructured.html">Unstructured blocks</a></li>
@@ -173,17 +169,31 @@
             
   <section id="module-ember.cut">
 <span id="cutting"></span><h1>Cutting<a class="headerlink" href="#module-ember.cut" title="Link to this heading">¶</a></h1>
-<p>Marching cubes algorithm and 3D structured grid cutting utilities.</p>
-<p>This module implements the marching cubes algorithm for extracting isosurfaces from 3D
-structured grids, along with utilities for creating both structured meridional cuts and
-unstructured triangulated cuts, returned as
-<a class="reference internal" href="unstructured.html#ember.unstructured.UnstructuredBlock" title="ember.unstructured.UnstructuredBlock"><code class="xref py py-class docutils literal notranslate"><span class="pre">UnstructuredBlock</span></code></a>. The marching cubes implementation uses a precomputed lookup
-table (TRITABLE) to determine how to triangulate the cell edges an isosurface intersects.
-Key functionality includes extracting
-unstructured triangular cuts using signed distance fields, creating structured 2D meridional
-slices by interpolating along grid lines, and converting between structured quad meshes and
-unstructured triangle meshes. The module supports both direct marching cubes output and
-subsequent interpolation of unstructured data back onto structured grids for easier analysis.</p>
+<p>Cuts through a grid along a curve in the meridional plane.</p>
+<p>The cut is the surface of revolution swept by an <span class="math notranslate nohighlight">\((x, r)\)</span> curve, carried
+on straight past both ends. Three functions take it, each from a grid or a
+single block:</p>
+<ul class="simple">
+<li><p><a class="reference internal" href="#ember.cut.structured_traverse" title="ember.cut.structured_traverse"><code class="xref py py-func docutils literal notranslate"><span class="pre">structured_traverse()</span></code></a> gives a blade-free traverse plane as one
+structured 2D <a class="reference internal" href="block.html#ember.block.Block" title="ember.block.Block"><code class="xref py py-class docutils literal notranslate"><span class="pre">Block</span></code></a>, hub to casing by once round the
+pitch, ready for the averages in <a class="reference internal" href="average.html#module-ember.average" title="ember.average"><code class="xref py py-mod docutils literal notranslate"><span class="pre">ember.average</span></code></a>.</p></li>
+<li><p><a class="reference internal" href="#ember.cut.structured_multiblock" title="ember.cut.structured_multiblock"><code class="xref py py-func docutils literal notranslate"><span class="pre">structured_multiblock()</span></code></a> gives any cut, through blades and tip gaps
+too, as a list of structured 2D blocks, split at each solid and between
+blade rows.</p></li>
+<li><p><a class="reference internal" href="#ember.cut.unstructured" title="ember.cut.unstructured"><code class="xref py py-func docutils literal notranslate"><span class="pre">unstructured()</span></code></a> gives any cut as triangles from marching cubes, a list
+of <a class="reference internal" href="unstructured.html#ember.unstructured.UnstructuredBlock" title="ember.unstructured.UnstructuredBlock"><code class="xref py py-class docutils literal notranslate"><span class="pre">UnstructuredBlock</span></code></a>, one per blade row it
+crosses. It makes no demands of the grid’s topology, but triangles are
+harder to plot and to work along than a structured sheet.</p></li>
+</ul>
+<p>The structured cuts are built from the grid’s own lines, every node
+interpolated along one grid edge where the grid lines cross the cut cleanly,
+and need the grid’s periodic pairs to coincide, as
+<a class="reference internal" href="grid.html#ember.grid.Grid.snap_periodic" title="ember.grid.Grid.snap_periodic"><code class="xref py py-meth docutils literal notranslate"><span class="pre">ember.grid.Grid.snap_periodic()</span></code></a> makes them. <a class="reference internal" href="#ember.cut.structured_multiblock" title="ember.cut.structured_multiblock"><code class="xref py py-func docutils literal notranslate"><span class="pre">structured_multiblock()</span></code></a>
+and <a class="reference internal" href="#ember.cut.unstructured" title="ember.cut.unstructured"><code class="xref py py-func docutils literal notranslate"><span class="pre">unstructured()</span></code></a> cut a grid of several blade rows, separated by mixing
+planes, a row at a time from inlet to outlet, so each piece carries one row’s
+blade count and rotation.
+<a class="reference internal" href="unstructured.html#ember.unstructured.UnstructuredBlock.from_structured" title="ember.unstructured.UnstructuredBlock.from_structured"><code class="xref py py-meth docutils literal notranslate"><span class="pre">UnstructuredBlock.from_structured</span></code></a> turns a structured 2D
+cut into triangles.</p>
 <section id="cuts-along-grid-surfaces-by-index">
 <h2>Cuts along grid surfaces by index<a class="headerlink" href="#cuts-along-grid-surfaces-by-index" title="Link to this heading">¶</a></h2>
 <p>The functions here extract cuts along an arbitrary meridional curve. To take a
@@ -194,176 +204,145 @@ parent’s data as a zero-copy view. See the indexing section of
 <a class="reference internal" href="block.html#module-ember.block" title="ember.block"><code class="xref py py-mod docutils literal notranslate"><span class="pre">ember.block</span></code></a> for the full rules.</p>
 </section>
 <dl class="py function">
-<dt class="sig sig-object py" id="ember.cut.signed_distance">
-<span class="sig-prename descclassname"><span class="pre">cut.</span></span><span class="sig-name descname"><span class="pre">signed_distance</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">xr</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">xr_query</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/cut.html#signed_distance"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.cut.signed_distance" title="Link to this definition">¶</a></dt>
-<dd><p>Distance above or below a piecewise line in meridional plane.</p>
-<p>Note that this becomes increasingly inaccurate far away from the
-curve but the zero level is correct (which is sufficient for cutting).</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>xr</strong> (<em>Array</em><em>, </em><a class="reference internal" href="block.html#ember.block.Block.shape" title="ember.block.Block.shape"><em>shape</em></a><em> (</em><em>nseg</em><em>, </em><em>2</em><em>)</em>) – Coordinates of the cut plane segments following ember convention
-with components in last axis.</p></li>
-<li><p><strong>xr_query</strong> (<em>Array</em><em>, </em><a class="reference internal" href="block.html#ember.block.Block.shape" title="ember.block.Block.shape"><em>shape</em></a><em> (</em><em>...</em><em>, </em><em>2</em><em>)</em>) – Meridional coordinates to evaluate distance at.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>Signed distance above or below the cut, in single precision like the
-coordinates it is measured from.</p>
-</dd>
-<dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p>Array, <a class="reference internal" href="block.html#ember.block.Block.shape" title="ember.block.Block.shape">shape</a> (…)</p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py data">
-<dt class="sig sig-object py" id="ember.cut.CUT_EXTEND">
-<span class="sig-prename descclassname"><span class="pre">cut.</span></span><span class="sig-name descname"><span class="pre">CUT_EXTEND</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0.1</span></span><a class="headerlink" href="#ember.cut.CUT_EXTEND" title="Link to this definition">¶</a></dt>
-<dd><p>How far past each end of a cut curve <a class="reference internal" href="#ember.cut.unstructured" title="ember.cut.unstructured"><code class="xref py py-func docutils literal notranslate"><span class="pre">unstructured()</span></code></a> looks for the
-blocks it reaches, as a fraction of the end segment’s length. Enough to take in
-a block whose wall cells straddle the end of a hub-to-casing line; short enough
-not to reach back into the fluid. Within a block it does reach, the cut runs
-on along the end segments’ lines regardless.</p>
-</dd></dl>
-
-<dl class="py function">
 <dt class="sig sig-object py" id="ember.cut.unstructured">
 <span class="sig-prename descclassname"><span class="pre">cut.</span></span><span class="sig-name descname"><span class="pre">unstructured</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">grid</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">xr_cut</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/cut.html#unstructured"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.cut.unstructured" title="Link to this definition">¶</a></dt>
 <dd><p>Take an unstructured cut through a grid using marching cubes.</p>
 <p>Extracts a triangulated isosurface where the meridional cut curve
 intersects the grid, by running the marching cubes algorithm on the
-signed distance field of each block. Triangles from all intersected
-blocks are concatenated into a single unstructured block. Within each
-block the curve reaches, or comes within <a class="reference internal" href="#ember.cut.CUT_EXTEND" title="ember.cut.CUT_EXTEND"><code class="xref py py-data docutils literal notranslate"><span class="pre">CUT_EXTEND</span></code></a> of its end
-segments’ length of reaching, the cut runs on past both ends straight
-along those segments, so a curve ending on an endwall cuts the wall cells
-cleanly. A single straight segment is thus its whole line, which is also
-the quicker case to evaluate.</p>
+signed distance field of each block. Within each block the curve
+reaches, or comes within a tenth of its end segments’ length of
+reaching, the cut runs on past both ends straight along those segments,
+so a curve ending on an endwall cuts the wall cells cleanly. A single
+straight segment is thus its whole line, which is also the quicker case
+to evaluate.</p>
+<p>A grid of several blade rows is cut a row at a time, from inlet to
+outlet, giving one unstructured block per row the cut crosses, with that
+row’s fluid, blade count and rotation; rows the cut misses give none.
+Within a row, the triangles of every block the cut crosses are joined
+into one block, a node on an interface between blocks being kept once
+per block.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>grid</strong> (<a class="reference internal" href="grid.html#ember.grid.Grid" title="ember.grid.Grid"><em>Grid</em></a><em> or </em><a class="reference internal" href="block.html#ember.block.Block" title="ember.block.Block"><em>Block</em></a>) – Grid containing blocks to cut, or a single block.</p></li>
-<li><p><strong>xr_cut</strong> (<em>array_like</em><em>, </em><a class="reference internal" href="block.html#ember.block.Block.shape" title="ember.block.Block.shape"><em>shape</em></a><em> (</em><em>n_segments</em><em>, </em><em>2</em><em>)</em>) – Meridional <span class="math notranslate nohighlight">\((x, r)\)</span> curve segments defining the cut surface.</p></li>
+<li><p><strong>xr_cut</strong> (<em>array_like</em><em>, </em><a class="reference internal" href="block.html#ember.block.Block.shape" title="ember.block.Block.shape"><em>shape</em></a><em> (</em><em>n_points</em><em>, </em><em>2</em><em>)</em>) – Meridional <span class="math notranslate nohighlight">\((x, r)\)</span> curve defining the cut surface.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p><strong>cut</strong> – Unstructured triangulated cut, or None if the curve does not
-intersect any block.</p>
+<dd class="field-even"><p>The triangulated cut through each row it crosses.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p><a class="reference internal" href="unstructured.html#ember.unstructured.UnstructuredBlock" title="ember.unstructured.UnstructuredBlock">UnstructuredBlock</a> or None</p>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)">list</a> of <a class="reference internal" href="unstructured.html#ember.unstructured.UnstructuredBlock" title="ember.unstructured.UnstructuredBlock">UnstructuredBlock</a></p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><strong>ValueError</strong></a> – If the cut misses every row of the grid, or crosses blocks of one row
+    with different blade counts, rotation or length scales.</p>
 </dd>
 </dl>
 </dd></dl>
 
 <dl class="py function">
-<dt class="sig sig-object py" id="ember.cut.structured_meridional">
-<span class="sig-prename descclassname"><span class="pre">cut.</span></span><span class="sig-name descname"><span class="pre">structured_meridional</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">grid</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">xr_cut</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/cut.html#structured_meridional"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.cut.structured_meridional" title="Link to this definition">¶</a></dt>
-<dd><p>Slice a grid along a meridional curve into structured 2D cuts.</p>
-<p>For each block, walks every <span class="math notranslate nohighlight">\((i, k)\)</span> grid line and linearly
-interpolates to the first <code class="docutils literal notranslate"><span class="pre">j</span></code> location where the signed distance to the
-cut curve changes sign, producing one structured <code class="docutils literal notranslate"><span class="pre">(ni,</span> <span class="pre">nk)</span></code> cut per
-intersected block. Within a block the curve reaches, the cut runs on
-past both ends straight along the end segments, as in
-<a class="reference internal" href="#ember.cut.unstructured" title="ember.cut.unstructured"><code class="xref py py-func docutils literal notranslate"><span class="pre">unstructured()</span></code></a>, so a single straight segment cuts along its whole
-line.</p>
+<dt class="sig sig-object py" id="ember.cut.structured_traverse">
+<span class="sig-prename descclassname"><span class="pre">cut.</span></span><span class="sig-name descname"><span class="pre">structured_traverse</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">grid</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">xr_cut</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">factor</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">untwist</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/cut.html#structured_traverse"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.cut.structured_traverse" title="Link to this definition">¶</a></dt>
+<dd><p>Cut a blade-free traverse plane into one structured sheet.</p>
+<p>The sheet is built from the grid’s own lines rather than resampled. Where
+one family of a block’s grid lines each crosses the cut the same number of
+times, or a run of them crosses once from hub to casing, each node of the
+sheet is a linear interpolation along one grid edge, exactly as the
+nodes of <a class="reference internal" href="#ember.cut.unstructured" title="ember.cut.unstructured"><code class="xref py py-func docutils literal notranslate"><span class="pre">unstructured()</span></code></a> are. These exact patches are joined across
+interfaces and periodic faces. Between them, where the cut crosses the
+grid lines only part-way, as it does near an O-grid’s nose, the sheet is
+filled from the cut’s triangles along rows that start and end on the
+exact nodes either side. With no exact patch at all, as where an inclined
+cut crosses one block near the hub and the next near the casing, each
+spanwise surface crossed cleanly round the pitch gives an exact row on
+the grid lines of the row below; one crossed part-way, at the interface,
+is cut alone and interpolated round the pitch between its neighbours.
+Failing that, the sheet is filled between two copies of the periodic
+seam. The sheet runs once round the pitch.</p>
+<p>Axis 0 of the result runs from hub to casing and axis 1 up in
+<span class="math notranslate nohighlight">\(\theta\)</span>, with the last column the first a pitch on. Rows follow the
+grid’s own spanwise surfaces, so they lie at constant <span class="math notranslate nohighlight">\((x, r)\)</span> only
+where those surfaces are surfaces of revolution, and the spacing in
+<span class="math notranslate nohighlight">\(\theta\)</span> follows the grid’s. Grid lines twisted round the annulus
+twist the sheet’s columns with them; <cite>untwist</cite> instead slides every row
+round to start at the hub’s first <span class="math notranslate nohighlight">\(\theta\)</span>, keeping its own spacing,
+so the boundary columns lie at constant <span class="math notranslate nohighlight">\(\theta\)</span> and the others
+nearly so, with the data interpolated along each row.</p>
+<p>The grid’s periodic pairs must coincide exactly, as
+<a class="reference internal" href="grid.html#ember.grid.Grid.snap_periodic" title="ember.grid.Grid.snap_periodic"><code class="xref py py-meth docutils literal notranslate"><span class="pre">ember.grid.Grid.snap_periodic()</span></code></a> makes them: nodes are matched by
+position, to within a few single precision steps.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>grid</strong> (<a class="reference internal" href="grid.html#ember.grid.Grid" title="ember.grid.Grid"><em>Grid</em></a><em> or </em><a class="reference internal" href="block.html#ember.block.Block" title="ember.block.Block"><em>Block</em></a>) – Grid containing blocks to cut, or a single block.</p></li>
-<li><p><strong>xr_cut</strong> (<em>array_like</em><em>, </em><a class="reference internal" href="block.html#ember.block.Block.shape" title="ember.block.Block.shape"><em>shape</em></a><em> (</em><em>n_segments</em><em>, </em><em>2</em><em>)</em>) – Meridional <span class="math notranslate nohighlight">\((x, r)\)</span> curve segments defining the cut surface.</p></li>
+<li><p><strong>grid</strong> (<a class="reference internal" href="grid.html#ember.grid.Grid" title="ember.grid.Grid"><em>Grid</em></a><em> or </em><a class="reference internal" href="block.html#ember.block.Block" title="ember.block.Block"><em>Block</em></a>) – Grid to cut, or a single block.</p></li>
+<li><p><strong>xr_cut</strong> (<em>array_like</em><em>, </em><a class="reference internal" href="block.html#ember.block.Block.shape" title="ember.block.Block.shape"><em>shape</em></a><em> (</em><em>n_points</em><em>, </em><em>2</em><em>)</em>) – Meridional <span class="math notranslate nohighlight">\((x, r)\)</span> curve defining the cut surface, carried on
+straight past both ends.</p></li>
+<li><p><strong>factor</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em>, </em><em>default 1</em>) – Cells across a filled region per grid cell along its endwalls. The
+exact patches and rows are the grid’s own lines and are not refined.</p></li>
+<li><p><strong>untwist</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em>, </em><em>default 0</em>) – If not zero, slide the rows round so the columns lie at constant
+<span class="math notranslate nohighlight">\(\theta\)</span>, each interval along a row split into this many, the
+data interpolated by monotone cubics. That costs accuracy where a flow
+feature twists with the grid lines, as near a leading edge, whose
+resolution the straight columns no longer follow: 2 is a reasonable
+choice for a plot. Zero, the default, keeps every node exact.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p><strong>cut</strong> – Grid of 2D structured blocks, each shape (ni, nk), holding the cut
-data. Blocks that the curve does not intersect are omitted, so the
-grid is empty when there is no intersection.</p>
+<dd class="field-even"><p>2D structured block, shape <code class="docutils literal notranslate"><span class="pre">(n_span,</span> <span class="pre">n_pitch)</span></code>.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p><a class="reference internal" href="grid.html#ember.grid.Grid" title="ember.grid.Grid">Grid</a></p>
+<dd class="field-odd"><p><a class="reference internal" href="block.html#ember.block.Block" title="ember.block.Block">Block</a></p>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><strong>ValueError</strong></a> – If the cut misses the grid; meets a blade, tip gap or other solid, so
+    does not close round the pitch or leaves a boundary that is not an
+    endwall; crosses blocks of different blade counts; or meets grid
+    pieces with different numbers of spanwise nodes.</p>
 </dd>
 </dl>
 </dd></dl>
 
 <dl class="py function">
-<dt class="sig sig-object py" id="ember.cut.interpolate_to_structured">
-<span class="sig-prename descclassname"><span class="pre">cut.</span></span><span class="sig-name descname"><span class="pre">interpolate_to_structured</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">unstructured_block</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">interp_shape</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">Beta</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">periodic</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rtol</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.05</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/cut.html#interpolate_to_structured"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.cut.interpolate_to_structured" title="Link to this definition">¶</a></dt>
-<dd><p>Interpolate an unstructured triangular cut onto a structured grid.</p>
-<p>Builds a structured <code class="docutils literal notranslate"><span class="pre">(ni,</span> <span class="pre">nj)</span></code> grid that <strong>conforms to the meridional
-line</strong> of the cut and <strong>resolves the circumferential direction</strong>, then
-interpolates the triangle-vertex point cloud onto it:</p>
-<ul class="simple">
-<li><p>index <code class="docutils literal notranslate"><span class="pre">i</span></code> runs along the meridional line. A constant-<code class="docutils literal notranslate"><span class="pre">i</span></code> gridline has
-<code class="docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">r)</span> <span class="pre">=</span> <span class="pre">const</span></code> and varies only in theta. Nodes are
-cosine-clustered along the normalised arc length <span class="math notranslate nohighlight">\(\zeta \in [0, 1]\)</span>
-(double-sided cosine clustering), resolving both extremities of
-the line.</p></li>
-<li><p>index <code class="docutils literal notranslate"><span class="pre">j</span></code> runs in theta, uniformly over the fluid on each constant-<code class="docutils literal notranslate"><span class="pre">i</span></code>
-line. Where the cut is clear of any solid that is one full pitch, and
-constant-<code class="docutils literal notranslate"><span class="pre">j</span></code> gridlines have <code class="docutils literal notranslate"><span class="pre">theta</span> <span class="pre">=</span> <span class="pre">const</span></code> (straight lines). Where it
-passes through a solid, such as an H-mesh trailing edge cusp, each line
-spans one pitch less the solid it meets, found by slicing the cut’s
-triangles with it, and the constant-<code class="docutils literal notranslate"><span class="pre">j</span></code> lines bend to follow the solid.
-Laid over the whole pitch, the nodes on the solid would carry flow.</p></li>
-</ul>
-<p>Straight constant-theta lines rely on the solution being periodic in theta
-with period <code class="docutils literal notranslate"><span class="pre">pitch</span> <span class="pre">=</span> <span class="pre">2*pi/Nb</span></code>: source points are wrapped modulo the pitch
-so a single uniform theta window is fully covered however the cut’s theta
-band skews along the line. Flow variables are interpolated in the unfolded
-<span class="math notranslate nohighlight">\((\zeta, \theta)\)</span> unit space using linear interpolation with a
-nearest-neighbour fallback at the arc-length ends.</p>
+<dt class="sig sig-object py" id="ember.cut.structured_multiblock">
+<span class="sig-prename descclassname"><span class="pre">cut.</span></span><span class="sig-name descname"><span class="pre">structured_multiblock</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">grid</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">xr_cut</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">factor</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/cut.html#structured_multiblock"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.cut.structured_multiblock" title="Link to this definition">¶</a></dt>
+<dd><p>Cut a grid into structured 2D blocks, through blades as well.</p>
+<p>Where the cut makes one sheet, the result is exactly that of
+<a class="reference internal" href="#ember.cut.structured_traverse" title="ember.cut.structured_traverse"><code class="xref py py-func docutils literal notranslate"><span class="pre">structured_traverse()</span></code></a>. Where it meets a solid, it is the pieces of
+the same exact patches and filled holes, split at each solid: a blade or
+cusp in an H-mesh, between the two faces it leaves, and a blade inside an
+O-grid, between the patches either side of it. Pieces with fewer
+spanwise nodes than the rest, as the cut makes across a tip gap meshed in
+blocks of its own, are blocks of their own. Every node is either
+interpolated along one grid edge or filled from the cut’s triangles as in
+<a class="reference internal" href="#ember.cut.structured_traverse" title="ember.cut.structured_traverse"><code class="xref py py-func docutils literal notranslate"><span class="pre">structured_traverse()</span></code></a>.</p>
+<p>A grid of several blade rows is cut a row at a time, from inlet to
+outlet, so a blade-to-blade cut gives at least one block per row, each
+with its own row’s pitch; rows the cut misses give none.</p>
+<p>Each block runs along the cut curve on axis 0, from hub to casing for a
+traverse plane, and up in <span class="math notranslate nohighlight">\(\theta\)</span> on axis 1. Pieces that meet
+share their nodes along the side between them. The blocks are labelled
+<code class="docutils literal notranslate"><span class="pre">cut0</span></code>, <code class="docutils literal notranslate"><span class="pre">cut1</span></code> and so on, as a piece can span several of the grid’s
+blocks.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>unstructured_block</strong> (<a class="reference internal" href="unstructured.html#ember.unstructured.UnstructuredBlock" title="ember.unstructured.UnstructuredBlock"><em>UnstructuredBlock</em></a>) – Unstructured triangulated cut, for example from <a class="reference internal" href="#ember.cut.unstructured" title="ember.cut.unstructured"><code class="xref py py-func docutils literal notranslate"><span class="pre">unstructured()</span></code></a>.</p></li>
-<li><p><strong>interp_shape</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" title="(in Python v3.15)"><em>tuple</em></a><em> of </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a>) – Target structured grid shape <code class="docutils literal notranslate"><span class="pre">(ni,</span> <span class="pre">nj)</span></code>.</p></li>
-<li><p><strong>Beta</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – Pitch angle in degrees fixing the meridional travel direction: the
-arc-length-zero end is the one with the smallest projection onto
-<code class="docutils literal notranslate"><span class="pre">d</span> <span class="pre">=</span> <span class="pre">(-sin</span> <span class="pre">Beta,</span> <span class="pre">cos</span> <span class="pre">Beta)</span></code>. <code class="docutils literal notranslate"><span class="pre">Beta</span> <span class="pre">=</span> <span class="pre">0</span></code> puts arc length 0 at minimum
-r; <code class="docutils literal notranslate"><span class="pre">Beta</span> <span class="pre">=</span> <span class="pre">+/-90</span></code> at maximum / minimum x. Default 0.</p></li>
-<li><p><strong>periodic</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a><em>, </em><em>optional</em>) – If True (default), wrap theta modulo the pitch so the uniform theta
-window is fully populated. If False, span the raw cloud theta range and
-rely on the nearest-neighbour fallback outside the data hull.</p></li>
-<li><p><strong>rtol</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – Relative tolerance for the periodic coverage check. With
-<code class="docutils literal notranslate"><span class="pre">periodic=True</span></code> the cloud theta span must be at least
-<code class="docutils literal notranslate"><span class="pre">(1</span> <span class="pre">-</span> <span class="pre">rtol)</span> <span class="pre">*</span> <span class="pre">pitch</span></code> or a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> is raised. Default 0.05.</p></li>
+<li><p><strong>grid</strong> (<a class="reference internal" href="grid.html#ember.grid.Grid" title="ember.grid.Grid"><em>Grid</em></a><em> or </em><a class="reference internal" href="block.html#ember.block.Block" title="ember.block.Block"><em>Block</em></a>) – Grid to cut, or a single block, its periodic pairs snapped as for
+<a class="reference internal" href="#ember.cut.structured_traverse" title="ember.cut.structured_traverse"><code class="xref py py-func docutils literal notranslate"><span class="pre">structured_traverse()</span></code></a>.</p></li>
+<li><p><strong>xr_cut</strong> (<em>array_like</em><em>, </em><a class="reference internal" href="block.html#ember.block.Block.shape" title="ember.block.Block.shape"><em>shape</em></a><em> (</em><em>n_points</em><em>, </em><em>2</em><em>)</em>) – Meridional <span class="math notranslate nohighlight">\((x, r)\)</span> curve defining the cut surface, carried on
+straight past both ends.</p></li>
+<li><p><strong>factor</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em>, </em><em>default 1</em>) – Cells across a filled region per grid cell along its endwalls.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p><strong>cut</strong> – Structured block with the coordinates and conserved variables
-interpolated onto the line-conforming grid, and the fluid, length
-scale, rotation, blade count and label of the cut. Solver fields such
-as the wall distance are not carried over.</p>
+<dd class="field-even"><p>The 2D structured blocks of the cut.</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p><a class="reference internal" href="block.html#ember.block.Block" title="ember.block.Block">Block</a>, <a class="reference internal" href="block.html#ember.block.Block.shape" title="ember.block.Block.shape">shape</a> (<a class="reference internal" href="block.html#ember.block.Block.ni" title="ember.block.Block.ni">ni</a>, <a class="reference internal" href="block.html#ember.block.Block.nj" title="ember.block.Block.nj">nj</a>)</p>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)">list</a> of <a class="reference internal" href="block.html#ember.block.Block" title="ember.block.Block">Block</a></p>
 </dd>
-</dl>
-</dd></dl>
-
-<dl class="py data">
-<dt class="sig sig-object py" id="ember.cut.N_REF_BIN">
-<span class="sig-prename descclassname"><span class="pre">cut.</span></span><span class="sig-name descname"><span class="pre">N_REF_BIN</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">1000</span></span><a class="headerlink" href="#ember.cut.N_REF_BIN" title="Link to this definition">¶</a></dt>
-<dd><p>Bins of the projection <a class="reference internal" href="#ember.cut.interpolate_to_structured" title="ember.cut.interpolate_to_structured"><code class="xref py py-func docutils literal notranslate"><span class="pre">interpolate_to_structured()</span></code></a> averages the cut’s
-vertices over to find the line it measures arc length along.</p>
-</dd></dl>
-
-<dl class="py function">
-<dt class="sig sig-object py" id="ember.cut.triangulate_to_unstructured">
-<span class="sig-prename descclassname"><span class="pre">cut.</span></span><span class="sig-name descname"><span class="pre">triangulate_to_unstructured</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">block</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/cut.html#triangulate_to_unstructured"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.cut.triangulate_to_unstructured" title="Link to this definition">¶</a></dt>
-<dd><p>Convert a structured 2D cut into a triangulated unstructured cut.</p>
-<p>Every node becomes a vertex, and every structured quad face is split into
-two triangles, giving <code class="docutils literal notranslate"><span class="pre">n_face</span> <span class="pre">=</span> <span class="pre">2</span> <span class="pre">(ni</span> <span class="pre">-</span> <span class="pre">1)</span> <span class="pre">(nj</span> <span class="pre">-</span> <span class="pre">1)</span></code> faces.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>block</strong> (<a class="reference internal" href="block.html#ember.block.Block" title="ember.block.Block"><em>Block</em></a><em>, </em><a class="reference internal" href="block.html#ember.block.Block.shape" title="ember.block.Block.shape"><em>shape</em></a><em> (</em><a class="reference internal" href="block.html#ember.block.Block.ni" title="ember.block.Block.ni"><em>ni</em></a><em>, </em><a class="reference internal" href="block.html#ember.block.Block.nj" title="ember.block.Block.nj"><em>nj</em></a><em>)</em>) – 2D structured block to triangulate.</p>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p><strong>cut</strong> – Unstructured block with <code class="docutils literal notranslate"><span class="pre">n_vert</span> <span class="pre">=</span> <span class="pre">ni</span> <span class="pre">*</span> <span class="pre">nj</span></code> vertices.</p>
-</dd>
-<dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p><a class="reference internal" href="unstructured.html#ember.unstructured.UnstructuredBlock" title="ember.unstructured.UnstructuredBlock">UnstructuredBlock</a></p>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><strong>ValueError</strong></a> – If the cut misses every row of the grid, or leaves a gap between its
+    pieces that is neither fluid nor a solid.</p>
 </dd>
 </dl>
 </dd></dl>

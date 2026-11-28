@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.average &#8212; ember 0.4.11.dev20+g87aaec6a5 documentation</title>
+    <title>ember.average &#8212; ember 0.5.1.dev22+gcbc989a06 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -12,7 +12,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=364d5ad8"></script>
+    <script src="../../_static/documentation_options.js?v=2fd0ce1a"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +34,7 @@
 
 
 
-<p class="blurb">Version 0.4.11.dev20+g87aaec6a5</p>
+<p class="blurb">Version 0.5.1.dev22+gcbc989a06</p>
 
 
 
@@ -158,18 +158,27 @@
           <div class="body" role="main">
             
   <h1>Source code for ember.average</h1><div class="highlight"><pre>
-<span></span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Functions for integration and averaging over 2D blocks.</span>
+<span></span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Integration and averaging over 2D cuts of the flow.</span>
 
-<span class="sd">This module implements averaging methods for reducing spatially-varying 2D flow fields</span>
-<span class="sd">to representative scalar quantities, essential for comparing CFD results with mean-line design</span>
-<span class="sd">points and experimental measurements. The module provides area averaging, mass-flux averaging,</span>
-<span class="sd">and mixed-out averaging methods following turbomachinery conventions. As discussed by</span>
-<span class="sd">:cite:t:`Cumpsty2005`, dimensional reduction from 2D to 0D inherently loses information, requiring</span>
-<span class="sd">careful selection of which flow properties to conserve. :cite:t:`Burdett2022` demonstrate</span>
-<span class="sd">that mixed-out averages minimize sensitivity to streamwise location variations. All averaging</span>
-<span class="sd">functions operate on 2D Block objects and support both absolute and relative reference frames</span>
-<span class="sd">for turbomachinery with rotating components, enabling consistent performance metric extraction</span>
-<span class="sd">across blade rows.</span>
+<span class="sd">Reduces a cut -- a structured 2D :class:`~ember.block.Block` or an</span>
+<span class="sd">:class:`~ember.unstructured.UnstructuredBlock` surface -- to the flows through</span>
+<span class="sd">it and to representative averages, for comparison with mean-line design points</span>
+<span class="sd">and measurements:</span>
+
+<span class="sd">* :func:`flow_mass`, :func:`flow_conserved` and :func:`total_area`, the mass</span>
+<span class="sd">  and conserved flows through the cut and its vector area;</span>
+<span class="sd">* :func:`area_average` and :func:`mass_average` of any nodal scalar;</span>
+<span class="sd">* :func:`mix_out`, the uniform state carrying the same conserved flows,</span>
+<span class="sd">  optionally taken isentropically to another area;</span>
+<span class="sd">* :func:`streamtube`, the part of a structured cut carrying a given fraction</span>
+<span class="sd">  of the mass flow, such as the stream tube at mid-span.</span>
+
+<span class="sd">As discussed by :cite:t:`Cumpsty2005`, reducing a non-uniform flow to a</span>
+<span class="sd">uniform one loses information, so the conserved quantities should be chosen</span>
+<span class="sd">for the purpose. :cite:t:`Burdett2022` show that mixed-out averages are the</span>
+<span class="sd">least sensitive to where along the flow the cut is taken. Averages are taken</span>
+<span class="sd">in whatever frame their argument is given: pass a relative-frame quantity for</span>
+<span class="sd">a relative-frame average.</span>
 <span class="sd">&quot;&quot;&quot;</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
@@ -177,64 +186,43 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">ember</span><span class="w"> </span><span class="kn">import</span> <span class="n">util</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">ember</span><span class="w"> </span><span class="kn">import</span> <span class="n">block_util</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">ember</span><span class="w"> </span><span class="kn">import</span> <span class="n">perturbation</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">ember</span><span class="w"> </span><span class="kn">import</span> <span class="n">fluxes</span> <span class="k">as</span> <span class="n">ember_fluxes</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">ember</span><span class="w"> </span><span class="kn">import</span> <span class="n">set_iterative</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">ember.block</span><span class="w"> </span><span class="kn">import</span> <span class="n">Block</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">ember.unstructured</span><span class="w"> </span><span class="kn">import</span> <span class="n">UnstructuredBlock</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_get_axes</span><span class="p">(</span><span class="n">axes</span><span class="p">,</span> <span class="n">block</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Helper to validate axes argument.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Validate `axes`, returning the face axes to sum over.</span>
+
+<span class="sd">    Unstructured blocks have one axis of faces, summed whole; structured 2D</span>
+<span class="sd">    blocks have two, either or both of which may be summed.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">UnstructuredBlock</span><span class="p">):</span>
         <span class="k">if</span> <span class="n">axes</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;For unstructured blocks, axes must be None.&quot;</span><span class="p">)</span>
         <span class="n">axes</span> <span class="o">=</span> <span class="p">(</span><span class="mi">0</span><span class="p">,)</span>
     <span class="k">else</span><span class="p">:</span>
-        <span class="n">axes</span> <span class="o">=</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">if</span> <span class="n">axes</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">axes</span>
-        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">axes</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">2</span> <span class="ow">or</span> <span class="nb">any</span><span class="p">(</span><span class="n">ax</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">ax</span> <span class="ow">in</span> <span class="n">axes</span><span class="p">)</span> <span class="ow">or</span> <span class="nb">len</span><span class="p">(</span><span class="n">axes</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="n">axes</span> <span class="o">=</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">if</span> <span class="n">axes</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">axes</span><span class="p">)</span>
+        <span class="k">if</span> <span class="p">(</span>
+            <span class="ow">not</span> <span class="n">axes</span>
+            <span class="ow">or</span> <span class="nb">any</span><span class="p">(</span><span class="n">ax</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">ax</span> <span class="ow">in</span> <span class="n">axes</span><span class="p">)</span>
+            <span class="ow">or</span> <span class="nb">len</span><span class="p">(</span><span class="nb">set</span><span class="p">(</span><span class="n">axes</span><span class="p">))</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">axes</span><span class="p">)</span>
+        <span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="s2">&quot;For structured grids, axes must be a tuple of two integers from (0, 1), got </span><span class="si">{axes}</span><span class="s2">.&quot;</span>
+                <span class="s2">&quot;For structured grids, axes must be a non-empty tuple of distinct &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;integers from (0, 1), got </span><span class="si">{</span><span class="n">axes</span><span class="si">}</span><span class="s2">.&quot;</span>
             <span class="p">)</span>
     <span class="k">return</span> <span class="n">axes</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_get_dA</span><span class="p">(</span><span class="n">block</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Return face area array, dispatching on structured or unstructured block.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Face area vectors, quads of a structured block or triangles otherwise.&quot;&quot;&quot;</span>
     <span class="k">return</span> <span class="n">block</span><span class="o">.</span><span class="n">dA</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">UnstructuredBlock</span><span class="p">)</span> <span class="k">else</span> <span class="n">block</span><span class="o">.</span><span class="n">dA_quad</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_get_dA_nd</span><span class="p">(</span><span class="n">block</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Nondimensional counterpart of :func:`_get_dA`.&quot;&quot;&quot;</span>
     <span class="k">return</span> <span class="n">block</span><span class="o">.</span><span class="n">dA_nd</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">UnstructuredBlock</span><span class="p">)</span> <span class="k">else</span> <span class="n">block</span><span class="o">.</span><span class="n">dA_quad_nd</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_dot_conserved</span><span class="p">(</span><span class="n">flux</span><span class="p">,</span> <span class="n">dA</span><span class="p">,</span> <span class="n">axes</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Specialized dot product for conserved variable fluxes.&quot;&quot;&quot;</span>
-    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span>
-        <span class="n">np</span><span class="o">.</span><span class="n">einsum</span><span class="p">(</span>
-            <span class="s2">&quot;...ij,...i-&gt;...j&quot;</span><span class="p">,</span>
-            <span class="n">flux</span><span class="p">,</span>
-            <span class="n">dA</span><span class="p">,</span>
-        <span class="p">),</span>
-        <span class="n">axis</span><span class="o">=</span><span class="n">axes</span><span class="p">,</span>
-    <span class="p">)</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_integrate_scalar</span><span class="p">(</span><span class="n">scalar_face</span><span class="p">,</span> <span class="n">dA_face</span><span class="p">,</span> <span class="n">axes</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Helper function to integrate scalar over faces.</span>
-
-<span class="sd">    Agnostic to quadrilateral vs triangular faces.&quot;&quot;&quot;</span>
-    <span class="k">assert</span> <span class="n">scalar_face</span><span class="o">.</span><span class="n">ndim</span> <span class="o">==</span> <span class="n">dA_face</span><span class="o">.</span><span class="n">ndim</span> <span class="o">-</span> <span class="mi">1</span>
-    <span class="k">assert</span> <span class="n">dA_face</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="mi">3</span>
-    <span class="k">assert</span> <span class="n">scalar_face</span><span class="o">.</span><span class="n">shape</span> <span class="o">==</span> <span class="n">dA_face</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
-    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">scalar_face</span> <span class="o">*</span> <span class="n">util</span><span class="o">.</span><span class="n">vecnorm</span><span class="p">(</span><span class="n">dA_face</span><span class="p">),</span> <span class="n">axis</span><span class="o">=</span><span class="n">axes</span><span class="p">)</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_integrate_vector</span><span class="p">(</span><span class="n">vector_face</span><span class="p">,</span> <span class="n">dA_face</span><span class="p">,</span> <span class="n">axes</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Helper function to integrate vector flux over faces.</span>
-
-<span class="sd">    Agnostic to quadrilateral vs triangular faces.&quot;&quot;&quot;</span>
-    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">util</span><span class="o">.</span><span class="n">dot</span><span class="p">(</span><span class="n">vector_face</span><span class="p">,</span> <span class="n">dA_face</span><span class="p">),</span> <span class="n">axis</span><span class="o">=</span><span class="n">axes</span><span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_node_to_face_2d</span><span class="p">(</span><span class="n">nodal_data</span><span class="p">):</span>
@@ -266,13 +254,210 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_node_to_face</span><span class="p">(</span><span class="n">nodal_data</span><span class="p">,</span> <span class="n">block</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Distribute nodal data to faces.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Distribute nodal data to faces, checking it has one value per node.</span>
+
+<span class="sd">    Axes after the node axes are carried through to the faces unchanged.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">shape</span> <span class="o">=</span> <span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">n_node</span><span class="p">,)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">UnstructuredBlock</span><span class="p">)</span> <span class="k">else</span> <span class="n">block</span><span class="o">.</span><span class="n">shape</span>
+    <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">shape</span><span class="p">(</span><span class="n">nodal_data</span><span class="p">)[:</span> <span class="nb">len</span><span class="p">(</span><span class="n">shape</span><span class="p">)]</span> <span class="o">!=</span> <span class="n">shape</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;Nodal data must lead with the shape of the block&#39;s nodes, </span><span class="si">{</span><span class="n">shape</span><span class="si">}</span><span class="s2">, &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;got </span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">shape</span><span class="p">(</span><span class="n">nodal_data</span><span class="p">)</span><span class="si">}</span><span class="s2">.&quot;</span>
+        <span class="p">)</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">UnstructuredBlock</span><span class="p">):</span>
-        <span class="c1"># Average over each face&#39;s vertices</span>
+        <span class="c1"># Average over each face&#39;s nodes</span>
         <span class="k">return</span> <span class="n">block</span><span class="o">.</span><span class="n">_to_faces</span><span class="p">(</span><span class="n">nodal_data</span><span class="p">)</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="c1"># Use 2D node_to_face distribution</span>
         <span class="k">return</span> <span class="n">_node_to_face_2d</span><span class="p">(</span><span class="n">nodal_data</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_face_corners</span><span class="p">(</span><span class="n">nodal</span><span class="p">,</span> <span class="n">block</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Nodal scalar at the corners of each face, shape ``(*faces, n_corner)``.&quot;&quot;&quot;</span>
+    <span class="n">nodal</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">nodal</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">UnstructuredBlock</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">nodal</span><span class="p">[</span><span class="n">block</span><span class="o">.</span><span class="n">_i_face</span><span class="p">]</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">(</span>
+        <span class="p">[</span><span class="n">nodal</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="p">:</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="n">nodal</span><span class="p">[</span><span class="mi">1</span><span class="p">:,</span> <span class="p">:</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="n">nodal</span><span class="p">[</span><span class="mi">1</span><span class="p">:,</span> <span class="mi">1</span><span class="p">:],</span> <span class="n">nodal</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">:]],</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span>
+    <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_group</span><span class="p">(</span><span class="n">face</span><span class="p">,</span> <span class="n">block</span><span class="p">,</span> <span class="n">axes</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Gather a face array into the groups of faces summed over `axes`.</span>
+
+<span class="sd">    Returns `face`, of shape ``(*faces, ...)``, reshaped to ``(n_group,</span>
+<span class="sd">    n_per_group, ...)``, and the shape of the groups: the face axes not in</span>
+<span class="sd">    `axes`, so ``()`` when every face is summed into one group.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">axes</span> <span class="o">=</span> <span class="n">_get_axes</span><span class="p">(</span><span class="n">axes</span><span class="p">,</span> <span class="n">block</span><span class="p">)</span>
+    <span class="n">n_axes</span> <span class="o">=</span> <span class="mi">1</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">UnstructuredBlock</span><span class="p">)</span> <span class="k">else</span> <span class="mi">2</span>
+    <span class="n">keep</span> <span class="o">=</span> <span class="p">[</span><span class="n">ax</span> <span class="k">for</span> <span class="n">ax</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_axes</span><span class="p">)</span> <span class="k">if</span> <span class="n">ax</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">axes</span><span class="p">]</span>
+    <span class="n">face</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">moveaxis</span><span class="p">(</span><span class="n">face</span><span class="p">,</span> <span class="n">keep</span> <span class="o">+</span> <span class="nb">list</span><span class="p">(</span><span class="n">axes</span><span class="p">),</span> <span class="nb">list</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="n">n_axes</span><span class="p">)))</span>
+    <span class="n">group_shape</span> <span class="o">=</span> <span class="n">face</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span> <span class="nb">len</span><span class="p">(</span><span class="n">keep</span><span class="p">)]</span>
+    <span class="n">n_per</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">face</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="nb">len</span><span class="p">(</span><span class="n">keep</span><span class="p">)</span> <span class="p">:</span> <span class="n">n_axes</span><span class="p">]))</span>
+    <span class="n">grouped</span> <span class="o">=</span> <span class="n">face</span><span class="o">.</span><span class="n">reshape</span><span class="p">((</span><span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">group_shape</span><span class="p">)),</span> <span class="n">n_per</span><span class="p">)</span> <span class="o">+</span> <span class="n">face</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="n">n_axes</span><span class="p">:])</span>
+    <span class="k">return</span> <span class="n">grouped</span><span class="p">,</span> <span class="n">group_shape</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_flow</span><span class="p">(</span><span class="n">block</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;The :class:`~ember.block.Block` holding the flow of `block`: the nodes</span>
+<span class="sd">    of an :class:`~ember.unstructured.UnstructuredBlock`, a structured block</span>
+<span class="sd">    itself.&quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="n">block</span><span class="o">.</span><span class="n">nodes</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">UnstructuredBlock</span><span class="p">)</span> <span class="k">else</span> <span class="n">block</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_flux_ref</span><span class="p">(</span><span class="n">block</span><span class="p">):</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Reference scales of the five conserved-flux columns, shape (5,).</span>
+
+<span class="sd">    The dimensional flux tensor is the nondimensional one scaled column by</span>
+<span class="sd">    column, because the reference scales satisfy :math:`p_\mathrm{ref} =</span>
+<span class="sd">    \rho_\mathrm{ref} V_\mathrm{ref}^2` and :math:`u_\mathrm{ref} =</span>
+<span class="sd">    V_\mathrm{ref}^2` (see :mod:`ember.fluid`).</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">flow</span> <span class="o">=</span> <span class="n">_flow</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>
+    <span class="n">rhoV_ref</span><span class="p">,</span> <span class="n">V_ref</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">rhoV_ref</span><span class="p">,</span> <span class="n">flow</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">V_ref</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span>
+        <span class="p">[</span>
+            <span class="n">rhoV_ref</span><span class="p">,</span>
+            <span class="n">rhoV_ref</span> <span class="o">*</span> <span class="n">V_ref</span><span class="p">,</span>
+            <span class="n">rhoV_ref</span> <span class="o">*</span> <span class="n">V_ref</span><span class="p">,</span>
+            <span class="n">rhoV_ref</span> <span class="o">*</span> <span class="n">V_ref</span> <span class="o">*</span> <span class="n">flow</span><span class="o">.</span><span class="n">L_ref</span><span class="p">,</span>
+            <span class="n">rhoV_ref</span> <span class="o">*</span> <span class="n">V_ref</span><span class="o">**</span><span class="mi">2</span><span class="p">,</span>
+        <span class="p">],</span>
+        <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span>
+    <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_flux_tensor</span><span class="p">(</span><span class="n">rhoV</span><span class="p">,</span> <span class="n">per_mass</span><span class="p">,</span> <span class="n">P</span><span class="p">,</span> <span class="n">r</span><span class="p">,</span> <span class="n">Omega</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Assemble the flux tensor, shape ``(..., 3, 5)``, from the mass flux</span>
+<span class="sd">    `rhoV`, shape ``(..., 3)``, the conserved variables per unit mass</span>
+<span class="sd">    `per_mass`, ``(..., 5)``, and the pressure and radius.&quot;&quot;&quot;</span>
+    <span class="n">flux</span> <span class="o">=</span> <span class="n">rhoV</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="p">:,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">*</span> <span class="n">per_mass</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">,</span> <span class="p">:]</span>
+    <span class="n">flux</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">+=</span> <span class="n">P</span>  <span class="c1"># x-momentum</span>
+    <span class="n">flux</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span> <span class="o">+=</span> <span class="n">P</span>  <span class="c1"># r-momentum</span>
+    <span class="n">flux</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span> <span class="o">+=</span> <span class="n">P</span> <span class="o">*</span> <span class="n">r</span>  <span class="c1"># angular momentum</span>
+    <span class="n">flux</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">4</span><span class="p">]</span> <span class="o">+=</span> <span class="n">Omega</span> <span class="o">*</span> <span class="n">r</span> <span class="o">*</span> <span class="n">P</span>  <span class="c1"># energy, through a rotating face</span>
+    <span class="k">return</span> <span class="n">flux</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_per_mass_nd</span><span class="p">(</span><span class="n">flow</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Nondimensional conserved variables per unit mass at the nodes,</span>
+<span class="sd">    ``(1, Vx, Vr, r Vt, ho)``, shape ``(..., 5)``.&quot;&quot;&quot;</span>
+    <span class="n">V</span> <span class="o">=</span> <span class="n">flow</span><span class="o">.</span><span class="n">Vxrt_nd</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">(</span>
+        <span class="p">(</span>
+            <span class="n">np</span><span class="o">.</span><span class="n">ones_like</span><span class="p">(</span><span class="n">flow</span><span class="o">.</span><span class="n">rho_nd</span><span class="p">),</span>
+            <span class="n">V</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span>
+            <span class="n">V</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">],</span>
+            <span class="n">V</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span> <span class="o">*</span> <span class="n">flow</span><span class="o">.</span><span class="n">r_nd</span><span class="p">,</span>
+            <span class="n">flow</span><span class="o">.</span><span class="n">ho_nd</span><span class="p">,</span>
+        <span class="p">),</span>
+        <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">,</span>
+    <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_flux_face_nd</span><span class="p">(</span><span class="n">block</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Nondimensional flux tensor on the faces of a cut, shape ``(*faces, 3, 5)``.</span>
+
+<span class="sd">    The mass flux and the conserved variables per unit mass are each averaged</span>
+<span class="sd">    from the nodes to the faces, and multiplied there: the product of</span>
+<span class="sd">    averages the solver&#39;s own face flows take, so that a cut on grid faces</span>
+<span class="sd">    carries the solver&#39;s discrete flows through them. Scaled by</span>
+<span class="sd">    :func:`_flux_ref` it is in SI.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">UnstructuredBlock</span><span class="p">)</span> <span class="ow">or</span> <span class="n">block</span><span class="o">.</span><span class="n">ndim</span> <span class="o">==</span> <span class="mi">2</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;Need a structured 2D or an unstructured block, got ndim=</span><span class="si">{</span><span class="n">block</span><span class="o">.</span><span class="n">ndim</span><span class="si">}</span><span class="s2">.&quot;</span>
+        <span class="p">)</span>
+    <span class="n">flow</span> <span class="o">=</span> <span class="n">_flow</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">face</span><span class="p">(</span><span class="n">nodal</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">_node_to_face</span><span class="p">(</span><span class="n">nodal</span><span class="p">,</span> <span class="n">block</span><span class="p">)</span>
+
+    <span class="k">return</span> <span class="n">_flux_tensor</span><span class="p">(</span>
+        <span class="n">face</span><span class="p">(</span><span class="n">flow</span><span class="o">.</span><span class="n">Vxrt_nd</span> <span class="o">*</span> <span class="n">flow</span><span class="o">.</span><span class="n">rho_nd</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">]),</span>
+        <span class="n">face</span><span class="p">(</span><span class="n">_per_mass_nd</span><span class="p">(</span><span class="n">flow</span><span class="p">)),</span>
+        <span class="n">face</span><span class="p">(</span><span class="n">flow</span><span class="o">.</span><span class="n">P_nd</span><span class="p">),</span>
+        <span class="n">face</span><span class="p">(</span><span class="n">flow</span><span class="o">.</span><span class="n">r_nd</span><span class="p">),</span>
+        <span class="n">flow</span><span class="o">.</span><span class="n">Omega_nd</span><span class="p">,</span>
+    <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_flux_point_nd</span><span class="p">(</span><span class="n">states</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Nondimensional flux tensor of each state of a block on its own, shape</span>
+<span class="sd">    ``(..., 3, 5)``: what a set of uniform states, as the mixed-out states of</span>
+<span class="sd">    :func:`mix_out`, carry through a face.&quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="n">_flux_tensor</span><span class="p">(</span>
+        <span class="n">states</span><span class="o">.</span><span class="n">Vxrt_nd</span> <span class="o">*</span> <span class="n">states</span><span class="o">.</span><span class="n">rho_nd</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">],</span>
+        <span class="n">_per_mass_nd</span><span class="p">(</span><span class="n">states</span><span class="p">),</span>
+        <span class="n">states</span><span class="o">.</span><span class="n">P_nd</span><span class="p">,</span>
+        <span class="n">states</span><span class="o">.</span><span class="n">r_nd</span><span class="p">,</span>
+        <span class="n">states</span><span class="o">.</span><span class="n">Omega_nd</span><span class="p">,</span>
+    <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_face_mass_flow</span><span class="p">(</span><span class="n">block</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Mass flow through each face [kg/s], rho V dotted with the face area.</span>
+
+<span class="sd">    The mass column of the flux tensor, but formed alone, with no equation of</span>
+<span class="sd">    state evaluation: what makes :func:`flow_mass` cheap.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">flow</span> <span class="o">=</span> <span class="n">_flow</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>
+    <span class="n">rhoV</span> <span class="o">=</span> <span class="n">_node_to_face</span><span class="p">(</span><span class="n">flow</span><span class="o">.</span><span class="n">Vxrt</span> <span class="o">*</span> <span class="n">flow</span><span class="o">.</span><span class="n">rho</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="kc">None</span><span class="p">],</span> <span class="n">block</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">util</span><span class="o">.</span><span class="n">dot</span><span class="p">(</span><span class="n">rhoV</span><span class="p">,</span> <span class="n">_get_dA</span><span class="p">(</span><span class="n">block</span><span class="p">))</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_negligible</span><span class="p">(</span><span class="n">net</span><span class="p">,</span> <span class="n">gross</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Whether each net mass flow is negligible next to its gross face flow.</span>
+
+<span class="sd">    Relative rather than absolute, so the test does not depend on the scale</span>
+<span class="sd">    of the case. The float32 face flows cancel no better than about one part</span>
+<span class="sd">    in a million, so a net flow below that is indistinguishable from zero.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">net</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mf">1e-6</span> <span class="o">*</span> <span class="n">gross</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_check_net_flow</span><span class="p">(</span><span class="n">net</span><span class="p">,</span> <span class="n">gross</span><span class="p">,</span> <span class="n">what</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Raise if the net mass flow is negligible, see :func:`_negligible`.&quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">_negligible</span><span class="p">(</span><span class="n">net</span><span class="p">,</span> <span class="n">gross</span><span class="p">)):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Net mass flux through the block is zero, </span><span class="si">{</span><span class="n">what</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_dot_conserved</span><span class="p">(</span><span class="n">flux</span><span class="p">,</span> <span class="n">dA</span><span class="p">,</span> <span class="n">axes</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Dot the conserved flux tensor with face areas and sum over `axes`.</span>
+
+<span class="sd">    `flux` has shape ``(..., 3, 5)`` and `dA` ``(..., 3)``; the result has the</span>
+<span class="sd">    five conserved components last, the face axes in `axes` summed away.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span>
+        <span class="n">np</span><span class="o">.</span><span class="n">einsum</span><span class="p">(</span>
+            <span class="s2">&quot;...ij,...i-&gt;...j&quot;</span><span class="p">,</span>
+            <span class="n">flux</span><span class="p">,</span>
+            <span class="n">dA</span><span class="p">,</span>
+        <span class="p">),</span>
+        <span class="n">axis</span><span class="o">=</span><span class="n">axes</span><span class="p">,</span>
+    <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_integrate_scalar</span><span class="p">(</span><span class="n">scalar_face</span><span class="p">,</span> <span class="n">dA_face</span><span class="p">,</span> <span class="n">axes</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Integrate a face-centred scalar times face area magnitude over `axes`.</span>
+
+<span class="sd">    `scalar_face` may carry axes after the face axes, integrated separately.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">assert</span> <span class="n">dA_face</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="mi">3</span>
+    <span class="n">dA</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">vecnorm</span><span class="p">(</span><span class="n">dA_face</span><span class="p">)</span>
+    <span class="k">assert</span> <span class="n">scalar_face</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span> <span class="n">dA</span><span class="o">.</span><span class="n">ndim</span><span class="p">]</span> <span class="o">==</span> <span class="n">dA</span><span class="o">.</span><span class="n">shape</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">scalar_face</span> <span class="o">*</span> <span class="n">_trailing</span><span class="p">(</span><span class="n">dA</span><span class="p">,</span> <span class="n">scalar_face</span><span class="p">),</span> <span class="n">axis</span><span class="o">=</span><span class="n">axes</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_trailing</span><span class="p">(</span><span class="n">face</span><span class="p">,</span> <span class="n">data</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Append unit axes to face-shaped `face` to broadcast against `data`.</span>
+
+<span class="sd">    `data` has the face axes, or what remains of them after a sum, followed</span>
+<span class="sd">    by any trailing axes of the field being averaged.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">face</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">face</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">face</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">face</span><span class="o">.</span><span class="n">shape</span> <span class="o">+</span> <span class="p">(</span><span class="mi">1</span><span class="p">,)</span> <span class="o">*</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ndim</span><span class="p">(</span><span class="n">data</span><span class="p">)</span> <span class="o">-</span> <span class="n">face</span><span class="o">.</span><span class="n">ndim</span><span class="p">))</span>
 
 
 <div class="viewcode-block" id="flow_mass">
@@ -286,24 +471,29 @@
 
 <span class="sd">        \dot{m} = \int \rho \mathbf{V}\cdot\mathrm{d}\mathbf{A} \,.</span>
 
+<span class="sd">    This is the first component of :func:`flow_conserved`, but needs no</span>
+<span class="sd">    equation-of-state evaluation, so is several times cheaper on a structured</span>
+<span class="sd">    block: use it where only the mass flow is wanted.</span>
+
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
 <span class="sd">    block : Block, shape (ni, nj), or UnstructuredBlock</span>
 <span class="sd">        2D structured block or unstructured surface.</span>
-<span class="sd">    axes : tuple of int, default (0, 1)</span>
-<span class="sd">        For structured grids, axes over which to sum the mass flow;</span>
-<span class="sd">        for unstructured blocks, should be None to sum over all faces.</span>
+<span class="sd">    axes : tuple of int, optional</span>
+<span class="sd">        For a structured block, the face axes to sum over: ``(0,)``, ``(1,)`` or</span>
+<span class="sd">        the default ``(0, 1)``, all of them. For an unstructured block,</span>
+<span class="sd">        must be None, and every face is summed.</span>
 
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
-<span class="sd">    mass_flow: float</span>
-<span class="sd">        Mass flow rate through the block.</span>
+<span class="sd">    mass_flow : float or Array</span>
+<span class="sd">        Mass flow through the block [kg/s]: a scalar if every face axis is</span>
+<span class="sd">        summed, else one value per face along the axis not in `axes`.</span>
 
 <span class="sd">    &quot;&quot;&quot;</span>
 
-    <span class="n">mass_flux_face</span> <span class="o">=</span> <span class="n">ember_fluxes</span><span class="o">.</span><span class="n">get_mass_flux</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>
     <span class="n">axes</span> <span class="o">=</span> <span class="n">_get_axes</span><span class="p">(</span><span class="n">axes</span><span class="p">,</span> <span class="n">block</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">_integrate_vector</span><span class="p">(</span><span class="n">mass_flux_face</span><span class="p">,</span> <span class="n">_get_dA</span><span class="p">(</span><span class="n">block</span><span class="p">),</span> <span class="n">axes</span><span class="p">)</span></div>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">_face_mass_flow</span><span class="p">(</span><span class="n">block</span><span class="p">),</span> <span class="n">axis</span><span class="o">=</span><span class="n">axes</span><span class="p">)</span></div>
 
 
 
@@ -336,33 +526,113 @@
 <span class="sd">    ----------</span>
 <span class="sd">    block : Block, shape (ni, nj), or UnstructuredBlock</span>
 <span class="sd">        2D structured block or unstructured surface.</span>
-<span class="sd">    axes : tuple of int, default (0, 1)</span>
-<span class="sd">        For structured grids, axes over which to sum the flows;</span>
-<span class="sd">        for unstructured blocks, should be None to sum over all faces.</span>
+<span class="sd">    axes : tuple of int, optional</span>
+<span class="sd">        For a structured block, the face axes to sum over: ``(0,)``, ``(1,)`` or</span>
+<span class="sd">        the default ``(0, 1)``, all of them. For an unstructured block,</span>
+<span class="sd">        must be None, and every face is summed.</span>
 
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
-<span class="sd">    flow_conserved : Array shape (5,)</span>
-<span class="sd">        Integrated conserved flows</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="k">return</span> <span class="p">(</span>
-        <span class="n">flow_conserved_nd</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">axes</span><span class="p">)</span> <span class="o">*</span> <span class="n">ember_fluxes</span><span class="o">.</span><span class="n">flux_ref</span><span class="p">(</span><span class="n">block</span><span class="p">)</span> <span class="o">*</span> <span class="n">block</span><span class="o">.</span><span class="n">L_ref</span><span class="o">**</span><span class="mi">2</span>
-    <span class="p">)</span></div>
-
-
-
-<div class="viewcode-block" id="flow_conserved_nd">
-<a class="viewcode-back" href="../../api/average.html#ember.average.flow_conserved_nd">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">flow_conserved_nd</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">axes</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Nondimensional counterpart of :func:`flow_conserved`, shape (5,).</span>
-
-<span class="sd">    Scaled by ``fluxes.flux_ref(block) * block.L_ref**2``, this is</span>
-<span class="sd">    :func:`flow_conserved`. Working directly in this form lets :func:`mix_out`</span>
-<span class="sd">    run its Newton iteration without any reference-scale bookkeeping, since</span>
-<span class="sd">    the Jacobian from :mod:`ember.perturbation` is nondimensional too.</span>
+<span class="sd">    flow_conserved : Array, shape (5,) or (n, 5)</span>
+<span class="sd">        Flows of mass [kg/s], axial and radial momentum [N], angular momentum</span>
+<span class="sd">        [N m] and energy [W], summed over every face, or over `axes` leaving</span>
+<span class="sd">        one row per face along the other axis.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">axes</span> <span class="o">=</span> <span class="n">_get_axes</span><span class="p">(</span><span class="n">axes</span><span class="p">,</span> <span class="n">block</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">_dot_conserved</span><span class="p">(</span><span class="n">ember_fluxes</span><span class="o">.</span><span class="n">get_flux_nd</span><span class="p">(</span><span class="n">block</span><span class="p">),</span> <span class="n">_get_dA_nd</span><span class="p">(</span><span class="n">block</span><span class="p">),</span> <span class="n">axes</span><span class="p">)</span></div>
+    <span class="n">flow_nd</span> <span class="o">=</span> <span class="n">_dot_conserved</span><span class="p">(</span><span class="n">_flux_face_nd</span><span class="p">(</span><span class="n">block</span><span class="p">),</span> <span class="n">_get_dA_nd</span><span class="p">(</span><span class="n">block</span><span class="p">),</span> <span class="n">axes</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">flow_nd</span> <span class="o">*</span> <span class="n">_flux_ref</span><span class="p">(</span><span class="n">block</span><span class="p">)</span> <span class="o">*</span> <span class="n">_flow</span><span class="p">(</span><span class="n">block</span><span class="p">)</span><span class="o">.</span><span class="n">L_ref</span> <span class="o">**</span> <span class="mi">2</span></div>
+
+
+
+<div class="viewcode-block" id="total_area">
+<a class="viewcode-back" href="../../api/average.html#ember.average.total_area">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">total_area</span><span class="p">(</span><span class="n">block</span><span class="p">):</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Compute total vector area of a 2D block.</span>
+
+<span class="sd">    Calculates the total vector area as the integral of the face area vectors,</span>
+
+<span class="sd">    .. math::</span>
+
+<span class="sd">        \mathbf{A} = \int \mathrm{d}\mathbf{A} \,.</span>
+
+<span class="sd">    For a cut of constant :math:`x` the axial component is its annulus area;</span>
+<span class="sd">    a cut that is not flat in the meridional plane has both axial and radial</span>
+<span class="sd">    components.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    block : Block, shape (ni, nj), or UnstructuredBlock</span>
+<span class="sd">        2D structured block or unstructured surface.</span>
+
+<span class="sd">    Returns</span>
+<span class="sd">    -------</span>
+<span class="sd">    A : Array, shape (3,)</span>
+<span class="sd">        Total vector area [m^2], components :math:`(A_x, A_r, A_\theta)`.</span>
+
+<span class="sd">    Raises</span>
+<span class="sd">    ------</span>
+<span class="sd">    ValueError</span>
+<span class="sd">        If `block` is structured but not 2D.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="n">_total_area_nd</span><span class="p">(</span><span class="n">block</span><span class="p">)</span> <span class="o">*</span> <span class="n">_flow</span><span class="p">(</span><span class="n">block</span><span class="p">)</span><span class="o">.</span><span class="n">L_ref</span> <span class="o">**</span> <span class="mi">2</span></div>
+
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_total_area_nd</span><span class="p">(</span><span class="n">block</span><span class="p">):</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Total vector area over :math:`L_\mathrm{ref}^2`, shape (3,).&quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">UnstructuredBlock</span><span class="p">)</span> <span class="ow">or</span> <span class="n">block</span><span class="o">.</span><span class="n">ndim</span> <span class="o">==</span> <span class="mi">2</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;Need a structured 2D or an unstructured block, got ndim=</span><span class="si">{</span><span class="n">block</span><span class="o">.</span><span class="n">ndim</span><span class="si">}</span><span class="s2">.&quot;</span>
+        <span class="p">)</span>
+    <span class="n">axes</span> <span class="o">=</span> <span class="n">_get_axes</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">block</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">_get_dA_nd</span><span class="p">(</span><span class="n">block</span><span class="p">),</span> <span class="n">axis</span><span class="o">=</span><span class="n">axes</span><span class="p">)</span>
+
+
+<div class="viewcode-block" id="area_average">
+<a class="viewcode-back" href="../../api/average.html#ember.average.area_average">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">area_average</span><span class="p">(</span><span class="n">scalar_node</span><span class="p">,</span> <span class="n">block</span><span class="p">,</span> <span class="n">axes</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Take area-weighted average of a 2D nodal scalar field.</span>
+
+<span class="sd">    Calculates the area-weighted average of the scalar field :math:`\phi`,</span>
+
+<span class="sd">    .. math::</span>
+
+<span class="sd">        \bar{\phi} = \frac{\int \phi\, \mathrm{d}A}{\int \mathrm{d}A} \,.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    scalar_node : Array, shape (ni, nj, ...) or (n_node, ...)</span>
+<span class="sd">        Scalar field at the nodes of `block`, such as ``block.s``. Any</span>
+<span class="sd">        frame-dependent quantity is averaged in whatever frame it is given,</span>
+<span class="sd">        so pass ``block.ho_rel``, say, for a relative-frame average. Axes</span>
+<span class="sd">        after the node axes are averaged separately, so several fields</span>
+<span class="sd">        stacked on a last axis, ``np.stack([block.ho, block.s], axis=-1)``,</span>
+<span class="sd">        are averaged in one pass.</span>
+<span class="sd">    block : Block, shape (ni, nj), or UnstructuredBlock</span>
+<span class="sd">        2D structured block or unstructured surface.</span>
+<span class="sd">    axes : tuple of int, optional</span>
+<span class="sd">        For a structured block, the face axes to average over: ``(0,)``, ``(1,)`` or</span>
+<span class="sd">        the default ``(0, 1)``, all of them. For an unstructured block,</span>
+<span class="sd">        must be None, and every face is averaged.</span>
+
+<span class="sd">    Returns</span>
+<span class="sd">    -------</span>
+<span class="sd">    avg_scalar : float or Array</span>
+<span class="sd">        Area-weighted average: a scalar if every face axis is averaged,</span>
+<span class="sd">        else one value per face along the axis not in `axes`, followed by</span>
+<span class="sd">        any trailing axes of `scalar_node`.</span>
+
+<span class="sd">    Raises</span>
+<span class="sd">    ------</span>
+<span class="sd">    ValueError</span>
+<span class="sd">        If `scalar_node` does not lead with one value per node.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">axes</span> <span class="o">=</span> <span class="n">_get_axes</span><span class="p">(</span><span class="n">axes</span><span class="p">,</span> <span class="n">block</span><span class="p">)</span>
+    <span class="n">scalar_face</span> <span class="o">=</span> <span class="n">_node_to_face</span><span class="p">(</span><span class="n">scalar_node</span><span class="p">,</span> <span class="n">block</span><span class="p">)</span>
+    <span class="n">dA</span> <span class="o">=</span> <span class="n">_get_dA</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>
+    <span class="n">numerator</span> <span class="o">=</span> <span class="n">_integrate_scalar</span><span class="p">(</span><span class="n">scalar_face</span><span class="p">,</span> <span class="n">dA</span><span class="p">,</span> <span class="n">axes</span><span class="p">)</span>
+    <span class="n">denominator</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">util</span><span class="o">.</span><span class="n">vecnorm</span><span class="p">(</span><span class="n">dA</span><span class="p">),</span> <span class="n">axis</span><span class="o">=</span><span class="n">axes</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">numerator</span> <span class="o">/</span> <span class="n">_trailing</span><span class="p">(</span><span class="n">denominator</span><span class="p">,</span> <span class="n">numerator</span><span class="p">)</span></div>
 
 
 
@@ -380,117 +650,453 @@
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
-<span class="sd">    scalar_node : Array, shape (ni, nj) or (n_vert,)</span>
-<span class="sd">        Scalar field values at grid nodes</span>
+<span class="sd">    scalar_node : Array, shape (ni, nj, ...) or (n_node, ...)</span>
+<span class="sd">        Scalar field at the nodes of `block`, such as ``block.s``. Any</span>
+<span class="sd">        frame-dependent quantity is averaged in whatever frame it is given,</span>
+<span class="sd">        so pass ``block.ho_rel``, say, for a relative-frame average. Axes</span>
+<span class="sd">        after the node axes are averaged separately, so several fields</span>
+<span class="sd">        stacked on a last axis, ``np.stack([block.ho, block.s], axis=-1)``,</span>
+<span class="sd">        are averaged in one pass.</span>
 <span class="sd">    block : Block, shape (ni, nj), or UnstructuredBlock</span>
-<span class="sd">        2D structured block or unstructured surface</span>
-<span class="sd">    axes : tuple of int, default (0, 1)</span>
-<span class="sd">        For structured grids, axes over which to average;</span>
-<span class="sd">        for unstructured blocks, should be None to average over all faces</span>
+<span class="sd">        2D structured block or unstructured surface.</span>
+<span class="sd">    axes : tuple of int, optional</span>
+<span class="sd">        For a structured block, the face axes to average over: ``(0,)``, ``(1,)`` or</span>
+<span class="sd">        the default ``(0, 1)``, all of them. For an unstructured block,</span>
+<span class="sd">        must be None, and every face is averaged.</span>
 
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
-<span class="sd">    avg_scalar :  float</span>
-<span class="sd">        Mass-weighted average value</span>
+<span class="sd">    avg_scalar : float or Array</span>
+<span class="sd">        Mass-weighted average: a scalar if every face axis is averaged,</span>
+<span class="sd">        else one value per face along the axis not in `axes`, followed by</span>
+<span class="sd">        any trailing axes of `scalar_node`.</span>
 
 <span class="sd">    Raises</span>
 <span class="sd">    ------</span>
 <span class="sd">    ValueError</span>
-<span class="sd">        If the net mass flux through the block is zero</span>
+<span class="sd">        If the net mass flux through the block is zero, or, for a partial</span>
+<span class="sd">        average, through any one strip; or if `scalar_node` does not lead</span>
+<span class="sd">        with one value per node.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">axes</span> <span class="o">=</span> <span class="n">_get_axes</span><span class="p">(</span><span class="n">axes</span><span class="p">,</span> <span class="n">block</span><span class="p">)</span>
-    <span class="n">mass_flux_vector</span> <span class="o">=</span> <span class="n">ember_fluxes</span><span class="o">.</span><span class="n">get_mass_flux</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>  <span class="c1"># Shape (..., 3)</span>
-    <span class="n">scalar_face</span> <span class="o">=</span> <span class="n">_node_to_face</span><span class="p">(</span><span class="n">scalar_node</span><span class="p">,</span> <span class="n">block</span><span class="p">)</span>  <span class="c1"># Shape (...,) - scalar at faces</span>
+    <span class="n">scalar_face</span> <span class="o">=</span> <span class="n">_node_to_face</span><span class="p">(</span><span class="n">scalar_node</span><span class="p">,</span> <span class="n">block</span><span class="p">)</span>
+    <span class="n">dm</span> <span class="o">=</span> <span class="n">_face_mass_flow</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>
 
-    <span class="c1"># Calculate scalar mass flow through each face: phi * (rho V . dA)</span>
-    <span class="n">mass_flow_scalar</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">dot</span><span class="p">(</span>
-        <span class="n">mass_flux_vector</span><span class="p">,</span> <span class="n">_get_dA</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>
-    <span class="p">)</span>  <span class="c1"># Shape (...,) - scalar mass flow</span>
-    <span class="n">scalar_mass_flow</span> <span class="o">=</span> <span class="p">(</span>
-        <span class="n">scalar_face</span> <span class="o">*</span> <span class="n">mass_flow_scalar</span>
-    <span class="p">)</span>  <span class="c1"># Shape (...,) - scalar-weighted mass flow</span>
+    <span class="n">numerator</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">scalar_face</span> <span class="o">*</span> <span class="n">_trailing</span><span class="p">(</span><span class="n">dm</span><span class="p">,</span> <span class="n">scalar_face</span><span class="p">),</span> <span class="n">axis</span><span class="o">=</span><span class="n">axes</span><span class="p">)</span>
+    <span class="n">denominator</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">dm</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="n">axes</span><span class="p">)</span>
 
-    <span class="n">numerator</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">scalar_mass_flow</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="n">axes</span><span class="p">)</span>
-    <span class="n">denominator</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">mass_flow_scalar</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="n">axes</span><span class="p">)</span>
+    <span class="c1"># A partial reduction -- `axes=(1,)` to average over the pitch and keep the</span>
+    <span class="c1"># span, say -- leaves arrays here, checked element by element.</span>
+    <span class="n">_check_net_flow</span><span class="p">(</span>
+        <span class="n">denominator</span><span class="p">,</span>
+        <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">dm</span><span class="p">),</span> <span class="n">axis</span><span class="o">=</span><span class="n">axes</span><span class="p">),</span>
+        <span class="s2">&quot;so it has no mass average. Consider using area_average() instead.&quot;</span><span class="p">,</span>
+    <span class="p">)</span>
 
-    <span class="c1"># Check for zero net mass flux. `np.any` because a partial reduction --</span>
-    <span class="c1"># `axes=(1,)` to average over the pitch and keep the span, say -- leaves an</span>
-    <span class="c1"># array here rather than a scalar, and a bare `&lt;` on one of those raises</span>
-    <span class="c1"># about an ambiguous truth value instead of reporting the flux.</span>
-    <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">denominator</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mf">1e-14</span><span class="p">):</span>
+    <span class="k">return</span> <span class="n">numerator</span> <span class="o">/</span> <span class="n">_trailing</span><span class="p">(</span><span class="n">denominator</span><span class="p">,</span> <span class="n">numerator</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="mix_out">
+<a class="viewcode-back" href="../../api/average.html#ember.average.mix_out">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">mix_out</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">AR</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">axes</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Mix out a 2D cut to uniformity, optionally then changing its area.</span>
+
+<span class="sd">    The mixed-out state is the uniform flow that, passed through the total</span>
+<span class="sd">    area :math:`\mathbf{A} = \int \mathrm{d}\mathbf{A}`, carries the same</span>
+<span class="sd">    conserved flows as the non-uniform cut. Its conserved variables</span>
+<span class="sd">    :math:`\mathcal{U}` are found by solving</span>
+
+<span class="sd">    .. math::</span>
+
+<span class="sd">        \mathcal{F}(\mathcal{U})\cdot\mathbf{A}</span>
+<span class="sd">        = \int \mathcal{F}\cdot\mathrm{d}\mathbf{A} \,,</span>
+
+<span class="sd">    for the five conserved flows (mass, axial and radial momentum, angular</span>
+<span class="sd">    momentum and energy), where :math:`\mathcal{F}` is the flux tensor of</span>
+<span class="sd">    :func:`flow_conserved`, by Newton steps with a backtracking line search.</span>
+<span class="sd">    With `axes`, each strip of faces summed over them is mixed out on its own,</span>
+<span class="sd">    as a pitchwise mix-out gives one state per strip along the span.</span>
+
+<span class="sd">    Two uniform states carry the flows, one subsonic and one supersonic</span>
+<span class="sd">    through the cut, linked by a normal shock. The result is supersonic if</span>
+<span class="sd">    the mass-averaged Mach number through the cut exceeds one and the</span>
+<span class="sd">    supersonic state does not lower the entropy below the cut&#39;s mass average,</span>
+<span class="sd">    which mixing cannot do; otherwise subsonic. A near-sonic cut may have</span>
+<span class="sd">    neither: it is choked, and :class:`RuntimeError` is raised.</span>
+
+<span class="sd">    The optional area ratio ``AR`` then takes the uniform state isentropically</span>
+<span class="sd">    to ``AR`` times its area, conserving mass, stagnation enthalpy, entropy</span>
+<span class="sd">    and angular momentum :math:`r V_\theta` while holding the pitch angle</span>
+<span class="sd">    :math:`\beta`. This step is reversible, so the mixing loss is independent</span>
+<span class="sd">    of ``AR``. It stays on the meridional branch of the mixed-out state, and</span>
+<span class="sd">    raises :class:`RuntimeError` if it would choke.</span>
+
+<span class="sd">    Parameters</span>
+<span class="sd">    ----------</span>
+<span class="sd">    block : Block, shape (ni, nj), or UnstructuredBlock</span>
+<span class="sd">        2D structured block or unstructured surface.</span>
+<span class="sd">    AR : float, default 1.0</span>
+<span class="sd">        Area ratio of the isentropic area change after mixing out; ``AR&lt;1``</span>
+<span class="sd">        contracts the uniform state, ``AR=1`` leaves it at constant area.</span>
+<span class="sd">    axes : tuple of int, optional</span>
+<span class="sd">        For a structured block, the face axes to mix over: ``(1,)`` mixes</span>
+<span class="sd">        each strip of faces along axis 1, one state per strip along axis 0,</span>
+<span class="sd">        ``(0,)`` the reverse, and the default ``(0, 1)`` the whole cut. For</span>
+<span class="sd">        an unstructured block, must be None.</span>
+
+<span class="sd">    Returns</span>
+<span class="sd">    -------</span>
+<span class="sd">    mix : Block, shape () or (n,)</span>
+<span class="sd">        New block holding the mixed-out state, or one per strip, with the</span>
+<span class="sd">        fluid, reference length, rotation speed, blade count and label of the</span>
+<span class="sd">        cut. Each state sits at the root mean square of its faces&#39; least and</span>
+<span class="sd">        greatest radius, and the midpoints of their axial and circumferential</span>
+<span class="sd">        extents. Velocities are absolute, as on the cut.</span>
+
+<span class="sd">    Raises</span>
+<span class="sd">    ------</span>
+<span class="sd">    ValueError</span>
+<span class="sd">        If `AR` is not positive, or the cut is not a surface of revolution:</span>
+<span class="sd">        its faces have area in the circumferential direction.</span>
+<span class="sd">    RuntimeError</span>
+<span class="sd">        If the Newton iteration fails to converge for any state, as when its</span>
+<span class="sd">        strip is choked, or if the area change would choke the flow.</span>
+
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">AR</span> <span class="o">&gt;</span> <span class="mf">0.0</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Area ratio must be positive, got AR=</span><span class="si">{</span><span class="n">AR</span><span class="si">}</span><span class="s2">.&quot;</span><span class="p">)</span>
+
+    <span class="c1"># Every face array is gathered into groups, one per mixed-out state: the</span>
+    <span class="c1"># whole cut is one group, a pitchwise mix-out one per spanwise strip. All</span>
+    <span class="c1"># that follows runs per group, nondimensionally, as does the Jacobian from</span>
+    <span class="c1"># ember.perturbation, so no reference scales appear in it.</span>
+    <span class="n">pts</span> <span class="o">=</span> <span class="n">_flow</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>
+    <span class="n">face_flow</span> <span class="o">=</span> <span class="n">_dot_conserved</span><span class="p">(</span><span class="n">_flux_face_nd</span><span class="p">(</span><span class="n">block</span><span class="p">),</span> <span class="n">_get_dA_nd</span><span class="p">(</span><span class="n">block</span><span class="p">),</span> <span class="n">axes</span><span class="o">=</span><span class="p">())</span>
+    <span class="n">face_flow</span><span class="p">,</span> <span class="n">group_shape</span> <span class="o">=</span> <span class="n">_group</span><span class="p">(</span><span class="n">face_flow</span><span class="p">,</span> <span class="n">block</span><span class="p">,</span> <span class="n">axes</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">grouped</span><span class="p">(</span><span class="n">face</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">_group</span><span class="p">(</span><span class="n">face</span><span class="p">,</span> <span class="n">block</span><span class="p">,</span> <span class="n">axes</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">total</span><span class="p">(</span><span class="n">grouped_face</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Sum over each group&#39;s faces, accumulated in float64. The faces of</span>
+<span class="sd">        a group lie along a strided axis, which numpy would add one by one</span>
+<span class="sd">        in float32, losing the accuracy of its pairwise summation: on a</span>
+<span class="sd">        thousand faces, 1e-5 of the area, and the flows with it.&quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">grouped_face</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+
+    <span class="n">dA</span> <span class="o">=</span> <span class="n">grouped</span><span class="p">(</span><span class="n">_get_dA_nd</span><span class="p">(</span><span class="n">block</span><span class="p">))</span>  <span class="c1"># (n, faces per group, 3)</span>
+    <span class="n">A</span> <span class="o">=</span> <span class="n">total</span><span class="p">(</span><span class="n">dA</span><span class="p">)</span>
+    <span class="n">flow</span> <span class="o">=</span> <span class="n">total</span><span class="p">(</span><span class="n">face_flow</span><span class="p">)</span>
+    <span class="n">flow_gross</span> <span class="o">=</span> <span class="n">total</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">face_flow</span><span class="p">))</span>
+    <span class="n">n</span> <span class="o">=</span> <span class="n">A</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+
+    <span class="c1"># Each group&#39;s mass flow positive</span>
+    <span class="n">sign</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">flow</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">&lt;=</span> <span class="mf">0.0</span><span class="p">,</span> <span class="o">-</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span>
+    <span class="n">A</span> <span class="o">*=</span> <span class="n">sign</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">]</span>
+    <span class="n">flow</span> <span class="o">*=</span> <span class="n">sign</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">]</span>
+
+    <span class="c1"># The cut must be a surface of revolution, with no theta area on any face</span>
+    <span class="c1"># -- not merely in total, as a cut wavy round the pitch cancels in sum</span>
+    <span class="c1"># yet carries flow through its theta faces that no uniform state can.</span>
+    <span class="c1"># Gross rather than per face, at a tilt of 1e-3: float32 positions on a</span>
+    <span class="c1"># fine pitchwise mesh leave about 1e-4 of a face&#39;s area in theta.</span>
+    <span class="n">tilt</span> <span class="o">=</span> <span class="n">total</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">dA</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">]))</span> <span class="o">/</span> <span class="n">total</span><span class="p">(</span><span class="n">util</span><span class="o">.</span><span class="n">vecnorm</span><span class="p">(</span><span class="n">dA</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="p">:</span><span class="mi">2</span><span class="p">]))</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">tilt</span> <span class="o">&lt;</span> <span class="mf">1e-3</span><span class="p">):</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-            <span class="s2">&quot;Net mass flux through the block is zero. &quot;</span>
-            <span class="s2">&quot;Mass averaging requires non-zero net mass flux. &quot;</span>
-            <span class="s2">&quot;Consider using area_average() instead.&quot;</span>
+            <span class="s2">&quot;Cut is not a surface of revolution: its faces have &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">np</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">tilt</span><span class="p">)</span><span class="si">:</span><span class="s2">.2e</span><span class="si">}</span><span class="s2"> of their meridional area in the theta direction.&quot;</span>
+        <span class="p">)</span>
+    <span class="n">A</span> <span class="o">=</span> <span class="n">A</span><span class="p">[:,</span> <span class="p">:</span><span class="mi">2</span><span class="p">]</span>  <span class="c1"># Drop theta component</span>
+    <span class="n">A_ref</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">A</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+
+    <span class="c1"># A block for the mixed-out states, with the metadata of the cut, each at</span>
+    <span class="c1"># the extents of its own group&#39;s faces</span>
+    <span class="n">mix</span> <span class="o">=</span> <span class="n">Block</span><span class="p">(</span><span class="n">shape</span><span class="o">=</span><span class="p">(</span><span class="n">n</span><span class="p">,))</span>
+    <span class="n">mix</span><span class="o">.</span><span class="n">set_fluid</span><span class="p">(</span><span class="n">pts</span><span class="o">.</span><span class="n">fluid</span><span class="p">)</span>
+    <span class="n">mix</span><span class="o">.</span><span class="n">set_L_ref</span><span class="p">(</span><span class="n">pts</span><span class="o">.</span><span class="n">L_ref</span><span class="p">)</span>
+    <span class="n">mix</span><span class="o">.</span><span class="n">set_Omega</span><span class="p">(</span><span class="n">pts</span><span class="o">.</span><span class="n">Omega</span><span class="p">)</span>
+    <span class="n">mix</span><span class="o">.</span><span class="n">set_Nb</span><span class="p">(</span><span class="n">pts</span><span class="o">.</span><span class="n">Nb</span><span class="p">)</span>
+    <span class="n">mix</span><span class="o">.</span><span class="n">set_label</span><span class="p">(</span><span class="n">pts</span><span class="o">.</span><span class="n">label</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">extent</span><span class="p">(</span><span class="n">nodal</span><span class="p">):</span>
+        <span class="n">corners</span> <span class="o">=</span> <span class="n">grouped</span><span class="p">(</span><span class="n">_face_corners</span><span class="p">(</span><span class="n">nodal</span><span class="p">,</span> <span class="n">block</span><span class="p">))</span>
+        <span class="k">return</span> <span class="n">corners</span><span class="o">.</span><span class="n">min</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)),</span> <span class="n">corners</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">))</span>
+
+    <span class="n">r_lo</span><span class="p">,</span> <span class="n">r_hi</span> <span class="o">=</span> <span class="n">extent</span><span class="p">(</span><span class="n">pts</span><span class="o">.</span><span class="n">r</span><span class="p">)</span>
+    <span class="n">mix</span><span class="o">.</span><span class="n">set_r</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="mf">0.5</span> <span class="o">*</span> <span class="p">(</span><span class="n">r_lo</span><span class="o">**</span><span class="mi">2</span> <span class="o">+</span> <span class="n">r_hi</span><span class="o">**</span><span class="mi">2</span><span class="p">)))</span>
+    <span class="n">mix</span><span class="o">.</span><span class="n">set_x</span><span class="p">(</span><span class="mf">0.5</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="o">*</span><span class="n">extent</span><span class="p">(</span><span class="n">pts</span><span class="o">.</span><span class="n">x</span><span class="p">)))</span>
+    <span class="n">mix</span><span class="o">.</span><span class="n">set_t</span><span class="p">(</span><span class="mf">0.5</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="o">*</span><span class="n">extent</span><span class="p">(</span><span class="n">pts</span><span class="o">.</span><span class="n">t</span><span class="p">)))</span>
+    <span class="n">r_mid_nd</span> <span class="o">=</span> <span class="mf">0.5</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="o">*</span><span class="n">extent</span><span class="p">(</span><span class="n">pts</span><span class="o">.</span><span class="n">r_nd</span><span class="p">))</span>
+
+    <span class="c1"># Initial guess the mean of the face-averaged conserved variables, written</span>
+    <span class="c1"># direct on the ND storage. This skips set_conserved&#39;s density/finite</span>
+    <span class="c1"># validation, which a mean of valid input data cannot trip; the line</span>
+    <span class="c1"># search rejects any step to a non-positive density.</span>
+    <span class="n">cons_face</span> <span class="o">=</span> <span class="n">grouped</span><span class="p">(</span><span class="n">_node_to_face</span><span class="p">(</span><span class="n">pts</span><span class="o">.</span><span class="n">conserved_nd</span><span class="p">,</span> <span class="n">block</span><span class="p">))</span>
+    <span class="n">cons_guess</span> <span class="o">=</span> <span class="n">total</span><span class="p">(</span><span class="n">cons_face</span><span class="p">)</span> <span class="o">/</span> <span class="n">cons_face</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>
+    <span class="n">mix</span><span class="o">.</span><span class="n">conserved_nd</span><span class="p">[</span><span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="n">cons_guess</span>
+    <span class="n">mix</span><span class="o">.</span><span class="n">update_cached_conserved</span><span class="p">()</span>
+
+    <span class="c1"># Absolute tolerances for the flows, on the same ND scale as the flows</span>
+    <span class="n">rho</span><span class="p">,</span> <span class="n">V</span> <span class="o">=</span> <span class="n">mix</span><span class="o">.</span><span class="n">rho_nd</span><span class="p">,</span> <span class="n">mix</span><span class="o">.</span><span class="n">V_nd</span>
+    <span class="n">atol</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">(</span>
+            <span class="p">[</span><span class="n">rho</span> <span class="o">*</span> <span class="n">V</span><span class="p">,</span> <span class="n">rho</span> <span class="o">*</span> <span class="n">V</span><span class="o">**</span><span class="mi">2</span><span class="p">,</span> <span class="n">rho</span> <span class="o">*</span> <span class="n">V</span><span class="o">**</span><span class="mi">2</span><span class="p">,</span> <span class="n">rho</span> <span class="o">*</span> <span class="n">V</span><span class="o">**</span><span class="mi">2</span> <span class="o">*</span> <span class="n">r_mid_nd</span><span class="p">,</span> <span class="n">rho</span> <span class="o">*</span> <span class="n">V</span><span class="o">**</span><span class="mi">3</span><span class="p">],</span>
+            <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="o">*</span> <span class="n">A_ref</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">]</span>
+        <span class="o">*</span> <span class="mf">1e-4</span>
+    <span class="p">)</span>
+
+    <span class="c1"># No tighter than float32 can resolve the flows. At low Mach number the</span>
+    <span class="c1"># momentum and energy flows are almost all pressure and static enthalpy,</span>
+    <span class="c1"># which the dynamic scales above leave out, and one rounding of them</span>
+    <span class="c1"># exceeds those scales below Ma=0.02 or so.</span>
+    <span class="n">atol</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">maximum</span><span class="p">(</span><span class="n">atol</span><span class="p">,</span> <span class="mf">4.0</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">finfo</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span><span class="o">.</span><span class="n">eps</span> <span class="o">*</span> <span class="n">flow_gross</span><span class="p">)</span>
+
+    <span class="c1"># The Newton step works in the frame of the cut&#39;s own normal, fixed, so</span>
+    <span class="c1"># one rotation serves every iteration. Not the flow&#39;s pitch angle: through</span>
+    <span class="c1"># a cut the flow crosses obliquely, as at a radial impeller exit, the</span>
+    <span class="c1"># Jacobian there is the flux through the wrong face and the steps wander</span>
+    <span class="c1"># off rather than converge.</span>
+    <span class="n">chi</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arctan2</span><span class="p">(</span><span class="n">A</span><span class="p">[:,</span> <span class="mi">1</span><span class="p">],</span> <span class="n">A</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">])</span>
+    <span class="n">cos</span><span class="p">,</span> <span class="n">sin</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">chi</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">chi</span><span class="p">)</span>
+    <span class="n">rot_to</span><span class="p">,</span> <span class="n">rot_from</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">rotation_matrices</span><span class="p">(</span><span class="n">chi</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">residual</span><span class="p">():</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Error in the five flows, and its largest component over atol.&quot;&quot;&quot;</span>
+        <span class="n">flux_mix</span> <span class="o">=</span> <span class="n">_flux_point_nd</span><span class="p">(</span><span class="n">mix</span><span class="p">)[:,</span> <span class="p">:</span><span class="mi">2</span><span class="p">,</span> <span class="p">:]</span>
+        <span class="n">err_flow</span> <span class="o">=</span> <span class="n">flow</span> <span class="o">-</span> <span class="n">_dot_conserved</span><span class="p">(</span><span class="n">flux_mix</span><span class="p">,</span> <span class="n">A</span><span class="p">,</span> <span class="n">axes</span><span class="o">=</span><span class="p">())</span>
+        <span class="k">return</span> <span class="n">err_flow</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">err_flow</span><span class="p">)</span> <span class="o">/</span> <span class="n">atol</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">supersonic</span><span class="p">():</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Whether each mixed-out flow through its faces is supersonic.&quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="p">(</span><span class="n">mix</span><span class="o">.</span><span class="n">Vx</span> <span class="o">*</span> <span class="n">cos</span> <span class="o">+</span> <span class="n">mix</span><span class="o">.</span><span class="n">Vr</span> <span class="o">*</span> <span class="n">sin</span><span class="p">)</span> <span class="o">/</span> <span class="n">mix</span><span class="o">.</span><span class="n">a</span> <span class="o">&gt;</span> <span class="mf">1.0</span>
+
+    <span class="c1"># Constant-area mixing has a subsonic and a supersonic solution, linked by</span>
+    <span class="c1"># a normal shock. The branch is chosen by the mass-averaged Mach number</span>
+    <span class="c1"># through the faces, independent of how the nodes are spaced; a subsonic</span>
+    <span class="c1"># group cannot mix out supersonic, mixing at constant area driving the</span>
+    <span class="c1"># flow towards sonic but not across. A group carrying no net mass flow</span>
+    <span class="c1"># has no mass average, and is taken as subsonic.</span>
+    <span class="n">dm</span> <span class="o">=</span> <span class="n">grouped</span><span class="p">(</span><span class="n">_face_mass_flow</span><span class="p">(</span><span class="n">block</span><span class="p">))</span>
+    <span class="n">net</span> <span class="o">=</span> <span class="n">total</span><span class="p">(</span><span class="n">dm</span><span class="p">)</span>
+    <span class="n">has_flow</span> <span class="o">=</span> <span class="o">~</span><span class="n">_negligible</span><span class="p">(</span><span class="n">net</span><span class="p">,</span> <span class="n">total</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">dm</span><span class="p">)))</span>
+    <span class="n">net_or_one</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">has_flow</span><span class="p">,</span> <span class="n">net</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">mass_average_grouped</span><span class="p">(</span><span class="n">nodal</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">total</span><span class="p">(</span><span class="n">grouped</span><span class="p">(</span><span class="n">_node_to_face</span><span class="p">(</span><span class="n">nodal</span><span class="p">,</span> <span class="n">block</span><span class="p">))</span> <span class="o">*</span> <span class="n">dm</span><span class="p">)</span> <span class="o">/</span> <span class="n">net_or_one</span>
+
+    <span class="c1"># The node sound speed once: for a real fluid it is a costly evaluation</span>
+    <span class="n">a</span> <span class="o">=</span> <span class="n">pts</span><span class="o">.</span><span class="n">a</span>
+    <span class="n">Ma_cut</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span>
+        <span class="n">has_flow</span><span class="p">,</span>
+        <span class="n">cos</span> <span class="o">*</span> <span class="n">mass_average_grouped</span><span class="p">(</span><span class="n">pts</span><span class="o">.</span><span class="n">Vx</span> <span class="o">/</span> <span class="n">a</span><span class="p">)</span> <span class="o">+</span> <span class="n">sin</span> <span class="o">*</span> <span class="n">mass_average_grouped</span><span class="p">(</span><span class="n">pts</span><span class="o">.</span><span class="n">Vr</span> <span class="o">/</span> <span class="n">a</span><span class="p">),</span>
+        <span class="mf">0.0</span><span class="p">,</span>
+    <span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">solve</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">which</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Newton-solve the groups in `which` for the branches in `target`.</span>
+
+<span class="sd">        Returns the flow errors and the iteration count. The guess is the</span>
+<span class="sd">        mean state, its velocity through the faces moved across sonic if it</span>
+<span class="sd">        lies on the other branch, keeping its static state and its velocity</span>
+<span class="sd">        along them. Each group keeps its own step length, and stops when no</span>
+<span class="sd">        step reduces its residual.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">cons</span> <span class="o">=</span> <span class="n">mix</span><span class="o">.</span><span class="n">conserved_nd</span>
+        <span class="n">cons</span><span class="p">[</span><span class="n">which</span><span class="p">]</span> <span class="o">=</span> <span class="n">cons_guess</span><span class="p">[</span><span class="n">which</span><span class="p">]</span>
+        <span class="n">mix</span><span class="o">.</span><span class="n">update_cached_conserved</span><span class="p">()</span>
+        <span class="n">move</span> <span class="o">=</span> <span class="n">which</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">supersonic</span><span class="p">()</span> <span class="o">!=</span> <span class="n">target</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">move</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+            <span class="n">c</span> <span class="o">=</span> <span class="n">cons</span><span class="p">[</span><span class="n">move</span><span class="p">]</span>
+            <span class="n">Vn</span> <span class="o">=</span> <span class="p">(</span><span class="n">c</span><span class="p">[:,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">*</span> <span class="n">cos</span><span class="p">[</span><span class="n">move</span><span class="p">]</span> <span class="o">+</span> <span class="n">c</span><span class="p">[:,</span> <span class="mi">2</span><span class="p">]</span> <span class="o">*</span> <span class="n">sin</span><span class="p">[</span><span class="n">move</span><span class="p">])</span> <span class="o">/</span> <span class="n">c</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">]</span>
+            <span class="n">Ma</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span>
+                <span class="n">target</span><span class="p">[</span><span class="n">move</span><span class="p">],</span>
+                <span class="n">np</span><span class="o">.</span><span class="n">maximum</span><span class="p">(</span><span class="n">Ma_cut</span><span class="p">[</span><span class="n">move</span><span class="p">],</span> <span class="mf">1.1</span><span class="p">),</span>
+                <span class="n">np</span><span class="o">.</span><span class="n">minimum</span><span class="p">(</span><span class="n">Ma_cut</span><span class="p">[</span><span class="n">move</span><span class="p">],</span> <span class="mf">0.9</span><span class="p">),</span>
+            <span class="p">)</span>
+            <span class="n">dVn</span> <span class="o">=</span> <span class="n">mix</span><span class="o">.</span><span class="n">a_nd</span><span class="p">[</span><span class="n">move</span><span class="p">]</span> <span class="o">*</span> <span class="n">Ma</span> <span class="o">-</span> <span class="n">Vn</span>
+            <span class="n">c</span><span class="p">[:,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">+=</span> <span class="n">c</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="n">dVn</span> <span class="o">*</span> <span class="n">cos</span><span class="p">[</span><span class="n">move</span><span class="p">]</span>
+            <span class="n">c</span><span class="p">[:,</span> <span class="mi">2</span><span class="p">]</span> <span class="o">+=</span> <span class="n">c</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="n">dVn</span> <span class="o">*</span> <span class="n">sin</span><span class="p">[</span><span class="n">move</span><span class="p">]</span>
+            <span class="n">c</span><span class="p">[:,</span> <span class="mi">4</span><span class="p">]</span> <span class="o">+=</span> <span class="mf">0.5</span> <span class="o">*</span> <span class="n">c</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="p">((</span><span class="n">Vn</span> <span class="o">+</span> <span class="n">dVn</span><span class="p">)</span> <span class="o">**</span> <span class="mi">2</span> <span class="o">-</span> <span class="n">Vn</span><span class="o">**</span><span class="mi">2</span><span class="p">)</span>
+            <span class="n">cons</span><span class="p">[</span><span class="n">move</span><span class="p">]</span> <span class="o">=</span> <span class="n">c</span>
+            <span class="n">mix</span><span class="o">.</span><span class="n">update_cached_conserved</span><span class="p">()</span>
+
+        <span class="c1"># Newton with a backtracking line search: the full step is halved</span>
+        <span class="c1"># until it lands on a positive density, on the branch, and reduces the</span>
+        <span class="c1"># largest scaled residual. A Newton step shrinks every residual to</span>
+        <span class="c1"># first order, so a short one always does, until round-off: when none</span>
+        <span class="c1"># does, the float32 fixed point is reached. Running to it, not merely</span>
+        <span class="c1"># into atol, keeps the answer independent of input ordering; atol</span>
+        <span class="c1"># scales the five residuals and checks convergence.</span>
+        <span class="n">err_flow</span><span class="p">,</span> <span class="n">err</span> <span class="o">=</span> <span class="n">residual</span><span class="p">()</span>
+        <span class="n">active</span> <span class="o">=</span> <span class="n">which</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+        <span class="n">niter</span> <span class="o">=</span> <span class="mi">0</span>
+        <span class="k">while</span> <span class="n">active</span><span class="o">.</span><span class="n">any</span><span class="p">()</span> <span class="ow">and</span> <span class="n">niter</span> <span class="o">&lt;</span> <span class="mi">100</span><span class="p">:</span>
+            <span class="n">niter</span> <span class="o">+=</span> <span class="mi">1</span>
+
+            <span class="c1"># Resolve to velocities through and along the faces, the frame in</span>
+            <span class="c1"># which the Jacobian below is the flux through them. The momentum</span>
+            <span class="c1"># errors are turned into the same frame, so each correction lands</span>
+            <span class="c1"># on the component it belongs to, and the correction turned back.</span>
+            <span class="n">err_flux</span> <span class="o">=</span> <span class="n">err_flow</span> <span class="o">/</span> <span class="n">A_ref</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">]</span>
+            <span class="n">err_flux</span><span class="p">[:,</span> <span class="mi">1</span><span class="p">:</span><span class="mi">3</span><span class="p">]</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">matvec</span><span class="p">(</span><span class="n">rot_to</span><span class="p">,</span> <span class="n">err_flux</span><span class="p">[:,</span> <span class="mi">1</span><span class="p">:</span><span class="mi">3</span><span class="p">])</span>
+            <span class="n">block_util</span><span class="o">.</span><span class="n">resolve_to_interface</span><span class="p">(</span><span class="n">mix</span><span class="p">,</span> <span class="n">rot_to</span><span class="p">)</span>
+            <span class="n">d</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">matvec</span><span class="p">(</span><span class="n">perturbation</span><span class="o">.</span><span class="n">flux_to_conserved</span><span class="p">(</span><span class="n">mix</span><span class="p">),</span> <span class="n">err_flux</span><span class="p">)</span>
+            <span class="n">block_util</span><span class="o">.</span><span class="n">resolve_from_interface</span><span class="p">(</span><span class="n">mix</span><span class="p">,</span> <span class="n">rot_from</span><span class="p">)</span>
+            <span class="n">d</span><span class="p">[:,</span> <span class="mi">1</span><span class="p">:</span><span class="mi">3</span><span class="p">]</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">matvec</span><span class="p">(</span><span class="n">rot_from</span><span class="p">,</span> <span class="n">d</span><span class="p">[:,</span> <span class="mi">1</span><span class="p">:</span><span class="mi">3</span><span class="p">])</span>
+
+            <span class="c1"># One step length per group. A trial step can land outside the</span>
+            <span class="c1"># range of a real fluid&#39;s fit, and its NaN properties are rejected</span>
+            <span class="c1"># like any other failed step.</span>
+            <span class="n">cons0</span> <span class="o">=</span> <span class="n">mix</span><span class="o">.</span><span class="n">conserved_nd</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+            <span class="n">accepted</span> <span class="o">=</span> <span class="n">cons0</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+            <span class="n">step</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="n">n</span><span class="p">)</span>
+            <span class="n">pending</span> <span class="o">=</span> <span class="n">active</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+            <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">invalid</span><span class="o">=</span><span class="s2">&quot;ignore&quot;</span><span class="p">,</span> <span class="n">over</span><span class="o">=</span><span class="s2">&quot;ignore&quot;</span><span class="p">,</span> <span class="n">divide</span><span class="o">=</span><span class="s2">&quot;ignore&quot;</span><span class="p">):</span>
+                <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">12</span><span class="p">):</span>
+                    <span class="n">trial</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span>
+                        <span class="n">pending</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">],</span> <span class="n">cons0</span> <span class="o">+</span> <span class="n">step</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">*</span> <span class="n">d</span><span class="p">,</span> <span class="n">accepted</span>
+                    <span class="p">)</span>
+                    <span class="n">mix</span><span class="o">.</span><span class="n">conserved_nd</span><span class="p">[</span><span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="n">trial</span>
+                    <span class="n">mix</span><span class="o">.</span><span class="n">update_cached_conserved</span><span class="p">()</span>
+                    <span class="n">err_flow_trial</span><span class="p">,</span> <span class="n">err_trial</span> <span class="o">=</span> <span class="n">residual</span><span class="p">()</span>
+                    <span class="n">ok</span> <span class="o">=</span> <span class="n">pending</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">mix</span><span class="o">.</span><span class="n">rho</span> <span class="o">&gt;</span> <span class="mf">0.0</span><span class="p">)</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">supersonic</span><span class="p">()</span> <span class="o">==</span> <span class="n">target</span><span class="p">)</span>
+                    <span class="n">ok</span> <span class="o">&amp;=</span> <span class="n">err_trial</span> <span class="o">&lt;</span> <span class="n">err</span>
+                    <span class="n">accepted</span><span class="p">[</span><span class="n">ok</span><span class="p">]</span> <span class="o">=</span> <span class="n">trial</span><span class="p">[</span><span class="n">ok</span><span class="p">]</span>
+                    <span class="n">err_flow</span><span class="p">[</span><span class="n">ok</span><span class="p">],</span> <span class="n">err</span><span class="p">[</span><span class="n">ok</span><span class="p">]</span> <span class="o">=</span> <span class="n">err_flow_trial</span><span class="p">[</span><span class="n">ok</span><span class="p">],</span> <span class="n">err_trial</span><span class="p">[</span><span class="n">ok</span><span class="p">]</span>
+                    <span class="n">pending</span> <span class="o">&amp;=</span> <span class="o">~</span><span class="n">ok</span>
+                    <span class="k">if</span> <span class="ow">not</span> <span class="n">pending</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+                        <span class="k">break</span>
+                    <span class="n">step</span><span class="p">[</span><span class="n">pending</span><span class="p">]</span> <span class="o">*=</span> <span class="mf">0.5</span>
+            <span class="n">active</span> <span class="o">&amp;=</span> <span class="o">~</span><span class="n">pending</span>
+            <span class="n">mix</span><span class="o">.</span><span class="n">conserved_nd</span><span class="p">[</span><span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="n">accepted</span>
+            <span class="n">mix</span><span class="o">.</span><span class="n">update_cached_conserved</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">err_flow</span><span class="p">,</span> <span class="n">niter</span>
+
+    <span class="n">target</span> <span class="o">=</span> <span class="n">Ma_cut</span> <span class="o">&gt;</span> <span class="mf">1.0</span>
+    <span class="n">err_flow</span><span class="p">,</span> <span class="n">niter</span> <span class="o">=</span> <span class="n">solve</span><span class="p">(</span><span class="n">target</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">))</span>
+
+    <span class="c1"># The supersonic solution can lower the entropy, when a strong shear</span>
+    <span class="c1"># layer would have to accelerate past every stream in it to mix out</span>
+    <span class="c1"># supersonic. No such flow exists: it must shock, and the subsonic</span>
+    <span class="c1"># solution is the mixed-out state. The margin admits round-off in the</span>
+    <span class="c1"># reversible limit of a uniform supersonic cut, which mixes out to itself.</span>
+    <span class="n">shock</span> <span class="o">=</span> <span class="n">supersonic</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">shock</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+        <span class="n">shock</span> <span class="o">&amp;=</span> <span class="n">mix</span><span class="o">.</span><span class="n">s</span> <span class="o">&lt;</span> <span class="n">mass_average_grouped</span><span class="p">(</span><span class="n">pts</span><span class="o">.</span><span class="n">s</span><span class="p">)</span> <span class="o">-</span> <span class="mf">1e-4</span> <span class="o">*</span> <span class="n">mix</span><span class="o">.</span><span class="n">Rgas</span>
+    <span class="k">if</span> <span class="n">shock</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+        <span class="n">err_shock</span><span class="p">,</span> <span class="n">niter_shock</span> <span class="o">=</span> <span class="n">solve</span><span class="p">(</span><span class="n">target</span> <span class="o">&amp;</span> <span class="o">~</span><span class="n">shock</span><span class="p">,</span> <span class="n">shock</span><span class="p">)</span>
+        <span class="n">err_flow</span><span class="p">[</span><span class="n">shock</span><span class="p">]</span> <span class="o">=</span> <span class="n">err_shock</span><span class="p">[</span><span class="n">shock</span><span class="p">]</span>
+        <span class="n">niter</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">niter</span><span class="p">,</span> <span class="n">niter_shock</span><span class="p">)</span>
+
+    <span class="c1"># Written as `not all(... &lt; atol)` so that a NaN residual counts as a</span>
+    <span class="c1"># failure rather than slipping past a `&gt;=` test.</span>
+    <span class="n">failed</span> <span class="o">=</span> <span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">err_flow</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">atol</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">failed</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
+        <span class="n">idx</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">flatnonzero</span><span class="p">(</span><span class="n">failed</span><span class="p">)</span>
+        <span class="n">Ma_mix</span> <span class="o">=</span> <span class="p">(</span><span class="n">mix</span><span class="o">.</span><span class="n">Vx</span> <span class="o">*</span> <span class="n">cos</span> <span class="o">+</span> <span class="n">mix</span><span class="o">.</span><span class="n">Vr</span> <span class="o">*</span> <span class="n">sin</span><span class="p">)</span> <span class="o">/</span> <span class="n">mix</span><span class="o">.</span><span class="n">a</span>
+        <span class="n">near_sonic</span> <span class="o">=</span> <span class="n">idx</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">Ma_mix</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span> <span class="o">-</span> <span class="mf">1.0</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mf">0.1</span><span class="p">]</span>
+        <span class="n">Ma_sonic</span> <span class="o">=</span> <span class="s2">&quot;, &quot;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">m</span><span class="si">:</span><span class="s2">.3f</span><span class="si">}</span><span class="s2">&quot;</span> <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">Ma_mix</span><span class="p">[</span><span class="n">near_sonic</span><span class="p">])</span>
+        <span class="n">choked</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot; The flow through the faces of states </span><span class="si">{</span><span class="n">near_sonic</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span><span class="si">}</span><span class="s2"> has been&quot;</span>
+            <span class="sa">f</span><span class="s2">&quot; driven to Ma=</span><span class="si">{</span><span class="n">Ma_sonic</span><span class="si">}</span><span class="s2">, so they are probably choked: no uniform&quot;</span>
+            <span class="s2">&quot; state at constant area carries their flows.&quot;</span>
+            <span class="k">if</span> <span class="n">near_sonic</span><span class="o">.</span><span class="n">size</span>
+            <span class="k">else</span> <span class="s2">&quot;&quot;</span>
+        <span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;Failed to converge mixing for states </span><span class="si">{</span><span class="n">idx</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span><span class="si">}</span><span class="s2"> of </span><span class="si">{</span><span class="n">n</span><span class="si">}</span><span class="s2"> after &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">niter</span><span class="si">}</span><span class="s2"> iterations, err_flow=</span><span class="si">{</span><span class="n">err_flow</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span><span class="si">}</span><span class="s2">, atol=</span><span class="si">{</span><span class="n">atol</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span><span class="si">}</span><span class="s2">, &quot;</span>
+            <span class="sa">f</span><span class="s2">&quot;conserved=</span><span class="si">{</span><span class="n">mix</span><span class="o">.</span><span class="n">conserved</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span><span class="si">}</span><span class="s2">.&quot;</span> <span class="o">+</span> <span class="n">choked</span>
         <span class="p">)</span>
 
-    <span class="k">return</span> <span class="n">numerator</span> <span class="o">/</span> <span class="n">denominator</span></div>
+    <span class="c1"># Optionally take the uniform states isentropically from their areas to</span>
+    <span class="c1"># AR times them. This is a reversible second step that leaves the mixing</span>
+    <span class="c1"># loss unchanged. It cannot carry the flow across sonic, so stays on each</span>
+    <span class="c1"># state&#39;s branch, and chokes if AR is below the sonic area ratio.</span>
+    <span class="k">if</span> <span class="n">AR</span> <span class="o">!=</span> <span class="mf">1.0</span><span class="p">:</span>
+        <span class="n">set_iterative</span><span class="o">.</span><span class="n">set_ho_s_rhoVm_Vt_Beta</span><span class="p">(</span>
+            <span class="n">mix</span><span class="p">,</span>
+            <span class="n">mix</span><span class="o">.</span><span class="n">ho</span><span class="p">,</span>
+            <span class="n">mix</span><span class="o">.</span><span class="n">s</span><span class="p">,</span>
+            <span class="n">mix</span><span class="o">.</span><span class="n">rho</span> <span class="o">*</span> <span class="n">mix</span><span class="o">.</span><span class="n">Vm</span> <span class="o">/</span> <span class="n">AR</span><span class="p">,</span>
+            <span class="n">mix</span><span class="o">.</span><span class="n">Vt</span><span class="p">,</span>
+            <span class="n">Beta</span><span class="o">=</span><span class="n">mix</span><span class="o">.</span><span class="n">Beta</span><span class="p">,</span>
+            <span class="n">supersonic</span><span class="o">=</span><span class="n">mix</span><span class="o">.</span><span class="n">Vm</span> <span class="o">&gt;</span> <span class="n">mix</span><span class="o">.</span><span class="n">a</span><span class="p">,</span>
+        <span class="p">)</span>
+
+    <span class="c1"># One state per group: a 0D block when every face axis is mixed over</span>
+    <span class="k">return</span> <span class="n">mix</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span> <span class="k">if</span> <span class="n">group_shape</span> <span class="o">==</span> <span class="p">()</span> <span class="k">else</span> <span class="n">mix</span></div>
 
 
 
-<div class="viewcode-block" id="mass_band">
-<a class="viewcode-back" href="../../api/average.html#ember.average.mass_band">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">mass_band</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">lo</span><span class="p">,</span> <span class="n">hi</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Extract the part of a structured 2D cut carrying a band of mass flow.</span>
+<div class="viewcode-block" id="streamtube">
+<a class="viewcode-back" href="../../api/average.html#ember.average.streamtube">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">streamtube</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">lo</span><span class="p">,</span> <span class="n">hi</span><span class="p">,</span> <span class="n">along</span><span class="o">=</span><span class="mi">0</span><span class="p">):</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Extract the stream tube of a structured 2D cut between two mass fractions.</span>
 
-<span class="sd">    Integrates the mass flow strip by strip along `axis`, summing across the</span>
+<span class="sd">    Integrates the mass flow strip by strip along axis `along`, summing across the</span>
 <span class="sd">    other axis, to give a cumulative mass fraction :math:`\psi` running from</span>
-<span class="sd">    zero at the first node to one at the last. The band is the region</span>
+<span class="sd">    zero at the first node to one at the last. The stream tube is the region</span>
 <span class="sd">    :math:`\mathrm{lo} \le \psi \le \mathrm{hi}`, so ``lo=0.45, hi=0.55`` on a</span>
-<span class="sd">    hub-to-casing axis is the stream surface carrying the central tenth of the</span>
-<span class="sd">    flow.</span>
+<span class="sd">    hub-to-casing axis is the stream tube carrying the central tenth of the</span>
+<span class="sd">    flow. It is bounded by surfaces of constant mass fraction, as in a</span>
+<span class="sd">    throughflow calculation, so is a true stream tube only as far as the flow</span>
+<span class="sd">    does not migrate across those surfaces; this cut alone cannot tell.</span>
 
-<span class="sd">    The two ends of the band sit at fractional node positions inside the</span>
+<span class="sd">    The two ends of the stream tube sit at fractional node positions inside the</span>
 <span class="sd">    strips where :math:`\psi` first reaches `lo` and `hi`. The data are</span>
 <span class="sd">    interpolated linearly to those two positions and the original nodes</span>
-<span class="sd">    between them are copied through, so the band keeps the resolution of the</span>
+<span class="sd">    between them are copied through, so the stream tube keeps the resolution of the</span>
 <span class="sd">    cut it came from. Each end is placed by bisection on the mass flow of the</span>
 <span class="sd">    partial strip it bounds, integrated just as :func:`flow_mass` integrates</span>
-<span class="sd">    the band, so the band carries :math:`\mathrm{hi} - \mathrm{lo}` of the flow</span>
+<span class="sd">    the stream tube, so it carries :math:`\mathrm{hi} - \mathrm{lo}` of the flow</span>
 <span class="sd">    to round-off --- not merely to within the variation of flux and face area</span>
 <span class="sd">    across a strip, which a linear interpolation of :math:`\psi` would leave.</span>
 
 <span class="sd">    The first crossing is taken rather than an inverse interpolation of</span>
 <span class="sd">    :math:`\psi`, which need not be monotonic: a strip of backflow in a corner</span>
-<span class="sd">    elsewhere on the cut does not stop the band being found.</span>
+<span class="sd">    elsewhere on the cut does not stop the stream tube being found.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
 <span class="sd">    block : Block, shape (ni, nj)</span>
 <span class="sd">        Structured 2D block.</span>
 <span class="sd">    lo, hi : float</span>
-<span class="sd">        Mass fractions bounding the band, :math:`0 \le \mathrm{lo} &lt;</span>
+<span class="sd">        Mass fractions bounding the stream tube, :math:`0 \le \mathrm{lo} &lt;</span>
 <span class="sd">        \mathrm{hi} \le 1`.</span>
-<span class="sd">    axis : int, default 0</span>
-<span class="sd">        Axis along which the mass fraction runs. The band spans the whole of</span>
-<span class="sd">        the other axis.</span>
+<span class="sd">    along : int, default 0</span>
+<span class="sd">        Axis along which the mass fraction runs. The stream tube spans the whole of</span>
+<span class="sd">        the other axis. Note the sense is opposite to ``axes`` in the</span>
+<span class="sd">        averaging functions, which names the axes summed over.</span>
 
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
-<span class="sd">    band : Block, shape (nband, nj) or (ni, nband)</span>
-<span class="sd">        New block holding the band, with the metadata of `block`.</span>
+<span class="sd">    tube : Block, shape (ntube, nj) or (ni, ntube)</span>
+<span class="sd">        New block holding the stream tube, with the metadata of `block`.</span>
 
 <span class="sd">    Raises</span>
 <span class="sd">    ------</span>
 <span class="sd">    ValueError</span>
-<span class="sd">        If `block` is unstructured or not 2D, if `axis` is not 0 or 1, if the</span>
+<span class="sd">        If `block` is unstructured or not 2D, if `along` is not 0 or 1, if the</span>
 <span class="sd">        fractions are out of order or out of range, or if the net mass flux</span>
 <span class="sd">        through the block is zero.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">UnstructuredBlock</span><span class="p">)</span> <span class="ow">or</span> <span class="n">block</span><span class="o">.</span><span class="n">ndim</span> <span class="o">!=</span> <span class="mi">2</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;mass_band requires a structured 2D block.&quot;</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">axis</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">):</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;axis must be 0 or 1, got </span><span class="si">{</span><span class="n">axis</span><span class="si">}</span><span class="s2">.&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;streamtube requires a structured 2D block.&quot;</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">along</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;along must be 0 or 1, got </span><span class="si">{</span><span class="n">along</span><span class="si">}</span><span class="s2">.&quot;</span><span class="p">)</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="mf">0.0</span> <span class="o">&lt;=</span> <span class="n">lo</span> <span class="o">&lt;</span> <span class="n">hi</span> <span class="o">&lt;=</span> <span class="mf">1.0</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Need 0 &lt;= lo &lt; hi &lt;= 1, got lo=</span><span class="si">{</span><span class="n">lo</span><span class="si">}</span><span class="s2">, hi=</span><span class="si">{</span><span class="n">hi</span><span class="si">}</span><span class="s2">.&quot;</span><span class="p">)</span>
 
-    <span class="c1"># Mass through each strip between adjacent nodes along `axis`</span>
-    <span class="n">dm</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">flow_mass</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">axes</span><span class="o">=</span><span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">axis</span><span class="p">,)),</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
+    <span class="c1"># Mass through each strip between adjacent nodes along `along`</span>
+    <span class="n">dm_face</span> <span class="o">=</span> <span class="n">_face_mass_flow</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>
+    <span class="n">dm</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">dm_face</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span> <span class="o">-</span> <span class="n">along</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
     <span class="n">total</span> <span class="o">=</span> <span class="n">dm</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span>
-    <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">total</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mf">1e-14</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-            <span class="s2">&quot;Net mass flux through the block is zero, so it has no mass fraction.&quot;</span>
-        <span class="p">)</span>
+    <span class="n">_check_net_flow</span><span class="p">(</span><span class="n">total</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">dm_face</span><span class="p">)),</span> <span class="s2">&quot;so it has no mass fraction.&quot;</span><span class="p">)</span>
 
     <span class="c1"># Dividing by a signed total makes the fraction run zero to one whichever</span>
     <span class="c1"># way the flow crosses the cut. The last node is pinned to one, so that</span>
@@ -498,13 +1104,13 @@
     <span class="n">psi</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([[</span><span class="mf">0.0</span><span class="p">],</span> <span class="n">np</span><span class="o">.</span><span class="n">cumsum</span><span class="p">(</span><span class="n">dm</span><span class="p">)])</span> <span class="o">/</span> <span class="n">total</span>
     <span class="n">psi</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="mf">1.0</span>
 
-    <span class="c1"># Rows along the band axis, so both ends are found and built the same way</span>
+    <span class="c1"># Rows along the mass-fraction axis, so both ends are found and built the same way</span>
     <span class="c1"># whichever axis the fraction runs along.</span>
-    <span class="n">data</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">moveaxis</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">_data</span><span class="p">,</span> <span class="n">axis</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+    <span class="n">data</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">moveaxis</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">_data</span><span class="p">,</span> <span class="n">along</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">fraction</span><span class="p">(</span><span class="n">p0</span><span class="p">,</span> <span class="n">p1</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Mass fraction between fractional positions p0 &lt; p1 in one strip.&quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="n">flow_mass</span><span class="p">(</span><span class="n">_interpolate_rows</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">data</span><span class="p">,</span> <span class="p">[</span><span class="n">p0</span><span class="p">,</span> <span class="n">p1</span><span class="p">],</span> <span class="n">axis</span><span class="p">))</span> <span class="o">/</span> <span class="n">total</span>
+        <span class="k">return</span> <span class="n">flow_mass</span><span class="p">(</span><span class="n">_interpolate_rows</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">data</span><span class="p">,</span> <span class="p">[</span><span class="n">p0</span><span class="p">,</span> <span class="n">p1</span><span class="p">],</span> <span class="n">along</span><span class="p">))</span> <span class="o">/</span> <span class="n">total</span>
 
     <span class="c1"># The low end: the partial strip from it up to the next node must carry</span>
     <span class="c1"># what that node&#39;s fraction exceeds `lo` by.</span>
@@ -526,9 +1132,17 @@
         <span class="n">need</span> <span class="o">=</span> <span class="n">hi</span> <span class="o">-</span> <span class="nb">max</span><span class="p">(</span><span class="n">psi</span><span class="p">[</span><span class="n">k</span> <span class="o">-</span> <span class="mi">1</span><span class="p">],</span> <span class="n">lo</span><span class="p">)</span>
         <span class="n">pos_hi</span> <span class="o">=</span> <span class="n">_bisect</span><span class="p">(</span><span class="k">lambda</span> <span class="n">p</span><span class="p">:</span> <span class="n">fraction</span><span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="n">p</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="n">need</span><span class="p">,</span> <span class="n">start</span><span class="p">,</span> <span class="n">k</span><span class="p">)</span>
 
+    <span class="c1"># An end within float32 round-off of a node -- the bisection resolves it</span>
+    <span class="c1"># no closer than about 1e-7 of a strip -- is put on it. Left a hair</span>
+    <span class="c1"># short, the node would be copied through as well, making a strip of</span>
+    <span class="c1"># faces with next to no area. The mass this moves is below round-off.</span>
+    <span class="n">pos_lo</span><span class="p">,</span> <span class="n">pos_hi</span> <span class="o">=</span> <span class="p">(</span>
+        <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="n">p</span><span class="p">))</span> <span class="k">if</span> <span class="nb">abs</span><span class="p">(</span><span class="n">p</span> <span class="o">-</span> <span class="n">np</span><span class="o">.</span><span class="n">round</span><span class="p">(</span><span class="n">p</span><span class="p">))</span> <span class="o">&lt;</span> <span class="mf">1e-5</span> <span class="k">else</span> <span class="n">p</span>
+        <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="p">(</span><span class="n">pos_lo</span><span class="p">,</span> <span class="n">pos_hi</span><span class="p">)</span>
+    <span class="p">)</span>
     <span class="n">inner</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">floor</span><span class="p">(</span><span class="n">pos_lo</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ceil</span><span class="p">(</span><span class="n">pos_hi</span><span class="p">))</span>
     <span class="n">pos</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([[</span><span class="n">pos_lo</span><span class="p">],</span> <span class="n">inner</span><span class="p">,</span> <span class="p">[</span><span class="n">pos_hi</span><span class="p">]])</span>
-    <span class="k">return</span> <span class="n">_interpolate_rows</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">data</span><span class="p">,</span> <span class="n">pos</span><span class="p">,</span> <span class="n">axis</span><span class="p">)</span></div>
+    <span class="k">return</span> <span class="n">_interpolate_rows</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">data</span><span class="p">,</span> <span class="n">pos</span><span class="p">,</span> <span class="n">along</span><span class="p">)</span></div>
 
 
 
@@ -562,283 +1176,6 @@
     <span class="n">out</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">shape</span><span class="o">=</span><span class="n">rows</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
     <span class="n">out</span><span class="o">.</span><span class="n">_data</span> <span class="o">=</span> <span class="n">rows</span>
     <span class="k">return</span> <span class="n">out</span>
-
-
-<div class="viewcode-block" id="area_average">
-<a class="viewcode-back" href="../../api/average.html#ember.average.area_average">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">area_average</span><span class="p">(</span><span class="n">scalar_node</span><span class="p">,</span> <span class="n">block</span><span class="p">,</span> <span class="n">axes</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Take area-weighted average of a 2D nodal scalar field.</span>
-
-<span class="sd">    Calculates the area-weighted average of the scalar field :math:`\phi`,</span>
-
-<span class="sd">    .. math::</span>
-
-<span class="sd">        \bar{\phi} = \frac{\int \phi\, \mathrm{d}A}{\int \mathrm{d}A} \,.</span>
-
-<span class="sd">    Parameters</span>
-<span class="sd">    ----------</span>
-<span class="sd">    scalar_node : Array, shape (ni, nj) or (n_vert,)</span>
-<span class="sd">        Scalar field values at grid nodes</span>
-<span class="sd">    block : Block, shape (ni, nj), or UnstructuredBlock</span>
-<span class="sd">        2D structured block or unstructured surface</span>
-<span class="sd">    axes : tuple of int, default (0, 1)</span>
-<span class="sd">        For structured grids, axes over which to average;</span>
-<span class="sd">        for unstructured blocks, should be None to average over all faces</span>
-
-<span class="sd">    Returns</span>
-<span class="sd">    -------</span>
-<span class="sd">    avg_scalar : float</span>
-<span class="sd">        Area-weighted average value</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">axes</span> <span class="o">=</span> <span class="n">_get_axes</span><span class="p">(</span><span class="n">axes</span><span class="p">,</span> <span class="n">block</span><span class="p">)</span>
-    <span class="n">scalar_face</span> <span class="o">=</span> <span class="n">_node_to_face</span><span class="p">(</span><span class="n">scalar_node</span><span class="p">,</span> <span class="n">block</span><span class="p">)</span>
-    <span class="n">numerator</span> <span class="o">=</span> <span class="n">_integrate_scalar</span><span class="p">(</span><span class="n">scalar_face</span><span class="p">,</span> <span class="n">_get_dA</span><span class="p">(</span><span class="n">block</span><span class="p">),</span> <span class="n">axes</span><span class="p">)</span>
-    <span class="n">denominator</span> <span class="o">=</span> <span class="n">_integrate_scalar</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ones_like</span><span class="p">(</span><span class="n">scalar_face</span><span class="p">),</span> <span class="n">_get_dA</span><span class="p">(</span><span class="n">block</span><span class="p">),</span> <span class="n">axes</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">numerator</span> <span class="o">/</span> <span class="n">denominator</span></div>
-
-
-
-<div class="viewcode-block" id="total_area">
-<a class="viewcode-back" href="../../api/average.html#ember.average.total_area">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">total_area</span><span class="p">(</span><span class="n">block</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Compute total vector area of a 2D block.</span>
-
-<span class="sd">    Calculates the total vector area as the integral of the face area vectors,</span>
-
-<span class="sd">    .. math::</span>
-
-<span class="sd">        \mathbf{A} = \int \mathrm{d}\mathbf{A} \,.</span>
-
-<span class="sd">    Parameters</span>
-<span class="sd">    ----------</span>
-<span class="sd">    block : Block, shape (ni, nj), or UnstructuredBlock</span>
-<span class="sd">        2D structured block or unstructured surface</span>
-
-<span class="sd">    Returns</span>
-<span class="sd">    -------</span>
-<span class="sd">    A : Array, shape (3,)</span>
-<span class="sd">        Total area of the cut [m^2] in polar coordinates (Ax, Ar, At)</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="k">return</span> <span class="n">total_area_nd</span><span class="p">(</span><span class="n">block</span><span class="p">)</span> <span class="o">*</span> <span class="n">block</span><span class="o">.</span><span class="n">L_ref</span><span class="o">**</span><span class="mi">2</span></div>
-
-
-
-<div class="viewcode-block" id="total_area_nd">
-<a class="viewcode-back" href="../../api/average.html#ember.average.total_area_nd">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">total_area_nd</span><span class="p">(</span><span class="n">block</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Nondimensional counterpart of :func:`total_area`, shape (3,).</span>
-
-<span class="sd">    Total vector area divided by :math:`L_\mathrm{ref}^2`.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="k">assert</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">UnstructuredBlock</span><span class="p">)</span> <span class="ow">or</span> <span class="n">block</span><span class="o">.</span><span class="n">ndim</span> <span class="o">==</span> <span class="mi">2</span>
-    <span class="n">axes</span> <span class="o">=</span> <span class="n">_get_axes</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">block</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">_get_dA_nd</span><span class="p">(</span><span class="n">block</span><span class="p">),</span> <span class="n">axis</span><span class="o">=</span><span class="n">axes</span><span class="p">)</span></div>
-
-
-
-<div class="viewcode-block" id="mix_out">
-<a class="viewcode-back" href="../../api/average.html#ember.average.mix_out">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">mix_out</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">AR</span><span class="o">=</span><span class="mf">1.0</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Mix out a 2D cut to uniformity, optionally through a contracted area.</span>
-
-<span class="sd">    The mixed-out state is the uniform flow that, passed through the total</span>
-<span class="sd">    area :math:`\mathbf{A} = \int \mathrm{d}\mathbf{A}`, carries the same</span>
-<span class="sd">    conserved flows as the non-uniform cut. Its conserved variables</span>
-<span class="sd">    :math:`\mathcal{U}` are found by solving</span>
-
-<span class="sd">    .. math::</span>
-
-<span class="sd">        \mathcal{F}(\mathcal{U})\cdot\mathbf{A}</span>
-<span class="sd">        = \int \mathcal{F}\cdot\mathrm{d}\mathbf{A} \,,</span>
-
-<span class="sd">    for the five conserved flows (mass, axial and radial momentum, angular</span>
-<span class="sd">    momentum and energy), where :math:`\mathcal{F}` is the flux tensor of</span>
-<span class="sd">    :func:`flow_conserved`. The five equations are solved iteratively by</span>
-<span class="sd">    Newton steps on :math:`\mathcal{U}`. Mixing to uniformity generates</span>
-<span class="sd">    entropy, so the result has higher entropy than the original state.</span>
-
-<span class="sd">    The optional area ratio ``AR`` then contracts (``AR&lt;1``) or expands the</span>
-<span class="sd">    uniform state isentropically from :math:`\mathbf{A}` to ``AR`` times</span>
-<span class="sd">    :math:`\mathbf{A}`, conserving mass, stagnation enthalpy, entropy and</span>
-<span class="sd">    angular momentum :math:`r V_\theta` (at fixed radius) while holding the</span>
-<span class="sd">    pitch angle :math:`\beta`. This second step is reversible, so the mixing</span>
-<span class="sd">    loss is independent of ``AR`` and ``AR=1`` recovers the plain mix-out. The</span>
-<span class="sd">    contraction stays on the mixed-out sub/supersonic branch and raises</span>
-<span class="sd">    :class:`RuntimeError` if it would choke.</span>
-
-<span class="sd">    Parameters</span>
-<span class="sd">    ----------</span>
-<span class="sd">    block : Block, shape (ni, nj), or UnstructuredBlock</span>
-<span class="sd">        2D structured block or unstructured surface.</span>
-<span class="sd">    AR : float, default 1.0</span>
-<span class="sd">        Area ratio for the isentropic contraction applied after mixing out.</span>
-<span class="sd">        ``AR=1`` retains the constant-area mix-out; ``AR&lt;1`` contracts the</span>
-<span class="sd">        uniform state to area ``AR * A``.</span>
-
-<span class="sd">    Returns</span>
-<span class="sd">    -------</span>
-<span class="sd">    mix : Block, shape ()</span>
-<span class="sd">        New scalar block with mixed-out uniform state.</span>
-
-<span class="sd">    &quot;&quot;&quot;</span>
-
-    <span class="c1"># Calculate total area and conserved quantities. The whole Newton loop</span>
-    <span class="c1"># below runs nondimensionally, matching the ND Jacobian from</span>
-    <span class="c1"># ember.perturbation, so no reference scales appear in it at all.</span>
-    <span class="n">A</span> <span class="o">=</span> <span class="n">total_area_nd</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>
-    <span class="n">flow</span> <span class="o">=</span> <span class="n">flow_conserved_nd</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>
-
-    <span class="c1"># Ensure that mass flow is positive</span>
-    <span class="k">if</span> <span class="n">flow</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">&lt;=</span> <span class="mf">0.0</span><span class="p">:</span>
-        <span class="n">A</span> <span class="o">*=</span> <span class="o">-</span><span class="mf">1.0</span>
-        <span class="n">flow</span> <span class="o">*=</span> <span class="o">-</span><span class="mf">1.0</span>
-
-    <span class="c1"># Do not allow significant projected area in theta direction</span>
-    <span class="k">assert</span> <span class="n">np</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">A</span><span class="p">[</span><span class="mi">2</span><span class="p">])</span> <span class="o">&lt;</span> <span class="mf">1e-6</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">A</span><span class="p">[:</span><span class="mi">2</span><span class="p">])),</span> <span class="p">(</span>
-        <span class="sa">f</span><span class="s2">&quot;Block has significant projected area in theta direction: A=</span><span class="si">{</span><span class="n">A</span><span class="si">}</span><span class="s2">&quot;</span>
-    <span class="p">)</span>
-    <span class="n">A</span> <span class="o">=</span> <span class="n">A</span><span class="p">[:</span><span class="mi">2</span><span class="p">]</span>  <span class="c1"># Drop theta component</span>
-    <span class="n">A_ref</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">A</span><span class="p">)</span>
-
-    <span class="c1"># Allocate a scalar block for the mixed-out state, with the metadata of</span>
-    <span class="c1"># the cut</span>
-    <span class="n">mix</span> <span class="o">=</span> <span class="n">Block</span><span class="p">()</span>
-    <span class="n">mix</span><span class="o">.</span><span class="n">set_fluid</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">fluid</span><span class="p">)</span>
-    <span class="n">mix</span><span class="o">.</span><span class="n">set_L_ref</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">L_ref</span><span class="p">)</span>
-    <span class="n">mix</span><span class="o">.</span><span class="n">set_Omega</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">Omega</span><span class="p">)</span>
-    <span class="n">mix</span><span class="o">.</span><span class="n">set_Nb</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">Nb</span><span class="p">)</span>
-    <span class="n">mix</span><span class="o">.</span><span class="n">set_label</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">label</span><span class="p">)</span>
-
-    <span class="c1"># Mixed out coordinates</span>
-    <span class="n">rmix</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">block</span><span class="o">.</span><span class="n">r</span><span class="o">.</span><span class="n">min</span><span class="p">(),</span> <span class="n">block</span><span class="o">.</span><span class="n">r</span><span class="o">.</span><span class="n">max</span><span class="p">()])</span> <span class="o">**</span> <span class="mi">2</span><span class="p">))</span>
-    <span class="n">xmix</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">extent</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">x</span><span class="p">)</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span>
-    <span class="n">tmix</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">extent</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">t</span><span class="p">)</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span>
-    <span class="n">mix</span><span class="o">.</span><span class="n">set_x</span><span class="p">(</span><span class="n">xmix</span><span class="p">)</span>
-    <span class="n">mix</span><span class="o">.</span><span class="n">set_r</span><span class="p">(</span><span class="n">rmix</span><span class="p">)</span>
-    <span class="n">mix</span><span class="o">.</span><span class="n">set_t</span><span class="p">(</span><span class="n">tmix</span><span class="p">)</span>
-
-    <span class="c1"># Initial guess for conserved variables simple mean, written direct on the</span>
-    <span class="c1"># ND storage. This skips set_conserved&#39;s density/finite validation, which</span>
-    <span class="c1"># a mean of valid input data cannot trip, and the loop&#39;s own mix.rho check</span>
-    <span class="c1"># still guards against Newton-step divergence below.</span>
-    <span class="n">cons_nd</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">conserved_nd</span>
-    <span class="n">mix</span><span class="o">.</span><span class="n">conserved_nd</span><span class="p">[</span><span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="n">cons_nd</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="n">cons_nd</span><span class="o">.</span><span class="n">ndim</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)))</span>
-    <span class="n">mix</span><span class="o">.</span><span class="n">update_cached_conserved</span><span class="p">()</span>
-
-    <span class="c1"># Get absolute tolerance for flows, on the same ND scale as the flows</span>
-    <span class="n">rho_ref</span> <span class="o">=</span> <span class="n">mix</span><span class="o">.</span><span class="n">rho_nd</span>
-    <span class="n">V_ref</span> <span class="o">=</span> <span class="n">mix</span><span class="o">.</span><span class="n">V_nd</span>
-    <span class="n">rhoV_ref</span> <span class="o">=</span> <span class="n">rho_ref</span> <span class="o">*</span> <span class="n">V_ref</span>
-    <span class="n">rhoVsq_ref</span> <span class="o">=</span> <span class="n">rho_ref</span> <span class="o">*</span> <span class="n">V_ref</span><span class="o">**</span><span class="mi">2</span>
-    <span class="n">de_ref</span> <span class="o">=</span> <span class="n">rho_ref</span> <span class="o">*</span> <span class="n">V_ref</span><span class="o">**</span><span class="mi">3</span>
-    <span class="n">atol</span> <span class="o">=</span> <span class="p">(</span>
-        <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span>
-            <span class="p">[</span>
-                <span class="n">rhoV_ref</span><span class="p">,</span>
-                <span class="n">rhoVsq_ref</span><span class="p">,</span>
-                <span class="n">rhoVsq_ref</span><span class="p">,</span>
-                <span class="n">rhoVsq_ref</span> <span class="o">*</span> <span class="n">block</span><span class="o">.</span><span class="n">r_mid_nd</span><span class="p">,</span>
-                <span class="n">de_ref</span><span class="p">,</span>
-            <span class="p">]</span>
-        <span class="p">)</span>
-        <span class="o">*</span> <span class="n">A_ref</span>
-        <span class="o">*</span> <span class="mf">1e-4</span>
-    <span class="p">)</span>
-
-    <span class="c1"># The Newton step works in the frame of the cut&#39;s own normal, fixed, so</span>
-    <span class="c1"># one rotation serves every iteration. Not the flow&#39;s pitch angle: through</span>
-    <span class="c1"># a cut the flow crosses obliquely, as at a radial impeller exit, the</span>
-    <span class="c1"># Jacobian there is the flux through the wrong face and the steps wander</span>
-    <span class="c1"># off rather than converge.</span>
-    <span class="n">rot_to</span><span class="p">,</span> <span class="n">rot_from</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">rotation_matrices</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">arctan2</span><span class="p">(</span><span class="n">A</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">A</span><span class="p">[</span><span class="mi">0</span><span class="p">]))</span>
-
-    <span class="c1"># Iteratively adjust conserved variables to match total flow</span>
-    <span class="n">rf</span> <span class="o">=</span> <span class="mf">0.1</span>
-    <span class="n">max_iter</span> <span class="o">=</span> <span class="mi">10000</span>
-    <span class="n">n_stall</span> <span class="o">=</span> <span class="mi">50</span>
-    <span class="n">err_flow</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span>
-    <span class="n">best_err</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span>
-    <span class="n">best_iter</span> <span class="o">=</span> <span class="mi">0</span>
-    <span class="k">for</span> <span class="n">niter</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">max_iter</span><span class="p">):</span>
-        <span class="c1"># Calculate current fluxes and flows (xr system)</span>
-        <span class="n">flux_mix</span> <span class="o">=</span> <span class="n">ember_fluxes</span><span class="o">.</span><span class="n">get_flux_nd</span><span class="p">(</span><span class="n">mix</span><span class="p">)[:</span><span class="mi">2</span><span class="p">,</span> <span class="p">:]</span>
-        <span class="n">flow_mix</span> <span class="o">=</span> <span class="n">_dot_conserved</span><span class="p">(</span><span class="n">flux_mix</span><span class="p">,</span> <span class="n">A</span><span class="p">,</span> <span class="n">axes</span><span class="o">=</span><span class="p">())</span>
-        <span class="n">err_flow</span> <span class="o">=</span> <span class="n">flow</span> <span class="o">-</span> <span class="n">flow_mix</span>
-        <span class="n">err_flux</span> <span class="o">=</span> <span class="n">err_flow</span> <span class="o">/</span> <span class="n">A_ref</span>
-
-        <span class="c1"># Stop once the residual stops improving, not the moment it first</span>
-        <span class="c1"># drops below atol: breaking at the crossing makes the answer depend on</span>
-        <span class="c1"># which iterate lands inside the tolerance ball first, and so on input</span>
-        <span class="c1"># ordering. Iterating to the float32 fixed point removes that. atol</span>
-        <span class="c1"># survives below as the scale that makes the five residuals comparable</span>
-        <span class="c1"># and as the post-loop divergence check.</span>
-        <span class="n">err_scaled</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">err_flow</span><span class="p">)</span> <span class="o">/</span> <span class="n">atol</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">err_scaled</span> <span class="o">&lt;</span> <span class="n">best_err</span> <span class="o">*</span> <span class="p">(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="mf">1e-6</span><span class="p">):</span>
-            <span class="n">best_err</span> <span class="o">=</span> <span class="n">err_scaled</span>
-            <span class="n">best_iter</span> <span class="o">=</span> <span class="n">niter</span>
-        <span class="k">elif</span> <span class="n">niter</span> <span class="o">-</span> <span class="n">best_iter</span> <span class="o">&gt;</span> <span class="n">n_stall</span><span class="p">:</span>
-            <span class="k">break</span>
-
-        <span class="c1"># Resolve to velocities through and along the cut, the frame in which</span>
-        <span class="c1"># the Jacobian below is the flux through it. The momentum errors are</span>
-        <span class="c1"># turned into the same frame, so each correction lands on the</span>
-        <span class="c1"># component it belongs to.</span>
-        <span class="n">block_util</span><span class="o">.</span><span class="n">resolve_to_interface</span><span class="p">(</span><span class="n">mix</span><span class="p">,</span> <span class="n">rot_to</span><span class="p">)</span>
-        <span class="n">err_flux</span><span class="p">[</span><span class="mi">1</span><span class="p">:</span><span class="mi">3</span><span class="p">]</span> <span class="o">=</span> <span class="n">rot_to</span> <span class="o">@</span> <span class="n">err_flux</span><span class="p">[</span><span class="mi">1</span><span class="p">:</span><span class="mi">3</span><span class="p">]</span>
-
-        <span class="c1"># Calculate Jacobian of conserved/flux transformation (nondimensional)</span>
-        <span class="n">f2c</span> <span class="o">=</span> <span class="n">perturbation</span><span class="o">.</span><span class="n">flux_to_conserved</span><span class="p">(</span><span class="n">mix</span><span class="p">)</span>
-
-        <span class="c1"># Apply the ND Jacobian to the (already ND) flux error to get the ND</span>
-        <span class="c1"># conserved correction directly</span>
-        <span class="n">dcons_nd</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">matvec</span><span class="p">(</span><span class="n">f2c</span><span class="p">,</span> <span class="n">err_flux</span><span class="p">)</span>
-
-        <span class="c1"># Apply relaxation to avoid overshoot, direct on the ND storage</span>
-        <span class="n">mix</span><span class="o">.</span><span class="n">conserved_nd</span><span class="p">[</span><span class="o">...</span><span class="p">]</span> <span class="o">+=</span> <span class="n">rf</span> <span class="o">*</span> <span class="n">dcons_nd</span>
-        <span class="n">mix</span><span class="o">.</span><span class="n">update_cached_conserved</span><span class="p">()</span>
-
-        <span class="k">if</span> <span class="n">mix</span><span class="o">.</span><span class="n">rho</span> <span class="o">&lt;</span> <span class="mf">0.0</span><span class="p">:</span>
-            <span class="nb">print</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;  NEGATIVE DENSITY at iter </span><span class="si">{</span><span class="n">niter</span><span class="si">}</span><span class="s2">: rho=</span><span class="si">{</span><span class="n">mix</span><span class="o">.</span><span class="n">rho</span><span class="si">:</span><span class="s2">.6g</span><span class="si">}</span><span class="s2">, dcons_nd=</span><span class="si">{</span><span class="n">dcons_nd</span><span class="si">}</span><span class="s2">&quot;</span>
-            <span class="p">)</span>
-            <span class="k">raise</span> <span class="ne">Exception</span><span class="p">(</span><span class="s2">&quot;Negative density&quot;</span><span class="p">)</span>
-
-        <span class="c1"># Resolve back to physical velocities</span>
-        <span class="n">block_util</span><span class="o">.</span><span class="n">resolve_from_interface</span><span class="p">(</span><span class="n">mix</span><span class="p">,</span> <span class="n">rot_from</span><span class="p">)</span>
-
-    <span class="k">if</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">err_flow</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="n">atol</span><span class="p">)</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
-        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;  FAILED after </span><span class="si">{</span><span class="n">niter</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2"> iters: err_flow=</span><span class="si">{</span><span class="n">err_flow</span><span class="si">}</span><span class="s2">, atol=</span><span class="si">{</span><span class="n">atol</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
-        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;  final conserved: </span><span class="si">{</span><span class="n">mix</span><span class="o">.</span><span class="n">conserved</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
-        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
-            <span class="sa">f</span><span class="s2">&quot;Failed to converge mixing after </span><span class="si">{</span><span class="n">niter</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2"> iterations, err_flow=</span><span class="si">{</span><span class="n">err_flow</span><span class="si">}</span><span class="s2">, atol=</span><span class="si">{</span><span class="n">atol</span><span class="si">}</span><span class="s2">&quot;</span>
-        <span class="p">)</span>
-
-    <span class="c1"># Optionally contract the uniform mixed-out state isentropically from area</span>
-    <span class="c1"># A to AR*A. This is a reversible second step that leaves the mixing loss</span>
-    <span class="c1"># (computed above at the true area) unchanged.</span>
-    <span class="k">if</span> <span class="n">AR</span> <span class="o">!=</span> <span class="mf">1.0</span><span class="p">:</span>
-        <span class="c1"># Only subsonic meridional flow is supported by the contraction solver.</span>
-        <span class="k">if</span> <span class="n">mix</span><span class="o">.</span><span class="n">Vm</span> <span class="o">&gt;=</span> <span class="n">mix</span><span class="o">.</span><span class="n">a</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span>
-                <span class="s2">&quot;Isentropic contraction (AR != 1) is only supported for &quot;</span>
-                <span class="sa">f</span><span class="s2">&quot;subsonic meridional flow (got Vm=</span><span class="si">{</span><span class="n">mix</span><span class="o">.</span><span class="n">Vm</span><span class="si">:</span><span class="s2">.6g</span><span class="si">}</span><span class="s2"> &gt;= a=</span><span class="si">{</span><span class="n">mix</span><span class="o">.</span><span class="n">a</span><span class="si">:</span><span class="s2">.6g</span><span class="si">}</span><span class="s2">).&quot;</span>
-            <span class="p">)</span>
-
-        <span class="c1"># Meridional mass flux through the contracted area AR*A. Mass is</span>
-        <span class="c1"># conserved, so rho*Vm scales as 1/AR.</span>
-        <span class="n">rhoVm_target</span> <span class="o">=</span> <span class="n">mix</span><span class="o">.</span><span class="n">rho</span> <span class="o">*</span> <span class="n">mix</span><span class="o">.</span><span class="n">Vm</span> <span class="o">/</span> <span class="n">AR</span>
-
-        <span class="n">set_iterative</span><span class="o">.</span><span class="n">set_ho_s_rhoVm_Vt_Beta</span><span class="p">(</span>
-            <span class="n">mix</span><span class="p">,</span>
-            <span class="n">mix</span><span class="o">.</span><span class="n">ho</span><span class="p">,</span>
-            <span class="n">mix</span><span class="o">.</span><span class="n">s</span><span class="p">,</span>
-            <span class="n">rhoVm_target</span><span class="p">,</span>
-            <span class="n">mix</span><span class="o">.</span><span class="n">Vt</span><span class="p">,</span>
-            <span class="n">Beta</span><span class="o">=</span><span class="n">mix</span><span class="o">.</span><span class="n">Beta</span><span class="p">,</span>
-        <span class="p">)</span>
-
-    <span class="k">return</span> <span class="n">mix</span></div>
-
 </pre></div>
 
           </div>

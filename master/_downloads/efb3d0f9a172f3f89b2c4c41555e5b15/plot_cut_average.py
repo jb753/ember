@@ -97,7 +97,7 @@ print(f"Entropy rise on mixing: {entropy_rise:.3f} J/kg/K")
 # triangulation error and a sign convention.
 
 xr_cut = np.array([[0.02, 0.9], [0.08, 1.1]])  # (x, r) start and end points
-cut_unstr = ember.cut.unstructured(block, xr_cut)
+cut_unstr = ember.cut.unstructured(block, xr_cut)[0]  # one row, so one cut
 
 mdot_unstr = ember.average.flow_mass(cut_unstr)
 print(
@@ -127,11 +127,11 @@ axs[0].plot(Zs.T, Ys.T, "k-", lw=0.3)
 axs[0].set_title("Structured cut (quadrilaterals)")
 
 # Unstructured: triangle mesh, vertices joined by the cut's faces
-Zu, Yu = np.asarray(cut_unstr.z), np.asarray(cut_unstr.y)
-triang = mtri.Triangulation(Zu, Yu, cut_unstr.faces)
+Zu, Yu = np.asarray(cut_unstr.nodes.z), np.asarray(cut_unstr.nodes.y)
+triang = mtri.Triangulation(Zu, Yu, cut_unstr.i_face)
 axs[1].tripcolor(
     triang,
-    facecolors=np.asarray(cut_unstr.Vt)[cut_unstr.faces].mean(axis=1),
+    facecolors=np.asarray(cut_unstr.nodes.Vt)[cut_unstr.i_face].mean(axis=1),
     edgecolors="k",
     linewidth=0.3,
     **levels,
