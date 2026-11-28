@@ -37,6 +37,7 @@ Test cases:
 - test_streamtube_invalid_arguments: Fractions out of order or range are refused
 - test_streamtube_structured_2d_only: Triangulated and 3D blocks are refused
 - test_streamtube_end_on_a_node: An end within round-off of a node leaves no sliver strip
+- test_average_stacked_fields: Fields stacked on trailing axes average as they do one by one
 - test_mass_average_wrong_shape: Nodal data not matching the block is refused
 - test_mix_out_area_ratio_nonpositive_raises: A zero or negative area ratio is refused
 - test_mix_out_nan_input_raises: NaN flow is reported, not returned as converged
@@ -1672,3 +1673,35 @@ def test_streamtube_end_on_a_node():
     dr = np.diff(tube.r[:, 0])
     assert np.min(np.abs(dr)) > 1e-3 * np.median(np.abs(dr))
     assert _tube_fraction(cut, lo, 0.8) == pytest.approx(0.8 - lo, rel=1e-6)
+
+
+@pytest.mark.parametrize(
+    "structured, axes", [(True, None), (True, (0,)), (True, (1,)), (False, None)]
+)
+@pytest.mark.parametrize("func", [average.mass_average, average.area_average])
+def test_average_stacked_fields(func, structured, axes):
+    """Fields stacked on trailing axes average as they do one by one, for full
+    and partial averages, on structured and unstructured cuts, with the
+    trailing axes kept last and in their own shape. They agree to float32
+    round-off on the scale of each field, as summing along a strided axis
+    adds in a different order."""
+    from ember.unstructured import UnstructuredBlock
+
+    cut = _realistic_cut("perfect", 0.7, 30.0)
+    if not structured:
+        cut = UnstructuredBlock.from_structured(cut)
+    nodes = cut.nodes if not structured else cut
+    fields = [nodes.ho, nodes.s, nodes.P, nodes.Vt]
+    one_by_one = np.stack([func(f, cut, axes=axes) for f in fields], axis=-1)
+
+    scale = np.array([np.max(np.abs(f)) for f in fields])
+
+    stacked = func(np.stack(fields, axis=-1), cut, axes=axes)
+    assert stacked.shape == one_by_one.shape
+    assert np.max(np.abs(stacked - one_by_one) / scale) < 4e-6
+
+    # Any trailing shape, not only a single axis
+    grid = np.stack(fields, axis=-1).reshape(fields[0].shape + (2, 2))
+    grid_avg = func(grid, cut, axes=axes)
+    assert grid_avg.shape == one_by_one.shape[:-1] + (2, 2)
+    np.testing.assert_array_equal(grid_avg.reshape(stacked.shape), stacked)

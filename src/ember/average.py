@@ -95,11 +95,14 @@ def _node_to_face_2d(nodal_data):
 
 
 def _node_to_face(nodal_data, block):
-    """Distribute nodal data to faces, checking it has one value per node."""
+    """Distribute nodal data to faces, checking it has one value per node.
+
+    Axes after the node axes are carried through to the faces unchanged.
+    """
     shape = (block.n_node,) if isinstance(block, UnstructuredBlock) else block.shape
-    if np.shape(nodal_data) != shape:
+    if np.shape(nodal_data)[: len(shape)] != shape:
         raise ValueError(
-            f"Nodal data must have the shape of the block's nodes, {shape}, "
+            f"Nodal data must lead with the shape of the block's nodes, {shape}, "
             f"got {np.shape(nodal_data)}."
         )
     if isinstance(block, UnstructuredBlock):
@@ -148,11 +151,24 @@ def _dot_conserved(flux, dA, axes):
 
 
 def _integrate_scalar(scalar_face, dA_face, axes):
-    """Integrate a face-centred scalar times face area magnitude over `axes`."""
-    assert scalar_face.ndim == dA_face.ndim - 1
+    """Integrate a face-centred scalar times face area magnitude over `axes`.
+
+    `scalar_face` may carry axes after the face axes, integrated separately.
+    """
     assert dA_face.shape[-1] == 3
-    assert scalar_face.shape == dA_face.shape[:-1]
-    return np.sum(scalar_face * util.vecnorm(dA_face), axis=axes)
+    dA = util.vecnorm(dA_face)
+    assert scalar_face.shape[: dA.ndim] == dA.shape
+    return np.sum(scalar_face * _trailing(dA, scalar_face), axis=axes)
+
+
+def _trailing(face, data):
+    """Append unit axes to face-shaped `face` to broadcast against `data`.
+
+    `data` has the face axes, or what remains of them after a sum, followed
+    by any trailing axes of the field being averaged.
+    """
+    face = np.asarray(face)
+    return face.reshape(face.shape + (1,) * (np.ndim(data) - face.ndim))
 
 
 def _integrate_vector(vector_face, dA_face, axes):
@@ -290,10 +306,13 @@ def area_average(scalar_node, block, axes=None):
 
     Parameters
     ----------
-    scalar_node : Array, shape (ni, nj) or (n_node,)
+    scalar_node : Array, shape (ni, nj, ...) or (n_node, ...)
         Scalar field at the nodes of `block`, such as ``block.s``. Any
         frame-dependent quantity is averaged in whatever frame it is given,
-        so pass ``block.ho_rel``, say, for a relative-frame average.
+        so pass ``block.ho_rel``, say, for a relative-frame average. Axes
+        after the node axes are averaged separately, so several fields
+        stacked on a last axis, ``np.stack([block.ho, block.s], axis=-1)``,
+        are averaged in one pass.
     block : Block, shape (ni, nj), or UnstructuredBlock
         2D structured block or unstructured surface.
     axes : tuple of int, optional
@@ -305,18 +324,20 @@ def area_average(scalar_node, block, axes=None):
     -------
     avg_scalar : float or Array
         Area-weighted average: a scalar if every face axis is averaged,
-        else one value per face along the axis not in `axes`.
+        else one value per face along the axis not in `axes`, followed by
+        any trailing axes of `scalar_node`.
 
     Raises
     ------
     ValueError
-        If `scalar_node` does not have one value per node.
+        If `scalar_node` does not lead with one value per node.
     """
     axes = _get_axes(axes, block)
     scalar_face = _node_to_face(scalar_node, block)
-    numerator = _integrate_scalar(scalar_face, _get_dA(block), axes)
-    denominator = _integrate_scalar(np.ones_like(scalar_face), _get_dA(block), axes)
-    return numerator / denominator
+    dA = _get_dA(block)
+    numerator = _integrate_scalar(scalar_face, dA, axes)
+    denominator = np.sum(util.vecnorm(dA), axis=axes)
+    return numerator / _trailing(denominator, numerator)
 
 
 def mass_average(scalar_node, block, axes=None):
@@ -331,10 +352,13 @@ def mass_average(scalar_node, block, axes=None):
 
     Parameters
     ----------
-    scalar_node : Array, shape (ni, nj) or (n_node,)
+    scalar_node : Array, shape (ni, nj, ...) or (n_node, ...)
         Scalar field at the nodes of `block`, such as ``block.s``. Any
         frame-dependent quantity is averaged in whatever frame it is given,
-        so pass ``block.ho_rel``, say, for a relative-frame average.
+        so pass ``block.ho_rel``, say, for a relative-frame average. Axes
+        after the node axes are averaged separately, so several fields
+        stacked on a last axis, ``np.stack([block.ho, block.s], axis=-1)``,
+        are averaged in one pass.
     block : Block, shape (ni, nj), or UnstructuredBlock
         2D structured block or unstructured surface.
     axes : tuple of int, optional
@@ -346,20 +370,21 @@ def mass_average(scalar_node, block, axes=None):
     -------
     avg_scalar : float or Array
         Mass-weighted average: a scalar if every face axis is averaged,
-        else one value per face along the axis not in `axes`.
+        else one value per face along the axis not in `axes`, followed by
+        any trailing axes of `scalar_node`.
 
     Raises
     ------
     ValueError
         If the net mass flux through the block is zero, or, for a partial
-        average, through any one strip; or if `scalar_node` does not have
-        one value per node.
+        average, through any one strip; or if `scalar_node` does not lead
+        with one value per node.
     """
     axes = _get_axes(axes, block)
     scalar_face = _node_to_face(scalar_node, block)
     dm = _face_mass_flow(block)
 
-    numerator = np.sum(scalar_face * dm, axis=axes)
+    numerator = np.sum(scalar_face * _trailing(dm, scalar_face), axis=axes)
     denominator = np.sum(dm, axis=axes)
 
     # A partial reduction -- `axes=(1,)` to average over the pitch and keep the
@@ -370,7 +395,7 @@ def mass_average(scalar_node, block, axes=None):
         "so it has no mass average. Consider using area_average() instead.",
     )
 
-    return numerator / denominator
+    return numerator / _trailing(denominator, numerator)
 
 
 def mix_out(block, AR=1.0):

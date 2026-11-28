@@ -69,6 +69,9 @@ public API without a deprecation period.
   returns, and its ``axis`` argument to ``along``, as it names the axis the
   mass fraction runs along, the opposite sense to ``axes`` in the averaging
   functions
+* Support trailing axes in ``average.mass_average`` and
+  ``average.area_average``: fields stacked on a last axis are averaged
+  separately in one pass, the face weights computed once
 * Remove ``average.flow_conserved_nd`` and ``average.total_area_nd``:
   ``average.flow_conserved`` and ``average.total_area`` give the same in SI
 * Fix ``average.streamtube`` copying through a node that one end of the band
