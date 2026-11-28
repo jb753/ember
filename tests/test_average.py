@@ -36,6 +36,9 @@ Test cases:
 - test_mass_band_backflow: Backflow at the hub does not stop the band being found
 - test_mass_band_invalid_arguments: Fractions out of order or range are refused
 - test_mass_band_structured_2d_only: Triangulated and 3D blocks are refused
+- test_mass_average_wrong_shape: Nodal data not matching the block is refused
+- test_mix_out_area_ratio_nonpositive_raises: A zero or negative area ratio is refused
+- test_mix_out_nan_input_raises: NaN flow is reported, not returned as converged
 """
 
 import numpy as np
@@ -341,6 +344,10 @@ def test_invalid_axes():
 
     with pytest.raises(ValueError):
         average._get_axes((), structured)
+
+    # Repeated axes should error, with the offending value in the message
+    with pytest.raises(ValueError, match=r"\(0, 0\)"):
+        average._get_axes((0, 0), structured)
 
     # Unstructured blocks always sum over all faces
     for axes in ((), (1,), (0,), (0, 1)):
@@ -1158,9 +1165,9 @@ def _sheared_cut(nr=41, Vx_hub=20.0, Vx_cas=60.0):
     return block[0]
 
 
-def _band_fraction(cut, lo, hi, axis=0):
+def _band_fraction(cut, lo, hi, along=0):
     """Return the fraction of the mass flow through `cut` that its band carries."""
-    band = average.mass_band(cut, lo, hi, axis=axis)
+    band = average.mass_band(cut, lo, hi, along=along)
     return float(average.flow_mass(band) / average.flow_mass(cut))
 
 
@@ -1199,8 +1206,8 @@ def test_mass_band_whole_cut():
 def test_mass_band_axis_one():
     """Banding along axis 1 of the transposed cut is the same band."""
     cut = _sheared_cut()
-    band0 = average.mass_band(cut, 0.45, 0.55, axis=0)
-    band1 = average.mass_band(cut.transpose(), 0.45, 0.55, axis=1)
+    band0 = average.mass_band(cut, 0.45, 0.55, along=0)
+    band1 = average.mass_band(cut.transpose(), 0.45, 0.55, along=1)
     np.testing.assert_allclose(band1.transpose()._data, band0._data, rtol=1e-6)
 
 
@@ -1211,13 +1218,13 @@ def test_mass_band_backflow():
 
 
 @pytest.mark.parametrize(
-    "lo, hi, axis",
+    "lo, hi, along",
     [(0.55, 0.45, 0), (0.5, 0.5, 0), (-0.1, 0.5, 0), (0.5, 1.1, 0), (0.4, 0.6, 2)],
 )
-def test_mass_band_invalid_arguments(lo, hi, axis):
+def test_mass_band_invalid_arguments(lo, hi, along):
     """Fractions out of order or range, and a third axis, are refused."""
     with pytest.raises(ValueError):
-        average.mass_band(_sheared_cut(), lo, hi, axis=axis)
+        average.mass_band(_sheared_cut(), lo, hi, along=along)
 
 
 def test_mass_band_structured_2d_only():
@@ -1233,3 +1240,28 @@ def test_mass_band_structured_2d_only():
 
 if __name__ == "__main__":
     test_mix_radial()
+
+
+def test_mass_average_wrong_shape():
+    """Nodal data whose shape does not match the block's nodes is refused."""
+    cut = _low_mach_axial_cut()
+    with pytest.raises(ValueError, match="shape of the block's nodes"):
+        average.mass_average(np.ones(cut.shape)[:-1, :-1], cut)
+    with pytest.raises(ValueError, match="shape of the block's nodes"):
+        average.area_average(np.ones(cut.shape).T, cut)
+
+
+@pytest.mark.parametrize("AR", [0.0, -0.5])
+def test_mix_out_area_ratio_nonpositive_raises(AR):
+    """A zero or negative area ratio is refused before any mixing."""
+    with pytest.raises(ValueError, match="Area ratio must be positive"):
+        average.mix_out(_low_mach_axial_cut(), AR=AR)
+
+
+def test_mix_out_nan_input_raises():
+    """NaN in the flow raises rather than returning a NaN mixed-out state."""
+    cut = _low_mach_axial_cut()
+    cut.conserved_nd[..., 1] = np.nan
+    cut.update_cached_conserved()
+    with pytest.raises((RuntimeError, ValueError)):
+        average.mix_out(cut)

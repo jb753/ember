@@ -30,12 +30,33 @@ def _get_axes(axes, block):
             raise ValueError("For unstructured blocks, axes must be None.")
         axes = (0,)
     else:
-        axes = (0, 1) if axes is None else axes
-        if len(axes) > 2 or any(ax not in (0, 1) for ax in axes) or len(axes) == 0:
+        axes = (0, 1) if axes is None else tuple(axes)
+        if (
+            not axes
+            or any(ax not in (0, 1) for ax in axes)
+            or len(set(axes)) != len(axes)
+        ):
             raise ValueError(
-                "For structured grids, axes must be a tuple of two integers from (0, 1), got {axes}."
+                "For structured grids, axes must be a non-empty tuple of distinct "
+                f"integers from (0, 1), got {axes}."
             )
     return axes
+
+
+def _face_mass_flow(block):
+    r"""Mass flow through each face, :math:`\rho \mathbf{V}\cdot\mathrm{d}\mathbf{A}`."""
+    return util.dot(ember_fluxes.get_mass_flux(block), _get_dA(block))
+
+
+def _check_net_flow(net, gross, what):
+    """Raise if the net mass flow is negligible next to the gross face flow.
+
+    Relative rather than absolute, so the check does not depend on the scale
+    of the case. The float32 face flows cancel no better than about one part in
+    a million, so a net flow below that is indistinguishable from zero.
+    """
+    if np.any(np.abs(net) <= 1e-6 * gross):
+        raise ValueError(f"Net mass flux through the block is zero, {what}")
 
 
 def _get_dA(block):
@@ -106,7 +127,13 @@ def _node_to_face_2d(nodal_data):
 
 
 def _node_to_face(nodal_data, block):
-    """Distribute nodal data to faces."""
+    """Distribute nodal data to faces, checking it has one value per node."""
+    shape = (block.n_node,) if isinstance(block, UnstructuredBlock) else block.shape
+    if np.shape(nodal_data) != shape:
+        raise ValueError(
+            f"Nodal data must have the shape of the block's nodes, {shape}, "
+            f"got {np.shape(nodal_data)}."
+        )
     if isinstance(block, UnstructuredBlock):
         # Average over each face's nodes
         return block._to_faces(nodal_data)
@@ -139,9 +166,8 @@ def flow_mass(block, axes=None):
 
     """
 
-    mass_flux_face = ember_fluxes.get_mass_flux(block)
     axes = _get_axes(axes, block)
-    return _integrate_vector(mass_flux_face, _get_dA(block), axes)
+    return np.sum(_face_mass_flow(block), axis=axes)
 
 
 def flow_conserved(block, axes=None):
@@ -230,38 +256,27 @@ def mass_average(scalar_node, block, axes=None):
         If the net mass flux through the block is zero
     """
     axes = _get_axes(axes, block)
-    mass_flux_vector = ember_fluxes.get_mass_flux(block)  # Shape (..., 3)
-    scalar_face = _node_to_face(scalar_node, block)  # Shape (...,) - scalar at faces
+    scalar_face = _node_to_face(scalar_node, block)
+    dm = _face_mass_flow(block)
 
-    # Calculate scalar mass flow through each face: phi * (rho V . dA)
-    mass_flow_scalar = util.dot(
-        mass_flux_vector, _get_dA(block)
-    )  # Shape (...,) - scalar mass flow
-    scalar_mass_flow = (
-        scalar_face * mass_flow_scalar
-    )  # Shape (...,) - scalar-weighted mass flow
+    numerator = np.sum(scalar_face * dm, axis=axes)
+    denominator = np.sum(dm, axis=axes)
 
-    numerator = np.sum(scalar_mass_flow, axis=axes)
-    denominator = np.sum(mass_flow_scalar, axis=axes)
-
-    # Check for zero net mass flux. `np.any` because a partial reduction --
-    # `axes=(1,)` to average over the pitch and keep the span, say -- leaves an
-    # array here rather than a scalar, and a bare `<` on one of those raises
-    # about an ambiguous truth value instead of reporting the flux.
-    if np.any(np.abs(denominator) < 1e-14):
-        raise ValueError(
-            "Net mass flux through the block is zero. "
-            "Mass averaging requires non-zero net mass flux. "
-            "Consider using area_average() instead."
-        )
+    # A partial reduction -- `axes=(1,)` to average over the pitch and keep the
+    # span, say -- leaves arrays here, checked element by element.
+    _check_net_flow(
+        denominator,
+        np.sum(np.abs(dm), axis=axes),
+        "so it has no mass average. Consider using area_average() instead.",
+    )
 
     return numerator / denominator
 
 
-def mass_band(block, lo, hi, axis=0):
+def mass_band(block, lo, hi, along=0):
     r"""Extract the part of a structured 2D cut carrying a band of mass flow.
 
-    Integrates the mass flow strip by strip along `axis`, summing across the
+    Integrates the mass flow strip by strip along axis `along`, summing across the
     other axis, to give a cumulative mass fraction :math:`\psi` running from
     zero at the first node to one at the last. The band is the region
     :math:`\mathrm{lo} \le \psi \le \mathrm{hi}`, so ``lo=0.45, hi=0.55`` on a
@@ -289,9 +304,10 @@ def mass_band(block, lo, hi, axis=0):
     lo, hi : float
         Mass fractions bounding the band, :math:`0 \le \mathrm{lo} <
         \mathrm{hi} \le 1`.
-    axis : int, default 0
+    along : int, default 0
         Axis along which the mass fraction runs. The band spans the whole of
-        the other axis.
+        the other axis. Note the sense is opposite to ``axes`` in the
+        averaging functions, which names the axes summed over.
 
     Returns
     -------
@@ -301,24 +317,22 @@ def mass_band(block, lo, hi, axis=0):
     Raises
     ------
     ValueError
-        If `block` is unstructured or not 2D, if `axis` is not 0 or 1, if the
+        If `block` is unstructured or not 2D, if `along` is not 0 or 1, if the
         fractions are out of order or out of range, or if the net mass flux
         through the block is zero.
     """
     if isinstance(block, UnstructuredBlock) or block.ndim != 2:
         raise ValueError("mass_band requires a structured 2D block.")
-    if axis not in (0, 1):
-        raise ValueError(f"axis must be 0 or 1, got {axis}.")
+    if along not in (0, 1):
+        raise ValueError(f"along must be 0 or 1, got {along}.")
     if not 0.0 <= lo < hi <= 1.0:
         raise ValueError(f"Need 0 <= lo < hi <= 1, got lo={lo}, hi={hi}.")
 
-    # Mass through each strip between adjacent nodes along `axis`
-    dm = np.asarray(flow_mass(block, axes=(1 - axis,)), dtype=float)
+    # Mass through each strip between adjacent nodes along `along`
+    dm_face = _face_mass_flow(block)
+    dm = np.sum(dm_face, axis=1 - along, dtype=float)
     total = dm.sum()
-    if np.abs(total) < 1e-14:
-        raise ValueError(
-            "Net mass flux through the block is zero, so it has no mass fraction."
-        )
+    _check_net_flow(total, np.sum(np.abs(dm_face)), "so it has no mass fraction.")
 
     # Dividing by a signed total makes the fraction run zero to one whichever
     # way the flow crosses the cut. The last node is pinned to one, so that
@@ -328,11 +342,11 @@ def mass_band(block, lo, hi, axis=0):
 
     # Rows along the band axis, so both ends are found and built the same way
     # whichever axis the fraction runs along.
-    data = np.moveaxis(block._data, axis, 0)
+    data = np.moveaxis(block._data, along, 0)
 
     def fraction(p0, p1):
         """Mass fraction between fractional positions p0 < p1 in one strip."""
-        return flow_mass(_interpolate_rows(block, data, [p0, p1], axis)) / total
+        return flow_mass(_interpolate_rows(block, data, [p0, p1], along)) / total
 
     # The low end: the partial strip from it up to the next node must carry
     # what that node's fraction exceeds `lo` by.
@@ -356,7 +370,7 @@ def mass_band(block, lo, hi, axis=0):
 
     inner = np.arange(np.floor(pos_lo) + 1, np.ceil(pos_hi))
     pos = np.concatenate([[pos_lo], inner, [pos_hi]])
-    return _interpolate_rows(block, data, pos, axis)
+    return _interpolate_rows(block, data, pos, along)
 
 
 def _bisect(past, a, b, n=60):
@@ -479,8 +493,8 @@ def mix_out(block, AR=1.0):
     angular momentum :math:`r V_\theta` (at fixed radius) while holding the
     pitch angle :math:`\beta`. This second step is reversible, so the mixing
     loss is independent of ``AR`` and ``AR=1`` recovers the plain mix-out. The
-    contraction stays on the mixed-out sub/supersonic branch and raises
-    :class:`RuntimeError` if it would choke.
+    contraction is implemented only for subsonic meridional flow, and stays on
+    the subsonic branch.
 
     Parameters
     ----------
@@ -496,7 +510,20 @@ def mix_out(block, AR=1.0):
     mix : Block, shape ()
         New scalar block with mixed-out uniform state.
 
+    Raises
+    ------
+    ValueError
+        If `AR` is not positive, or the cut has significant projected area in
+        the circumferential direction.
+    RuntimeError
+        If the Newton iteration diverges or fails to converge, or if the
+        contraction to ``AR * A`` would choke the flow.
+    NotImplementedError
+        If ``AR != 1`` and the mixed-out meridional flow is supersonic.
+
     """
+    if not AR > 0.0:
+        raise ValueError(f"Area ratio must be positive, got AR={AR}.")
 
     # Calculate total area and conserved quantities. The whole Newton loop
     # below runs nondimensionally, matching the ND Jacobian from
@@ -510,9 +537,10 @@ def mix_out(block, AR=1.0):
         flow *= -1.0
 
     # Do not allow significant projected area in theta direction
-    assert np.all(np.abs(A[2]) < 1e-6 * np.linalg.norm(A[:2])), (
-        f"Block has significant projected area in theta direction: A={A}"
-    )
+    if not np.abs(A[2]) < 1e-6 * np.linalg.norm(A[:2]):
+        raise ValueError(
+            f"Block has significant projected area in theta direction: A={A}"
+        )
     A = A[:2]  # Drop theta component
     A_ref = np.linalg.norm(A)
 
@@ -578,6 +606,8 @@ def mix_out(block, AR=1.0):
     err_flow = np.inf
     best_err = np.inf
     best_iter = 0
+    best_cons = mix.conserved_nd.copy()
+    best_err_flow = err_flow
     for niter in range(max_iter):
         # Calculate current fluxes and flows (xr system)
         flux_mix = ember_fluxes.get_flux_nd(mix)[:2, :]
@@ -591,10 +621,14 @@ def mix_out(block, AR=1.0):
         # ordering. Iterating to the float32 fixed point removes that. atol
         # survives below as the scale that makes the five residuals comparable
         # and as the post-loop divergence check.
+        # The best iterate is kept, and returned, because the residual need
+        # not fall monotonically and the stall may end on a worse one.
         err_scaled = np.max(np.abs(err_flow) / atol)
         if err_scaled < best_err * (1.0 - 1e-6):
             best_err = err_scaled
             best_iter = niter
+            best_cons[...] = mix.conserved_nd
+            best_err_flow = err_flow
         elif niter - best_iter > n_stall:
             break
 
@@ -616,20 +650,24 @@ def mix_out(block, AR=1.0):
         mix.conserved_nd[...] += rf * dcons_nd
         mix.update_cached_conserved()
 
-        if mix.rho < 0.0:
-            print(
-                f"  NEGATIVE DENSITY at iter {niter}: rho={mix.rho:.6g}, dcons_nd={dcons_nd}"
+        # Written so that a NaN density fails the test too
+        if not mix.rho > 0.0:
+            raise RuntimeError(
+                f"Mixing diverged to non-positive density at iteration {niter}: "
+                f"rho={mix.rho:.6g}, dcons_nd={dcons_nd}"
             )
-            raise Exception("Negative density")
 
         # Resolve back to physical velocities
         block_util.resolve_from_interface(mix, rot_from)
 
-    if (np.abs(err_flow) >= atol).any():
-        print(f"  FAILED after {niter + 1} iters: err_flow={err_flow}, atol={atol}")
-        print(f"  final conserved: {mix.conserved}")
+    # Restore the best iterate. Written as `not all(... < atol)` so that a NaN
+    # residual counts as a failure rather than slipping past a `>=` test.
+    mix.conserved_nd[...] = best_cons
+    mix.update_cached_conserved()
+    if not np.all(np.abs(best_err_flow) < atol):
         raise RuntimeError(
-            f"Failed to converge mixing after {niter + 1} iterations, err_flow={err_flow}, atol={atol}"
+            f"Failed to converge mixing after {niter + 1} iterations, "
+            f"err_flow={best_err_flow}, atol={atol}, conserved={mix.conserved}"
         )
 
     # Optionally contract the uniform mixed-out state isentropically from area

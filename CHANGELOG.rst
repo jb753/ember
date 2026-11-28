@@ -65,6 +65,18 @@ public API without a deprecation period.
   join blocks within a row, as periodic ones do
 * Add ``Grid.snap_periodic``: move every periodically paired node onto the
   mean of its copies, so nodes a mesher meant to coincide do so exactly
+* Rename the ``axis`` argument of ``average.mass_band`` to ``along``, as it
+  names the axis kept, the opposite sense to ``axes`` in the averaging
+  functions
+* Fix ``average.mix_out`` returning a NaN state as converged: a NaN residual
+  or density now raises ``RuntimeError``, as a negative density does in
+  place of a bare ``Exception``, and nothing is printed. The best iterate is
+  returned rather than the last, and a non-positive ``AR`` or a cut with
+  circumferential projected area raises ``ValueError``
+* Fix the zero-net-flux checks in ``average.mass_average`` and
+  ``average.mass_band`` depending on the scale of the case: the net flow is
+  now compared with the gross face flow. Nodal data of the wrong shape for
+  the block raises ``ValueError``
 
 .. _v0.5.0:
 
