@@ -123,13 +123,10 @@ def test_empty_keeps_mesh(tri):
         tri.empty(shape=(2, 3))
 
 
-def test_mix_out_and_regrid_carry_metadata(tri):
+def test_mix_out_carries_metadata(tri):
     tri.set_Omega(10.0)
     tri.set_label("cut")
-    for out in (
-        ember.average.mix_out(tri),
-        ember.cut.interpolate_to_structured(tri, (4, 5), periodic=False),
-    ):
+    for out in (ember.average.mix_out(tri),):
         assert type(out) is Block
         assert out.fluid is tri.fluid
         assert (out.L_ref, out.Omega, out.Nb, out.label) == (

@@ -33,6 +33,12 @@ public API without a deprecation period.
   the same blade-to-blade cut on the spanwise lines, as fast, and also cuts
   through O-grids and tip gaps without NaN padding. It raises where the cut
   misses the grid, rather than returning an empty ``Grid``
+* Remove ``cut.interpolate_to_structured``: ``cut.structured_traverse`` and
+  ``cut.structured_multiblock`` give a structured cut directly from the
+  grid's own lines, far more accurately
+* Remove ``cut.signed_distance``, whose sign, taken from the nearest
+  segment, could change away from the cut; the cuts measure their own
+* Make ``cut.CUT_EXTEND`` private
 * Speedup every cut along a curve of more than one segment: its distance
   field is screened in smaller tiles, against pieces of the curve set up
   once, so a mid-span cut through a radial impeller's O-grid takes 20 ms

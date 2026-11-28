@@ -1077,7 +1077,7 @@ def traverse(grid, xr_cut, factor=1, untwist=0, cache=None):
     where present and filled in where not."""
     cache = {} if cache is None else cache
     xr_cut = np.asarray(xr_cut, dtype=float)
-    xr_ext = ember.cut._extend_ends(xr_cut, ember.cut.CUT_EXTEND)
+    xr_ext = ember.cut._extend_ends(xr_cut, ember.cut._CUT_EXTEND)
 
     patches, ragged, touched = [], [], []
     for bid, block in enumerate(grid):
@@ -1331,7 +1331,7 @@ def _row_multiblock(grid, xr_cut, factor=1):
     The chains are split into sheets at each solid.
     """
     xr_cut = np.asarray(xr_cut, dtype=float)
-    xr_ext = ember.cut._extend_ends(xr_cut, ember.cut.CUT_EXTEND)
+    xr_ext = ember.cut._extend_ends(xr_cut, ember.cut._CUT_EXTEND)
 
     # Blade-to-blade: every block crossed once along its span, nothing to fill
     dists = {}
