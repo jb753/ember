@@ -102,8 +102,10 @@ public API without a deprecation period.
   serves every strip, each with its own line search and branch, some twenty
   times faster than mixing out the strips one by one; the whole-cut mix-out
   is the case of a single strip. A strip that fails raises, naming it
-* Add ``fluxes.get_flux_point_nd``: the flux of each node's state on its
-  own, for a block of uniform states, of any shape
+* Remove ``ember.fluxes``: its flux tensors serve only ``ember.average``,
+  where they are now private, one face flux for structured and unstructured
+  cuts alike. The dimensional ``get_flux``, the 1D line fluxes and the
+  ``get_flux_nd`` dispatcher go with it, used by nothing but their tests
 * Fix ``average.mix_out`` accepting a cut that is not a surface of
   revolution when its faces' theta area cancels round the pitch, as a cut
   wavy in x does: the gross theta area of the faces, not their total, must

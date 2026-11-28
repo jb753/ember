@@ -7,7 +7,6 @@ Test cases:
 - test_node_to_face: Node to face distribution for averaging
 - test_integrate_scalar_uniform_field: Scalar integration of uniform fields
 - test_integrate_scalar_linear_field: Scalar integration of linear fields
-- test_integrate_vector_zero_flux: Vector integration with zero net flux
 - test_area_average: Area-weighted averaging calculations
 - test_mass_average_uniform_field: Mass-weighted averaging of uniform fields
 - test_mass_average_linear_field: Mass-weighted averaging of linear fields
@@ -17,7 +16,6 @@ Test cases:
 - test_partial_integration: Partial integration over subdomains
 - test_invalid_axes: Error handling for invalid integration axes
 - test_integrate_scalar_triangulated: Scalar integration on triangulated meshes
-- test_integrate_vector_triangulated: Vector integration on triangulated meshes
 - test_total_area: Total area calculations
 - test_total_area_triangulated: Total area calculations for triangulated meshes
 - test_mix_out_structured: Mixing plane calculations on structured grids
@@ -45,6 +43,9 @@ Test cases:
 - test_mix_out_axes_choked_strip_raises: A choked strip raises, naming it
 - test_mix_out_axes_whole_cut: Mixing over both axes is the default whole-cut mix-out
 - test_mix_out_axes_unstructured_refused: An unstructured cut has no strips
+- test_flux_face_of_uniform_cut_is_its_state: Face flux of a uniform cut is the flux of its state
+- test_face_mass_flow_is_flux_mass_column: The cheap mass flow is the flux tensor's mass column
+- test_flux_face_refuses_3d: A 3D block is not a cut
 - test_mass_average_wrong_shape: Nodal data not matching the block is refused
 - test_mix_out_area_ratio_nonpositive_raises: A zero or negative area ratio is refused
 - test_mix_out_nan_input_raises: NaN flow is reported, not returned as converged
@@ -193,23 +194,6 @@ def test_integrate_scalar_linear_field():
     x_centroid = np.mean(x_coords)
     expected = x_centroid * np.sum(util.vecnorm(dA_face))
     assert np.isclose(integral, expected, rtol=1e-5)
-
-
-def test_integrate_vector_zero_flux():
-    """Test vector integration with zero net flux."""
-    block = create_test_block()
-
-    # Create a circulation field: V = [-y, x, 0] (no flux through boundary)
-    x, y = block.x, block.r  # r is our y-coordinate
-    zero_z = np.zeros_like(x)
-    velocity = np.stack([-y, x, zero_z], axis=-1)
-    velocity = node_to_face_2d(velocity)
-
-    dA_face = block.dA_quad
-    flux = average._integrate_vector(velocity, dA_face, axes=(0, 1))
-
-    # Should be very close to zero for circulation field
-    assert np.abs(flux) < 1e-10
 
 
 def test_area_average(test_block_2d):
@@ -389,34 +373,6 @@ def test_integrate_scalar_triangulated():
 
     # Expected: mean of triangle 1 vertices (2.0) * area mag (1.0) + mean of triangle 2 vertices (5.0) * area mag (0.5)
     expected = 2.0 * 1.0 + 5.0 * 0.5  # 2.0 + 2.5 = 4.5
-    assert np.isclose(result, expected), f"Expected {expected}, got {result}"
-
-
-def test_integrate_vector_triangulated():
-    """Test integrate_vector with triangulated data."""
-    # Create triangulated vector data: 2 triangles, 3 vertices each, 3 vector components
-    # Triangle 1: vertices have vectors [1,0,0], [0,1,0], [0,0,1]
-    # Triangle 2: vertices have vectors [2,0,0], [0,2,0], [0,0,2]
-    nodal_vector = np.array(
-        [
-            [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
-            [[2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 2.0]],
-        ],
-        dtype=np.float32,
-    )  # Shape (2, 3, 3)
-    face_vector = nodal_vector.mean(axis=1)  # Mean per triangle
-
-    # Area vectors: triangle 1 in x direction, triangle 2 in y direction
-    dA_face = np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], dtype=np.float32)  # (2, 3)
-
-    # Test integration
-    result = average._integrate_vector(face_vector, dA_face, axes=(0,))
-
-    # Expected:
-    # Triangle 1: mean vector [1/3, 1/3, 1/3] · [1,0,0] = 1/3
-    # Triangle 2: mean vector [2/3, 2/3, 2/3] · [0,1,0] = 2/3
-    # Total = 1/3 + 2/3 = 1.0
-    expected = 1.0
     assert np.isclose(result, expected), f"Expected {expected}, got {result}"
 
 
@@ -761,17 +717,16 @@ def test_mix_out_conserves_flows_through_an_oblique_cut(chi_deg):
     non-uniform impeller exit the iterations wandered off and never settled.
     An axial cut, where the two frames nearly coincide, could not show it.
     """
-    from ember import fluxes as ember_fluxes
 
     cut = _oblique_cut(chi_deg)
     mix = average.mix_out(cut)
 
     A = average._total_area_nd(cut)
     flow = average._dot_conserved(
-        ember_fluxes.get_flux_nd(cut), cut.dA_quad_nd, axes=(0, 1)
+        average._flux_face_nd(cut), cut.dA_quad_nd, axes=(0, 1)
     )
     flow_mix = average._dot_conserved(
-        ember_fluxes.get_flux_nd(mix)[:2, :], A[:2], axes=()
+        average._flux_point_nd(mix)[:2, :], A[:2], axes=()
     )
     # The scales mix_out converges to, one ten-thousandth of each flow's own
     rho, V = float(mix.rho_nd), float(mix.V_nd)
@@ -1381,7 +1336,6 @@ def _check_realistic_mix(cut, monkeypatch):
     search gets there in a handful of Newton steps, as the fixed relaxation
     it replaced took over a hundred.
     """
-    from ember import fluxes as ember_fluxes
     from ember import perturbation
 
     n_jac = [0]
@@ -1398,12 +1352,12 @@ def _check_realistic_mix(cut, monkeypatch):
     # The cut's flows and area summed in float64, a reference free of the
     # few ulps of float32 summation noise the floor below is set against
     face_flow = average._dot_conserved(
-        ember_fluxes.get_flux_nd(cut), cut.dA_quad_nd, axes=()
+        average._flux_face_nd(cut), cut.dA_quad_nd, axes=()
     )
     flow = np.sum(face_flow, axis=(0, 1), dtype=np.float64)
     A = np.sum(cut.dA_quad_nd, axis=(0, 1), dtype=np.float64)
     flow_mix = average._dot_conserved(
-        ember_fluxes.get_flux_nd(mix)[:2, :].astype(np.float64), A[:2], axes=()
+        average._flux_point_nd(mix)[:2, :].astype(np.float64), A[:2], axes=()
     )
     rho, V = float(mix.rho_nd), float(mix.V_nd)
     scale = np.array(
@@ -1893,3 +1847,75 @@ def test_mix_out_axes_unstructured_refused():
     cut = UnstructuredBlock.from_structured(_realistic_cut("perfect", 0.7, 30.0))
     with pytest.raises(ValueError, match="unstructured"):
         average.mix_out(cut, axes=(0,))
+
+
+def _rotating_uniform_cut():
+    """An oblique annular cut through uniform flow in a rotating frame, with
+    every velocity component nonzero, so every flux term is exercised."""
+    shape = (9, 11)
+    s, q = np.meshgrid(
+        np.linspace(0, 1, shape[0]), np.linspace(0, 1, shape[1]), indexing="ij"
+    )
+    block = Block(shape=shape)
+    block.set_fluid(ember.fluid.PerfectFluid(cp=1005.0, gamma=1.4, mu=1e-5, Pr=0.72))
+    block.set_x(0.1 + 0.02 * s)
+    block.set_r(0.3 + 0.04 * s)
+    block.set_t(0.2 * q)
+    block.set_Omega(300.0)
+    block.set_P_T(np.full(shape, 1.5e5), np.full(shape, 350.0))
+    block.set_Vx(np.full(shape, 100.0))
+    block.set_Vr(np.full(shape, 30.0))
+    block.set_Vt(np.full(shape, 60.0))
+    return block
+
+
+@pytest.mark.parametrize("triangulated", [False, True])
+def test_flux_face_of_uniform_cut_is_its_state(triangulated):
+    """On a cut of uniform state, the face flux, a product of face averages,
+    is the flux of that state on its own at the face's radius, which r Vt and
+    the pressure terms of angular momentum and rotating energy carry."""
+    from ember.unstructured import UnstructuredBlock
+
+    cut = _rotating_uniform_cut()
+    if triangulated:
+        cut = UnstructuredBlock.from_structured(cut)
+    flux_face = average._flux_face_nd(cut)
+
+    # The same state, set afresh at the radius of each face
+    r_face = average._node_to_face(average._flow(cut).r, cut)
+    states = Block(shape=r_face.shape)
+    states.set_fluid(average._flow(cut).fluid)
+    states.set_Omega(300.0)
+    states.set_x(np.zeros(r_face.shape))
+    states.set_r(r_face)
+    states.set_t(np.zeros(r_face.shape))
+    states.set_P_T(np.full(r_face.shape, 1.5e5), np.full(r_face.shape, 350.0))
+    states.set_Vx(np.full(r_face.shape, 100.0))
+    states.set_Vr(np.full(r_face.shape, 30.0))
+    states.set_Vt(np.full(r_face.shape, 60.0))
+    np.testing.assert_allclose(flux_face, average._flux_point_nd(states), rtol=2e-6)
+
+
+@pytest.mark.parametrize("triangulated", [False, True])
+def test_face_mass_flow_is_flux_mass_column(triangulated):
+    """The mass flow flow_mass integrates, formed alone with no equation of
+    state, is the mass column of the full flux tensor in SI."""
+    from ember.unstructured import UnstructuredBlock
+
+    cut = _realistic_cut("perfect", 0.7, 30.0)
+    if triangulated:
+        cut = UnstructuredBlock.from_structured(cut)
+    full = util.dot(
+        average._flux_face_nd(cut)[..., 0] * average._flux_ref(cut)[0],
+        average._get_dA(cut),
+    )
+    np.testing.assert_allclose(
+        average._face_mass_flow(cut), full, rtol=1e-5, atol=1e-12
+    )
+
+
+def test_flux_face_refuses_3d():
+    """A 3D block is not a cut and has no faces to take fluxes on."""
+    block = Block(shape=(3, 3, 3))
+    with pytest.raises(ValueError, match="structured 2D"):
+        average._flux_face_nd(block)

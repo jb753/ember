@@ -17,11 +17,11 @@ Test cases:
 
 import numpy as np
 import pytest
+import ember.average
 import ember.block
 import ember.nonmatch_communicator
 from ember import util
 from ember.block import Block
-import ember.fluxes
 
 
 rtol = 1e-7
@@ -625,7 +625,7 @@ def test_radial_momentum_flux_pressure():
     tri_block = UnstructuredBlock.from_structured(block_2d)
 
     # Test 2D structured case: radial momentum flux should equal pressure P
-    flux_2d = ember.fluxes.get_flux(block_2d)
+    flux_2d = ember.average._flux_face_nd(block_2d) * ember.average._flux_ref(block_2d)
     radial_momentum_flux_2d = flux_2d[
         :, :, 1, 2
     ]  # component [1,2] is r-momentum in r-direction
@@ -645,7 +645,9 @@ def test_radial_momentum_flux_pressure():
     )
 
     # Test 2D triangulated case: radial momentum flux should also equal pressure P
-    flux_tri = ember.fluxes.get_flux(tri_block)
+    flux_tri = ember.average._flux_face_nd(tri_block) * ember.average._flux_ref(
+        tri_block
+    )
     radial_momentum_flux_tri = flux_tri[
         :, 1, 2
     ]  # component [1,2] is r-momentum in r-direction

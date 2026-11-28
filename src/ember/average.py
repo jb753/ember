@@ -26,7 +26,6 @@ import numpy as np
 from ember import util
 from ember import block_util
 from ember import perturbation
-from ember import fluxes as ember_fluxes
 from ember import set_iterative
 from ember.block import Block
 from ember.unstructured import UnstructuredBlock
@@ -140,9 +139,112 @@ def _group(face, block, axes):
     return grouped, group_shape
 
 
+def _flow(block):
+    """The :class:`~ember.block.Block` holding the flow of `block`: the nodes
+    of an :class:`~ember.unstructured.UnstructuredBlock`, a structured block
+    itself."""
+    return block.nodes if isinstance(block, UnstructuredBlock) else block
+
+
+def _flux_ref(block):
+    r"""Reference scales of the five conserved-flux columns, shape (5,).
+
+    The dimensional flux tensor is the nondimensional one scaled column by
+    column, because the reference scales satisfy :math:`p_\mathrm{ref} =
+    \rho_\mathrm{ref} V_\mathrm{ref}^2` and :math:`u_\mathrm{ref} =
+    V_\mathrm{ref}^2` (see :mod:`ember.fluid`).
+    """
+    flow = _flow(block)
+    rhoV_ref, V_ref = flow.fluid.rhoV_ref, flow.fluid.V_ref
+    return np.array(
+        [
+            rhoV_ref,
+            rhoV_ref * V_ref,
+            rhoV_ref * V_ref,
+            rhoV_ref * V_ref * flow.L_ref,
+            rhoV_ref * V_ref**2,
+        ],
+        dtype=np.float32,
+    )
+
+
+def _flux_tensor(rhoV, per_mass, P, r, Omega):
+    """Assemble the flux tensor, shape ``(..., 3, 5)``, from the mass flux
+    `rhoV`, shape ``(..., 3)``, the conserved variables per unit mass
+    `per_mass`, ``(..., 5)``, and the pressure and radius."""
+    flux = rhoV[..., :, None] * per_mass[..., None, :]
+    flux[..., 0, 1] += P  # x-momentum
+    flux[..., 1, 2] += P  # r-momentum
+    flux[..., 2, 3] += P * r  # angular momentum
+    flux[..., 2, 4] += Omega * r * P  # energy, through a rotating face
+    return flux
+
+
+def _per_mass_nd(flow):
+    """Nondimensional conserved variables per unit mass at the nodes,
+    ``(1, Vx, Vr, r Vt, ho)``, shape ``(..., 5)``."""
+    V = flow.Vxrt_nd
+    return np.stack(
+        (
+            np.ones_like(flow.rho_nd),
+            V[..., 0],
+            V[..., 1],
+            V[..., 2] * flow.r_nd,
+            flow.ho_nd,
+        ),
+        axis=-1,
+    )
+
+
+def _flux_face_nd(block):
+    """Nondimensional flux tensor on the faces of a cut, shape ``(*faces, 3, 5)``.
+
+    The mass flux and the conserved variables per unit mass are each averaged
+    from the nodes to the faces, and multiplied there: the product of
+    averages the solver's own face flows take, so that a cut on grid faces
+    carries the solver's discrete flows through them. Scaled by
+    :func:`_flux_ref` it is in SI.
+    """
+    if not (isinstance(block, UnstructuredBlock) or block.ndim == 2):
+        raise ValueError(
+            f"Need a structured 2D or an unstructured block, got ndim={block.ndim}."
+        )
+    flow = _flow(block)
+
+    def face(nodal):
+        return _node_to_face(nodal, block)
+
+    return _flux_tensor(
+        face(flow.Vxrt_nd * flow.rho_nd[..., None]),
+        face(_per_mass_nd(flow)),
+        face(flow.P_nd),
+        face(flow.r_nd),
+        flow.Omega_nd,
+    )
+
+
+def _flux_point_nd(states):
+    """Nondimensional flux tensor of each state of a block on its own, shape
+    ``(..., 3, 5)``: what a set of uniform states, as the mixed-out states of
+    :func:`mix_out`, carry through a face."""
+    return _flux_tensor(
+        states.Vxrt_nd * states.rho_nd[..., None],
+        _per_mass_nd(states),
+        states.P_nd,
+        states.r_nd,
+        states.Omega_nd,
+    )
+
+
 def _face_mass_flow(block):
-    """Mass flow through each face, rho V dotted with the face area."""
-    return util.dot(ember_fluxes.get_mass_flux(block), _get_dA(block))
+    """Mass flow through each face [kg/s], rho V dotted with the face area.
+
+    The mass column of the flux tensor, but formed alone, with no equation of
+    state evaluation: what makes :func:`flow_mass` cheap.
+    """
+    flow = _flow(block)
+    rhoV = _node_to_face(flow.Vxrt * flow.rho[..., None], block)
+    return util.dot(rhoV, _get_dA(block))
 
 
 def _negligible(net, gross):
@@ -196,11 +298,6 @@ def _trailing(face, data):
     """
     face = np.asarray(face)
     return face.reshape(face.shape + (1,) * (np.ndim(data) - face.ndim))
-
-
-def _integrate_vector(vector_face, dA_face, axes):
-    """Integrate a face-centred vector dotted with face area over `axes`."""
-    return np.sum(util.dot(vector_face, dA_face), axis=axes)
 
 
 def flow_mass(block, axes=None):
@@ -277,8 +374,8 @@ def flow_conserved(block, axes=None):
         one row per face along the other axis.
     """
     axes = _get_axes(axes, block)
-    flow_nd = _dot_conserved(ember_fluxes.get_flux_nd(block), _get_dA_nd(block), axes)
-    return flow_nd * ember_fluxes.flux_ref(block) * ember_fluxes._flow(block).L_ref ** 2
+    flow_nd = _dot_conserved(_flux_face_nd(block), _get_dA_nd(block), axes)
+    return flow_nd * _flux_ref(block) * _flow(block).L_ref ** 2
 
 
 def total_area(block):
@@ -309,7 +406,7 @@ def total_area(block):
     ValueError
         If `block` is structured but not 2D.
     """
-    return _total_area_nd(block) * ember_fluxes._flow(block).L_ref ** 2
+    return _total_area_nd(block) * _flow(block).L_ref ** 2
 
 
 def _total_area_nd(block):
@@ -497,10 +594,8 @@ def mix_out(block, AR=1.0, axes=None):
     # whole cut is one group, a pitchwise mix-out one per spanwise strip. All
     # that follows runs per group, nondimensionally, as does the Jacobian from
     # ember.perturbation, so no reference scales appear in it.
-    pts = ember_fluxes._flow(block)
-    face_flow = _dot_conserved(
-        ember_fluxes.get_flux_nd(block), _get_dA_nd(block), axes=()
-    )
+    pts = _flow(block)
+    face_flow = _dot_conserved(_flux_face_nd(block), _get_dA_nd(block), axes=())
     face_flow, group_shape = _group(face_flow, block, axes)
 
     def grouped(face):
@@ -594,7 +689,7 @@ def mix_out(block, AR=1.0, axes=None):
 
     def residual():
         """Error in the five flows, and its largest component over atol."""
-        flux_mix = ember_fluxes.get_flux_point_nd(mix)[:, :2, :]
+        flux_mix = _flux_point_nd(mix)[:, :2, :]
         err_flow = flow - _dot_conserved(flux_mix, A, axes=())
         return err_flow, np.max(np.abs(err_flow) / atol, axis=1)
 
