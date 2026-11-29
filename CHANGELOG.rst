@@ -14,6 +14,8 @@ Unreleased
   isentropic expansion from a reference rothalpy and entropy to the local
   static pressure, in the block's frame. Both references broadcast to the
   block shape, so a spanwise inlet profile can be passed directly
+* Add ``Block.get_Mas_rel(I_ref, s_ref)``: the isentropic relative Mach
+  number, ``get_Vs_rel`` over the sound speed of the same isentropic state
 
 .. _v0.6.0:
 

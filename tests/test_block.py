@@ -55,6 +55,10 @@ Test cases:
 - test_P_rot_analytical_perfect_gas: P_rot analytical formula validation
 - test_P_rot_varying_radii: P_rot variation with radius
 - test_P_rot_immutability: P_rot doesn't modify original block
+- test_Mas_rel_own_state_is_Ma_rel: Mas_rel referred to own state is Ma_rel
+- test_Mas_rel_stator_analytical: Mas_rel against the perfect gas formula
+- test_Mas_rel_is_Vs_rel_over_isentropic_sound_speed: Mas_rel uses a(p, s_ref)
+- test_Mas_rel_read_only_and_rejects_non_finite: Mas_rel read-only, refuses NaN
 - test_Vs_rel_own_state_is_V_rel: Vs_rel referred to own state is V_rel
 - test_Vs_rel_stator_analytical: Vs_rel against the perfect gas formula
 - test_Vs_rel_rotor_adds_blade_speed: Vs_rel gains U^2/2 in a rotating frame
@@ -2177,6 +2181,46 @@ def _vs_expected(block, Po, To):
     """Isentropic speed from rest at (Po, To) to the local pressure, perfect gas."""
     k = (block.gamma - 1.0) / block.gamma
     return np.sqrt(2.0 * block.cp * To * (1.0 - (block.P / Po) ** k))
+
+
+def test_Mas_rel_own_state_is_Ma_rel(block):
+    """Referred to its own rothalpy and entropy, Mas_rel is Ma_rel."""
+    _vs_flow(block, 400.0)
+    np.testing.assert_allclose(
+        block.get_Mas_rel(block.I, block.s), block.Ma_rel, rtol=1e-4
+    )
+
+
+def test_Mas_rel_stator_analytical(block):
+    """With Omega = 0 Mas_rel is the textbook isentropic Mach number from Po."""
+    _vs_flow(block, 0.0)
+    Po, To = 2.0e5, 400.0
+    I_ref, s_ref = _vs_reference(block, Po, To)
+    k = (block.gamma - 1.0) / block.gamma
+    expected = np.sqrt(2.0 / (block.gamma - 1.0) * ((Po / block.P) ** k - 1.0))
+    np.testing.assert_allclose(block.get_Mas_rel(I_ref, s_ref), expected, rtol=1e-4)
+
+
+def test_Mas_rel_is_Vs_rel_over_isentropic_sound_speed(block):
+    """In a rotor, Mas_rel divides Vs_rel by a(p, s_ref), not the local a."""
+    _vs_flow(block, 400.0)
+    Po, To = 2.0e5, 400.0
+    I_ref, s_ref = _vs_reference(block, Po, To)
+    T_is = To * (block.P / Po) ** ((block.gamma - 1.0) / block.gamma)
+    a_is = np.sqrt((block.gamma - 1.0) * block.cp * T_is)
+    np.testing.assert_allclose(
+        block.get_Mas_rel(I_ref, s_ref),
+        block.get_Vs_rel(I_ref, s_ref) / a_is,
+        rtol=1e-4,
+    )
+
+
+def test_Mas_rel_read_only_and_rejects_non_finite(block):
+    """The result is read-only, and a NaN reference is refused."""
+    _vs_flow(block, 0.0)
+    assert not block.get_Mas_rel(block.I.mean(), block.s.mean()).flags.writeable
+    with pytest.raises(ValueError):
+        block.get_Mas_rel(block.I, np.nan)
 
 
 def test_Vs_rel_own_state_is_V_rel(block):
