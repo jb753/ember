@@ -1,5 +1,5 @@
-Elliptic grid generation
-========================
+Elliptic smoothing utilities
+============================
 
 .. automodule:: ember.elliptic
    :members:
