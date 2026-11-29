@@ -1,67 +1,15 @@
 """Kernels for elliptic grid generation.
 
-ember does not generate grids, but a mesher that smooths them by solving the
-Thompson-Thames-Mastin equations spends most of its time forming their stencils,
-and this is where the compiled code lives. The kernels take node numbers and
-coordinates only, so they serve any block structure a mesher assembles.
+ember does not generate grids, but a mesher that smooths them by Winslow
+sweeps, and polishes their poorest cells, spends most of its time in those two
+loops, and this is where the compiled code lives. The kernels take node
+numbers and coordinates only, so they serve any block structure a mesher
+assembles.
 """
 
 import numpy as np
 
 import ember.fortran
-
-
-def ttm_stencil(X, stencil_g, stencil_s, PQ, pitch=0.0):
-    r"""Nine-point stencils of the Thompson-Thames-Mastin equations.
-
-    The equations in Thomas-Middlecoff form,
-
-    .. math::
-        \alpha (r_{\xi\xi} + P r_\xi) - 2 \beta r_{\xi\eta}
-        + \gamma (r_{\eta\eta} + Q r_\eta) = 0,
-
-    with :math:`\alpha = |r_\eta|^2`, :math:`\beta = r_\xi \cdot r_\eta` and
-    :math:`\gamma = |r_\xi|^2`, are frozen at the coordinates `X` and
-    discretised by central differences, with the control function term lagged
-    onto the right-hand side.
-
-    Parameters
-    ----------
-    X : array, shape (n_node, 2)
-        Node coordinates :math:`(x, y)`.
-    stencil_g : int array, shape (n_reg, 9)
-        Node numbers of each stencil, counted from zero, in the order centre,
-        E, NE, N, NW, W, SW, S, SE.
-    stencil_s : int array, shape (n_reg, 9)
-        Pitch shift of each stencil node in whole periods of `y`, for a stencil
-        that straddles a periodic boundary.
-    PQ : array, shape (n_reg, 2)
-        Control functions :math:`P, Q` at each stencil centre.
-    pitch : float
-        Period in `y`, or zero for none.
-
-    Returns
-    -------
-    w : array, shape (n_reg, 9)
-        Stencil coefficients, normalised to one at the centre.
-    src : array, shape (n_reg, 2)
-        Right-hand side of each row, so that
-        ``sum(w[n] * X[stencil_g[n]]) == src[n]`` is the discrete equation,
-        with the neighbours' pitch shifts already moved into the `y` component.
-
-    """
-    stencil_g = np.asfortranarray(stencil_g, dtype=np.int32)
-    stencil_s = np.asfortranarray(stencil_s, dtype=np.int32)
-    n_node = len(X)
-    if stencil_g.size and (stencil_g.min() < 0 or stencil_g.max() >= n_node):
-        raise ValueError(f"Stencil node numbers must lie in [0, {n_node}).")
-    return ember.fortran.ttm_stencil(
-        np.asfortranarray(X, dtype=np.float64),
-        stencil_g,
-        stencil_s,
-        np.asfortranarray(PQ, dtype=np.float64),
-        float(pitch),
-    )
 
 
 def winslow_sweeps(

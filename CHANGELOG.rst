@@ -5,6 +5,12 @@ ember roughly follows `semantic versioning <https://semver.org/>`_ starting at
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.
 
+Unreleased
+----------
+
+* Remove ``elliptic.ttm_stencil``: the Thompson-Thames-Mastin stencils are
+  no longer used by any mesher, the Winslow sweeps having replaced them
+
 .. _v0.6.0:
 
 0.6.0 (2026-11-28)

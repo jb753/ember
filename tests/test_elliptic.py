@@ -3,12 +3,6 @@
 Module tested: ember.elliptic
 
 Test cases:
-- The stencil coefficients and right-hand side match the equations written out
-  directly in numpy, on random stencils with pitch shifts
-- A uniform Cartesian grid gives the five-point Laplacian and no source
-- A row of the system is satisfied by the grid it was frozen at, for a grid
-  whose spacing is held by the control functions
-- Node numbers out of range are refused
 - Winslow sweeps match the same steps written out in numpy: on a ring of
   cells round a circle, its wall nodes sliding round it, with singular,
   sliding and corner-patch rows besides; and on random stencils with pitch
@@ -27,101 +21,7 @@ Test cases:
 import numpy as np
 import pytest
 
-from ember.elliptic import polish_cost, ttm_stencil, winslow_sweeps
-
-
-def reference(X, g, s, PQ, pitch):
-    """The equations written out in numpy, independently of the kernel."""
-    V = X[g].copy()
-    V[..., 1] += s * pitch
-    E, N, W, S = V[:, 1], V[:, 3], V[:, 5], V[:, 7]
-    r_xi, r_eta = 0.5 * (E - W), 0.5 * (N - S)
-    a = np.sum(r_eta**2, axis=-1)
-    b = np.sum(r_xi * r_eta, axis=-1)
-    c = np.sum(r_xi**2, axis=-1)
-    raw = np.stack((-2 * (a + c), a, -b / 2, c, b / 2, a, -b / 2, c, b / 2), axis=1)
-    diag = -raw[:, 0:1]
-    w = -raw / diag
-    src = (a[:, None] * PQ[:, 0:1] * r_xi + c[:, None] * PQ[:, 1:2] * r_eta) / diag
-    src[:, 1] -= np.sum(w * s, axis=1) * pitch
-    return w, src
-
-
-def grid_stencils(ni, nk):
-    """Interior stencils of one (ni, nk) block numbered i fastest, and its nodes."""
-    num = np.arange(ni * nk).reshape(nk, ni).T
-    offsets = [
-        (0, 0),
-        (1, 0),
-        (1, 1),
-        (0, 1),
-        (-1, 1),
-        (-1, 0),
-        (-1, -1),
-        (0, -1),
-        (1, -1),
-    ]
-    ii, kk = np.meshgrid(np.arange(1, ni - 1), np.arange(1, nk - 1), indexing="ij")
-    g = np.stack([num[ii + di, kk + dk].ravel() for di, dk in offsets], axis=1)
-    return g
-
-
-def test_matches_reference_on_random_stencils():
-    rng = np.random.default_rng(0)
-    n_node, n_reg, pitch = 200, 150, 0.7
-    X = rng.standard_normal((n_node, 2))
-    g = rng.integers(0, n_node, (n_reg, 9))
-    s = rng.integers(-1, 2, (n_reg, 9))
-    s[:, 0] = 0
-    PQ = rng.uniform(-2.0, 2.0, (n_reg, 2))
-
-    w, src = ttm_stencil(X, g, s, PQ, pitch)
-    w_ref, src_ref = reference(X, g, s, PQ, pitch)
-    np.testing.assert_allclose(w, w_ref, rtol=1e-12, atol=1e-14)
-    np.testing.assert_allclose(src, src_ref, rtol=1e-12, atol=1e-14)
-
-
-def test_uniform_grid_is_the_laplacian():
-    ni, nk = 6, 5
-    x, y = np.meshgrid(np.arange(ni), np.arange(nk), indexing="ij")
-    X = np.stack((x.T.ravel(), y.T.ravel()), axis=1).astype(float)
-    g = grid_stencils(ni, nk)
-    PQ = np.zeros((len(g), 2))
-
-    w, src = ttm_stencil(X, g, np.zeros_like(g), PQ)
-    expect = np.array([1.0, -0.25, 0.0, -0.25, 0.0, -0.25, 0.0, -0.25, 0.0])
-    np.testing.assert_allclose(w, np.broadcast_to(expect, w.shape), atol=1e-15)
-    np.testing.assert_allclose(src, 0.0, atol=1e-15)
-
-
-def test_grid_with_held_spacing_satisfies_its_rows():
-    """A geometric expansion in eta, held by its own Q, is a fixed point.
-
-    In one dimension `r_etaeta + Q r_eta = 0` holds the points where they are
-    for `Q = -r_eta . r_etaeta / |r_eta|^2`, so with that Q every row is
-    satisfied by the grid it was frozen at.
-    """
-    ni, nk = 5, 7
-    yv = np.cumsum(np.concatenate(([0.0], 1.2 ** np.arange(nk - 1))))
-    x, y = np.meshgrid(np.arange(ni, dtype=float), yv, indexing="ij")
-    X = np.stack((x.T.ravel(), y.T.ravel()), axis=1)
-    g = grid_stencils(ni, nk)
-    V = X[g]
-    r_eta = 0.5 * (V[:, 3] - V[:, 7])
-    r_ee = V[:, 3] - 2.0 * V[:, 0] + V[:, 7]
-    Q = -np.sum(r_eta * r_ee, axis=1) / np.sum(r_eta**2, axis=1)
-    PQ = np.stack((np.zeros_like(Q), Q), axis=1)
-
-    w, src = ttm_stencil(X, g, np.zeros_like(g), PQ)
-    lhs = np.einsum("nk,nkd->nd", w, X[g])
-    np.testing.assert_allclose(lhs, src, atol=1e-12)
-
-
-def test_rejects_out_of_range_nodes():
-    X = np.zeros((4, 2))
-    g = np.array([[0, 1, 2, 3, 0, 1, 2, 3, 4]])
-    with pytest.raises(ValueError, match="node numbers"):
-        ttm_stencil(X, g, np.zeros_like(g), np.zeros((1, 2)))
+from ember.elliptic import polish_cost, winslow_sweeps
 
 
 #

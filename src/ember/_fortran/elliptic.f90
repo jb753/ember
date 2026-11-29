@@ -1,97 +1,4 @@
-! Nine-point stencils of the elliptic grid generation equations
-
-subroutine ttm_stencil(X, sg, ss, PQ, pitch, w, src, n_node, n_reg)
-    ! Coefficients and right-hand side of the Thompson-Thames-Mastin equations
-    ! in Thomas-Middlecoff form,
-    !
-    !     alpha (r_xixi + P r_xi) - 2 beta r_xieta + gamma (r_etaeta + Q r_eta) = 0,
-    !
-    ! frozen at the current node coordinates, at each of n_reg stencils.
-    !
-    ! A stencil is nine node numbers in the order P, E, NE, N, NW, W, SW, S, SE,
-    ! taken from any block structure, so the kernel knows nothing of blocks:
-    ! it gathers through the numbers it is given. Each neighbour is seen with
-    ! its own pitch shift in y, for a stencil that straddles a periodic
-    ! boundary.
-    !
-    ! Parameters
-    ! ----------
-    ! X : double(n_node, 2)
-    !     Node coordinates (x, y).
-    ! sg : integer(n_reg, 9)
-    !     Node numbers of each stencil, counted from zero.
-    ! ss : integer(n_reg, 9)
-    !     Pitch shift of each stencil node, in whole pitches.
-    ! PQ : double(n_reg, 2)
-    !     Control functions P and Q at each stencil centre.
-    ! pitch : double
-    !     Period in y, or zero.
-    ! w : double(n_reg, 9), out
-    !     Stencil coefficients normalised to a unit centre coefficient, so that
-    !     the row of the linear system is sum_k w(n, k) X(sg(n, k)) = src(n).
-    ! src : double(n_reg, 2), out
-    !     Right-hand side: the lagged control function source, and in y the
-    !     constant the pitch shifts of the neighbours contribute.
-
-    implicit none
-
-    integer, intent(in) :: n_node, n_reg
-    double precision, intent(in) :: X(n_node, 2)
-    integer, intent(in) :: sg(n_reg, 9), ss(n_reg, 9)
-    double precision, intent(in) :: PQ(n_reg, 2)
-    double precision, intent(in) :: pitch
-    double precision, intent(out) :: w(n_reg, 9)
-    double precision, intent(out) :: src(n_reg, 2)
-
-    integer :: n, k
-    double precision :: xE, yE, xN, yN, xW, yW, xS, yS
-    double precision :: xi_x, xi_y, eta_x, eta_y
-    double precision :: a, b, c, rdiag, shift_sum
-
-    do n = 1, n_reg
-        ! The four edge neighbours, which are all the metrics need.
-        xE = X(sg(n, 2) + 1, 1)
-        yE = X(sg(n, 2) + 1, 2) + ss(n, 2) * pitch
-        xN = X(sg(n, 4) + 1, 1)
-        yN = X(sg(n, 4) + 1, 2) + ss(n, 4) * pitch
-        xW = X(sg(n, 6) + 1, 1)
-        yW = X(sg(n, 6) + 1, 2) + ss(n, 6) * pitch
-        xS = X(sg(n, 8) + 1, 1)
-        yS = X(sg(n, 8) + 1, 2) + ss(n, 8) * pitch
-
-        xi_x = 0.5d0 * (xE - xW)
-        xi_y = 0.5d0 * (yE - yW)
-        eta_x = 0.5d0 * (xN - xS)
-        eta_y = 0.5d0 * (yN - yS)
-
-        a = eta_x * eta_x + eta_y * eta_y
-        b = xi_x * eta_x + xi_y * eta_y
-        c = xi_x * xi_x + xi_y * xi_y
-        rdiag = 1.0d0 / (2.0d0 * (a + c))
-
-        ! Unit centre; edge neighbours from the second differences, corners
-        ! from the cross derivative.
-        w(n, 1) = 1.0d0
-        w(n, 2) = -a * rdiag
-        w(n, 3) = 0.5d0 * b * rdiag
-        w(n, 4) = -c * rdiag
-        w(n, 5) = -0.5d0 * b * rdiag
-        w(n, 6) = -a * rdiag
-        w(n, 7) = 0.5d0 * b * rdiag
-        w(n, 8) = -c * rdiag
-        w(n, 9) = -0.5d0 * b * rdiag
-
-        shift_sum = 0.0d0
-        do k = 2, 9
-            shift_sum = shift_sum + w(n, k) * ss(n, k)
-        end do
-
-        src(n, 1) = (a * PQ(n, 1) * xi_x + c * PQ(n, 2) * eta_x) * rdiag
-        src(n, 2) = (a * PQ(n, 1) * xi_y + c * PQ(n, 2) * eta_y) * rdiag &
-            - shift_sum * pitch
-    end do
-
-end subroutine ttm_stencil
+! Kernels for elliptic grid generation: Winslow sweeps and the polish cost
 
 subroutine winslow_sweeps(X, Xold, sg, ss, &
         irr, irr_ptr, irr_col, irr_w, irr_c, &
@@ -138,7 +45,7 @@ subroutine winslow_sweeps(X, Xold, sg, ss, &
     !      the cell between them, so the line keeps its thickness where the
     !      sweeps would draw it in or spread it out.
     !
-    ! As in ttm_stencil, the kernel knows nothing of blocks: it works through
+    ! The kernel knows nothing of blocks: it works through
     ! the node numbers and pitch shifts it is given, counted from zero. Rows
     ! of singular and sliding nodes are compressed sparse rows. The wall line
     ! is closed, its last point its first, and the nearest point on it to a
