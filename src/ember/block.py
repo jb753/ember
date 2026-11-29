@@ -326,6 +326,15 @@ conserved variables themselves.
    Block.uo
    Block.uo_rel
 
+Referred to a reference state:
+
+Not properties, because they need the state the flow is referred to, given
+as arguments that broadcast to the block shape.
+
+.. autosummary::
+
+   Block.get_Vs_rel
+
 Grid shape and array metadata:
 
 .. autosummary::
@@ -2282,6 +2291,63 @@ class Block(ember._struct.StructuredData):
         self.set_x(x)
         self.set_r(r)
         self.set_t(t)
+
+    def get_Vs_rel(self, I_ref, s_ref):
+        r"""Isentropic relative velocity :math:`V_s^\mathrm{rel}` [m/s], nodal array.
+
+        The relative speed the flow would reach expanding isentropically from
+        a reference state of rothalpy `I_ref` and entropy `s_ref` to the local
+        static pressure, in this block's frame:
+
+        .. math::
+            V_s^\mathrm{rel} = \sqrt{2\left(I_\mathrm{ref}
+                + \tfrac{1}{2}U^2 - h(p, s_\mathrm{ref})\right)}
+
+        Rothalpy rather than :attr:`ho_rel` or a stagnation pressure, because
+        in steady adiabatic inviscid flow it is constant along a streamline in
+        any frame, while :math:`h_0^\mathrm{rel} = I + \tfrac{1}{2}U^2` rises
+        with radius. The reference is then valid wherever on the streamline it
+        was taken, with no radius to carry alongside it. With
+        :math:`\Omega = 0` it is the stagnation enthalpy :math:`h_0`.
+
+        Typically the reference is the inlet state of a row, so that
+        :math:`V_s^\mathrm{rel}` is the speed the flow would have reached with
+        no loss. Passing the block's own :attr:`I` and :attr:`s` returns
+        :attr:`V_rel`. Where the reference entropy exceeds what the local
+        pressure allows, the expansion would need negative kinetic energy and
+        the result is clipped to zero.
+
+        Not a velocity component: :attr:`Vx`, :attr:`Vr`, :attr:`Vt` and
+        :attr:`Vm` are, but the subscript here means isentropic.
+
+        Parameters
+        ----------
+        I_ref : array-like
+            Reference rothalpy [J/kg], on the same fluid datum as this block
+            (see :ref:`datum-state`). Must broadcast to block shape.
+        s_ref : array-like
+            Reference specific entropy [J/kg/K]. Must broadcast to block shape.
+
+        Returns
+        -------
+        Array
+            Isentropic relative velocity [m/s], read-only, block shape.
+
+        """
+        I_ref = util.bcast_if_needed(np.asarray(I_ref, dtype=np.float32), self.shape)
+        s_ref = util.bcast_if_needed(np.asarray(s_ref, dtype=np.float32), self.shape)
+        if np.any(~np.isfinite(I_ref)) or np.any(~np.isfinite(s_ref)):
+            raise ValueError("Reference rothalpy and entropy must be finite.")
+
+        # Isentropic static enthalpy at the local pressure, straight from the
+        # equation of state (no block copy, as for P_rot).
+        rho_nd, u_nd = self.fluid.set_P_s(self.P_nd, s_ref / self.fluid.Rgas_ref)
+        h_is = self.fluid.get_h(rho_nd, u_nd) * self.fluid.u_ref
+
+        Vsq = 2.0 * (I_ref + 0.5 * self.U**2 - h_is)
+        out = np.sqrt(np.maximum(Vsq, 0.0))
+        out.flags.writeable = False
+        return out
 
     def copy(self, keep_patches=True):
         """Return an independent copy of this block.

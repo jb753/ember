@@ -55,6 +55,13 @@ Test cases:
 - test_P_rot_analytical_perfect_gas: P_rot analytical formula validation
 - test_P_rot_varying_radii: P_rot variation with radius
 - test_P_rot_immutability: P_rot doesn't modify original block
+- test_Vs_rel_own_state_is_V_rel: Vs_rel referred to own state is V_rel
+- test_Vs_rel_stator_analytical: Vs_rel against the perfect gas formula
+- test_Vs_rel_rotor_adds_blade_speed: Vs_rel gains U^2/2 in a rotating frame
+- test_Vs_rel_broadcasts_reference: Vs_rel with a spanwise reference profile
+- test_Vs_rel_clips_to_zero: Vs_rel is zero where the expansion is impossible
+- test_Vs_rel_read_only_and_non_mutating: Vs_rel is read-only, block unchanged
+- test_Vs_rel_rejects_non_finite: Vs_rel refuses a non-finite reference
 - test_set_I_s_Ma_rel_Alpha_rel_Beta: Relative flow property setting
 - test_no_patches_all_walls: Block with no patches has all-zero wall indicators
 - test_inlet_patch_at_i0_is_free_surface: InletPatch at i=0 sets walli1 to 1.0
@@ -2144,6 +2151,99 @@ def test_P_rot_immutability(block):
     )
 
 
+def _vs_flow(block, Omega):
+    """Set a flow with pressure varying through the block, at `Omega`."""
+    block.set_Omega(Omega)
+    shape = block.shape
+    P = np.linspace(0.6e5, 1.6e5, np.prod(shape), dtype=np.float32).reshape(shape)
+    T = np.full(shape, 300.0, dtype=np.float32)
+    block.set_P_T(P, T)
+    block.set_Vx(np.full(shape, 100.0, dtype=np.float32))
+    block.set_Vr(np.full(shape, 20.0, dtype=np.float32))
+    block.set_Vt(np.full(shape, 60.0, dtype=np.float32))
+
+
+def _vs_reference(block, Po, To):
+    """Return rothalpy and entropy of fluid at rest at (Po, To), absolute frame."""
+    ref = block.copy(keep_patches=False)
+    ref.set_Omega(0.0)
+    ref.set_P_T(np.float32(Po), np.float32(To))
+    for set_V in (ref.set_Vx, ref.set_Vr, ref.set_Vt):
+        set_V(np.zeros(block.shape, dtype=np.float32))
+    return float(ref.I[0, 0, 0]), float(ref.s[0, 0, 0])
+
+
+def _vs_expected(block, Po, To):
+    """Isentropic speed from rest at (Po, To) to the local pressure, perfect gas."""
+    k = (block.gamma - 1.0) / block.gamma
+    return np.sqrt(2.0 * block.cp * To * (1.0 - (block.P / Po) ** k))
+
+
+def test_Vs_rel_own_state_is_V_rel(block):
+    """Referred to its own rothalpy and entropy, Vs_rel is V_rel."""
+    _vs_flow(block, 400.0)
+    np.testing.assert_allclose(
+        block.get_Vs_rel(block.I, block.s), block.V_rel, rtol=1e-4
+    )
+
+
+def test_Vs_rel_stator_analytical(block):
+    """With Omega = 0 Vs_rel is the textbook isentropic speed from Po, To."""
+    _vs_flow(block, 0.0)
+    Po, To = 2.0e5, 400.0
+    I_ref, s_ref = _vs_reference(block, Po, To)
+    np.testing.assert_allclose(
+        block.get_Vs_rel(I_ref, s_ref), _vs_expected(block, Po, To), rtol=1e-4
+    )
+
+
+def test_Vs_rel_rotor_adds_blade_speed(block):
+    """In a rotating frame the flow also gains U^2/2, which varies with radius."""
+    _vs_flow(block, 400.0)
+    Po, To = 2.0e5, 400.0
+    I_ref, s_ref = _vs_reference(block, Po, To)
+    expected = np.sqrt(_vs_expected(block, Po, To) ** 2 + block.U**2)
+    assert np.ptp(block.U) > 100.0
+    np.testing.assert_allclose(block.get_Vs_rel(I_ref, s_ref), expected, rtol=1e-4)
+
+
+def test_Vs_rel_broadcasts_reference(block):
+    """A spanwise reference profile gives the same as the full nodal array."""
+    _vs_flow(block, 400.0)
+    nj = block.shape[1]
+    I_span = (block.I.mean() + np.linspace(-500.0, 500.0, nj)).reshape(1, nj, 1)
+    s_span = (block.s.mean() + np.linspace(-5.0, 5.0, nj)).reshape(1, nj, 1)
+    full = block.get_Vs_rel(
+        np.broadcast_to(I_span, block.shape).copy(),
+        np.broadcast_to(s_span, block.shape).copy(),
+    )
+    np.testing.assert_array_equal(block.get_Vs_rel(I_span, s_span), full)
+
+
+def test_Vs_rel_clips_to_zero(block):
+    """A reference entropy too high for the local pressure gives zero, not NaN."""
+    _vs_flow(block, 0.0)
+    Vs = block.get_Vs_rel(block.I, block.s + 1000.0)
+    assert np.all(np.isfinite(Vs))
+    assert np.all(Vs == 0.0)
+
+
+def test_Vs_rel_read_only_and_non_mutating(block):
+    """The result is read-only and the block's state is untouched."""
+    _vs_flow(block, 400.0)
+    conserved = block.conserved.copy()
+    Vs = block.get_Vs_rel(block.I.mean(), block.s.mean())
+    assert not Vs.flags.writeable
+    np.testing.assert_array_equal(block.conserved, conserved)
+
+
+def test_Vs_rel_rejects_non_finite(block):
+    """A NaN reference is refused rather than returning NaN silently."""
+    _vs_flow(block, 0.0)
+    with pytest.raises(ValueError):
+        block.get_Vs_rel(np.nan, block.s)
+
+
 def test_set_I_s_Ma_rel_Alpha_rel_Beta(block):
     """Test setting flow field using rothalpy, entropy, Mach number, and relative flow angles."""
     rtol = 1e-4
@@ -2589,6 +2689,7 @@ EXPECTED_METHOD_GROUPS = (
     "Reduction over a spatial axis",
     "Cache",
     "Diagnostics",
+    "Referred to a reference state",
 )
 
 

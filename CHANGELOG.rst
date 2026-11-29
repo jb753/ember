@@ -10,6 +10,10 @@ Unreleased
 
 * Remove ``elliptic.ttm_stencil``: the Thompson-Thames-Mastin stencils are
   no longer used by any mesher, the Winslow sweeps having replaced them
+* Add ``Block.get_Vs_rel(I_ref, s_ref)``: the relative speed after an
+  isentropic expansion from a reference rothalpy and entropy to the local
+  static pressure, in the block's frame. Both references broadcast to the
+  block shape, so a spanwise inlet profile can be passed directly
 
 .. _v0.6.0:
 
