@@ -26,7 +26,7 @@ compile :: venv
 	@uv pip uninstall . > /dev/null 2>&1 || true
 	@echo "Installing package..."
 	@rm -rf build dist src/*.egg-info
-	@rm -f ./src/ember/fortran.*.so
+	@rm -f ./src/ember/fortran.*.so ./src/ember/meshfort.*.so
 	@uv pip install -e . --force-reinstall > /dev/null  || { echo "Error: Package installation failed"; exit 1; }
 	@echo "Package installed successfully"
 

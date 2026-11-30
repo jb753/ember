@@ -246,6 +246,8 @@ class F2PyBuildExt(build_ext):
             print(f"Stripped unicode characters from {source_file}")
 
     def build_extension(self, ext):
+        if isinstance(ext, MeshExtension):
+            return self.build_mesh_extension(ext)
         if not isinstance(ext, F2PyExtension):
             return super().build_extension(ext)
 
@@ -389,9 +391,82 @@ class F2PyBuildExt(build_ext):
             print(f"Moved {so_file} to {dest}")
 
 
+class MeshExtension(Extension):
+    """The passage mesher kernels, built apart from the solver.
+
+    A module of its own, `ember.meshfort`, so that the solver's whole-program
+    build, whose codegen its inline budgets tie to everything in it, is not
+    changed by them. The Winslow sweeps are compiled into it as well, which
+    its first kernel calls between its own steps. Only the thin entry points
+    of `ohp_api.f90` are wrapped, from a signature file made of it alone.
+    """
+
+    SOURCES = (
+        "src/ember/_fortran/elliptic.f90",
+        "src/ember/_mesh/ohp_base.f90",
+        "src/ember/_mesh/ohp_polish.f90",
+        "src/ember/_mesh/ohp_coarse.f90",
+        "src/ember/_mesh/ohp_fine.f90",
+        "src/ember/_mesh/ohp_entry.f90",
+        "src/ember/_mesh/ohp_api.f90",
+    )
+    API = "src/ember/_mesh/ohp_api.f90"
+
+    def __init__(self, name):
+        Extension.__init__(self, name, sources=[])
+
+
+def _build_mesh_extension(self, ext):
+    """Build `ember.meshfort` with f2py from a signature of its API alone."""
+    output_dir = Path(self.get_ext_fullpath(ext.name)).parent
+    output_dir.mkdir(parents=True, exist_ok=True)
+    build_tmp = os.path.abspath(os.path.join("build", "f2py-mesh"))
+    if os.path.isdir(build_tmp):
+        shutil.rmtree(build_tmp)
+    os.makedirs(build_tmp, exist_ok=True)
+    sources = [os.path.abspath(s) for s in ext.SOURCES]
+    for source in sources:
+        self.strip_unicode_from_fortran(source)
+    pyf = os.path.join(build_tmp, "meshfort.pyf")
+    flags = " ".join(
+        filter(
+            None,
+            ["-fopenmp -O3", GFORTRAN_MARCH, "-funroll-loops -ffree-line-length-132"],
+        )
+    )
+    for cmd in (
+        [sys.executable, "-m", "numpy.f2py", "-h", pyf, "-m", "meshfort",
+         os.path.abspath(ext.API), "--overwrite-signature"],
+        [sys.executable, "-m", "numpy.f2py", "-c", "--backend", "meson",
+         "--dep", "openmp", "--build-dir", os.path.join(build_tmp, "f2py"),
+         f"--f90flags={flags}", pyf] + sources,
+    ):
+        print(f"Running: {' '.join(cmd)}")
+        result = subprocess.run(cmd, capture_output=True, text=True, cwd=build_tmp)
+        if result.stdout:
+            print(result.stdout)
+        if result.stderr:
+            print(result.stderr, file=sys.stderr)
+        if result.returncode != 0:
+            raise RuntimeError(f"f2py failed with return code {result.returncode}")
+    so_files = glob.glob(os.path.join(build_tmp, "meshfort*.so")) + glob.glob(
+        os.path.join(build_tmp, "meshfort*.pyd")
+    )
+    if not so_files:
+        raise RuntimeError("f2py built no meshfort extension")
+    for so_file in so_files:
+        shutil.move(so_file, output_dir / os.path.basename(so_file))
+
+
+F2PyBuildExt.build_mesh_extension = _build_mesh_extension
+
+
 def build_extensions():
     """Configure the extensions to build."""
-    return [F2PyExtension("ember.fortran", sourcedir="src/ember/_fortran")]
+    return [
+        F2PyExtension("ember.fortran", sourcedir="src/ember/_fortran"),
+        MeshExtension("ember.meshfort"),
+    ]
 
 
 if __name__ == "__main__":
