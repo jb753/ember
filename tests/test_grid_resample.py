@@ -22,7 +22,7 @@ from ember.grid import Grid
 from ember.block import Block
 from ember.patch import CoolingPatch, InviscidPatch, MixingPatch, PeriodicPatch
 from ember.fluid import PerfectFluid
-from ember import util
+from ember import block_util, util
 
 
 def _make_state_block(shape, P=101325.0, T=300.0, Vx=50.0, mu_turb=1e-4):
@@ -709,6 +709,19 @@ class TestGridInterpFrom:
         np.testing.assert_allclose(tgt.Vx[:, 6, :], src.Vx[:, 3, :], atol=1e-3)
 
 
+def test_a_vector_resamples_as_a_block_edge_does():
+    """The 1D resample and the block resample interpolate coordinates alike."""
+    x = np.cumsum(1.25 ** np.arange(9)).astype(np.float32)
+    x = (x - x[0]) / (x[-1] - x[0])
+    block = _make_state_block((9, 3, 3))
+    block.set_x(x.reshape(-1, 1, 1) * np.ones((9, 3, 3)))
+
+    fine = block_util.resample(block, (2.0, 1.0, 1.0))
+    x_vec = util.resample_factor(x, 2.0)
+
+    np.testing.assert_allclose(fine.x[:, 0, 0], x_vec, rtol=0, atol=2e-7)
+
+
 class TestInterpFromArrays:
     """Tests for interpolating a flow field that arrives without a mesh."""
 
@@ -746,6 +759,36 @@ class TestInterpFromArrays:
 
         np.testing.assert_allclose(tgt.P, 2e5, rtol=1e-4)
         np.testing.assert_allclose(tgt.T, 350.0, rtol=1e-4)
+
+    def test_critical_indices_are_the_ends_and_patch_boundaries(self):
+        block = _make_state_block((9, 7, 3))
+        block.patches.append(InviscidPatch(i=0, j=(2, 4), k=(0, -1)))
+
+        crit = block_util.critical_indices(block)
+
+        assert all(c.dtype == np.int32 for c in crit)
+        assert [c.tolist() for c in crit] == [[0, 8], [0, 2, 4, 6], [0, 2]]
+
+    def test_saved_critical_indices_land_patch_boundaries(self):
+        """Indices kept with a field put its patch boundaries back in place.
+
+        A field that varies only in `j`, with a patch boundary at a different
+        index in source and target: paired, the boundary value lands on the
+        target's boundary node exactly.
+        """
+        src = _make_state_block((5, 5, 3))
+        src.patches.append(InviscidPatch(i=0, j=(1, 3), k=(0, -1)))
+        tgt = _make_state_block((5, 9, 3))
+        tgt.patches.append(InviscidPatch(i=0, j=(2, 6), k=(0, -1)))
+        arrays = self._arrays(src.shape)
+        arrays[1] = arrays[1] * (1.0 + 0.1 * np.arange(5)[None, :, None])
+
+        crit = list(
+            zip(block_util.critical_indices(src), block_util.critical_indices(tgt))
+        )
+        block_util.interp_from_arrays(tgt, arrays, crit=crit)
+
+        np.testing.assert_allclose(tgt.T[:, (2, 6), :], arrays[1][:, (1, 3), :], 1e-5)
 
     def test_the_block_count_must_match(self):
         grid = Grid([_make_state_block((4, 4, 4)), _make_state_block((4, 4, 4))])

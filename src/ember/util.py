@@ -41,8 +41,8 @@ Grid construction
 
 The below functions are used to build coordinate arrays for the solver. For
 simple duct geometries, they allow convenient construction of uniform or
-clustered :attr:`~ember.block.Block.xrt` arrays. The :func:`resample` is
-useful for coarsening or refining the distribution of an existing grid.
+clustered :attr:`~ember.block.Block.xrt` arrays. :func:`resample_factor` and
+:func:`resample_count` coarsen or refine the distribution of an existing grid.
 
 .. autosummary::
 
@@ -51,7 +51,8 @@ useful for coarsening or refining the distribution of an existing grid.
    cosine_cluster
    cluster
    cluster_symmetric
-   resample
+   resample_factor
+   resample_count
 
 Array allocation and buffers
 ============================
@@ -85,6 +86,29 @@ Assorted utilities for working with coordinates and bounding boxes.
    bounding_box
    apply_perm_flip
    unwrap_meridional
+
+Curves and integrals
+====================
+
+Cumulative quantities along curves. Each cumulative function starts from an
+explicit zero, so its result is as long as its input and the two index
+together.
+
+.. autosummary::
+
+   cumsum0
+   cumtrapz0
+   arc_length
+   cum_arc_length
+
+Interpolation
+=============
+
+A natural cubic spline, with a choice of how it continues beyond the data.
+
+.. autosummary::
+
+   interp1d
 """
 
 import re
@@ -642,6 +666,247 @@ def bounding_box(xyz):
     return vertices
 
 
+def cumsum0(x, axis=None):
+    """Cumulative sum of `x`, starting from an explicit zero.
+
+    Unlike :func:`numpy.cumsum`, the result is one longer than the input along
+    `axis`, so a cumulative quantity built from the differences of an array
+    indexes alongside that array rather than one short of it.
+
+    Parameters
+    ----------
+    x : array_like
+        Values to sum.
+    axis : int, optional
+        Axis to sum along. If None, `x` is flattened first, as for
+        :func:`numpy.cumsum`.
+
+    Returns
+    -------
+    Array
+        Cumulative sum with a leading zero along `axis`, in the dtype
+        :func:`numpy.cumsum` gives.
+
+    Examples
+    --------
+    >>> cumsum0([1.0, 2.0, 3.0])
+    array([0., 1., 3., 6.])
+    """
+    x = np.asarray(x)
+    if axis is None:
+        x, axis = x.ravel(), 0
+    c = np.cumsum(x, axis=axis)
+    # Into a preallocated array, which `np.insert` takes several times as long
+    shape = list(c.shape)
+    shape[axis] += 1
+    out = np.empty(shape, dtype=c.dtype)
+    head = (slice(None),) * (axis % c.ndim)
+    out[head + (slice(0, 1),)] = 0
+    out[head + (slice(1, None),)] = c
+    return out
+
+
+def cumtrapz0(y, x, axis=-1):
+    """Cumulative trapezoidal integral of `y` over `x`, starting from zero.
+
+    The same sum as ``scipy.integrate.cumulative_trapezoid``, but one
+    longer along `axis`, with an explicit zero first, so the integral indexes
+    alongside the integrand.
+
+    Parameters
+    ----------
+    y : array_like
+        Integrand.
+    x : array_like
+        Sample points, either the same shape as `y` or one-dimensional and as
+        long as `y` is along `axis`.
+    axis : int
+        Axis to integrate along.
+
+    Returns
+    -------
+    Array
+        Cumulative integral, the same shape as `y`.
+
+    Examples
+    --------
+    >>> cumtrapz0([1.0, 1.0, 1.0], [0.0, 1.0, 3.0])
+    array([0., 1., 3.])
+    """
+    y = np.asarray(y)
+    x = np.asarray(x)
+    axis = axis % y.ndim
+    if x.ndim == 1:
+        dx = np.diff(x)
+        dx = dx.reshape((-1,) + (1,) * (y.ndim - 1 - axis))
+    else:
+        dx = np.diff(x, axis=axis)
+    head = (slice(None),) * axis
+    lo = y[head + (slice(None, -1),)]
+    hi = y[head + (slice(1, None),)]
+    return cumsum0(dx * (hi + lo) / 2.0, axis=axis)
+
+
+def arc_length(xr):
+    """Total arc length of a curve.
+
+    Parameters
+    ----------
+    xr : array_like, shape (npts, ..., n)
+        Points along the curve, the first axis running along it and the last
+        holding their components.
+
+    Returns
+    -------
+    Array, shape (...)
+        Length of each curve.
+    """
+    dxr = np.diff(xr, n=1, axis=0) ** 2.0
+    return np.sum(np.sqrt(np.sum(dxr, axis=-1)), axis=0)
+
+
+def cum_arc_length(xr):
+    """Arc length to each point of a curve, starting from zero.
+
+    Parameters
+    ----------
+    xr : array_like, shape (npts, ..., n)
+        Points along the curve, the first axis running along it and the last
+        holding their components.
+
+    Returns
+    -------
+    Array, shape (npts, ...)
+        Distance along the curve to each point, zero at the first.
+    """
+    dxr = np.diff(xr, n=1, axis=0) ** 2.0
+    return cumsum0(np.sqrt(np.sum(dxr, axis=-1)), axis=0)
+
+
+def interp1d(x, y, extrapolate="linear", axis=0):
+    r"""Natural cubic spline through `x, y`, with a choice of extrapolation.
+
+    Inside the data the curve is the natural cubic spline, with zero second
+    derivative at both ends. Beyond the data, `extrapolate` decides:
+
+    ``"linear"``
+        Straight lines continuing the end slopes. Unlike the end cubics, these
+        never turn away from what the data implies.
+    ``"const"``
+        The end values held.
+    ``"cubic"``
+        The end intervals' cubics continued, as
+        ``scipy.interpolate.CubicSpline`` extrapolates.
+
+    One point is a constant everywhere and two points a straight line, which
+    is the natural cubic through them, so ``"cubic"`` and ``"linear"`` agree
+    there; ``"const"`` still holds the end values beyond them.
+
+    Parameters
+    ----------
+    x : array_like, shape (n,)
+        Strictly increasing sample points, at least one.
+    y : array_like
+        Values, `n` long along `axis`.
+    extrapolate : {"linear", "const", "cubic"}
+        How the curve continues beyond the outermost points.
+    axis : int
+        Axis of `y` that runs along `x`.
+
+    Returns
+    -------
+    callable
+        Takes query points `xq` of any shape and returns float64 values
+        shaped as `y` with `axis` replaced by the shape of `xq`.
+
+    Examples
+    --------
+    >>> f = interp1d([0.0, 1.0, 2.0], [0.0, 1.0, 0.0], extrapolate="const")
+    >>> f([-1.0, 1.0, 3.0])
+    array([0., 1., 0.])
+    """
+    if extrapolate not in ("linear", "const", "cubic"):
+        raise ValueError(
+            "extrapolate must be one of 'linear', 'const' or 'cubic', "
+            f"got {extrapolate!r}."
+        )
+
+    x = np.asarray(x, dtype=np.float64)
+    y = np.asarray(y, dtype=np.float64)
+    axis = axis % y.ndim
+    if x.ndim != 1 or x.size == 0:
+        raise ValueError(f"x must be one-dimensional and not empty, got {x.shape}.")
+    if y.shape[axis] != x.size:
+        raise ValueError(
+            f"y has {y.shape[axis]} points along axis {axis} against {x.size} in x."
+        )
+    if np.any(np.diff(x) <= 0.0):
+        raise ValueError("x must be strictly increasing.")
+
+    # Points along the first axis from here on, put back on evaluation
+    y = np.moveaxis(y, axis, 0)
+    n = x.size
+
+    def reshape(values, xq):
+        values = values.reshape(xq.shape + y.shape[1:])
+        return np.moveaxis(values, range(xq.ndim), range(axis, axis + xq.ndim))
+
+    if n == 1:
+
+        def constant(xq):
+            xq = np.asarray(xq, dtype=np.float64)
+            return reshape(np.broadcast_to(y, (xq.size,) + y.shape[1:]).copy(), xq)
+
+        return constant
+
+    # Second derivatives, zero at the ends, from the tridiagonal system for
+    # the interior ones, solved by the Thomas algorithm over all columns
+    h = np.diff(x).reshape((-1,) + (1,) * (y.ndim - 1))
+    d = np.diff(y, axis=0) / h
+    M = np.zeros_like(y)
+    if n > 2:
+        sub, diag, sup = h[:-1], 2.0 * (h[:-1] + h[1:]), h[1:]
+        rhs = 6.0 * (d[1:] - d[:-1])
+        c_prime = np.empty_like(diag)
+        r_prime = np.empty_like(rhs)
+        c_prime[0] = sup[0] / diag[0]
+        r_prime[0] = rhs[0] / diag[0]
+        for i in range(1, n - 2):
+            denom = diag[i] - sub[i] * c_prime[i - 1]
+            c_prime[i] = sup[i] / denom
+            r_prime[i] = (rhs[i] - sub[i] * r_prime[i - 1]) / denom
+        M[n - 2] = r_prime[n - 3]
+        for i in range(n - 4, -1, -1):
+            M[i + 1] = r_prime[i] - c_prime[i] * M[i + 2]
+
+    # Each interval as a cubic in the distance from its left end, so the curve
+    # passes through every point exactly
+    b = d - h * (2.0 * M[:-1] + M[1:]) / 6.0
+    c = M[:-1] / 2.0
+    e = (M[1:] - M[:-1]) / (6.0 * h)
+    slope_hi = d[-1] + h[-1] * (M[-2] + 2.0 * M[-1]) / 6.0
+
+    def spline(xq):
+        xq = np.asarray(xq, dtype=np.float64)
+        xf = xq.ravel()
+        i = np.clip(np.searchsorted(x, xf, side="right") - 1, 0, n - 2)
+        dx = (xf - x[i]).reshape((-1,) + (1,) * (y.ndim - 1))
+        out = y[i] + dx * (b[i] + dx * (c[i] + dx * e[i]))
+
+        if extrapolate != "cubic":
+            lo, hi = xf < x[0], xf > x[-1]
+            if extrapolate == "const":
+                out[lo] = y[0]
+                out[hi] = y[-1]
+            else:
+                out[lo] = y[0] + (xf[lo] - x[0]).reshape(dx[lo].shape) * b[0]
+                out[hi] = y[-1] + (xf[hi] - x[-1]).reshape(dx[hi].shape) * slope_hi
+
+        return reshape(out, xq)
+
+    return spline
+
+
 def _segment_conformal(ds, r0, r1):
     r"""Conformal distance along straight meridional segments.
 
@@ -1133,127 +1398,190 @@ def matvec(A, b, out=None):
     return np.asfortranarray(result.astype(f32))
 
 
-def resample(factor, vector, i_crit=None, mult=1):
-    """Resampled a vector with specified factor, optionally preserving critical points.
+def resample_factor(vector, factor, mult=1):
+    """Resample a vector to `factor` times as many cells, keeping its spacing.
 
-    Creates a new vector by resampling with a given factor. The new length equals
-    len(vector) * factor (approximately). Critical indices are preserved, and for
-    upsampling, fractional indices are linearly interpolated.
+    Values between the old nodes come from a monotone piecewise cubic in index
+    space (PCHIP, Fritsch-Butland slopes), the rule
+    :func:`ember.block_util.resample` uses for coordinates, so a stretched
+    distribution stays smoothly stretched. The ends, and any old node that
+    lands on a new one, are copied exactly.
 
     Parameters
     ----------
+    vector : array_like, shape (n,)
+        Values to resample, usually a monotonic grid distribution.
     factor : float
-        Resampling factor. Values > 1 increase resolution, < 1 decrease resolution.
-        Must be > 0.
-    vector : array_like
-        Input vector to resample.
-    i_crit : array_like, optional
-        Critical indices that must be preserved in the output.
-        Must be sorted and within [0, len(vector)-1]. If None, uses [0, len(vector)-1].
-    mult : int, optional
-        Give each segment between critical indices a multiple of this many
-        cells, the nearest to its span times `factor` and at least `mult`, so
-        that a multigrid level can halve every segment however the factor
+        Factor on the number of cells, positive. Above one refines.
+    mult : int
+        Round the new cell count to the nearest multiple of this, and at least
+        `mult`, so that a multigrid level can halve it however the factor
         divides: eight keeps three levels. One, the default, rounds to the
         nearest cell.
 
     Returns
     -------
-    resampled_values : Array
-        Resampled vector with length approximately len(vector) * factor,
-        with values at critical indices preserved and interpolated elsewhere.
-    crit_mapping : dict
-        Dictionary mapping old critical indices to their positions in the new vector.
-        Format: {old_index: new_index}
+    Array, shape (m,)
+        Resampled values, float32.
+
+    See Also
+    --------
+    resample_count : the same, to an exact number of points.
 
     Examples
     --------
-    >>> # Increase resolution by factor of 2 with linear interpolation
-    >>> x = np.array([0, 1, 4, 9, 16])
-    >>> x_resampled, mapping = resample(2.0, x)
-    >>> len(x_resampled)  # approximately 10
-    >>> mapping[0], mapping[4]  # endpoints preserved at new positions
-
-    >>> # Decrease resolution preserving critical points
-    >>> x_resampled, mapping = resample(0.5, x, [0, 2, 4])
-    >>> len(x_resampled)  # approximately 2-3
-    >>> mapping  # {0: 0, 2: 1, 4: 2} - critical indices mapped to new positions
+    >>> x = np.array([0.0, 1.0, 4.0, 9.0, 16.0])
+    >>> len(resample_factor(x, 2.0))
+    9
+    >>> len(resample_factor(x, 2.0, mult=8))
+    9
     """
-    # Input validation
+    vector = np.asarray(vector, dtype=np.float64)
+    if len(vector) < 2:
+        return vector.astype(np.float32)
+    i_crit = np.array([0, len(vector) - 1])
+    idx, _ = _resample_indices(len(vector), factor, i_crit, mult)
+    return _pchip_segments(vector, i_crit, idx).astype(np.float32)
+
+
+def resample_count(vector, npts):
+    """Resample a vector to exactly `npts` points, keeping its spacing.
+
+    As :func:`resample_factor`, by monotone cubics in index space with the ends
+    exact, for a direction whose count is decided elsewhere: one piece of a
+    span making up a multigrid count, or matching a neighbour.
+
+    Parameters
+    ----------
+    vector : array_like, shape (n,)
+        Values to resample, at least two.
+    npts : int
+        Number of points wanted, at least two.
+
+    Returns
+    -------
+    Array, shape (npts,)
+        Resampled values, float32.
+
+    Examples
+    --------
+    >>> resample_count(np.array([0.0, 1.0, 4.0]), 5)
+    array([0.    , 0.3125, 1.    , 2.1875, 4.    ], dtype=float32)
+    """
+    vector = np.asarray(vector, dtype=np.float64)
+    if len(vector) < 2 or int(npts) != npts or npts < 2:
+        raise ValueError(
+            f"Need at least two points in and out, got {len(vector)} and {npts!r}."
+        )
+    i_crit = np.array([0, len(vector) - 1])
+    idx = np.linspace(0.0, len(vector) - 1.0, int(npts))
+    return _pchip_segments(vector, i_crit, idx).astype(np.float32)
+
+
+def _resample_indices(n, factor, i_crit, mult=1):
+    """Fractional old indices of the nodes of a resampled line, and where its
+    critical indices land.
+
+    Each segment between consecutive critical indices gets its own span times
+    the factor in cells, rounded half up to a multiple of `mult` and at least
+    `mult`: a count of the segment alone, not of its place or the other
+    segments, so two blocks cut into the same segments across a matched
+    interface (see :meth:`ember.grid.Grid.resample`) agree whichever way their
+    indices run. Largest remainder on a fixed total would not. The total can
+    be off ``round((n - 1) * factor)`` where segments do not divide.
+
+    Parameters
+    ----------
+    n : int
+        Number of old nodes, at least two.
+    factor : float
+        Factor on the number of cells, positive.
+    i_crit : array_like of int
+        Strictly increasing old indices to keep, the first zero and the last
+        ``n - 1``.
+    mult : int
+        Cells in each segment a multiple of this.
+
+    Returns
+    -------
+    ndarray of float64
+        Fractional old index of each new node, whole at the critical ones.
+    dict
+        ``{old critical index: its new index}``.
+    """
     if factor <= 0:
         raise ValueError("factor must be positive")
     if int(mult) != mult or mult < 1:
         raise ValueError(f"mult must be a positive integer, got {mult!r}")
     mult = int(mult)
-
-    vector = np.asarray(vector, dtype=np.float32)
-    ni = len(vector)
-    if ni == 0:
-        return vector.copy(), {}
-
-    # Set default critical indices to endpoints
-    if i_crit is None:
-        if ni == 1:
-            # Single point vector - no resampling possible
-            return vector.copy(), {0: 0}
-        i_crit = [0, ni - 1]
-
     i_crit = np.asarray(i_crit, dtype=int)
     if len(i_crit) < 2:
         raise ValueError("i_crit must have at least 2 elements")
     if not np.all(np.diff(i_crit) > 0):
         raise ValueError("i_crit must be strictly increasing")
-    if i_crit[0] < 0 or i_crit[-1] >= ni:
-        raise ValueError(f"i_crit must be in range [0, {ni - 1}]")
+    if i_crit[0] < 0 or i_crit[-1] >= n:
+        raise ValueError(f"i_crit must be in range [0, {n - 1}]")
 
-    # Calculate spans between consecutive critical indices
     spans = np.diff(i_crit)
+    cells = mult * np.maximum(np.floor(spans * factor / mult + 0.5).astype(int), 1)
+    pieces = [
+        np.linspace(a, b, c + 1)[:-1] for a, b, c in zip(i_crit[:-1], i_crit[1:], cells)
+    ]
+    idx = np.concatenate(pieces + [[float(i_crit[-1])]])
+    new = np.concatenate(([0], np.cumsum(cells)))
+    return idx, {int(ic): int(k) for ic, k in zip(i_crit, new)}
 
-    # Each segment gets its own span times the factor, rounded half up to a
-    # multiple of mult, at least mult: a count of the segment alone, not of its
-    # place or the other segments, so two blocks cut into the same segments
-    # across a matched interface (see Grid.resample) agree whichever way their
-    # indices run. Largest remainder on a fixed total would not. The total can
-    # be off round((ni - 1) * factor) where segments do not divide.
-    seg_cells = mult * np.maximum(np.floor(spans * factor / mult + 0.5).astype(int), 1)
 
-    # Generate fractional indices for each segment
-    fractional_indices = []
-    for i, span in enumerate(spans):
-        # Number of points in this segment (including both endpoints)
-        n_points_in_segment = int(seg_cells[i]) + 1
+def _pchip_slopes(y):
+    """Monotone cubic slopes at the nodes of `y`, on unit index spacing.
 
-        # Create linearly spaced fractional indices between critical points
-        start_idx = i_crit[i]
-        end_idx = i_crit[i + 1]
-        segment_indices = np.linspace(start_idx, end_idx, n_points_in_segment)
-        fractional_indices.append(segment_indices)
+    The harmonic mean of the secants either side, zero at an extremum; a
+    three-point slope at the ends, kept to the shape of the data; the secant
+    when there are only two nodes. The same rule as the Fortran
+    ``pchip_resample_3d``.
+    """
+    n = len(y)
+    d = np.diff(y)
+    if n == 2:
+        return np.array([d[0], d[0]])
+    s = np.zeros(n)
+    d0, d1 = d[:-1], d[1:]
+    same = d0 * d1 > 0.0
+    s[1:-1][same] = 2.0 * d0[same] * d1[same] / (d0[same] + d1[same])
+    for i, e0, e1 in ((0, d[0], d[1]), (-1, d[-1], d[-2])):
+        end = 0.5 * (3.0 * e0 - e1)
+        if end * e0 <= 0.0:
+            end = 0.0
+        elif e0 * e1 < 0.0 and abs(end) > abs(3.0 * e0):
+            end = 3.0 * e0
+        s[i] = end
+    return s
 
-    # Combine all segments and remove duplicates while preserving order
-    all_indices = np.concatenate(fractional_indices)
-    # Remove duplicates by rounding and using unique, then sort
-    unique_indices = np.unique(all_indices)
 
-    # Interpolate vector values at the fractional indices
-    # For integer indices, use exact values; for fractional, interpolate
-    resampled_values = np.interp(
-        unique_indices, np.arange(ni), vector.astype(np.float64)
+def _pchip_segments(y, i_crit, idx):
+    """Values of `y` at fractional indices `idx`, by monotone cubics fitted to
+    each segment between consecutive critical indices on its own."""
+    n = len(y)
+    # Slopes into each interval at its two ends, from its own segment
+    m0 = np.empty(n - 1)
+    m1 = np.empty(n - 1)
+    for a, b in zip(i_crit[:-1], i_crit[1:]):
+        s = _pchip_slopes(y[a : b + 1])
+        m0[a:b] = s[:-1]
+        m1[a:b] = s[1:]
+
+    i0 = np.clip(np.floor(idx).astype(int), 0, n - 2)
+    t = np.clip(idx - i0, 0.0, 1.0)
+    y0, y1 = y[i0], y[i0 + 1]
+    out = (
+        y0
+        + t * t * (3.0 - 2.0 * t) * (y1 - y0)
+        + t * (1.0 - t) ** 2 * m0[i0]
+        + t * t * (t - 1.0) * m1[i0]
     )
-    # Convert back to float32 for consistency
-    resampled_values = resampled_values.astype(np.float32)
-
-    # Verify all critical indices are preserved (within tolerance for floating point)
-    # and create mapping dictionary
-    crit_mapping = {}
-    for ic in i_crit:
-        # Find the position of this critical index in the new vector
-        closest_idx = np.argmin(np.abs(unique_indices - ic))
-        assert np.abs(unique_indices[closest_idx] - ic) < 1e-10, (
-            f"Critical index not preserved, want {ic}\n got {unique_indices}"
-        )
-        crit_mapping[int(ic)] = int(closest_idx)
-
-    return resampled_values, crit_mapping
+    # Old nodes exactly, not as the cubic rounds them
+    out = np.where(t == 0.0, y0, out)
+    return np.where(t == 1.0, y1, out)
 
 
 def apply_perm_flip(array, perm, flip=()):
@@ -1297,7 +1625,7 @@ def apply_perm_flip(array, perm, flip=()):
     return array_transformed
 
 
-def cosine_cluster(n):
+def cosine_cluster(n, dtype=np.float32):
     r"""Generate cosine-clustered points from 0 to 1, dense at both ends.
 
     Produces ``n`` points on the unit interval following a half-cosine
@@ -1315,11 +1643,17 @@ def cosine_cluster(n):
     ----------
     n : int
         Number of points to generate (must be >= 2).
+    dtype : data-type
+        Precision of the result. Single by default, as for the solver's
+        coordinates; double where the points are a parameter to evaluate
+        geometry at, since single precision cannot tell the closely spaced
+        points near 1 apart: two thousand points put the last cell under a
+        millionth, a few single-precision steps.
 
     Returns
     -------
     Array, shape (n,)
-        Cosine-clustered vector from 0 to 1, dtype=float32.
+        Cosine-clustered vector from 0 to 1, of `dtype`.
 
     Examples
     --------
@@ -1331,7 +1665,7 @@ def cosine_cluster(n):
     """
     if n < 2:
         raise ValueError("n must be >= 2")
-    return (0.5 * (1.0 - np.cos(np.pi * np.linspace(0.0, 1.0, n)))).astype(f32)
+    return (0.5 * (1.0 - np.cos(np.pi * np.linspace(0.0, 1.0, n)))).astype(dtype)
 
 
 def cluster(ni, ER, dmax):

@@ -1050,8 +1050,7 @@ class Grid(_LabelledList):
 
         # Apply refinement if requested
         if refine_factor > 1:
-            # Resample arc length using util.resample
-            s_refined, _ = util.resample(refine_factor, s_guess)
+            s_refined = util.resample_factor(s_guess, refine_factor)
 
             # Linearly interpolate coordinates as functions of s
             x_refined = np.interp(s_refined, s_guess, x_guess)

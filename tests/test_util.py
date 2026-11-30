@@ -130,6 +130,16 @@ class TestCosineCluster:
         assert z[-1] == 1.0
         assert np.all(np.diff(z) > 0)
 
+    def test_cosine_cluster_in_double(self):
+        """Double precision on request, which resolves the cells near 1 as
+        finely as those near 0; in single the last is a few per cent out."""
+        z = util.cosine_cluster(2001, dtype=np.float64)
+        assert z.dtype == np.float64
+        assert z[0] == 0.0
+        assert z[-1] == 1.0
+        d = np.diff(z)
+        np.testing.assert_allclose(d, d[::-1], rtol=1e-9)
+
     def test_cosine_cluster_symmetric(self):
         """Distribution is symmetric about 0.5."""
         z = util.cosine_cluster(11)
@@ -1419,6 +1429,144 @@ class TestUnwrapMeridional:
     def test_a_curve_needs_two_points(self):
         with pytest.raises(ValueError, match="at least two points"):
             util.unwrap_meridional(np.array([[0.0, 1.0]]), np.zeros(2))
+
+
+class TestCurves:
+    """Cumulative sums, integrals and arc lengths, each starting from zero."""
+
+    def test_cumsum0_leads_with_zero(self):
+        np.testing.assert_array_equal(util.cumsum0([1.0, 2.0, 3.0]), [0, 1, 3, 6])
+
+    def test_cumsum0_along_an_axis(self):
+        x = np.arange(6.0).reshape(2, 3)
+        np.testing.assert_array_equal(
+            util.cumsum0(x, axis=1), [[0, 0, 1, 3], [0, 3, 7, 12]]
+        )
+        np.testing.assert_array_equal(util.cumsum0(x, axis=0)[0], 0.0)
+
+    def test_cumtrapz0_is_exact_for_a_line(self):
+        x = np.array([0.0, 0.5, 2.0, 3.0])
+        np.testing.assert_allclose(util.cumtrapz0(2.0 * x, x), x**2)
+
+    def test_cumtrapz0_takes_one_dimensional_x_against_many_columns(self):
+        x = np.array([0.0, 1.0, 3.0])
+        y = np.stack([np.ones(3), 2.0 * np.ones(3)])
+        np.testing.assert_allclose(util.cumtrapz0(y, x, axis=1), [x, 2.0 * x])
+        np.testing.assert_allclose(
+            util.cumtrapz0(y.T, x, axis=0), np.stack([x, 2.0 * x]).T
+        )
+
+    def test_arc_length_of_a_right_angle(self):
+        xr = np.array([[0.0, 0.0], [3.0, 0.0], [3.0, 4.0]])
+        assert util.arc_length(xr) == 7.0
+        np.testing.assert_array_equal(util.cum_arc_length(xr), [0.0, 3.0, 7.0])
+
+    def test_arc_length_of_several_curves(self):
+        xr = np.zeros((3, 2, 2))
+        xr[:, 0, 0] = [0.0, 1.0, 2.0]
+        xr[:, 1, 1] = [0.0, 2.0, 4.0]
+        np.testing.assert_array_equal(util.arc_length(xr), [2.0, 4.0])
+
+
+class TestInterp1d:
+    """The natural cubic spline and its three extrapolations.
+
+    Through (0, 0), (1, 1), (2, 0) the natural spline has second derivative -3
+    at the middle point, which gives every value below by hand.
+    """
+
+    x = np.array([0.0, 1.0, 2.0])
+    y = np.array([0.0, 1.0, 0.0])
+
+    def test_inside_by_hand(self):
+        f = util.interp1d(self.x, self.y)
+        np.testing.assert_allclose(f([0.5, 1.5]), [0.6875, 0.6875])
+
+    def test_passes_through_the_points(self):
+        rng = np.random.default_rng(0)
+        x = np.cumsum(rng.uniform(0.1, 1.0, 8))
+        y = rng.standard_normal(8)
+        np.testing.assert_allclose(util.interp1d(x, y)(x), y, rtol=1e-14, atol=1e-14)
+
+    def test_natural_ends_have_no_curvature(self):
+        rng = np.random.default_rng(1)
+        x = np.cumsum(rng.uniform(0.1, 1.0, 6))
+        f = util.interp1d(x, rng.standard_normal(6), "cubic")
+        eps = 1e-4
+        for end in (x[0], x[-1]):
+            curvature = (f(end + eps) - 2.0 * f(end) + f(end - eps)) / eps**2
+            assert abs(curvature) < 1e-3
+
+    @pytest.mark.parametrize(
+        "mode, expected", [("cubic", -1.0), ("linear", -1.5), ("const", 0.0)]
+    )
+    def test_beyond_the_data_by_hand(self, mode, expected):
+        f = util.interp1d(self.x, self.y, mode)
+        np.testing.assert_allclose(f([-1.0, 3.0]), [expected, expected])
+
+    def test_the_modes_agree_inside(self):
+        inside = np.linspace(0.0, 2.0, 9)
+        curves = [util.interp1d(self.x, self.y, m) for m in ("linear", "const")]
+        reference = util.interp1d(self.x, self.y, "cubic")(inside)
+        for f in curves:
+            np.testing.assert_array_equal(f(inside), reference)
+
+    def test_linear_continues_the_end_slope(self):
+        f = util.interp1d(self.x, self.y, "linear")
+        eps = 1e-6
+        slope = (f(2.0) - f(2.0 - eps)) / eps
+        np.testing.assert_allclose(f(2.5) - f(2.0), 0.5 * slope, rtol=1e-5)
+
+    def test_one_point_is_a_constant_shaped_like_the_query(self):
+        f = util.interp1d([0.3], [[1.0, 2.0]])
+        out = f(np.zeros((4, 5)))
+        assert out.shape == (4, 5, 2)
+        np.testing.assert_array_equal(out[..., 0], 1.0)
+        assert util.interp1d([0.3], [2.0])(0.0).shape == ()
+
+    @pytest.mark.parametrize("mode", ["linear", "cubic"])
+    def test_two_points_are_a_line_inside_and_out(self, mode):
+        f = util.interp1d([0.0, 1.0], [1.0, 3.0], mode)
+        np.testing.assert_allclose(f([-1.0, 0.5, 2.0]), [-1.0, 2.0, 5.0])
+
+    def test_two_points_held_beyond_them(self):
+        f = util.interp1d([0.0, 1.0], [1.0, 3.0], "const")
+        np.testing.assert_allclose(f([-1.0, 0.5, 2.0]), [1.0, 2.0, 3.0])
+
+    def test_columns_are_independent_curves(self):
+        rng = np.random.default_rng(2)
+        x = np.cumsum(rng.uniform(0.1, 1.0, 5))
+        y = rng.standard_normal((5, 3))
+        xq = np.linspace(x[0] - 1.0, x[-1] + 1.0, 11)
+        together = util.interp1d(x, y)(xq)
+        for j in range(3):
+            np.testing.assert_array_equal(together[:, j], util.interp1d(x, y[:, j])(xq))
+
+    def test_another_axis(self):
+        rng = np.random.default_rng(3)
+        x = np.cumsum(rng.uniform(0.1, 1.0, 5))
+        y = rng.standard_normal((2, 5, 3))
+        xq = rng.uniform(x[0] - 1.0, x[-1] + 1.0, (4, 6))
+        out = util.interp1d(x, y, axis=1)(xq)
+        assert out.shape == (2, 4, 6, 3)
+        moved = util.interp1d(x, np.moveaxis(y, 1, 0))(xq)
+        np.testing.assert_array_equal(out, np.moveaxis(moved, (0, 1), (1, 2)))
+
+    def test_a_scalar_query_drops_the_axis(self):
+        assert util.interp1d(self.x, np.ones((3, 4)))(0.5).shape == (4,)
+
+    @pytest.mark.parametrize("n", [1, 2, 3])
+    def test_an_unknown_mode_is_refused_however_few_points(self, n):
+        with pytest.raises(ValueError, match="one of"):
+            util.interp1d(self.x[:n], self.y[:n], "quadratic")
+
+    def test_x_must_increase(self):
+        with pytest.raises(ValueError, match="strictly increasing"):
+            util.interp1d([0.0, 1.0, 1.0], [0.0, 1.0, 2.0])
+
+    def test_x_and_y_must_match(self):
+        with pytest.raises(ValueError, match="points along axis"):
+            util.interp1d([0.0, 1.0], [0.0, 1.0, 2.0])
 
 
 if __name__ == "__main__":

@@ -1716,13 +1716,67 @@ class TestBoundingBoxFunction:
             util.bounding_box(xyz_wrong)
 
 
+def _resample_crit(x, factor, i_crit, mult=1):
+    """Values and mapping of a resample holding `i_crit`, as the block
+    resample does it, through the private pieces it is built from."""
+    x = np.asarray(x, dtype=np.float64)
+    idx, mapping = util._resample_indices(len(x), factor, i_crit, mult)
+    return util._pchip_segments(x, np.asarray(i_crit), idx).astype(np.float32), mapping
+
+
+def _resample_ends(x, factor, mult=1):
+    """`resample_factor`, with where its two ends land, for the tests written
+    against the mapping the old combined function returned."""
+    out = util.resample_factor(x, factor, mult=mult)
+    return out, (
+        {0: 0}
+        if len(x) == 1
+        else {}
+        if len(x) == 0
+        else {0: 0, len(x) - 1: len(out) - 1}
+    )
+
+
 class TestResample:
-    """Test cases for the resample function."""
+    """Test cases for resample_factor and the segment bookkeeping under it."""
+
+    def test_refining_a_stretched_distribution_stays_smooth(self):
+        """Monotone cubics, not straight lines between the old nodes.
+
+        Linear interpolation would halve each old cell evenly, so the spacing
+        would repeat twice and then jump by the whole expansion ratio.
+        """
+        x = np.cumsum(1.2 ** np.arange(9))
+        x_up, _ = _resample_ends(x - x[0], 2.0)
+        ER = np.diff(x_up)[1:] / np.diff(x_up)[:-1]
+        assert np.all(ER > 1.05)
+        assert np.all(ER < 1.15)
+
+    def test_no_overshoot_at_a_step(self):
+        x = np.array([0.0, 0.0, 0.0, 1.0, 1.0, 1.0])
+        x_up, _ = _resample_ends(x, 4.0)
+        assert x_up.min() >= 0.0
+        assert x_up.max() <= 1.0
+        assert np.all(np.diff(x_up) >= 0.0)
+
+    def test_segments_are_fitted_separately(self):
+        """A segment's values depend only on its own nodes, as the block on
+        the other side of an interface at the critical index sees them."""
+        rng = np.random.default_rng(0)
+        x = np.cumsum(rng.uniform(0.5, 1.5, 13))
+        whole, mapping = _resample_crit(x, 2.5, [0, 6, 12])
+        alone, _ = _resample_ends(x[:7], 2.5)
+        np.testing.assert_array_equal(whole[: mapping[6] + 1], alone)
+
+    def test_old_nodes_come_through_exactly(self):
+        x = np.cumsum(1.3 ** np.arange(7)).astype(np.float32)
+        x_up, _ = _resample_ends(x, 2.0)
+        np.testing.assert_array_equal(x_up[::2], x)
 
     def test_basic_upsampling(self):
         """Test basic upsampling functionality."""
         x = np.array([0.0, 1.0, 4.0, 9.0, 16.0])
-        x_up, mapping = util.resample(2.0, x)
+        x_up, mapping = _resample_ends(x, 2.0)
 
         # Should have approximately double the points
         assert len(x_up) >= len(x) * 1.5
@@ -1743,7 +1797,7 @@ class TestResample:
     def test_basic_downsampling(self):
         """Test basic downsampling functionality."""
         x = np.array([0.0, 1.0, 4.0, 9.0, 16.0, 25.0, 36.0, 49.0, 64.0, 81.0])
-        x_down, mapping = util.resample(0.5, x)
+        x_down, mapping = _resample_ends(x, 0.5)
 
         # Should have approximately half the points
         assert len(x_down) >= len(x) * 0.25
@@ -1766,7 +1820,7 @@ class TestResample:
         x = np.linspace(0, 10, 21)  # 21 points from 0 to 10
         i_crit = [0, 5, 10, 15, 20]
 
-        x_resampled, mapping = util.resample(1.5, x, i_crit)
+        x_resampled, mapping = _resample_crit(x, 1.5, i_crit)
 
         # Check that all critical values are preserved via mapping
         for ic in i_crit:
@@ -1775,10 +1829,10 @@ class TestResample:
                 f"Critical value at {ic} not preserved"
             )
 
-    def test_linear_interpolation(self):
-        """Test that upsampling uses linear interpolation."""
+    def test_a_straight_line_stays_straight(self):
+        """Monotone cubics reproduce a straight line exactly."""
         x = np.array([0.0, 2.0, 4.0])  # Simple linear function
-        x_up, mapping = util.resample(2.0, x, [0, 2])
+        x_up, mapping = _resample_crit(x, 2.0, [0, 2])
 
         # Should preserve endpoints
         assert np.isclose(x_up[0], 0.0)
@@ -1798,7 +1852,7 @@ class TestResample:
     def test_no_change_factor_one(self):
         """Test that factor=1.0 returns approximately the same vector."""
         x = np.array([0.0, 1.0, 4.0, 9.0, 16.0])
-        x_same, mapping = util.resample(1.0, x)
+        x_same, mapping = _resample_ends(x, 1.0)
 
         # Should have same length
         assert len(x_same) == len(x)
@@ -1812,7 +1866,7 @@ class TestResample:
     def test_empty_vector(self):
         """Test handling of empty input vector."""
         x = np.array([])
-        x_resampled, mapping = util.resample(2.0, x)
+        x_resampled, mapping = _resample_ends(x, 2.0)
 
         assert len(x_resampled) == 0
         assert x_resampled.dtype == np.float32
@@ -1823,7 +1877,7 @@ class TestResample:
         x = np.array([5.0])
 
         # Single point vector should return itself
-        x_resampled, mapping = util.resample(2.0, x)
+        x_resampled, mapping = _resample_ends(x, 2.0)
         assert len(x_resampled) == 1
         assert np.isclose(x_resampled[0], 5.0)
         assert mapping == {0: 0}
@@ -1834,23 +1888,23 @@ class TestResample:
 
         # Negative factor
         with pytest.raises(ValueError, match="factor must be positive"):
-            util.resample(-1.0, x)
+            _resample_ends(x, -1.0)
 
         # Zero factor
         with pytest.raises(ValueError, match="factor must be positive"):
-            util.resample(0.0, x)
+            _resample_ends(x, 0.0)
 
         # Critical indices out of bounds
         with pytest.raises(ValueError, match="i_crit must be in range"):
-            util.resample(2.0, x, [0, 10])
+            _resample_crit(x, 2.0, [0, 10])
 
         # Critical indices not sorted
         with pytest.raises(ValueError, match="i_crit must be strictly increasing"):
-            util.resample(2.0, x, [0, 3, 2, 4])
+            _resample_crit(x, 2.0, [0, 3, 2, 4])
 
         # Single critical index
         with pytest.raises(ValueError, match="i_crit must have at least 2 elements"):
-            util.resample(2.0, x, [2])
+            _resample_crit(x, 2.0, [2])
 
     def test_discontinuous_spacing(self):
         """Test with discontinuous spacing between critical indices."""
@@ -1861,7 +1915,7 @@ class TestResample:
 
         i_crit = [0, 4, 6]  # [0, 1.0, 5.0]
 
-        x_up, mapping = util.resample(2.0, x, i_crit)
+        x_up, mapping = _resample_crit(x, 2.0, i_crit)
 
         # Critical values should be preserved via mapping
         for ic in i_crit:
@@ -1874,7 +1928,7 @@ class TestResample:
     def test_dtype_consistency(self):
         """Test that output dtype is float32."""
         x = np.array([1, 2, 3, 4, 5], dtype=int)  # Integer input
-        x_resampled, mapping = util.resample(1.5, x)
+        x_resampled, mapping = _resample_ends(x, 1.5)
 
         assert x_resampled.dtype == np.float32
         assert isinstance(mapping, dict)
@@ -1886,7 +1940,7 @@ class TestResample:
     def test_parametrized_factors(self, factor):
         """Test resample function with different scaling factors."""
         x = np.linspace(0, 10, 11)
-        x_resampled, mapping = util.resample(factor, x)
+        x_resampled, mapping = _resample_ends(x, factor)
 
         # Endpoints preserved
         assert np.isclose(x_resampled[0], x[0])
@@ -1921,7 +1975,7 @@ class TestResample:
         x = np.arange(49, dtype=float)
         i_crit = [0, 8, 24, 48]
 
-        x_new, mapping = util.resample(factor, x, i_crit, mult=8)
+        x_new, mapping = _resample_crit(x, factor, i_crit, 8)
 
         new_crit = [mapping[i] for i in i_crit]
         assert np.diff(new_crit).tolist() == cells
@@ -1930,15 +1984,46 @@ class TestResample:
     def test_mult_one_is_the_default(self):
         x = np.linspace(0.0, 1.0, 23) ** 2
         for factor in (0.6, 1.3, 2.0):
-            a, map_a = util.resample(factor, x, [0, 7, 22])
-            b, map_b = util.resample(factor, x, [0, 7, 22], mult=1)
+            a, map_a = _resample_crit(x, factor, [0, 7, 22])
+            b, map_b = _resample_crit(x, factor, [0, 7, 22], 1)
             np.testing.assert_array_equal(a, b)
             assert map_a == map_b
 
     @pytest.mark.parametrize("mult", [0, -8, 2.5])
     def test_mult_must_be_a_positive_integer(self, mult):
         with pytest.raises(ValueError, match="mult must be a positive integer"):
-            util.resample(2.0, np.arange(9.0), mult=mult)
+            _resample_ends(np.arange(9.0), 2.0, mult=mult)
+
+
+class TestResampleCount:
+    """resample_count: exactly the number of points asked for."""
+
+    @pytest.mark.parametrize("npts", [2, 5, 9, 17, 40])
+    def test_the_count_is_exact(self, npts):
+        x = np.cumsum(1.15 ** np.arange(13))
+        out = util.resample_count(x, npts)
+        assert len(out) == npts
+        np.testing.assert_array_equal(out[(0, -1),], x[(0, -1),].astype(np.float32))
+        assert np.all(np.diff(out) > 0.0)
+
+    def test_the_same_count_gives_the_same_points(self):
+        x = np.cumsum(1.15 ** np.arange(13))
+        np.testing.assert_array_equal(
+            util.resample_count(x, len(x)), x.astype(np.float32)
+        )
+
+    def test_agrees_with_resample_factor_where_both_apply(self):
+        x = np.cumsum(1.2 ** np.arange(9))
+        np.testing.assert_array_equal(
+            util.resample_count(x, 17), util.resample_factor(x, 2.0)
+        )
+
+    @pytest.mark.parametrize(
+        "x, npts", [([1.0], 3), ([0.0, 1.0], 1), ([0.0, 1.0], 2.5)]
+    )
+    def test_needs_two_points_each_way(self, x, npts):
+        with pytest.raises(ValueError, match="at least two points"):
+            util.resample_count(np.array(x), npts)
 
 
 # ---------------------------------------------------------------------------
