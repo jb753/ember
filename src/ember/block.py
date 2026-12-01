@@ -1450,21 +1450,16 @@ class Block(ember._struct.StructuredData):
         """
         return self._get_face_wall_arrays(self.patches.slip)
 
-    @property
-    def _wall_nodes(self):
+    def _get_wall_nodes(self, non_wall_patches=None):
         """Boolean node array: True where the node lies on a wall surface.
 
         A node is a wall if every face touching it is a wall. The threshold
         varies by topological position: interior=0, face=8, edge=4, corner=3.
+        The non-wall patches are chosen as for :meth:`_get_face_wall_arrays`:
+        pass ``self.patches.slip`` to leave inviscid walls out as well.
 
         Not cached: safe to call after modifying patches.
         """
-        return self._get_wall_nodes()
-
-    def _get_wall_nodes(self, non_wall_patches=None):
-        """Boolean node array of :attr:`_wall_nodes`, with the non-wall patches
-        chosen as for :meth:`_get_face_wall_arrays`: pass
-        ``self.patches.slip`` to leave inviscid walls out as well."""
         iwall, jwall, kwall = self._get_face_wall_arrays(non_wall_patches)
 
         wall_node = np.zeros(self.shape, dtype=np.uint8)

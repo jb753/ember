@@ -132,11 +132,6 @@ class MixingCommunicator:
         self._prune_pairs(mixing_pairs)
         self._check_rf_exchange()
 
-        # Per-pair diagnostic snapshots, lazily allocated on first exchange.
-        # Keys: (bid, pid). Values: dict with 'du' (the relaxation increment in
-        # the exchanged target's own variables, shape (nspan, 5)).
-        self._pair_state = {}
-
         # Scratch buffers, lazily allocated on first exchange
         self._vec1 = None
         self._vec2 = None
@@ -189,16 +184,6 @@ class MixingCommunicator:
 
                 seen_pairs.add(pair_key)
 
-    def _ensure_pair_state(self, key, nspan):
-        """Allocate or resize the per-pair state for the given pair."""
-        state = self._pair_state.get(key)
-        if state is None or state["du"].shape[0] != nspan:
-            self._pair_state[key] = {
-                # Relaxation increment in target space, kept for get_stats.
-                "du": np.zeros((nspan, 5), dtype=np.float32),
-            }
-        return self._pair_state[key]
-
     def _get_pair(self, bid, pid):
         """Return the two patch objects either side of one mixing plane."""
         patch1 = self._grid[bid].patches[pid]
@@ -227,7 +212,7 @@ class MixingCommunicator:
             return
 
         b_avg, nspan = self._prepare_pair(patch1, patch2, flip)
-        self._write_targets(patch1, patch2, flip, b_avg, nspan, (bid, pid))
+        self._write_targets(patch1, patch2, flip, b_avg, nspan)
 
     def _mix_uniform(self, patch1, patch2, flip):
         r"""Hand both sides of a reflective plane their common mixed-out state.
@@ -419,7 +404,7 @@ class MixingCommunicator:
         self._entering_state[state_key] = result
         return result
 
-    def _write_targets(self, patch1, patch2, flip, b_avg, nspan, key):
+    def _write_targets(self, patch1, patch2, flip, b_avg, nspan):
         """Project the characteristic mismatch into target space and write both sides.
 
         Reads ``dchic`` from the scratch buffer :meth:`_prepare_pair` left it
@@ -468,16 +453,13 @@ class MixingCommunicator:
         v1 -= v2
 
         # v1 holds the error e_n = dtarget. The increment is
-        # du = rf_exchange * e_n, recorded for get_stats before it is added
-        # onto the target below.
-        state = self._ensure_pair_state(key, nspan)
+        # du = rf_exchange * e_n, added onto the target below.
         v1 *= patch1.rf_exchange  # v1 = du
         # Gentler near the endwalls if the plane asks for it; see
         # MixingPatch.endwall_span. The weight is symmetric in span, so it
         # reads the same in either side's span order.
         if patch1.endwall_span > 0.0:
             v1 *= patch1._endwall_weight()[:, np.newaxis].astype(v1.dtype)
-        state["du"][:] = v1
 
         # Integrate the target-space mismatch onto the previous target, not
         # the live interface baseline -- Holmes Eq. 15, applied to the
@@ -574,21 +556,6 @@ class MixingCommunicator:
         )
         if bad.any():
             target[bad] = self._baseline[bad]
-
-    def get_stats(self, bid, pid):
-        """Return last-step relaxation increment for one pair.
-
-        Returns
-        -------
-        dict or None
-            Key ``du`` (last relaxation increment in the exchanged target's own
-            variables, shape ``(nspan, 5)``). Returns ``None`` if the pair has
-            not been exchanged yet.
-        """
-        state = self._pair_state.get((bid, pid))
-        if state is None:
-            return None
-        return {"du": state["du"].copy()}
 
     def exchange(self):
         """Compute and write targets for all pairs (no apply step).

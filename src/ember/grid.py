@@ -160,11 +160,10 @@ Metadata
 ========
 
 Scalar properties of the grid as a whole, rather than per-node data: the
-working fluid, reference length, mean radius, and total node count.
+working fluid, reference length, and total node count.
 
 .. autosummary::
 
-   Grid.get_r_ref
    Grid.set_fluid
    Grid.set_L_ref
    Grid.size
@@ -860,21 +859,6 @@ class Grid(_LabelledList):
             s=np.array(s),
             **(throttled[0].get_throttle_stats() if throttled else {}),
         )
-
-    def get_r_ref(self):
-        """Calculate reference radial coordinates for each row of blocks.
-
-        For each element in Grid.rows, calculates the maximum and minimum r
-        coordinates across all blocks, then stores the mean value in Grid.r_ref
-        as a numpy array with the same length as rows.
-        """
-        if len(self) == 0:
-            self.r_ref = np.array([], dtype=np.float32)
-            return
-
-        r_mins = [np.min(b.r) for row in self.rows for b in row]
-        r_maxs = [np.max(b.r) for row in self.rows for b in row]
-        return np.mean([r_mins, r_maxs], axis=0).astype(np.float32)
 
     def accumulate_avg(self, n_step_avg):
         """Add the current conserved field into the running time-average.

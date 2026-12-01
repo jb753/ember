@@ -4,8 +4,6 @@ Modules tested: ember.mixing, ember.mixing_communicator
 
 Test cases:
 - test_mixing_plane_no_nan: Two-block mixing-plane run completes without divergence
-- test_mixing_communicator_get_stats: get_stats is None before the first exchange
-  and carries the relaxation increment after it
 - test_target_re_seeds_when_the_reference_scales_move: the exchanged target is
   taken again rather than carried across a change of fluid
 """
@@ -123,23 +121,6 @@ def test_mixing_plane_no_nan(mixing_grid):
         assert np.all(block.rho > 0), "Non-positive density"
         assert np.all(block.P > 0), "Non-positive pressure"
         assert np.all(block.T > 0), "Non-positive temperature"
-
-
-def test_mixing_communicator_get_stats(mixing_grid):
-    """get_stats returns None before exchange and the relaxation increment after."""
-    comm = ember.mixing_communicator.MixingCommunicator(
-        mixing_grid, mixing_grid.connectivity.mixing.pair()
-    )
-    (bid, pid) = next(iter(comm.pairs))
-
-    assert comm.get_stats(bid, pid) is None
-
-    comm.exchange()
-
-    stats = comm.get_stats(bid, pid)
-    assert stats is not None
-    assert set(stats) == {"du"}
-    assert stats["du"].shape[1] == 5
 
 
 def test_target_re_seeds_when_the_reference_scales_move():

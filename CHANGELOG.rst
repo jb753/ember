@@ -16,6 +16,9 @@ Unreleased
   block shape, so a spanwise inlet profile can be passed directly
 * Add ``Block.get_Mas_rel(I_ref, s_ref)``: the isentropic relative Mach
   number, ``get_Vs_rel`` over the sound speed of the same isentropic state
+* Remove unused methods: ``RevolutionPatch.smooth_pitch_121``,
+  ``ConvergenceHistory.err_mdot_row``, ``Grid.get_r_ref``,
+  ``MixingPatch.get_uniform`` and ``MixingCommunicator.get_stats``
 
 .. _v0.6.0:
 

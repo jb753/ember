@@ -1172,43 +1172,6 @@ class RevolutionPatch(Patch):
         cons[..., 1:3] = self._rot_buf
         self.block_view.update_cached_conserved()
 
-    def smooth_pitch_121(self, field, alpha):
-        r"""Apply a periodic 1-2-1 smoothing pass along the pitch axis.
-
-        Returns ``alpha * smoothed + (1 - alpha) * field`` where ``smoothed``
-        is one pass of the discrete 1-2-1 filter
-        ``f[i] = (f[i-1] + 2*f[i] + f[i+1]) / 4`` with periodic wrap along
-        :attr:`pitch_dim`. The pitch direction is circumferential, so periodic
-        wrap is exact for an annular passage.
-
-        The 1-2-1 filter has amplification :math:`\cos^2(k\Delta/2)`: it
-        preserves the pitch mean and smooth variation, and annihilates the
-        Nyquist (sawtooth) mode. Blending with the unsmoothed field by
-        ``alpha`` tunes the strength: ``alpha=1`` is a full 1-2-1 pass,
-        ``alpha=0`` leaves the field unchanged.
-
-        Parameters
-        ----------
-        field : ndarray
-            Field to smooth; any shape with axis :attr:`pitch_dim`.
-        alpha : float
-            Blend factor in ``[0, 1]``. ``0`` disables, ``1`` is a full pass.
-
-        Returns
-        -------
-        ndarray
-            Smoothed field, same shape and dtype as ``field``.
-        """
-        if alpha == 0.0:
-            return field
-        axis = self.pitch_dim
-        smoothed = 0.25 * (
-            np.roll(field, 1, axis=axis) + 2.0 * field + np.roll(field, -1, axis=axis)
-        )
-        if alpha == 1.0:
-            return smoothed
-        return alpha * smoothed + (1.0 - alpha) * field
-
     def update_ref_scales(self):
         """Re-sync the pitch-averaged block to the parent's reference scales.
 

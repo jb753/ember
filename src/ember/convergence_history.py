@@ -41,7 +41,6 @@ Whole-field, one value per record:
   conserved variable
 * :attr:`ConvergenceHistory.err_mdot` -- mass flow conservation error, inlet to
   outlet
-* :attr:`ConvergenceHistory.err_mdot_row` -- the same, resolved per blade row
 * :attr:`ConvergenceHistory.psi` -- stagnation enthalpy rise across the machine
 * :attr:`ConvergenceHistory.zeta` -- entropy rise across the machine
 * :attr:`ConvergenceHistory.tpnps` -- wall-clock time per node per step
@@ -708,29 +707,6 @@ class ConvergenceHistory(StructuredData):
         mdot = self.mdot_nd
         mdot_in, mdot_out = mdot[..., 0], mdot[..., -1]
         return (mdot_out - mdot_in) / ((mdot_in + mdot_out) / 2)
-
-    @property
-    def err_mdot_row(self):
-        r"""Mass flow conservation error per blade row [-], shape ``(n_log, n_row)``.
-
-        As :attr:`err_mdot`, but taken across each blade row separately:
-        ``err[i, r] = (mdot_dn_r - mdot_up_r) / mdot_avg_r`` for record ``i``
-        and row ``r``.
-
-        Returns an empty NaN array if the ``n_row`` metadata is absent, as it is
-        for histories written before that key existed.
-        """
-        n_row = self._metadata.get("n_row")
-        if n_row is None:
-            return np.full((self.i_log + 1, 0), np.nan)
-        n = self.i_log + 1
-        out = np.empty((n, n_row))
-        for r in range(n_row):
-            up = self._get_data_by_keys((f"mdot_st{2 * r}",))[:n]
-            dn = self._get_data_by_keys((f"mdot_st{2 * r + 1}",))[:n]
-            avg = (up + dn) / 2.0
-            out[:, r] = (dn - up) / avg
-        return out
 
     @property
     def ho_nd(self):

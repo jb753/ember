@@ -5,8 +5,6 @@ Test cases:
 - test_n_row_single_row/two_rows/three_rows: Grid.n_row for 1, 2, 3 blade rows
 - test_n_row_without_mixing_is_one: blocks without mixing planes are one row
 - test_rows_raise_*: an unmatched patch, a missing inlet or an orphan block raises
-- test_get_r_ref_empty_grid: Empty grid reference radius handling
-- test_get_r_ref_with_blocks: Reference radius calculation with blocks
 - test_write_fvbnd_delegation: FVBND writing delegation functionality
 - test_write_fvbnd_parameter_mapping: FVBND parameter mapping verification
 - test_read_plot3d_fvbnd_block_id_error: Plot3D FVBND block ID error handling
@@ -279,56 +277,6 @@ class TestGridNRow:
             Grid([b1, b2, _make_row(5 * L, 6 * L, L)]).rows
 
 
-class TestGridGetRRef:
-    """Test Grid.get_r_ref method."""
-
-    def test_get_r_ref_empty_grid(self):
-        """Test get_r_ref with empty grid."""
-        grid = Grid([])
-
-        # Call get_r_ref on empty grid
-        result = grid.get_r_ref()
-
-        # Should set r_ref to empty float32 array and return None
-        assert result is None
-        assert hasattr(grid, "r_ref")
-        assert isinstance(grid.r_ref, np.ndarray)
-        assert grid.r_ref.dtype == np.float32
-        assert len(grid.r_ref) == 0
-
-    def test_get_r_ref_with_blocks(self):
-        """Test get_r_ref with blocks containing r coordinates."""
-        # Create blocks with different r coordinate ranges
-        block1 = Block(shape=(3, 2, 2))
-        block2 = Block(shape=(2, 3, 2))
-
-        # Block 1: r from 0.5 to 1.5
-        xrt1 = util.linmesh3([0.0, 1.0], [0.5, 1.5], [0.0, 1.0], (3, 2, 2))
-        # Block 2: r from 1.0 to 2.0
-        xrt2 = util.linmesh3([1.0, 2.0], [1.0, 2.0], [0.0, 1.0], (2, 3, 2))
-
-        block1.set_x(xrt1[..., 0])
-        block1.set_r(xrt1[..., 1])
-        block1.set_t(xrt1[..., 2])
-        block2.set_x(xrt2[..., 0])
-        block2.set_r(xrt2[..., 1])
-        block2.set_t(xrt2[..., 2])
-
-        grid = Grid([block1, block2])
-
-        # Call get_r_ref
-        result = grid.get_r_ref()
-
-        # Should calculate mean of min/max r values
-        expected_r_mins = [0.5, 1.0]  # min r from each block
-        expected_r_maxs = [1.5, 2.0]  # max r from each block
-        expected_mean = np.mean([expected_r_mins, expected_r_maxs], axis=0).astype(
-            np.float32
-        )
-
-        np.testing.assert_array_equal(result, expected_mean)
-
-
 class TestGridCalculateWdistLimit:
     """Test the limit_pitch cap of Grid.calculate_wdist."""
 
@@ -368,7 +316,7 @@ class TestGridCalculateWdistLimit:
 
 def _pitch_ref(grid):
     """Reference blade pitch (real length) of grid's single row."""
-    r_ref = grid.get_r_ref()[0]
+    r_ref = np.mean([np.min(b.r) for b in grid] + [np.max(b.r) for b in grid])
     Nb = grid.rows[0][0].Nb
     return 2.0 * np.pi * r_ref / Nb
 
@@ -591,12 +539,6 @@ class TestGridIntegration:
         rows = grid.rows
         assert len(rows) == 1
         assert len(rows[0]) == 1
-
-        # Test get_r_ref
-        r_ref = grid.get_r_ref()
-        assert r_ref is not None
-        expected_r_mean = np.mean([r_vals.min(), r_vals.max()])
-        np.testing.assert_allclose(r_ref, expected_r_mean, rtol=1e-6)
 
         # Test __repr__
         repr_str = repr(grid)
