@@ -11,8 +11,20 @@ public API without a deprecation period.
 ------------------
 
 * Remove ``elliptic.ttm_stencil`` no longer used by the `turbigen` mesher
-* Add block methods for isentropc velocity and mach number:
-  ``Block.get_Vs(I_ref, s_ref)`` and   ``Block.get_Mas(I_ref, s_ref)``
+* Add block methods for isentropic relative velocity and Mach number:
+  ``Block.get_Vs_rel(I_ref, s_ref)`` and ``Block.get_Mas_rel(I_ref, s_ref)``
+* Replace ``util.resample`` with ``util.resample_factor(vector, factor,
+  mult)``, which resamples to a multiple of the number of cells, and
+  ``util.resample_count(vector, npts)``, which resamples to a given number of
+  points
+* Add ``util.cumsum0``, ``util.cumtrapz0``, ``util.arc_length`` and
+  ``util.cum_arc_length``, cumulative quantities that start from zero
+* Add ``util.interp1d``, a natural cubic spline in numpy with linear,
+  constant or cubic extrapolation
+* Add ``block_util.critical_indices``, the ends and patch boundaries of a
+  block that resampling holds fixed
+* Add ``dtype`` argument to ``util.cosine_cluster``, single precision by
+  default
 * Remove unused methods: ``RevolutionPatch.smooth_pitch_121``,
   ``ConvergenceHistory.err_mdot_row``, ``Grid.get_r_ref``,
   ``MixingPatch.get_uniform`` and ``MixingCommunicator.get_stats``
@@ -37,8 +49,8 @@ public API without a deprecation period.
   separated by mixing planes only, so a grid with none is one row
 * Add ``Grid.snap_periodic`` to move every periodically paired node onto the
   mean of its copies, so nodes a mesher meant to coincide do so exactly
-* Rename ``average.mass_band`` to ``average.streamtube``
-  , and rename ``axis`` argument to ``along``
+* Rename ``average.mass_band`` to ``average.streamtube``, and its ``axis``
+  argument to ``along``
 * Support trailing axes in ``average.mass_average`` and
   ``average.area_average``
 * Remove ``average.flow_conserved_nd`` and ``average.total_area_nd``
