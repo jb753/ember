@@ -5,130 +5,59 @@ ember roughly follows `semantic versioning <https://semver.org/>`_ starting at
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.
 
-Unreleased
-----------
+.. _v0.6.0:
 
-* Remove ``elliptic.ttm_stencil``: the Thompson-Thames-Mastin stencils are
-  no longer used by any mesher, the Winslow sweeps having replaced them
-* Add ``Block.get_Vs_rel(I_ref, s_ref)``: the relative speed after an
-  isentropic expansion from a reference rothalpy and entropy to the local
-  static pressure, in the block's frame. Both references broadcast to the
-  block shape, so a spanwise inlet profile can be passed directly
-* Add ``Block.get_Mas_rel(I_ref, s_ref)``: the isentropic relative Mach
-  number, ``get_Vs_rel`` over the sound speed of the same isentropic state
+0.6.0 (2026-12-01)
+------------------
+
+* Remove ``elliptic.ttm_stencil`` no longer used by the `turbigen` mesher
+* Add block methods for isentropc velocity and mach number:
+  ``Block.get_Vs(I_ref, s_ref)`` and   ``Block.get_Mas(I_ref, s_ref)``
 * Remove unused methods: ``RevolutionPatch.smooth_pitch_121``,
   ``ConvergenceHistory.err_mdot_row``, ``Grid.get_r_ref``,
   ``MixingPatch.get_uniform`` and ``MixingCommunicator.get_stats``
+* Add ``cut.structured_traverse``, a traverse plane cut through open
+  annulus that returns a single structured 2D block. Where possible it cuts
+  the original hexahedra directly, and the remaining unstructured regions
+  are filled in by interpolation onto a structured grid of the same density as
+  the original.
+* Add ``cut.structured_multiblock``, which returns a list of structured 2D
+  blocks following the same algorithm as ``cut.structured_traverse``, but for
+  irregular topology such as through blades
 
-.. _v0.6.0:
-
-0.6.0 (2026-11-28)
-------------------
-
-* Add ``cut.structured_traverse``: a blade-free traverse cut as one
-  structured 2D block, hub to casing by once round the pitch, built from the
-  grid's own lines. Where a block's grid lines cross the cut cleanly, each
-  node is interpolated along one grid edge, as a vertex of ``cut.unstructured``
-  is; only where they cross it part-way, as near an O-grid's nose, is the
-  sheet filled from the cut's triangles. An inclined cut that crosses one
-  block near the hub and the next near the casing is built a spanwise surface
-  at a time, every row but the one at the interface exact. Far more accurate and faster than ``cut.unstructured`` followed by
-  ``cut.interpolate_to_structured``
-* Add ``untwist`` to ``cut.structured_traverse``: slide each row of the sheet
-  round so its columns lie at constant theta rather than following grid lines
-  that twist round the annulus, the data interpolated along the rows by
-  monotone cubics at a multiple of the theta density. Off by default, as it
-  costs accuracy where flow features twist with the grid
-* Add ``cut.structured_multiblock``: any cut, through blades and tip gaps
-  too, as a list of structured 2D blocks built from the grid's own lines.
-  Where the cut makes one sheet it is that of ``cut.structured_traverse``;
-  where it meets a solid, the sheet is split at the solid, and a tip gap
-  meshed in blocks of its own comes back as a block of its own. A grid of
-  several blade rows is cut a row at a time
-* Remove ``cut.structured_meridional``: ``cut.structured_multiblock`` gives
-  the same blade-to-blade cut on the spanwise lines, as fast, and also cuts
-  through O-grids and tip gaps without NaN padding. It raises where the cut
-  misses the grid, rather than returning an empty ``Grid``
-* Remove ``cut.interpolate_to_structured``: ``cut.structured_traverse`` and
-  ``cut.structured_multiblock`` give a structured cut directly from the
-  grid's own lines, far more accurately
-* Remove ``cut.signed_distance``, whose sign, taken from the nearest
-  segment, could change away from the cut; the cuts measure their own
-* Make ``cut.CUT_EXTEND`` private
-* ``UnstructuredBlock`` now wraps a 1D ``Block`` rather than subclassing one:
-  the flow is set and read through ``nodes``, and the faces are given to the
-  constructor, ``UnstructuredBlock(nodes, i_face)``. ``set_faces``,
-  ``faces``, ``n_vert`` and ``empty`` are replaced by ``i_face`` and
-  ``n_node``, and the array operations that raised are gone
-* Move ``cut.triangulate_to_unstructured(block)`` to
-  ``UnstructuredBlock.from_structured(block)``, which raises ``ValueError``
-  rather than ``AssertionError`` for a block that is not 2D
+* Remove ``cut.structured_meridional``, ``cut.interpolate_to_structured``,
+  ``cut.signed_distance``
+* ``UnstructuredBlock`` now wraps a 1D ``Block`` rather than subclassing one
 * ``cut.unstructured`` returns a list, one ``UnstructuredBlock`` per blade
   row it crosses, each with its own row's metadata, rather than one block
-  joining every row with the metadata of the last block it crossed. It
-  raises ``ValueError`` where the cut misses the grid, as the structured
-  cuts do, rather than returning ``None``
-* Speedup every cut along a curve of more than one segment: its distance
-  field is screened in smaller tiles, against pieces of the curve set up
-  once, so a mid-span cut through a radial impeller's O-grid takes 20 ms
-  rather than 32 ms to find where it crosses the grid
+  joining every row with the metadata of the last block it crossed
+* Speedups to the cut routines with compiled kernels
 * Fix ``Grid.rows`` splitting a grid into one row per block wherever its
   periodic patches failed to pair, or its blocks had none: rows are now
-  separated by mixing planes only, so a grid with none is one row, and a
-  patch that fails to pair, a grid with mixing planes but no inlet or
-  outlet, or a block joined to no row raises ``ValueError``. Cusp patches
-  join blocks within a row, as periodic ones do
-* Add ``Grid.snap_periodic``: move every periodically paired node onto the
+  separated by mixing planes only, so a grid with none is one row
+* Add ``Grid.snap_periodic`` to move every periodically paired node onto the
   mean of its copies, so nodes a mesher meant to coincide do so exactly
-* Rename ``average.mass_band`` to ``average.streamtube``, which says what it
-  returns, and its ``axis`` argument to ``along``, as it names the axis the
-  mass fraction runs along, the opposite sense to ``axes`` in the averaging
-  functions
+* Rename ``average.mass_band`` to ``average.streamtube``
+  , and rename ``axis`` argument to ``along``
 * Support trailing axes in ``average.mass_average`` and
-  ``average.area_average``: fields stacked on a last axis are averaged
-  separately in one pass, the face weights computed once
-* Remove ``average.flow_conserved_nd`` and ``average.total_area_nd``:
-  ``average.flow_conserved`` and ``average.total_area`` give the same in SI
-* Fix ``average.streamtube`` copying through a node that one end of the band
-  fell within round-off of, which made a strip of faces with next to no area
-* Fix ``average.mix_out`` returning a NaN state as converged: a NaN residual
-  now raises ``RuntimeError``, and nothing is printed. A non-positive ``AR``
-  or a cut with circumferential projected area raises ``ValueError``
-* Speedup ``average.mix_out`` about tenfold: Newton steps with a
-  backtracking line search, held on the subsonic or supersonic branch of the
-  cut, converge in three to seven steps where a fixed relaxation took about
-  160. Its tolerance is floored at float32 resolution of the flows, so a cut
-  below Ma=0.02 or so no longer fails to converge
-* Fix ``average.mix_out`` choosing between its subsonic and supersonic
-  solutions by an unweighted mean over the nodes, so that clustering nodes
-  into the boundary layers could turn a supersonic mixed-out state
-  subsonic. The branch is now that of the mass-averaged Mach number through
-  the cut, and a supersonic state that would lower the entropy, as across a
-  strong shear layer, gives way to the subsonic one. Transonic cuts may now
-  mix out supersonic, with a lower loss, where they mixed out subsonic. A
-  choked cut, with neither, says so in its ``RuntimeError``
+  ``average.area_average``
+* Remove ``average.flow_conserved_nd`` and ``average.total_area_nd``
+* Fix ``average.mix_out`` returning a NaN state as converged
+* Mixing out now selects between sub and supersonic branches with the
+  mass-averaged Mach number, with a second-law check to reject a supersonic
+  branch that would lower the entropy
 * Add ``supersonic`` to ``set_iterative.set_ho_s_rhoVm_Vt_Beta``, to solve
   for the supersonic meridional branch, everywhere or element by element,
   and with it support ``AR != 1`` in ``average.mix_out`` for a supersonic
-  mixed-out state, which raised ``NotImplementedError``
-* Add ``axes`` to ``average.mix_out``, as in the averaging functions: with
-  ``axes=(1,)`` each strip of faces along axis 1 is mixed out on its own, a
-  pitchwise mix-out giving one state per strip along the span. One solve
-  serves every strip, each with its own line search and branch, some twenty
-  times faster than mixing out the strips one by one; the whole-cut mix-out
-  is the case of a single strip. A strip that fails raises, naming it
+  mixed-out state, which previously raised ``NotImplementedError``
+* Add ``axes`` argument to ``average.mix_out``, as in the averaging functions,
+  for example to mix out pitchwise at every spanwise face
 * Remove ``ember.fluxes``: its flux tensors serve only ``ember.average``,
-  where they are now private, one face flux for structured and unstructured
-  cuts alike. The dimensional ``get_flux``, the 1D line fluxes and the
-  ``get_flux_nd`` dispatcher go with it, used by nothing but their tests
+  where they are now private
 * Fix ``average.mix_out`` accepting a cut that is not a surface of
-  revolution when its faces' theta area cancels round the pitch, as a cut
-  wavy in x does: the gross theta area of the faces, not their total, must
-  now be below 1e-3 of their meridional area
+  revolution
 * Fix the zero-net-flux checks in ``average.mass_average`` and
-  ``average.streamtube`` depending on the scale of the case: the net flow is
-  now compared with the gross face flow. Nodal data of the wrong shape for
-  the block raises ``ValueError``
+  ``average.streamtube`` depending on the scale of the case
 
 .. _v0.5.0:
 
