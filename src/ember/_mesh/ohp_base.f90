@@ -73,58 +73,6 @@ contains
         a%nmark = 0
     end subroutine
 
-    subroutine arena_split(a, nth, subs)
-        ! The free space of `a` shared equally between nth arenas for as many
-        ! threads, which `a` must not take from until `arena_join`.
-        type(arena), intent(inout) :: a
-        integer, intent(in) :: nth
-        type(arena), intent(inout) :: subs(nth)
-        integer(8) :: pr, pi, ps, lo
-        integer :: t
-        pr = max(size(a%r, kind=8) - a%topr, 0_8) / nth
-        pi = max(size(a%iw, kind=8) - a%topi, 0_8) / nth
-        ps = max(size(a%s, kind=8) - a%tops, 0_8) / nth
-        do t = 1, nth
-            lo = a%topr + (t - 1) * pr
-            subs(t)%r => a%r(lo + 1:lo + pr)
-            lo = a%topi + (t - 1) * pi
-            subs(t)%iw => a%iw(lo + 1:lo + pi)
-            lo = a%tops + (t - 1) * ps
-            subs(t)%s => a%s(lo + 1:lo + ps)
-            subs(t)%topr = 0
-            subs(t)%topi = 0
-            subs(t)%tops = 0
-            subs(t)%highr = 0
-            subs(t)%highi = 0
-            subs(t)%highs = 0
-            subs(t)%nhr = 0
-            subs(t)%nhi = 0
-            subs(t)%nhs = 0
-            subs(t)%nmark = 0
-        end do
-    end subroutine
-
-    subroutine arena_join(a, nth, subs)
-        ! Back from `arena_split`: what the threads needed counted against `a`.
-        type(arena), intent(inout) :: a
-        integer, intent(in) :: nth
-        type(arena), intent(inout) :: subs(nth)
-        integer :: t
-        integer(8) :: hr_, hi_, hs_
-        hr_ = 0
-        hi_ = 0
-        hs_ = 0
-        do t = 1, nth
-            hr_ = max(hr_, subs(t)%highr)
-            hi_ = max(hi_, subs(t)%highi)
-            hs_ = max(hs_, subs(t)%highs)
-            call arena_finish(subs(t))
-        end do
-        a%highr = max(a%highr, a%topr + nth * hr_)
-        a%highi = max(a%highi, a%topi + nth * hi_)
-        a%highs = max(a%highs, a%tops + nth * hs_)
-    end subroutine
-
     subroutine arena_finish(a)
         type(arena), intent(inout) :: a
         integer :: q

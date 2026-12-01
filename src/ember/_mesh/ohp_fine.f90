@@ -936,7 +936,6 @@ contains
         ! across span, the poor control planes polished and the polish
         ! carried to the rest, as `mesh_row` does them, into out(:, j); with
         ! the worst cell corner of each block of each plane.
-        !$ use omp_lib
         type(k2_row), intent(in) :: r
         integer, intent(in) :: mode, jsel, ns, nw, nsm, nmm, n_ctrl, nftot, nout
         logical, intent(in) :: match
@@ -952,8 +951,6 @@ contains
         real(dp), pointer, contiguous :: Xc(:, :), Fs(:, :, :), Fm(:, :), wt(:), Xf(:, :), sh(:, :, :)
         real(dp), pointer, contiguous :: Xp(:, :), Xl(:, :), Xpl(:, :)
         integer, pointer, contiguous :: poor(:), hold(:), poorl(:)
-        type(arena), allocatable :: subs(:)
-        integer :: nth, tid
         integer :: j, jj, b, key, ni, nk, kc, ka, kbb, n_poor, n_it, i, k
         real(dp) :: amin, wgt, tot, tq, t_all
         type(polish_opts) :: o
@@ -977,25 +974,16 @@ contains
             return
         end if
 
-        nth = 1
-        !$ nth = omp_get_max_threads()
-        allocate(subs(nth))
-        call arena_split(ws, nth, subs)
-        !$omp parallel do schedule(dynamic) default(shared) private(j, tid, mr2, mi2, Xl, Bc, Bf)
         do j = 1, ns
-            tid = 1
-            !$ tid = omp_get_thread_num() + 1
-            call mark(subs(tid), mr2, mi2)
-            Xl => take2(subs(tid), 2, r%tc%n_node)
+            call mark(ws, mr2, mi2)
+            Xl => take2(ws, 2, r%tc%n_node)
             Xl = dble(xs(:, :, j))
-            call scatter_coarse(r, Xl, Bc, subs(tid))
+            call scatter_coarse(r, Xl, Bc, ws)
             call fine_blocks(r, out(:, j), Bf)
             call refine_plane(r, Bc, walls(:, :, j), nw, secs(:, :, j), nsec(j), cmmp(:, j), &
-                cmr(:, j), nm(j), wsym(j), match, Bf, subs(tid))
-            call release(subs(tid), mr2, mi2)
+                cmr(:, j), nm(j), wsym(j), match, Bf, ws)
+            call release(ws, mr2, mi2)
         end do
-        !$omp end parallel do
-        call arena_join(ws, nth, subs)
         ohp_timers(1) = wtime() - t_all
         tq = wtime()
         ! The blocks between the blade and a mixing plane, behind and ahead,
@@ -1049,17 +1037,12 @@ contains
             o%taper = r%qt(q_polish_taper)
             o%gtol = r%qt(q_polish_gtol)
             o%w_size = 1.0d0
-            call arena_split(ws, nth, subs)
-            !$omp parallel do schedule(dynamic) default(shared) &
-            !$omp private(kc, j, tid, mr2, mi2, Bf, amin, wgt, b, Xl, Xpl, poorl, n_poor, n_it)
             do kc = 1, n_ctrl
-                tid = 1
-                !$ tid = omp_get_thread_num() + 1
                 j = jctrl(kc)
-                call mark(subs(tid), mr2, mi2)
-                Xl => take2(subs(tid), 2, r%tf%n_node)
-                Xpl => take2(subs(tid), 2, r%tf%n_node)
-                poorl => itake(subs(tid), r%tf%n_node)
+                call mark(ws, mr2, mi2)
+                Xl => take2(ws, 2, r%tf%n_node)
+                Xpl => take2(ws, 2, r%tf%n_node)
+                poorl => itake(ws, r%tf%n_node)
                 call fine_blocks(r, out(:, j), Bf)
                 amin = 90.0d0
                 do b = 1, 8
@@ -1072,22 +1055,15 @@ contains
                     call poor_nodes(r%tf, Xl, r%qt(q_polish_below), poorl, n_poor)
                     if (n_poor > 0) then
                         Xpl = Xl
-                        call polish(r%tf, Xpl, poorl, hold, o, subs(tid), n_it)
+                        call polish(r%tf, Xpl, poorl, hold, o, ws, n_it)
                         sh(:, :, kc) = Xpl - Xl
                     end if
                 end if
-                call release(subs(tid), mr2, mi2)
+                call release(ws, mr2, mi2)
             end do
-            !$omp end parallel do
-            call arena_join(ws, nth, subs)
-            call arena_split(ws, nth, subs)
-            !$omp parallel do schedule(dynamic) default(shared) &
-            !$omp private(j, kc, ka, kbb, wgt, tid, mr2, mi2, Bf, b, Xl)
             do j = 1, ns
-                tid = 1
-                !$ tid = omp_get_thread_num() + 1
-                call mark(subs(tid), mr2, mi2)
-                Xl => take2(subs(tid), 2, r%tf%n_node)
+                call mark(ws, mr2, mi2)
+                Xl => take2(ws, 2, r%tf%n_node)
                 call fine_blocks(r, out(:, j), Bf)
                 call gather_plane(Bf, Xl)
                 kc = 1
@@ -1105,22 +1081,17 @@ contains
                 do b = 1, 8
                     call scatter_block(r%tf, Xl, b, Bf(b)%x)
                 end do
-                call release(subs(tid), mr2, mi2)
+                call release(ws, mr2, mi2)
             end do
-            !$omp end parallel do
-            call arena_join(ws, nth, subs)
         end if
         ohp_timers(3) = wtime() - tq
         tq = wtime()
-        !$omp parallel do schedule(dynamic) default(shared) private(j, b, Bf)
         do j = 1, ns
             call fine_blocks(r, out(:, j), Bf)
             do b = 1, 8
                 call block_min_angle(Bf(b)%x, Bf(b)%nk, Bf(b)%ni, worst(b, j))
             end do
         end do
-        !$omp end parallel do
-        deallocate(subs)
         ohp_timers(4) = wtime() - tq
         ohp_timers(8) = wtime() - t_all
         call release(ws, mr, mi)

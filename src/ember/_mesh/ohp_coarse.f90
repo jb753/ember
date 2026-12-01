@@ -455,7 +455,6 @@ contains
             c%on_n, c%on_dy, c%on_w, c%n_on, c%w_min, c%on_min, c%w_max, c%on_max, c%m_min, &
             status, r%t%n_node, r%n_reg, r%n_irr, r%n_irr_nb, r%n_sld, r%n_sld_nb, &
             r%n_cp, r%niO, r%nw, max(c%n_on, 1))
-        !$omp atomic
         ohp_timers(1) = ohp_timers(1) + wtime() - t0
     end subroutine
 
@@ -577,7 +576,6 @@ contains
                 call assemble_factor(r, r%sx, X, Fx, Lxi, Leta, .false.)
                 call assemble_factor(r, r%sy, X, Fy, Lxi, Leta, .true.)
                 valid = .true.
-                !$omp atomic
                 ohp_timers(2) = ohp_timers(2) + wtime() - tq
             end if
             Xr = X
@@ -593,7 +591,6 @@ contains
             tq = wtime()
             call solve(r%sx, Fx, Rs(:, 1), d(:, 1), yv)
             call solve(r%sy, Fy, Rs(:, 2), d(:, 2), yv)
-            !$omp atomic
             ohp_timers(3) = ohp_timers(3) + wtime() - tq
             strain = 0.0d0
             move = 0.0d0
@@ -952,7 +949,6 @@ contains
         end if
         tq = wtime()
         if (r%rt(r_polish_below) > 0.0d0) call polish_coarse(r, X, ws)
-        !$omp atomic
         ohp_timers(4) = ohp_timers(4) + wtime() - tq
         call to_xy(nn, X, Xd)
         Xa = dble(xalg(:, :, j))
@@ -974,9 +970,7 @@ contains
     subroutine k1_rowrun(r, ns, xalg, walls, sloop, sigle, spf, n_ctrl, jctrl, k_mid, xout, ws, status)
         ! The control planes swept out from mid-span either way, each from
         ! the one before, polished, and the planes between carried from
-        ! them: as `mesh_row` up to `carry`. The two ways out from mid-span
-        ! run at once, and the planes between in parallel.
-        !$ use omp_lib
+        ! them: as `mesh_row` up to `carry`.
         type(k1_row), intent(in) :: r
         integer, intent(in) :: ns, n_ctrl, jctrl(n_ctrl), k_mid
         real(sp), intent(in) :: xalg(2, r%t%n_node, ns)
@@ -987,9 +981,8 @@ contains
         type(warm_state) :: wmid, wup, wdn
         real(dp), pointer, contiguous :: corr(:, :, :), fracs(:, :), slips(:, :), offs(:, :, :, :)
         real(dp), pointer, contiguous :: Xd(:, :), Xa(:, :), s_c(:), sa(:), off(:, :, :), fr(:), s_W(:)
-        type(arena), allocatable :: subs(:)
         integer(8) :: mr, mi, mr2, mi2
-        integer :: nn, kc, j, kk, ka, kb, nth, tid, st(2)
+        integer :: nn, kc, j, kk, ka, kb
         real(dp) :: wgt, SS, t_all
 
         status = 0
@@ -1008,84 +1001,62 @@ contains
         if (status /= 0) return
 
         ! Out from mid-span either way, each warm from mid-span's state
-        allocate(subs(2))
-        call arena_split(ws, 2, subs)
-        st = 0
-        !$omp parallel sections num_threads(2) private(kk, kc)
-        !$omp section
-        call warm_alloc(r, wup, subs(1))
+        call warm_alloc(r, wup, ws)
         call warm_copy(wmid, wup)
         do kk = 1, n_ctrl
             kc = k_mid + kk
             if (kc > n_ctrl) exit
             call control_plane(r, jctrl(kc), kc, xalg, walls, sloop, sigle, spf, wup, &
-                corr, fracs, slips, offs, xout, ns, n_ctrl, subs(1), st(1))
-            if (st(1) /= 0) exit
+                corr, fracs, slips, offs, xout, ns, n_ctrl, ws, status)
+            if (status /= 0) return
         end do
-        !$omp section
-        call warm_alloc(r, wdn, subs(2))
+        call warm_alloc(r, wdn, ws)
         call warm_copy(wmid, wdn)
         do kk = 1, n_ctrl
             kc = k_mid - kk
             if (kc < 1) exit
             call control_plane(r, jctrl(kc), kc, xalg, walls, sloop, sigle, spf, wdn, &
-                corr, fracs, slips, offs, xout, ns, n_ctrl, subs(2), st(2))
-            if (st(2) /= 0) exit
+                corr, fracs, slips, offs, xout, ns, n_ctrl, ws, status)
+            if (status /= 0) return
         end do
-        !$omp end parallel sections
-        call arena_join(ws, 2, subs)
-        deallocate(subs)
-        status = maxval(st)
-        if (status /= 0) return
 
         ! The planes between
-        nth = 1
-        !$ nth = omp_get_max_threads()
-        allocate(subs(nth))
-        call arena_split(ws, nth, subs)
-        !$omp parallel do schedule(dynamic) default(shared) &
-        !$omp private(j, kc, ka, kb, wgt, SS, tid, mr2, mi2, Xd, Xa, s_c, sa, off, fr, s_W)
         do j = 1, ns
             if (any(jctrl == j)) cycle
-            tid = 1
-            !$ tid = omp_get_thread_num() + 1
             kc = 1
             do while (jctrl(kc) < j)
                 kc = kc + 1
             end do
             ka = kc - 1
             kb = kc
-            call mark(subs(tid), mr2, mi2)
-            Xd => take2(subs(tid), 2, nn)
-            Xa => take2(subs(tid), 2, nn)
-            s_c => take(subs(tid), r%niO)
-            sa => take(subs(tid), r%niO)
-            s_W => take(subs(tid), r%nw)
-            off => take3(subs(tid), 2, r%nkO, r%niO)
-            fr => take(subs(tid), r%niO + 4)
+            call mark(ws, mr2, mi2)
+            Xd => take2(ws, 2, nn)
+            Xa => take2(ws, 2, nn)
+            s_c => take(ws, r%niO)
+            sa => take(ws, r%niO)
+            s_W => take(ws, r%nw)
+            off => take3(ws, 2, r%nkO, r%niO)
+            fr => take(ws, r%niO + 4)
             wgt = (spf(j) - spf(jctrl(ka))) / (spf(jctrl(kb)) - spf(jctrl(ka)))
             Xa = dble(xalg(:, :, j))
             Xd = Xa + (1.0d0 - wgt) * corr(:, :, ka) + wgt * corr(:, :, kb)
             call cum_arc(walls(:, :, j), r%nw, s_W)
             SS = s_W(r%nw)
             if (r%it(i_symmetric) /= 0) then
-                call blade_arc(r, walls(:, :, j), s_W, Xa, sa, subs(tid))
+                call blade_arc(r, walls(:, :, j), s_W, Xa, sa, ws)
                 s_c = (sa / SS + (1.0d0 - wgt) * slips(:, ka) + wgt * slips(:, kb)) * SS
                 call set_blade(r, walls(:, :, j), s_W, s_c, Xd)
             else
                 fr = (1.0d0 - wgt) * fracs(:, ka) + wgt * fracs(:, kb)
-                call blade_arc(r, walls(:, :, j), s_W, Xd, s_c, subs(tid))
+                call blade_arc(r, walls(:, :, j), s_W, Xd, s_c, ws)
                 call pieces_place(r, fr, s_c)
                 call set_blade(r, walls(:, :, j), s_W, s_c, Xd)
             end if
             off = (1.0d0 - wgt) * offs(:, :, :, ka) + wgt * offs(:, :, :, kb)
-            call o_from_offsets(r, walls(:, :, j), s_W, Xd, off, subs(tid))
+            call o_from_offsets(r, walls(:, :, j), s_W, Xd, off, ws)
             xout(:, :, j) = real(Xd, sp)
-            call release(subs(tid), mr2, mi2)
+            call release(ws, mr2, mi2)
         end do
-        !$omp end parallel do
-        call arena_join(ws, nth, subs)
-        deallocate(subs)
         call release(ws, mr, mi)
         ohp_timers(8) = wtime() - t_all
     end subroutine

@@ -431,14 +431,14 @@ def _build_mesh_extension(self, ext):
     flags = " ".join(
         filter(
             None,
-            ["-fopenmp -O3", GFORTRAN_MARCH, "-funroll-loops -ffree-line-length-132"],
+            ["-O3", GFORTRAN_MARCH, "-funroll-loops -ffree-line-length-132"],
         )
     )
     for cmd in (
         [sys.executable, "-m", "numpy.f2py", "-h", pyf, "-m", "_meshfort",
          os.path.abspath(ext.API), "--overwrite-signature"],
         [sys.executable, "-m", "numpy.f2py", "-c", "--backend", "meson",
-         "--dep", "openmp", "--build-dir", os.path.join(build_tmp, "f2py"),
+         "--build-dir", os.path.join(build_tmp, "f2py"),
          f"--f90flags={flags}", pyf] + sources,
     ):
         print(f"Running: {' '.join(cmd)}")
