@@ -81,12 +81,12 @@ def test_inviscid_patch_vs_wall(block):
     assert np.all(ws["wallnk"] == 0.0)
 
     # Distance: InviscidPatch is NOT in permeable -> i=0 face stays a wall
-    assert block._wall_nodes[0, :, :].all()
-    assert block._wall_nodes[-1, :, :].all()
-    assert block._wall_nodes[:, 0, :].all()
-    assert block._wall_nodes[:, -1, :].all()
-    assert block._wall_nodes[:, :, 0].all()
-    assert block._wall_nodes[:, :, -1].all()
+    assert block._get_wall_nodes()[0, :, :].all()
+    assert block._get_wall_nodes()[-1, :, :].all()
+    assert block._get_wall_nodes()[:, 0, :].all()
+    assert block._get_wall_nodes()[:, -1, :].all()
+    assert block._get_wall_nodes()[:, :, 0].all()
+    assert block._get_wall_nodes()[:, :, -1].all()
 
 
 def test_inviscid_patch_vs_inlet():
@@ -119,11 +119,11 @@ def test_inviscid_patch_vs_inlet():
 
     # InletPatch is in PERMEABLE_TYPES -> frees interior nodes of i=0 from distance walls
     # InviscidPatch is NOT -> i=0 nodes stay as distance walls
-    inlet_walls_at_i0 = block_inlet._wall_nodes[0, :, :].sum()
-    inviscid_walls_at_i0 = block_inviscid._wall_nodes[0, :, :].sum()
+    inlet_walls_at_i0 = block_inlet._get_wall_nodes()[0, :, :].sum()
+    inviscid_walls_at_i0 = block_inviscid._get_wall_nodes()[0, :, :].sum()
 
     assert inlet_walls_at_i0 < inviscid_walls_at_i0
-    assert block_inviscid._wall_nodes[0, :, :].all()
+    assert block_inviscid._get_wall_nodes()[0, :, :].all()
 
 
 def test_inviscid_patch_demonstration():
@@ -139,7 +139,7 @@ def test_inviscid_patch_demonstration():
     assert np.all(block_bare.ijk_wall_visc["walli1"] == 0.0), (
         "i=0 should initially be friction wall"
     )
-    assert block_bare._wall_nodes[0, :, :].all(), (
+    assert block_bare._get_wall_nodes()[0, :, :].all(), (
         "i=0 should initially be distance wall"
     )
 
@@ -159,7 +159,7 @@ def test_inviscid_patch_demonstration():
     )
 
     # InviscidPatch PRESERVES distance walls (it is NOT in PERMEABLE_TYPES)
-    assert block._wall_nodes[0, :, :].all(), (
+    assert block._get_wall_nodes()[0, :, :].all(), (
         "InviscidPatch should preserve distance walls at i=0"
     )
-    assert block._wall_nodes[-1, :, :].all(), "i=-1 should remain distance wall"
+    assert block._get_wall_nodes()[-1, :, :].all(), "i=-1 should remain distance wall"

@@ -472,17 +472,6 @@ class MixingPatch(NonReflectingPatch):
         self._seed_target()
         return self._target.squeeze()
 
-    def get_uniform(self):
-        """Return the reflective plane's imposed state, nondimensional ``(nspan, 5)``.
-
-        Seeded from this side's own circumferential mean if nothing has been
-        exchanged onto it yet, for the same reason :meth:`get_target` seeds.
-        """
-        self._check_attached()
-        if not self._uniform_set:
-            self.set_uniform()
-        return self._uniform.squeeze()
-
     def advance(self):
         """Take the boundary condition's step; a no-op on a reflective plane.
 

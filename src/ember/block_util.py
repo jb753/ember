@@ -34,6 +34,7 @@ Solution transfer
 
    interp_from_arrays
    interp_from_grid
+   critical_indices
 
 Post-processing and I/O
 =========================
@@ -416,8 +417,9 @@ def resample(block, factors, ijk_crit=None, mult=1):
     """Resample 3D block with vectorized interpolation while preserving patch connectivity.
 
     Creates a new block by resampling with given factor(s). Critical indices from
-    patch boundaries are preserved to maintain connectivity. Uses scipy.interpn
-    for efficient multi-dimensional interpolation.
+    patch boundaries are preserved to maintain connectivity. Flow variables are
+    interpolated trilinearly and coordinates by monotone cubics, both in
+    Fortran.
 
     Parameters
     ----------
@@ -433,7 +435,7 @@ def resample(block, factors, ijk_crit=None, mult=1):
         are cut into the same segments and get the same nodes.
     mult : int, optional
         Give each segment between critical indices, in every direction, a
-        multiple of this many cells; see :func:`ember.util.resample`.
+        multiple of this many cells; see :func:`ember.util.resample_factor`.
 
     Returns
     -------
@@ -457,10 +459,11 @@ def resample(block, factors, ijk_crit=None, mult=1):
         for dim in range(3)
     ]
 
-    # 2. Resample each direction with mappings
+    # 2. Fractional old indices of the new nodes in each direction, and where
+    # the critical indices land
     ijk_new, ijk_mappings = zip(
         *[
-            util.resample(factors[dim], np.arange(old_shape[dim]), ijk_crit[dim], mult)
+            util._resample_indices(old_shape[dim], factors[dim], ijk_crit[dim], mult)
             for dim in range(3)
         ]
     )
@@ -544,31 +547,45 @@ def _segment_bounds(crit, n):
     return lo, hi
 
 
+def critical_indices(block):
+    """Indices of `block` that an interpolation onto or from it holds fixed.
+
+    A critical index is a location that must land exactly where it started:
+    the ends of the block, and every patch boundary.
+
+    Parameters
+    ----------
+    block : Block
+        Block whose patches mark the critical indices.
+
+    Returns
+    -------
+    list of ndarray
+        One sorted, unique int32 array per dimension, starting at zero and
+        ending at that dimension's last index. Pairs of these, one from the
+        source and one from the target, are what the `crit` argument of
+        :func:`interp_from_arrays` takes, so a field saved with them can be
+        put back on a block of another resolution with its patch boundaries
+        where they were.
+    """
+    return [
+        np.unique(
+            [0, block.shape[d] - 1]
+            + [int(idx) for p in block.patches for idx in p.ijk_lim_abs[d]]
+        ).astype(np.int32)
+        for d in range(3)
+    ]
+
+
 def _patch_crit(block, src):
     """Critical indices per dimension for a block-to-block interpolation.
 
-    A critical index is a location that must land exactly where it started:
-    the ends of the block, and every patch boundary. Returned as one
-    ``(src, block)`` pair per dimension, which is all
-    :func:`_interp_coords` needs -- so the notion of a patch stays here, on
-    the side of the interface that has blocks, and never reaches the array
-    path.
+    One ``(src, block)`` pair of :func:`critical_indices` per dimension, which
+    is all :func:`_interp_coords` needs -- so the notion of a patch stays
+    here, on the side of the interface that has blocks, and never reaches the
+    array path.
     """
-    crit = []
-    for d in range(3):
-        crit.append(
-            (
-                np.unique(
-                    [0, src.shape[d] - 1]
-                    + [int(idx) for p in src.patches for idx in p.ijk_lim_abs[d]]
-                ),
-                np.unique(
-                    [0, block.shape[d] - 1]
-                    + [int(idx) for p in block.patches for idx in p.ijk_lim_abs[d]]
-                ),
-            )
-        )
-    return crit
+    return list(zip(critical_indices(src), critical_indices(block)))
 
 
 def _interp_coords(block_shape, src_shape, crit=None):

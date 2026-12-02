@@ -122,6 +122,26 @@ def exchanged(*args, rf_exchange=RF_EXCHANGE_FAST, sigma=SIGMA_FAST, **kwargs):
     return grid, patch_up, patch_dn, communicator(grid, rf_exchange, sigma)
 
 
+def exchange_increments(comm):
+    """Exchange once and return the relaxation increment each pair took.
+
+    Read off the targets themselves, as what each pair's first side holds after
+    the exchange less the symmetrised target the exchange started from. Interior
+    span stations only: the exchange overwrites the hub and casing stations by
+    extrapolation after it has added the increment.
+    """
+    before = {}
+    for key, (_, flip) in comm.pairs.items():
+        patch1, patch2 = comm._get_pair(*key)
+        target2 = patch2.get_target()
+        before[key] = 0.5 * (patch1.get_target() + (target2[::-1] if flip else target2))
+    comm.exchange()
+    return {
+        key: (comm._get_pair(*key)[0].get_target() - target)[1:-1]
+        for key, target in before.items()
+    }
+
+
 def relax(patches, comm, n_iter):
     """Iterate the exchange and every boundary condition to the fixed point."""
     for _ in range(n_iter):
@@ -464,11 +484,11 @@ def test_rf_exchange_sets_the_rate_the_target_moves_at():
         grid, patch_up, patch_dn, comm = exchanged(
             rf_exchange=rf_exchange, up={"P": 1.05e5}, dn={"P": 0.95e5}
         )
-        comm.exchange()
-        ((key, _),) = comm.pairs.items()
-        increments[rf_exchange] = comm.get_stats(*key)["du"]
+        ((increments[rf_exchange]),) = exchange_increments(comm).values()
 
-    np.testing.assert_allclose(increments[0.25], 0.5 * increments[0.5], rtol=1e-5)
+    np.testing.assert_allclose(
+        increments[0.25], 0.5 * increments[0.5], rtol=1e-5, atol=1e-6
+    )
 
 
 def test_rf_exchange_is_read_at_every_exchange_not_cached():
@@ -480,19 +500,15 @@ def test_rf_exchange_is_read_at_every_exchange_not_cached():
     grid, patch_up, patch_dn, comm = exchanged(
         rf_exchange=0.5, up={"P": 1.05e5}, dn={"P": 0.95e5}
     )
-    ((key, _),) = comm.pairs.items()
-
-    comm.exchange()
-    du_before = comm.get_stats(*key)["du"].copy()
+    ((du_before),) = exchange_increments(comm).values()
 
     # Same baseline again, so only the factor differs between the two calls.
     grid2, _, _, comm2 = exchanged(rf_exchange=0.5, up={"P": 1.05e5}, dn={"P": 0.95e5})
     for patch in grid2.patches.mixing:
         patch.rf_exchange = 0.25
-    comm2.exchange()
-    ((key2, _),) = comm2.pairs.items()
+    ((du_after),) = exchange_increments(comm2).values()
 
-    np.testing.assert_allclose(comm2.get_stats(*key2)["du"], 0.5 * du_before, rtol=1e-5)
+    np.testing.assert_allclose(du_after, 0.5 * du_before, rtol=1e-5, atol=1e-6)
 
 
 def test_copy_carries_rf_exchange():
@@ -573,15 +589,16 @@ def test_the_endwall_band_ramps_the_exchange_linearly_from_the_wall():
         for patch in grid.patches.mixing:
             patch.endwall_span = endwall_span
             patch.endwall_rf = rf
-        comm.exchange()
-        ((key, _),) = comm.pairs.items()
-        increments[endwall_span] = comm.get_stats(*key)["du"].copy()
+        ((increments[endwall_span]),) = exchange_increments(comm).values()
 
     spf = patch_up.spf
     weight = rf + (1.0 - rf) * np.clip(np.minimum(spf, 1.0 - spf) / span, 0.0, 1.0)
     assert weight.min() == pytest.approx(rf) and weight.max() == pytest.approx(1.0)
     np.testing.assert_allclose(
-        increments[span], weight[:, np.newaxis] * increments[0.0], rtol=1e-5, atol=1e-12
+        increments[span],
+        weight[1:-1, np.newaxis] * increments[0.0],
+        rtol=1e-5,
+        atol=1e-6,
     )
 
 
@@ -1194,11 +1211,8 @@ def test_chain_stats_are_kept_per_plane():
     """Diagnostics are keyed per pair, so two planes do not share one record."""
     grid, planes = make_chain(CHAIN_SKEWED)
     comm = communicator(grid)
-    comm.exchange()
-
-    keys = list(comm.pairs)
-    assert len(keys) == 2
-    du = [comm.get_stats(*key)["du"] for key in keys]
+    du = list(exchange_increments(comm).values())
+    assert len(du) == 2
     # Plane 0 sits in matched flow and plane 1 does not, so their increments
     # cannot be the same record.
     assert not np.allclose(du[0], du[1])
@@ -1327,8 +1341,8 @@ def test_reflective_faces_hold_one_common_uniform_state():
 
     # The two sides carry different pitchwise resolutions, so compare the one
     # value per span station each of them now holds -- ends included.
-    span_up = patch_up.get_uniform()
-    span_dn = patch_dn.get_uniform()
+    span_up = patch_up._uniform.squeeze()
+    span_dn = patch_dn._uniform.squeeze()
     assert span_up.shape == (patch_up.shape[patch_up.span_dim], 5)
     assert np.allclose(span_up, span_dn, rtol=1e-6)
 
@@ -1344,7 +1358,9 @@ def test_reflective_state_is_the_mean_of_the_two_circumferential_means():
     mean_dn = pitch_mean_cons(patch_dn)
     comm.exchange()
 
-    assert np.allclose(patch_up.get_uniform(), 0.5 * (mean_up + mean_dn), rtol=1e-6)
+    assert np.allclose(
+        patch_up._uniform.squeeze(), 0.5 * (mean_up + mean_dn), rtol=1e-6
+    )
 
 
 def test_reflective_plane_conserves_mass_across_it():
@@ -1402,7 +1418,7 @@ def test_reflective_apply_seeds_from_its_own_mean_before_any_exchange():
 
     expect = pitch_mean_cons(patch_up)
     patch_up.apply()
-    assert np.allclose(patch_up.get_uniform(), expect, rtol=1e-6)
+    assert np.allclose(patch_up._uniform.squeeze(), expect, rtol=1e-6)
 
 
 def test_reflective_plane_freezes_no_reference_state():

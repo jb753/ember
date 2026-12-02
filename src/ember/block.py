@@ -326,6 +326,16 @@ conserved variables themselves.
    Block.uo
    Block.uo_rel
 
+Referred to a reference state:
+
+Not properties, because they need the state the flow is referred to, given
+as arguments that broadcast to the block shape.
+
+.. autosummary::
+
+   Block.get_Mas_rel
+   Block.get_Vs_rel
+
 Grid shape and array metadata:
 
 .. autosummary::
@@ -1249,6 +1259,27 @@ class Block(ember._struct.StructuredData):
         """Nondimensional relative frame stagnation internal energy [-]."""
         return self.fluid.set_h_s(self._ho_rel_nd, self.s_nd)[1]
 
+    def _isentropic_from(self, I_ref, s_ref):
+        """Return the rothalpy reference and the isentropic state at the local
+        static pressure, for :meth:`get_Vs_rel` and :meth:`get_Mas_rel`.
+
+        `I_ref` [J/kg] broadcast to the block shape, and the nondimensional
+        density and internal energy of the state at entropy `s_ref` and the
+        local pressure. Raises if either reference is not finite.
+        """
+        I_ref = util.bcast_if_needed(np.asarray(I_ref, dtype=np.float32), self.shape)
+        s_ref = util.bcast_if_needed(np.asarray(s_ref, dtype=np.float32), self.shape)
+        if np.any(~np.isfinite(I_ref)) or np.any(~np.isfinite(s_ref)):
+            raise ValueError("Reference rothalpy and entropy must be finite.")
+        rho_nd, u_nd = self.fluid.set_P_s(self.P_nd, s_ref / self.fluid.Rgas_ref)
+        return I_ref, rho_nd, u_nd
+
+    def _Vs_rel_from(self, I_ref, rho_nd, u_nd):
+        """Return the isentropic relative speed [m/s] given the reference
+        rothalpy and the isentropic state from :meth:`_isentropic_from`."""
+        h_is = self.fluid.get_h(rho_nd, u_nd) * self.fluid.u_ref
+        return np.sqrt(np.maximum(2.0 * (I_ref + 0.5 * self.U**2 - h_is), 0.0))
+
     @property
     def _V_ref(self):
         """Velocity reference scale [m/s], falling back to 1.0 if no fluid is set.
@@ -1419,21 +1450,16 @@ class Block(ember._struct.StructuredData):
         """
         return self._get_face_wall_arrays(self.patches.slip)
 
-    @property
-    def _wall_nodes(self):
+    def _get_wall_nodes(self, non_wall_patches=None):
         """Boolean node array: True where the node lies on a wall surface.
 
         A node is a wall if every face touching it is a wall. The threshold
         varies by topological position: interior=0, face=8, edge=4, corner=3.
+        The non-wall patches are chosen as for :meth:`_get_face_wall_arrays`:
+        pass ``self.patches.slip`` to leave inviscid walls out as well.
 
         Not cached: safe to call after modifying patches.
         """
-        return self._get_wall_nodes()
-
-    def _get_wall_nodes(self, non_wall_patches=None):
-        """Boolean node array of :attr:`_wall_nodes`, with the non-wall patches
-        chosen as for :meth:`_get_face_wall_arrays`: pass
-        ``self.patches.slip`` to leave inviscid walls out as well."""
         iwall, jwall, kwall = self._get_face_wall_arrays(non_wall_patches)
 
         wall_node = np.zeros(self.shape, dtype=np.uint8)
@@ -2282,6 +2308,95 @@ class Block(ember._struct.StructuredData):
         self.set_x(x)
         self.set_r(r)
         self.set_t(t)
+
+    def get_Mas_rel(self, I_ref, s_ref):
+        r"""Isentropic relative Mach number :math:`\mathit{Ma}_s^\mathrm{rel}` [--], nodal array.
+
+        :meth:`get_Vs_rel` over the sound speed of the same isentropic state,
+        the one at entropy `s_ref` and the local static pressure:
+
+        .. math::
+            \mathit{Ma}_s^\mathrm{rel} = \frac{V_s^\mathrm{rel}}{a(p, s_\mathrm{ref})}
+
+        Not over the local sound speed :attr:`a`, which at an adiabatic wall
+        has recovered to nearly the stagnation value. For a perfect gas with
+        :math:`\Omega = 0` this is the familiar
+
+        .. math::
+            \mathit{Ma}_s = \sqrt{\frac{2}{\gamma - 1}\left[
+                \left(\frac{p_{0,\mathrm{ref}}}{p}\right)^{(\gamma-1)/\gamma}
+                - 1\right]}
+
+        Passing the block's own :attr:`I` and :attr:`s` returns
+        :attr:`Ma_rel`. See :meth:`get_Vs_rel` for the choice of reference.
+
+        Parameters
+        ----------
+        I_ref : array-like
+            Reference rothalpy [J/kg], on the same fluid datum as this block
+            (see :ref:`datum-state`). Must broadcast to block shape.
+        s_ref : array-like
+            Reference specific entropy [J/kg/K]. Must broadcast to block shape.
+
+        Returns
+        -------
+        Array
+            Isentropic relative Mach number [--], read-only, block shape.
+
+        """
+        I_ref, rho_nd, u_nd = self._isentropic_from(I_ref, s_ref)
+        a_is = self.fluid.get_a(rho_nd, u_nd) * self.fluid.V_ref
+        out = self._Vs_rel_from(I_ref, rho_nd, u_nd) / a_is
+        out.flags.writeable = False
+        return out
+
+    def get_Vs_rel(self, I_ref, s_ref):
+        r"""Isentropic relative velocity :math:`V_s^\mathrm{rel}` [m/s], nodal array.
+
+        The relative speed the flow would reach expanding isentropically from
+        a reference state of rothalpy `I_ref` and entropy `s_ref` to the local
+        static pressure, in this block's frame:
+
+        .. math::
+            V_s^\mathrm{rel} = \sqrt{2\left(I_\mathrm{ref}
+                + \tfrac{1}{2}U^2 - h(p, s_\mathrm{ref})\right)}
+
+        Rothalpy rather than :attr:`ho_rel` or a stagnation pressure, because
+        in steady adiabatic inviscid flow it is constant along a streamline in
+        any frame, while :math:`h_0^\mathrm{rel} = I + \tfrac{1}{2}U^2` rises
+        with radius. The reference is then valid wherever on the streamline it
+        was taken, with no radius to carry alongside it. With
+        :math:`\Omega = 0` it is the stagnation enthalpy :math:`h_0`.
+
+        Typically the reference is the inlet state of a row, so that
+        :math:`V_s^\mathrm{rel}` is the speed the flow would have reached with
+        no loss. Passing the block's own :attr:`I` and :attr:`s` returns
+        :attr:`V_rel`. Where the reference entropy exceeds what the local
+        pressure allows, the expansion would need negative kinetic energy and
+        the result is clipped to zero.
+
+        Not a velocity component: :attr:`Vx`, :attr:`Vr`, :attr:`Vt` and
+        :attr:`Vm` are, but the subscript here means isentropic.
+        :meth:`get_Mas_rel` gives the corresponding Mach number.
+
+        Parameters
+        ----------
+        I_ref : array-like
+            Reference rothalpy [J/kg], on the same fluid datum as this block
+            (see :ref:`datum-state`). Must broadcast to block shape.
+        s_ref : array-like
+            Reference specific entropy [J/kg/K]. Must broadcast to block shape.
+
+        Returns
+        -------
+        Array
+            Isentropic relative velocity [m/s], read-only, block shape.
+
+        """
+        # Straight from the equation of state, with no block copy, as P_rot
+        out = self._Vs_rel_from(*self._isentropic_from(I_ref, s_ref))
+        out.flags.writeable = False
+        return out
 
     def copy(self, keep_patches=True):
         """Return an independent copy of this block.
