@@ -54,17 +54,18 @@ jobs:
       - name: Test
         run: uv run --no-sync pytest tests
 
-      - name: Lint
-        run: uv run --no-sync pre-commit run ruff-check --all-files
+      - name: Pre-commit hooks
+        # Every hook, as a local commit runs them, bar the two this workflow
+        # already runs: the tests (Test above) and the docs build (docs job).
+        # UV_NO_SYNC keeps the hooks' own `uv run` on the wheel installed
+        # above, rather than syncing an editable build over it.
+        env:
+          SKIP: run-tests,build-docs
+          UV_NO_SYNC: "1"
+        run: uv run --no-sync pre-commit run --all-files --show-diff-on-failure
 
       - name: Check SPEC 0 compliance
         run: uv run --no-sync python tools/check_spec0.py
-
-      # Runs here rather than in docs.yml because that workflow triggers only
-      # on push to master, so a private cross-reference is invisible until it
-      # has already broken the published docs build.
-      - name: Check public docstrings do not reference private members
-        run: uv run --no-sync python tools/check_private_docstring_refs.py
 
       # Handed to the docs job below so it can skip the gfortran build.
       - name: Upload wheel
