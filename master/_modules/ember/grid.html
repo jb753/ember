@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.grid &#8212; ember 0.5.1.dev22+gcbc989a06 documentation</title>
+    <title>ember.grid &#8212; ember 0.5.1.dev34+gd7270de5f documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -12,7 +12,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=2fd0ce1a"></script>
+    <script src="../../_static/documentation_options.js?v=3c195d11"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +34,7 @@
 
 
 
-<p class="blurb">Version 0.5.1.dev22+gcbc989a06</p>
+<p class="blurb">Version 0.5.1.dev34+gd7270de5f</p>
 
 
 
@@ -70,12 +70,12 @@
 <li class="toctree-l1"><a class="reference internal" href="../../api/average.html">Averaging</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/cut.html">Cutting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/unstructured.html">Unstructured blocks</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../api/elliptic.html">Elliptic grid generation</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/solver.html">Solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/convergence_history.html">Convergence history</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/util.html">Array utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/yaml_util.html">YAML utilities</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/elliptic.html">Elliptic smoothing utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../references.html">Bibliography</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../changelog.html">Version history</a></li>
 </ul>
@@ -320,11 +320,10 @@
 <span class="sd">========</span>
 
 <span class="sd">Scalar properties of the grid as a whole, rather than per-node data: the</span>
-<span class="sd">working fluid, reference length, mean radius, and total node count.</span>
+<span class="sd">working fluid, reference length, and total node count.</span>
 
 <span class="sd">.. autosummary::</span>
 
-<span class="sd">   Grid.get_r_ref</span>
 <span class="sd">   Grid.set_fluid</span>
 <span class="sd">   Grid.set_L_ref</span>
 <span class="sd">   Grid.size</span>
@@ -1044,24 +1043,6 @@
         <span class="p">)</span></div>
 
 
-<div class="viewcode-block" id="Grid.get_r_ref">
-<a class="viewcode-back" href="../../api/grid.html#ember.grid.Grid.get_r_ref">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">get_r_ref</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Calculate reference radial coordinates for each row of blocks.</span>
-
-<span class="sd">        For each element in Grid.rows, calculates the maximum and minimum r</span>
-<span class="sd">        coordinates across all blocks, then stores the mean value in Grid.r_ref</span>
-<span class="sd">        as a numpy array with the same length as rows.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">r_ref</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
-            <span class="k">return</span>
-
-        <span class="n">r_mins</span> <span class="o">=</span> <span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">min</span><span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">r</span><span class="p">)</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">rows</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">row</span><span class="p">]</span>
-        <span class="n">r_maxs</span> <span class="o">=</span> <span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">r</span><span class="p">)</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">rows</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">row</span><span class="p">]</span>
-        <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">([</span><span class="n">r_mins</span><span class="p">,</span> <span class="n">r_maxs</span><span class="p">],</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span></div>
-
-
 <div class="viewcode-block" id="Grid.accumulate_avg">
 <a class="viewcode-back" href="../../api/grid.html#ember.grid.Grid.accumulate_avg">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">accumulate_avg</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">n_step_avg</span><span class="p">):</span>
@@ -1250,8 +1231,7 @@
 
         <span class="c1"># Apply refinement if requested</span>
         <span class="k">if</span> <span class="n">refine_factor</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
-            <span class="c1"># Resample arc length using util.resample</span>
-            <span class="n">s_refined</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">resample</span><span class="p">(</span><span class="n">refine_factor</span><span class="p">,</span> <span class="n">s_guess</span><span class="p">)</span>
+            <span class="n">s_refined</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">resample_factor</span><span class="p">(</span><span class="n">s_guess</span><span class="p">,</span> <span class="n">refine_factor</span><span class="p">)</span>
 
             <span class="c1"># Linearly interpolate coordinates as functions of s</span>
             <span class="n">x_refined</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">interp</span><span class="p">(</span><span class="n">s_refined</span><span class="p">,</span> <span class="n">s_guess</span><span class="p">,</span> <span class="n">x_guess</span><span class="p">)</span>

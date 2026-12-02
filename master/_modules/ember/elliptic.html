@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.elliptic &#8212; ember 0.5.1.dev22+gcbc989a06 documentation</title>
+    <title>ember.elliptic &#8212; ember 0.5.1.dev34+gd7270de5f documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -12,7 +12,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=2fd0ce1a"></script>
+    <script src="../../_static/documentation_options.js?v=3c195d11"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +34,7 @@
 
 
 
-<p class="blurb">Version 0.5.1.dev22+gcbc989a06</p>
+<p class="blurb">Version 0.5.1.dev34+gd7270de5f</p>
 
 
 
@@ -70,12 +70,12 @@
 <li class="toctree-l1"><a class="reference internal" href="../../api/average.html">Averaging</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/cut.html">Cutting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/unstructured.html">Unstructured blocks</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../api/elliptic.html">Elliptic grid generation</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/solver.html">Solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/convergence_history.html">Convergence history</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/util.html">Array utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/yaml_util.html">YAML utilities</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/elliptic.html">Elliptic smoothing utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../references.html">Bibliography</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../changelog.html">Version history</a></li>
 </ul>
@@ -160,71 +160,16 @@
   <h1>Source code for ember.elliptic</h1><div class="highlight"><pre>
 <span></span><span class="sd">&quot;&quot;&quot;Kernels for elliptic grid generation.</span>
 
-<span class="sd">ember does not generate grids, but a mesher that smooths them by solving the</span>
-<span class="sd">Thompson-Thames-Mastin equations spends most of its time forming their stencils,</span>
-<span class="sd">and this is where the compiled code lives. The kernels take node numbers and</span>
-<span class="sd">coordinates only, so they serve any block structure a mesher assembles.</span>
+<span class="sd">ember does not generate grids, but a mesher that smooths them by Winslow</span>
+<span class="sd">sweeps, and polishes their poorest cells, spends most of its time in those two</span>
+<span class="sd">loops, and this is where the compiled code lives. The kernels take node</span>
+<span class="sd">numbers and coordinates only, so they serve any block structure a mesher</span>
+<span class="sd">assembles.</span>
 <span class="sd">&quot;&quot;&quot;</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">ember.fortran</span>
-
-
-<div class="viewcode-block" id="ttm_stencil">
-<a class="viewcode-back" href="../../api/elliptic.html#ember.elliptic.ttm_stencil">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">ttm_stencil</span><span class="p">(</span><span class="n">X</span><span class="p">,</span> <span class="n">stencil_g</span><span class="p">,</span> <span class="n">stencil_s</span><span class="p">,</span> <span class="n">PQ</span><span class="p">,</span> <span class="n">pitch</span><span class="o">=</span><span class="mf">0.0</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Nine-point stencils of the Thompson-Thames-Mastin equations.</span>
-
-<span class="sd">    The equations in Thomas-Middlecoff form,</span>
-
-<span class="sd">    .. math::</span>
-<span class="sd">        \alpha (r_{\xi\xi} + P r_\xi) - 2 \beta r_{\xi\eta}</span>
-<span class="sd">        + \gamma (r_{\eta\eta} + Q r_\eta) = 0,</span>
-
-<span class="sd">    with :math:`\alpha = |r_\eta|^2`, :math:`\beta = r_\xi \cdot r_\eta` and</span>
-<span class="sd">    :math:`\gamma = |r_\xi|^2`, are frozen at the coordinates `X` and</span>
-<span class="sd">    discretised by central differences, with the control function term lagged</span>
-<span class="sd">    onto the right-hand side.</span>
-
-<span class="sd">    Parameters</span>
-<span class="sd">    ----------</span>
-<span class="sd">    X : array, shape (n_node, 2)</span>
-<span class="sd">        Node coordinates :math:`(x, y)`.</span>
-<span class="sd">    stencil_g : int array, shape (n_reg, 9)</span>
-<span class="sd">        Node numbers of each stencil, counted from zero, in the order centre,</span>
-<span class="sd">        E, NE, N, NW, W, SW, S, SE.</span>
-<span class="sd">    stencil_s : int array, shape (n_reg, 9)</span>
-<span class="sd">        Pitch shift of each stencil node in whole periods of `y`, for a stencil</span>
-<span class="sd">        that straddles a periodic boundary.</span>
-<span class="sd">    PQ : array, shape (n_reg, 2)</span>
-<span class="sd">        Control functions :math:`P, Q` at each stencil centre.</span>
-<span class="sd">    pitch : float</span>
-<span class="sd">        Period in `y`, or zero for none.</span>
-
-<span class="sd">    Returns</span>
-<span class="sd">    -------</span>
-<span class="sd">    w : array, shape (n_reg, 9)</span>
-<span class="sd">        Stencil coefficients, normalised to one at the centre.</span>
-<span class="sd">    src : array, shape (n_reg, 2)</span>
-<span class="sd">        Right-hand side of each row, so that</span>
-<span class="sd">        ``sum(w[n] * X[stencil_g[n]]) == src[n]`` is the discrete equation,</span>
-<span class="sd">        with the neighbours&#39; pitch shifts already moved into the `y` component.</span>
-
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">stencil_g</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asfortranarray</span><span class="p">(</span><span class="n">stencil_g</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int32</span><span class="p">)</span>
-    <span class="n">stencil_s</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asfortranarray</span><span class="p">(</span><span class="n">stencil_s</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int32</span><span class="p">)</span>
-    <span class="n">n_node</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">X</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">stencil_g</span><span class="o">.</span><span class="n">size</span> <span class="ow">and</span> <span class="p">(</span><span class="n">stencil_g</span><span class="o">.</span><span class="n">min</span><span class="p">()</span> <span class="o">&lt;</span> <span class="mi">0</span> <span class="ow">or</span> <span class="n">stencil_g</span><span class="o">.</span><span class="n">max</span><span class="p">()</span> <span class="o">&gt;=</span> <span class="n">n_node</span><span class="p">):</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Stencil node numbers must lie in [0, </span><span class="si">{</span><span class="n">n_node</span><span class="si">}</span><span class="s2">).&quot;</span><span class="p">)</span>
-    <span class="k">return</span> <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">ttm_stencil</span><span class="p">(</span>
-        <span class="n">np</span><span class="o">.</span><span class="n">asfortranarray</span><span class="p">(</span><span class="n">X</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">),</span>
-        <span class="n">stencil_g</span><span class="p">,</span>
-        <span class="n">stencil_s</span><span class="p">,</span>
-        <span class="n">np</span><span class="o">.</span><span class="n">asfortranarray</span><span class="p">(</span><span class="n">PQ</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">),</span>
-        <span class="nb">float</span><span class="p">(</span><span class="n">pitch</span><span class="p">),</span>
-    <span class="p">)</span></div>
-
 
 
 <div class="viewcode-block" id="winslow_sweeps">

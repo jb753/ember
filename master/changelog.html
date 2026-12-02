@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Version history &#8212; ember 0.5.1.dev22+gcbc989a06 documentation</title>
+    <title>Version history &#8212; ember 0.5.1.dev34+gd7270de5f documentation</title>
     <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="_static/documentation_options.js?v=2fd0ce1a"></script>
+    <script src="_static/documentation_options.js?v=3c195d11"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/sg-tags.js?v=d80f6fa4"></script>
@@ -36,7 +36,7 @@
 
 
 
-<p class="blurb">Version 0.5.1.dev22+gcbc989a06</p>
+<p class="blurb">Version 0.5.1.dev34+gd7270de5f</p>
 
 
 
@@ -72,15 +72,15 @@
 <li class="toctree-l1"><a class="reference internal" href="api/average.html">Averaging</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/cut.html">Cutting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/unstructured.html">Unstructured blocks</a></li>
-<li class="toctree-l1"><a class="reference internal" href="api/elliptic.html">Elliptic grid generation</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/solver.html">Solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/convergence_history.html">Convergence history</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/util.html">Array utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/yaml_util.html">YAML utilities</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/elliptic.html">Elliptic smoothing utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="references.html">Bibliography</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Version history</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="#v0-6-0">0.6.0 (2026-11-28)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#v0-6-0">0.6.0 (2026-12-01)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#v0-5-0">0.5.0 (2026-11-25)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#v0-4-10">0.4.10 (2026-11-19)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#v0-4-9">0.4.9 (2026-11-17)</a></li>
@@ -182,112 +182,67 @@
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.</p>
 <section id="v0-6-0">
-<span id="id1"></span><h2>0.6.0 (2026-11-28)<a class="headerlink" href="#v0-6-0" title="Link to this heading">¶</a></h2>
+<span id="id1"></span><h2>0.6.0 (2026-12-01)<a class="headerlink" href="#v0-6-0" title="Link to this heading">¶</a></h2>
 <ul class="simple">
-<li><p>Add <code class="docutils literal notranslate"><span class="pre">cut.structured_traverse</span></code>: a blade-free traverse cut as one
-structured 2D block, hub to casing by once round the pitch, built from the
-grid’s own lines. Where a block’s grid lines cross the cut cleanly, each
-node is interpolated along one grid edge, as a vertex of <code class="docutils literal notranslate"><span class="pre">cut.unstructured</span></code>
-is; only where they cross it part-way, as near an O-grid’s nose, is the
-sheet filled from the cut’s triangles. An inclined cut that crosses one
-block near the hub and the next near the casing is built a spanwise surface
-at a time, every row but the one at the interface exact. Far more accurate and faster than <code class="docutils literal notranslate"><span class="pre">cut.unstructured</span></code> followed by
-<code class="docutils literal notranslate"><span class="pre">cut.interpolate_to_structured</span></code></p></li>
-<li><p>Add <code class="docutils literal notranslate"><span class="pre">untwist</span></code> to <code class="docutils literal notranslate"><span class="pre">cut.structured_traverse</span></code>: slide each row of the sheet
-round so its columns lie at constant theta rather than following grid lines
-that twist round the annulus, the data interpolated along the rows by
-monotone cubics at a multiple of the theta density. Off by default, as it
-costs accuracy where flow features twist with the grid</p></li>
-<li><p>Add <code class="docutils literal notranslate"><span class="pre">cut.structured_multiblock</span></code>: any cut, through blades and tip gaps
-too, as a list of structured 2D blocks built from the grid’s own lines.
-Where the cut makes one sheet it is that of <code class="docutils literal notranslate"><span class="pre">cut.structured_traverse</span></code>;
-where it meets a solid, the sheet is split at the solid, and a tip gap
-meshed in blocks of its own comes back as a block of its own. A grid of
-several blade rows is cut a row at a time</p></li>
-<li><p>Remove <code class="docutils literal notranslate"><span class="pre">cut.structured_meridional</span></code>: <code class="docutils literal notranslate"><span class="pre">cut.structured_multiblock</span></code> gives
-the same blade-to-blade cut on the spanwise lines, as fast, and also cuts
-through O-grids and tip gaps without NaN padding. It raises where the cut
-misses the grid, rather than returning an empty <code class="docutils literal notranslate"><span class="pre">Grid</span></code></p></li>
-<li><p>Remove <code class="docutils literal notranslate"><span class="pre">cut.interpolate_to_structured</span></code>: <code class="docutils literal notranslate"><span class="pre">cut.structured_traverse</span></code> and
-<code class="docutils literal notranslate"><span class="pre">cut.structured_multiblock</span></code> give a structured cut directly from the
-grid’s own lines, far more accurately</p></li>
-<li><p>Remove <code class="docutils literal notranslate"><span class="pre">cut.signed_distance</span></code>, whose sign, taken from the nearest
-segment, could change away from the cut; the cuts measure their own</p></li>
-<li><p>Make <code class="docutils literal notranslate"><span class="pre">cut.CUT_EXTEND</span></code> private</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">UnstructuredBlock</span></code> now wraps a 1D <code class="docutils literal notranslate"><span class="pre">Block</span></code> rather than subclassing one:
-the flow is set and read through <code class="docutils literal notranslate"><span class="pre">nodes</span></code>, and the faces are given to the
-constructor, <code class="docutils literal notranslate"><span class="pre">UnstructuredBlock(nodes,</span> <span class="pre">i_face)</span></code>. <code class="docutils literal notranslate"><span class="pre">set_faces</span></code>,
-<code class="docutils literal notranslate"><span class="pre">faces</span></code>, <code class="docutils literal notranslate"><span class="pre">n_vert</span></code> and <code class="docutils literal notranslate"><span class="pre">empty</span></code> are replaced by <code class="docutils literal notranslate"><span class="pre">i_face</span></code> and
-<code class="docutils literal notranslate"><span class="pre">n_node</span></code>, and the array operations that raised are gone</p></li>
-<li><p>Move <code class="docutils literal notranslate"><span class="pre">cut.triangulate_to_unstructured(block)</span></code> to
-<code class="docutils literal notranslate"><span class="pre">UnstructuredBlock.from_structured(block)</span></code>, which raises <code class="docutils literal notranslate"><span class="pre">ValueError</span></code>
-rather than <code class="docutils literal notranslate"><span class="pre">AssertionError</span></code> for a block that is not 2D</p></li>
+<li><p>Remove <code class="docutils literal notranslate"><span class="pre">elliptic.ttm_stencil</span></code> no longer used by the <cite>turbigen</cite> mesher</p></li>
+<li><p>Add block methods for isentropic relative velocity and Mach number:
+<code class="docutils literal notranslate"><span class="pre">Block.get_Vs_rel(I_ref,</span> <span class="pre">s_ref)</span></code> and <code class="docutils literal notranslate"><span class="pre">Block.get_Mas_rel(I_ref,</span> <span class="pre">s_ref)</span></code></p></li>
+<li><p>Replace <code class="docutils literal notranslate"><span class="pre">util.resample</span></code> with <code class="docutils literal notranslate"><span class="pre">util.resample_factor(vector,</span> <span class="pre">factor,</span>
+<span class="pre">mult)</span></code>, which resamples to a multiple of the number of cells, and
+<code class="docutils literal notranslate"><span class="pre">util.resample_count(vector,</span> <span class="pre">npts)</span></code>, which resamples to a given number of
+points</p></li>
+<li><p>Add <code class="docutils literal notranslate"><span class="pre">util.cumsum0</span></code>, <code class="docutils literal notranslate"><span class="pre">util.cumtrapz0</span></code>, <code class="docutils literal notranslate"><span class="pre">util.arc_length</span></code> and
+<code class="docutils literal notranslate"><span class="pre">util.cum_arc_length</span></code>, cumulative quantities that start from zero</p></li>
+<li><p>Add <code class="docutils literal notranslate"><span class="pre">util.interp1d</span></code>, a natural cubic spline in numpy with linear,
+constant or cubic extrapolation</p></li>
+<li><p>Add <code class="docutils literal notranslate"><span class="pre">block_util.critical_indices</span></code>, the ends and patch boundaries of a
+block that resampling holds fixed</p></li>
+<li><p>Add <code class="docutils literal notranslate"><span class="pre">dtype</span></code> argument to <code class="docutils literal notranslate"><span class="pre">util.cosine_cluster</span></code>, single precision by
+default</p></li>
+<li><p>Remove unused methods: <code class="docutils literal notranslate"><span class="pre">RevolutionPatch.smooth_pitch_121</span></code>,
+<code class="docutils literal notranslate"><span class="pre">ConvergenceHistory.err_mdot_row</span></code>, <code class="docutils literal notranslate"><span class="pre">Grid.get_r_ref</span></code>,
+<code class="docutils literal notranslate"><span class="pre">MixingPatch.get_uniform</span></code> and <code class="docutils literal notranslate"><span class="pre">MixingCommunicator.get_stats</span></code></p></li>
+<li><p>Add <code class="docutils literal notranslate"><span class="pre">cut.structured_traverse</span></code>, a traverse plane cut through open
+annulus that returns a single structured 2D block. Where possible it cuts
+the original hexahedra directly, and the remaining unstructured regions
+are filled in by interpolation onto a structured grid of the same density as
+the original.</p></li>
+<li><p>Add <code class="docutils literal notranslate"><span class="pre">cut.structured_multiblock</span></code>, which returns a list of structured 2D
+blocks following the same algorithm as <code class="docutils literal notranslate"><span class="pre">cut.structured_traverse</span></code>, but for
+irregular topology such as through blades</p></li>
+<li><p>Remove <code class="docutils literal notranslate"><span class="pre">cut.structured_meridional</span></code>, <code class="docutils literal notranslate"><span class="pre">cut.interpolate_to_structured</span></code>,
+<code class="docutils literal notranslate"><span class="pre">cut.signed_distance</span></code></p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">UnstructuredBlock</span></code> now wraps a 1D <code class="docutils literal notranslate"><span class="pre">Block</span></code> rather than subclassing one</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">cut.unstructured</span></code> returns a list, one <code class="docutils literal notranslate"><span class="pre">UnstructuredBlock</span></code> per blade
 row it crosses, each with its own row’s metadata, rather than one block
-joining every row with the metadata of the last block it crossed. It
-raises <code class="docutils literal notranslate"><span class="pre">ValueError</span></code> where the cut misses the grid, as the structured
-cuts do, rather than returning <code class="docutils literal notranslate"><span class="pre">None</span></code></p></li>
-<li><p>Speedup every cut along a curve of more than one segment: its distance
-field is screened in smaller tiles, against pieces of the curve set up
-once, so a mid-span cut through a radial impeller’s O-grid takes 20 ms
-rather than 32 ms to find where it crosses the grid</p></li>
+joining every row with the metadata of the last block it crossed</p></li>
+<li><p>Speedups to the cut routines with compiled kernels</p></li>
 <li><p>Fix <code class="docutils literal notranslate"><span class="pre">Grid.rows</span></code> splitting a grid into one row per block wherever its
 periodic patches failed to pair, or its blocks had none: rows are now
-separated by mixing planes only, so a grid with none is one row, and a
-patch that fails to pair, a grid with mixing planes but no inlet or
-outlet, or a block joined to no row raises <code class="docutils literal notranslate"><span class="pre">ValueError</span></code>. Cusp patches
-join blocks within a row, as periodic ones do</p></li>
-<li><p>Add <code class="docutils literal notranslate"><span class="pre">Grid.snap_periodic</span></code>: move every periodically paired node onto the
+separated by mixing planes only, so a grid with none is one row</p></li>
+<li><p>Add <code class="docutils literal notranslate"><span class="pre">Grid.snap_periodic</span></code> to move every periodically paired node onto the
 mean of its copies, so nodes a mesher meant to coincide do so exactly</p></li>
-<li><p>Rename <code class="docutils literal notranslate"><span class="pre">average.mass_band</span></code> to <code class="docutils literal notranslate"><span class="pre">average.streamtube</span></code>, which says what it
-returns, and its <code class="docutils literal notranslate"><span class="pre">axis</span></code> argument to <code class="docutils literal notranslate"><span class="pre">along</span></code>, as it names the axis the
-mass fraction runs along, the opposite sense to <code class="docutils literal notranslate"><span class="pre">axes</span></code> in the averaging
-functions</p></li>
+<li><p>Rename <code class="docutils literal notranslate"><span class="pre">average.mass_band</span></code> to <code class="docutils literal notranslate"><span class="pre">average.streamtube</span></code>, and its <code class="docutils literal notranslate"><span class="pre">axis</span></code>
+argument to <code class="docutils literal notranslate"><span class="pre">along</span></code></p></li>
 <li><p>Support trailing axes in <code class="docutils literal notranslate"><span class="pre">average.mass_average</span></code> and
-<code class="docutils literal notranslate"><span class="pre">average.area_average</span></code>: fields stacked on a last axis are averaged
-separately in one pass, the face weights computed once</p></li>
-<li><p>Remove <code class="docutils literal notranslate"><span class="pre">average.flow_conserved_nd</span></code> and <code class="docutils literal notranslate"><span class="pre">average.total_area_nd</span></code>:
-<code class="docutils literal notranslate"><span class="pre">average.flow_conserved</span></code> and <code class="docutils literal notranslate"><span class="pre">average.total_area</span></code> give the same in SI</p></li>
-<li><p>Fix <code class="docutils literal notranslate"><span class="pre">average.streamtube</span></code> copying through a node that one end of the band
-fell within round-off of, which made a strip of faces with next to no area</p></li>
-<li><p>Fix <code class="docutils literal notranslate"><span class="pre">average.mix_out</span></code> returning a NaN state as converged: a NaN residual
-now raises <code class="docutils literal notranslate"><span class="pre">RuntimeError</span></code>, and nothing is printed. A non-positive <code class="docutils literal notranslate"><span class="pre">AR</span></code>
-or a cut with circumferential projected area raises <code class="docutils literal notranslate"><span class="pre">ValueError</span></code></p></li>
-<li><p>Speedup <code class="docutils literal notranslate"><span class="pre">average.mix_out</span></code> about tenfold: Newton steps with a
-backtracking line search, held on the subsonic or supersonic branch of the
-cut, converge in three to seven steps where a fixed relaxation took about
-160. Its tolerance is floored at float32 resolution of the flows, so a cut
-below Ma=0.02 or so no longer fails to converge</p></li>
-<li><p>Fix <code class="docutils literal notranslate"><span class="pre">average.mix_out</span></code> choosing between its subsonic and supersonic
-solutions by an unweighted mean over the nodes, so that clustering nodes
-into the boundary layers could turn a supersonic mixed-out state
-subsonic. The branch is now that of the mass-averaged Mach number through
-the cut, and a supersonic state that would lower the entropy, as across a
-strong shear layer, gives way to the subsonic one. Transonic cuts may now
-mix out supersonic, with a lower loss, where they mixed out subsonic. A
-choked cut, with neither, says so in its <code class="docutils literal notranslate"><span class="pre">RuntimeError</span></code></p></li>
+<code class="docutils literal notranslate"><span class="pre">average.area_average</span></code></p></li>
+<li><p>Remove <code class="docutils literal notranslate"><span class="pre">average.flow_conserved_nd</span></code> and <code class="docutils literal notranslate"><span class="pre">average.total_area_nd</span></code></p></li>
+<li><p>Fix <code class="docutils literal notranslate"><span class="pre">average.mix_out</span></code> returning a NaN state as converged</p></li>
+<li><p>Mixing out now selects between sub and supersonic branches with the
+mass-averaged Mach number, with a second-law check to reject a supersonic
+branch that would lower the entropy</p></li>
 <li><p>Add <code class="docutils literal notranslate"><span class="pre">supersonic</span></code> to <code class="docutils literal notranslate"><span class="pre">set_iterative.set_ho_s_rhoVm_Vt_Beta</span></code>, to solve
 for the supersonic meridional branch, everywhere or element by element,
 and with it support <code class="docutils literal notranslate"><span class="pre">AR</span> <span class="pre">!=</span> <span class="pre">1</span></code> in <code class="docutils literal notranslate"><span class="pre">average.mix_out</span></code> for a supersonic
-mixed-out state, which raised <code class="docutils literal notranslate"><span class="pre">NotImplementedError</span></code></p></li>
-<li><p>Add <code class="docutils literal notranslate"><span class="pre">axes</span></code> to <code class="docutils literal notranslate"><span class="pre">average.mix_out</span></code>, as in the averaging functions: with
-<code class="docutils literal notranslate"><span class="pre">axes=(1,)</span></code> each strip of faces along axis 1 is mixed out on its own, a
-pitchwise mix-out giving one state per strip along the span. One solve
-serves every strip, each with its own line search and branch, some twenty
-times faster than mixing out the strips one by one; the whole-cut mix-out
-is the case of a single strip. A strip that fails raises, naming it</p></li>
+mixed-out state, which previously raised <code class="docutils literal notranslate"><span class="pre">NotImplementedError</span></code></p></li>
+<li><p>Add <code class="docutils literal notranslate"><span class="pre">axes</span></code> argument to <code class="docutils literal notranslate"><span class="pre">average.mix_out</span></code>, as in the averaging functions,
+for example to mix out pitchwise at every spanwise face</p></li>
 <li><p>Remove <code class="docutils literal notranslate"><span class="pre">ember.fluxes</span></code>: its flux tensors serve only <code class="docutils literal notranslate"><span class="pre">ember.average</span></code>,
-where they are now private, one face flux for structured and unstructured
-cuts alike. The dimensional <code class="docutils literal notranslate"><span class="pre">get_flux</span></code>, the 1D line fluxes and the
-<code class="docutils literal notranslate"><span class="pre">get_flux_nd</span></code> dispatcher go with it, used by nothing but their tests</p></li>
+where they are now private</p></li>
 <li><p>Fix <code class="docutils literal notranslate"><span class="pre">average.mix_out</span></code> accepting a cut that is not a surface of
-revolution when its faces’ theta area cancels round the pitch, as a cut
-wavy in x does: the gross theta area of the faces, not their total, must
-now be below 1e-3 of their meridional area</p></li>
+revolution</p></li>
 <li><p>Fix the zero-net-flux checks in <code class="docutils literal notranslate"><span class="pre">average.mass_average</span></code> and
-<code class="docutils literal notranslate"><span class="pre">average.streamtube</span></code> depending on the scale of the case: the net flow is
-now compared with the gross face flow. Nodal data of the wrong shape for
-the block raises <code class="docutils literal notranslate"><span class="pre">ValueError</span></code></p></li>
+<code class="docutils literal notranslate"><span class="pre">average.streamtube</span></code> depending on the scale of the case</p></li>
 </ul>
 </section>
 <section id="v0-5-0">

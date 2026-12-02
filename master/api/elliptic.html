@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Elliptic grid generation &#8212; ember 0.5.1.dev22+gcbc989a06 documentation</title>
+    <title>Elliptic smoothing utilities &#8212; ember 0.5.1.dev34+gd7270de5f documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
@@ -13,15 +13,15 @@
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=2fd0ce1a"></script>
+    <script src="../_static/documentation_options.js?v=3c195d11"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
     <script defer="defer" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js"></script>
     <link rel="index" title="Index" href="../genindex.html" />
     <link rel="search" title="Search" href="../search.html" />
-    <link rel="next" title="Solver" href="solver.html" />
-    <link rel="prev" title="Unstructured blocks" href="unstructured.html" />
+    <link rel="next" title="Bibliography" href="../references.html" />
+    <link rel="prev" title="YAML utilities" href="yaml_util.html" />
    
   <link rel="stylesheet" href="../_static/custom.css" type="text/css" />
   
@@ -38,7 +38,7 @@
 
 
 
-<p class="blurb">Version 0.5.1.dev22+gcbc989a06</p>
+<p class="blurb">Version 0.5.1.dev34+gd7270de5f</p>
 
 
 
@@ -74,17 +74,16 @@
 <li class="toctree-l1"><a class="reference internal" href="average.html">Averaging</a></li>
 <li class="toctree-l1"><a class="reference internal" href="cut.html">Cutting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="unstructured.html">Unstructured blocks</a></li>
-<li class="toctree-l1 current"><a class="current reference internal" href="#">Elliptic grid generation</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="#ember.elliptic.ttm_stencil"><code class="docutils literal notranslate"><span class="pre">ttm_stencil()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="#ember.elliptic.winslow_sweeps"><code class="docutils literal notranslate"><span class="pre">winslow_sweeps()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="#ember.elliptic.polish_cost"><code class="docutils literal notranslate"><span class="pre">polish_cost()</span></code></a></li>
-</ul>
-</li>
 <li class="toctree-l1"><a class="reference internal" href="solver.html">Solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="convergence_history.html">Convergence history</a></li>
 <li class="toctree-l1"><a class="reference internal" href="perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="util.html">Array utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="yaml_util.html">YAML utilities</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Elliptic smoothing utilities</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#ember.elliptic.winslow_sweeps"><code class="docutils literal notranslate"><span class="pre">winslow_sweeps()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#ember.elliptic.polish_cost"><code class="docutils literal notranslate"><span class="pre">polish_cost()</span></code></a></li>
+</ul>
+</li>
 <li class="toctree-l1"><a class="reference internal" href="../references.html">Bibliography</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../changelog.html">Version history</a></li>
 </ul>
@@ -145,8 +144,8 @@
 <h3>Related Topics</h3>
 <ul>
   <li><a href="../index.html">Documentation overview</a><ul>
-      <li>Previous: <a href="unstructured.html" title="previous chapter">Unstructured blocks</a></li>
-      <li>Next: <a href="solver.html" title="next chapter">Solver</a></li>
+      <li>Previous: <a href="yaml_util.html" title="previous chapter">YAML utilities</a></li>
+      <li>Next: <a href="../references.html" title="next chapter">Bibliography</a></li>
   </ul></li>
 </ul>
 </div>
@@ -167,48 +166,13 @@
           <div class="body" role="main">
             
   <section id="module-ember.elliptic">
-<span id="elliptic-grid-generation"></span><h1>Elliptic grid generation<a class="headerlink" href="#module-ember.elliptic" title="Link to this heading">¶</a></h1>
+<span id="elliptic-smoothing-utilities"></span><h1>Elliptic smoothing utilities<a class="headerlink" href="#module-ember.elliptic" title="Link to this heading">¶</a></h1>
 <p>Kernels for elliptic grid generation.</p>
-<p>ember does not generate grids, but a mesher that smooths them by solving the
-Thompson-Thames-Mastin equations spends most of its time forming their stencils,
-and this is where the compiled code lives. The kernels take node numbers and
-coordinates only, so they serve any block structure a mesher assembles.</p>
-<dl class="py function">
-<dt class="sig sig-object py" id="ember.elliptic.ttm_stencil">
-<span class="sig-prename descclassname"><span class="pre">elliptic.</span></span><span class="sig-name descname"><span class="pre">ttm_stencil</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">X</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stencil_g</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stencil_s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">PQ</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pitch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/elliptic.html#ttm_stencil"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.elliptic.ttm_stencil" title="Link to this definition">¶</a></dt>
-<dd><p>Nine-point stencils of the Thompson-Thames-Mastin equations.</p>
-<p>The equations in Thomas-Middlecoff form,</p>
-<div class="math notranslate nohighlight">
-\[\alpha (r_{\xi\xi} + P r_\xi) - 2 \beta r_{\xi\eta}
-+ \gamma (r_{\eta\eta} + Q r_\eta) = 0,\]</div>
-<p>with <span class="math notranslate nohighlight">\(\alpha = |r_\eta|^2\)</span>, <span class="math notranslate nohighlight">\(\beta = r_\xi \cdot r_\eta\)</span> and
-<span class="math notranslate nohighlight">\(\gamma = |r_\xi|^2\)</span>, are frozen at the coordinates <cite>X</cite> and
-discretised by central differences, with the control function term lagged
-onto the right-hand side.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>X</strong> (<em>array</em><em>, </em><a class="reference internal" href="block.html#ember.block.Block.shape" title="ember.block.Block.shape"><em>shape</em></a><em> (</em><a class="reference internal" href="convergence_history.html#ember.convergence_history.ConvergenceHistory.n_node" title="ember.convergence_history.ConvergenceHistory.n_node"><em>n_node</em></a><em>, </em><em>2</em><em>)</em>) – Node coordinates <span class="math notranslate nohighlight">\((x, y)\)</span>.</p></li>
-<li><p><strong>stencil_g</strong> (<em>int array</em><em>, </em><a class="reference internal" href="block.html#ember.block.Block.shape" title="ember.block.Block.shape"><em>shape</em></a><em> (</em><em>n_reg</em><em>, </em><em>9</em><em>)</em>) – Node numbers of each stencil, counted from zero, in the order centre,
-E, NE, N, NW, W, SW, S, SE.</p></li>
-<li><p><strong>stencil_s</strong> (<em>int array</em><em>, </em><a class="reference internal" href="block.html#ember.block.Block.shape" title="ember.block.Block.shape"><em>shape</em></a><em> (</em><em>n_reg</em><em>, </em><em>9</em><em>)</em>) – Pitch shift of each stencil node in whole periods of <cite>y</cite>, for a stencil
-that straddles a periodic boundary.</p></li>
-<li><p><strong>PQ</strong> (<em>array</em><em>, </em><a class="reference internal" href="block.html#ember.block.Block.shape" title="ember.block.Block.shape"><em>shape</em></a><em> (</em><em>n_reg</em><em>, </em><em>2</em><em>)</em>) – Control functions <span class="math notranslate nohighlight">\(P, Q\)</span> at each stencil centre.</p></li>
-<li><p><strong>pitch</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Period in <cite>y</cite>, or zero for none.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p><ul class="simple">
-<li><p><strong>w</strong> (<em>array, shape (n_reg, 9)</em>) – Stencil coefficients, normalised to one at the centre.</p></li>
-<li><p><strong>src</strong> (<em>array, shape (n_reg, 2)</em>) – Right-hand side of each row, so that
-<code class="docutils literal notranslate"><span class="pre">sum(w[n]</span> <span class="pre">*</span> <span class="pre">X[stencil_g[n]])</span> <span class="pre">==</span> <span class="pre">src[n]</span></code> is the discrete equation,
-with the neighbours’ pitch shifts already moved into the <cite>y</cite> component.</p></li>
-</ul>
-</p>
-</dd>
-</dl>
-</dd></dl>
-
+<p>ember does not generate grids, but a mesher that smooths them by Winslow
+sweeps, and polishes their poorest cells, spends most of its time in those two
+loops, and this is where the compiled code lives. The kernels take node
+numbers and coordinates only, so they serve any block structure a mesher
+assembles.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="ember.elliptic.winslow_sweeps">
 <span class="sig-prename descclassname"><span class="pre">elliptic.</span></span><span class="sig-name descname"><span class="pre">winslow_sweeps</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">X</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stencil_g</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stencil_s</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pitch</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">irregular</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">slide</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">corner</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">wall</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_sweep</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">orth</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">slide_wall</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">orth_lines</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">relax</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">floors</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ceilings</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/elliptic.html#winslow_sweeps"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.elliptic.winslow_sweeps" title="Link to this definition">¶</a></dt>

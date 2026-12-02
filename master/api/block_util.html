@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Block utilities &#8212; ember 0.5.1.dev22+gcbc989a06 documentation</title>
+    <title>Block utilities &#8212; ember 0.5.1.dev34+gd7270de5f documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=2fd0ce1a"></script>
+    <script src="../_static/documentation_options.js?v=3c195d11"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -38,7 +38,7 @@
 
 
 
-<p class="blurb">Version 0.5.1.dev22+gcbc989a06</p>
+<p class="blurb">Version 0.5.1.dev34+gd7270de5f</p>
 
 
 
@@ -75,6 +75,7 @@
 <li class="toctree-l2"><a class="reference internal" href="#ember.block_util.resolve_to_interface"><code class="docutils literal notranslate"><span class="pre">resolve_to_interface()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="#ember.block_util.resolve_from_interface"><code class="docutils literal notranslate"><span class="pre">resolve_from_interface()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="#ember.block_util.resample"><code class="docutils literal notranslate"><span class="pre">resample()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="#ember.block_util.critical_indices"><code class="docutils literal notranslate"><span class="pre">critical_indices()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="#ember.block_util.STATE"><code class="docutils literal notranslate"><span class="pre">STATE</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="#ember.block_util.interp_from_arrays"><code class="docutils literal notranslate"><span class="pre">interp_from_arrays()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="#ember.block_util.interp_from_grid"><code class="docutils literal notranslate"><span class="pre">interp_from_grid()</span></code></a></li>
@@ -90,12 +91,12 @@
 <li class="toctree-l1"><a class="reference internal" href="average.html">Averaging</a></li>
 <li class="toctree-l1"><a class="reference internal" href="cut.html">Cutting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="unstructured.html">Unstructured blocks</a></li>
-<li class="toctree-l1"><a class="reference internal" href="elliptic.html">Elliptic grid generation</a></li>
 <li class="toctree-l1"><a class="reference internal" href="solver.html">Solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="convergence_history.html">Convergence history</a></li>
 <li class="toctree-l1"><a class="reference internal" href="perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="util.html">Array utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="yaml_util.html">YAML utilities</a></li>
+<li class="toctree-l1"><a class="reference internal" href="elliptic.html">Elliptic smoothing utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../references.html">Bibliography</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../changelog.html">Version history</a></li>
 </ul>
@@ -227,6 +228,9 @@ inverse of its partner.</p>
 <tr class="row-even"><td><p><a class="reference internal" href="#ember.block_util.interp_from_grid" title="ember.block_util.interp_from_grid"><code class="xref py py-obj docutils literal notranslate"><span class="pre">interp_from_grid</span></code></a>(block, src)</p></td>
 <td><p>Interpolate the solution on <code class="docutils literal notranslate"><span class="pre">src</span></code> onto <code class="docutils literal notranslate"><span class="pre">block</span></code>.</p></td>
 </tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#ember.block_util.critical_indices" title="ember.block_util.critical_indices"><code class="xref py py-obj docutils literal notranslate"><span class="pre">critical_indices</span></code></a>(block)</p></td>
+<td><p>Indices of <cite>block</cite> that an interpolation onto or from it holds fixed.</p></td>
+</tr>
 </tbody>
 </table>
 </section>
@@ -345,8 +349,9 @@ patch’s averaging plane.</p>
 <span class="sig-prename descclassname"><span class="pre">block_util.</span></span><span class="sig-name descname"><span class="pre">resample</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">block</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">factors</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ijk_crit</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mult</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/block_util.html#resample"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.block_util.resample" title="Link to this definition">¶</a></dt>
 <dd><p>Resample 3D block with vectorized interpolation while preserving patch connectivity.</p>
 <p>Creates a new block by resampling with given factor(s). Critical indices from
-patch boundaries are preserved to maintain connectivity. Uses scipy.interpn
-for efficient multi-dimensional interpolation.</p>
+patch boundaries are preserved to maintain connectivity. Flow variables are
+interpolated trilinearly and coordinates by monotone cubics, both in
+Fortran.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -358,7 +363,7 @@ its own patch boundaries. <a class="reference internal" href="grid.html#ember.gr
 neighbours impose across a matched interface, so that both sides of it
 are cut into the same segments and get the same nodes.</p></li>
 <li><p><strong>mult</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em>, </em><em>optional</em>) – Give each segment between critical indices, in every direction, a
-multiple of this many cells; see <a class="reference internal" href="util.html#ember.util.resample" title="ember.util.resample"><code class="xref py py-func docutils literal notranslate"><span class="pre">ember.util.resample()</span></code></a>.</p></li>
+multiple of this many cells; see <a class="reference internal" href="util.html#ember.util.resample_factor" title="ember.util.resample_factor"><code class="xref py py-func docutils literal notranslate"><span class="pre">ember.util.resample_factor()</span></code></a>.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
@@ -366,6 +371,30 @@ multiple of this many cells; see <a class="reference internal" href="util.html#e
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p><a class="reference internal" href="block.html#ember.block.Block" title="ember.block.Block">Block</a></p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="ember.block_util.critical_indices">
+<span class="sig-prename descclassname"><span class="pre">block_util.</span></span><span class="sig-name descname"><span class="pre">critical_indices</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">block</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/block_util.html#critical_indices"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.block_util.critical_indices" title="Link to this definition">¶</a></dt>
+<dd><p>Indices of <cite>block</cite> that an interpolation onto or from it holds fixed.</p>
+<p>A critical index is a location that must land exactly where it started:
+the ends of the block, and every patch boundary.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>block</strong> (<a class="reference internal" href="block.html#ember.block.Block" title="ember.block.Block"><em>Block</em></a>) – Block whose patches mark the critical indices.</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>One sorted, unique int32 array per dimension, starting at zero and
+ending at that dimension’s last index. Pairs of these, one from the
+source and one from the target, are what the <cite>crit</cite> argument of
+<a class="reference internal" href="#ember.block_util.interp_from_arrays" title="ember.block_util.interp_from_arrays"><code class="xref py py-func docutils literal notranslate"><span class="pre">interp_from_arrays()</span></code></a> takes, so a field saved with them can be
+put back on a block of another resolution with its patch boundaries
+where they were.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)">list</a> of ndarray</p>
 </dd>
 </dl>
 </dd></dl>

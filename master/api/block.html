@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Block &#8212; ember 0.5.1.dev22+gcbc989a06 documentation</title>
+    <title>Block &#8212; ember 0.5.1.dev34+gd7270de5f documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=2fd0ce1a"></script>
+    <script src="../_static/documentation_options.js?v=3c195d11"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -38,7 +38,7 @@
 
 
 
-<p class="blurb">Version 0.5.1.dev22+gcbc989a06</p>
+<p class="blurb">Version 0.5.1.dev34+gd7270de5f</p>
 
 
 
@@ -105,6 +105,8 @@
 <li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.set_x"><code class="docutils literal notranslate"><span class="pre">set_x()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.set_xrt"><code class="docutils literal notranslate"><span class="pre">set_xrt()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.set_xyz"><code class="docutils literal notranslate"><span class="pre">set_xyz()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.get_Mas_rel"><code class="docutils literal notranslate"><span class="pre">get_Mas_rel()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.get_Vs_rel"><code class="docutils literal notranslate"><span class="pre">get_Vs_rel()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.copy"><code class="docutils literal notranslate"><span class="pre">copy()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.masked"><code class="docutils literal notranslate"><span class="pre">masked()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.memory_usage"><code class="docutils literal notranslate"><span class="pre">memory_usage()</span></code></a></li>
@@ -278,12 +280,12 @@
 <li class="toctree-l1"><a class="reference internal" href="average.html">Averaging</a></li>
 <li class="toctree-l1"><a class="reference internal" href="cut.html">Cutting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="unstructured.html">Unstructured blocks</a></li>
-<li class="toctree-l1"><a class="reference internal" href="elliptic.html">Elliptic grid generation</a></li>
 <li class="toctree-l1"><a class="reference internal" href="solver.html">Solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="convergence_history.html">Convergence history</a></li>
 <li class="toctree-l1"><a class="reference internal" href="perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="util.html">Array utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="yaml_util.html">YAML utilities</a></li>
+<li class="toctree-l1"><a class="reference internal" href="elliptic.html">Elliptic smoothing utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../references.html">Bibliography</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../changelog.html">Version history</a></li>
 </ul>
@@ -897,6 +899,19 @@ conserved variables themselves.</p>
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="#ember.block.Block.uo_rel" title="ember.block.Block.uo_rel"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Block.uo_rel</span></code></a></p></td>
 <td><p>Relative-frame stagnation internal energy <span class="math notranslate nohighlight">\(u_0^\mathrm{rel}\)</span> [J/kg], nodal array.</p></td>
+</tr>
+</tbody>
+</table>
+<p>Referred to a reference state:</p>
+<p>Not properties, because they need the state the flow is referred to, given
+as arguments that broadcast to the block shape.</p>
+<table class="autosummary longtable docutils align-default">
+<tbody>
+<tr class="row-odd"><td><p><a class="reference internal" href="#ember.block.Block.get_Mas_rel" title="ember.block.Block.get_Mas_rel"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Block.get_Mas_rel</span></code></a>(I_ref, s_ref)</p></td>
+<td><p>Isentropic relative Mach number <span class="math notranslate nohighlight">\(\mathit{Ma}_s^\mathrm{rel}\)</span> [--], nodal array.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#ember.block.Block.get_Vs_rel" title="ember.block.Block.get_Vs_rel"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Block.get_Vs_rel</span></code></a>(I_ref, s_ref)</p></td>
+<td><p>Isentropic relative velocity <span class="math notranslate nohighlight">\(V_s^\mathrm{rel}\)</span> [m/s], nodal array.</p></td>
 </tr>
 </tbody>
 </table>
@@ -1685,6 +1700,82 @@ Must be finite and broadcast to block shape.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><p><strong>xyz</strong> (<em>array-like</em><em>, </em><a class="reference internal" href="#ember.block.Block.shape" title="ember.block.Block.shape"><em>shape</em></a><em> (</em><em>...</em><em>, </em><em>3</em><em>)</em>) – Cartesian coordinates [m], with x, y, z along the last axis. Must be finite and broadcast to block shape.</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="ember.block.Block.get_Mas_rel">
+<span class="sig-name descname"><span class="pre">get_Mas_rel</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">I_ref</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">s_ref</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/block.html#Block.get_Mas_rel"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.block.Block.get_Mas_rel" title="Link to this definition">¶</a></dt>
+<dd><p>Isentropic relative Mach number <span class="math notranslate nohighlight">\(\mathit{Ma}_s^\mathrm{rel}\)</span> [–], nodal array.</p>
+<p><a class="reference internal" href="#ember.block.Block.get_Vs_rel" title="ember.block.Block.get_Vs_rel"><code class="xref py py-meth docutils literal notranslate"><span class="pre">get_Vs_rel()</span></code></a> over the sound speed of the same isentropic state,
+the one at entropy <cite>s_ref</cite> and the local static pressure:</p>
+<div class="math notranslate nohighlight">
+\[\mathit{Ma}_s^\mathrm{rel} = \frac{V_s^\mathrm{rel}}{a(p, s_\mathrm{ref})}\]</div>
+<p>Not over the local sound speed <a class="reference internal" href="#ember.block.Block.a" title="ember.block.Block.a"><code class="xref py py-attr docutils literal notranslate"><span class="pre">a</span></code></a>, which at an adiabatic wall
+has recovered to nearly the stagnation value. For a perfect gas with
+<span class="math notranslate nohighlight">\(\Omega = 0\)</span> this is the familiar</p>
+<div class="math notranslate nohighlight">
+\[\mathit{Ma}_s = \sqrt{\frac{2}{\gamma - 1}\left[
+    \left(\frac{p_{0,\mathrm{ref}}}{p}\right)^{(\gamma-1)/\gamma}
+    - 1\right]}\]</div>
+<p>Passing the block’s own <a class="reference internal" href="#ember.block.Block.I" title="ember.block.Block.I"><code class="xref py py-attr docutils literal notranslate"><span class="pre">I</span></code></a> and <a class="reference internal" href="#ember.block.Block.s" title="ember.block.Block.s"><code class="xref py py-attr docutils literal notranslate"><span class="pre">s</span></code></a> returns
+<a class="reference internal" href="#ember.block.Block.Ma_rel" title="ember.block.Block.Ma_rel"><code class="xref py py-attr docutils literal notranslate"><span class="pre">Ma_rel</span></code></a>. See <a class="reference internal" href="#ember.block.Block.get_Vs_rel" title="ember.block.Block.get_Vs_rel"><code class="xref py py-meth docutils literal notranslate"><span class="pre">get_Vs_rel()</span></code></a> for the choice of reference.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>I_ref</strong> (<em>array-like</em>) – Reference rothalpy [J/kg], on the same fluid datum as this block
+(see <a class="reference internal" href="fluid.html#datum-state"><span class="std std-ref">Datum state</span></a>). Must broadcast to block shape.</p></li>
+<li><p><strong>s_ref</strong> (<em>array-like</em>) – Reference specific entropy [J/kg/K]. Must broadcast to block shape.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>Isentropic relative Mach number [–], read-only, block shape.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Array</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="ember.block.Block.get_Vs_rel">
+<span class="sig-name descname"><span class="pre">get_Vs_rel</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">I_ref</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">s_ref</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/block.html#Block.get_Vs_rel"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.block.Block.get_Vs_rel" title="Link to this definition">¶</a></dt>
+<dd><p>Isentropic relative velocity <span class="math notranslate nohighlight">\(V_s^\mathrm{rel}\)</span> [m/s], nodal array.</p>
+<p>The relative speed the flow would reach expanding isentropically from
+a reference state of rothalpy <cite>I_ref</cite> and entropy <cite>s_ref</cite> to the local
+static pressure, in this block’s frame:</p>
+<div class="math notranslate nohighlight">
+\[V_s^\mathrm{rel} = \sqrt{2\left(I_\mathrm{ref}
+    + \tfrac{1}{2}U^2 - h(p, s_\mathrm{ref})\right)}\]</div>
+<p>Rothalpy rather than <a class="reference internal" href="#ember.block.Block.ho_rel" title="ember.block.Block.ho_rel"><code class="xref py py-attr docutils literal notranslate"><span class="pre">ho_rel</span></code></a> or a stagnation pressure, because
+in steady adiabatic inviscid flow it is constant along a streamline in
+any frame, while <span class="math notranslate nohighlight">\(h_0^\mathrm{rel} = I + \tfrac{1}{2}U^2\)</span> rises
+with radius. The reference is then valid wherever on the streamline it
+was taken, with no radius to carry alongside it. With
+<span class="math notranslate nohighlight">\(\Omega = 0\)</span> it is the stagnation enthalpy <span class="math notranslate nohighlight">\(h_0\)</span>.</p>
+<p>Typically the reference is the inlet state of a row, so that
+<span class="math notranslate nohighlight">\(V_s^\mathrm{rel}\)</span> is the speed the flow would have reached with
+no loss. Passing the block’s own <a class="reference internal" href="#ember.block.Block.I" title="ember.block.Block.I"><code class="xref py py-attr docutils literal notranslate"><span class="pre">I</span></code></a> and <a class="reference internal" href="#ember.block.Block.s" title="ember.block.Block.s"><code class="xref py py-attr docutils literal notranslate"><span class="pre">s</span></code></a> returns
+<a class="reference internal" href="#ember.block.Block.V_rel" title="ember.block.Block.V_rel"><code class="xref py py-attr docutils literal notranslate"><span class="pre">V_rel</span></code></a>. Where the reference entropy exceeds what the local
+pressure allows, the expansion would need negative kinetic energy and
+the result is clipped to zero.</p>
+<p>Not a velocity component: <a class="reference internal" href="#ember.block.Block.Vx" title="ember.block.Block.Vx"><code class="xref py py-attr docutils literal notranslate"><span class="pre">Vx</span></code></a>, <a class="reference internal" href="#ember.block.Block.Vr" title="ember.block.Block.Vr"><code class="xref py py-attr docutils literal notranslate"><span class="pre">Vr</span></code></a>, <a class="reference internal" href="#ember.block.Block.Vt" title="ember.block.Block.Vt"><code class="xref py py-attr docutils literal notranslate"><span class="pre">Vt</span></code></a> and
+<a class="reference internal" href="#ember.block.Block.Vm" title="ember.block.Block.Vm"><code class="xref py py-attr docutils literal notranslate"><span class="pre">Vm</span></code></a> are, but the subscript here means isentropic.
+<a class="reference internal" href="#ember.block.Block.get_Mas_rel" title="ember.block.Block.get_Mas_rel"><code class="xref py py-meth docutils literal notranslate"><span class="pre">get_Mas_rel()</span></code></a> gives the corresponding Mach number.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>I_ref</strong> (<em>array-like</em>) – Reference rothalpy [J/kg], on the same fluid datum as this block
+(see <a class="reference internal" href="fluid.html#datum-state"><span class="std std-ref">Datum state</span></a>). Must broadcast to block shape.</p></li>
+<li><p><strong>s_ref</strong> (<em>array-like</em>) – Reference specific entropy [J/kg/K]. Must broadcast to block shape.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>Isentropic relative velocity [m/s], read-only, block shape.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Array</p>
 </dd>
 </dl>
 </dd></dl>

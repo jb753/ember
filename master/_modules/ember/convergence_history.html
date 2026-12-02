@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.convergence_history &#8212; ember 0.5.1.dev22+gcbc989a06 documentation</title>
+    <title>ember.convergence_history &#8212; ember 0.5.1.dev34+gd7270de5f documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -12,7 +12,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=2fd0ce1a"></script>
+    <script src="../../_static/documentation_options.js?v=3c195d11"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +34,7 @@
 
 
 
-<p class="blurb">Version 0.5.1.dev22+gcbc989a06</p>
+<p class="blurb">Version 0.5.1.dev34+gd7270de5f</p>
 
 
 
@@ -70,12 +70,12 @@
 <li class="toctree-l1"><a class="reference internal" href="../../api/average.html">Averaging</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/cut.html">Cutting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/unstructured.html">Unstructured blocks</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../api/elliptic.html">Elliptic grid generation</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/solver.html">Solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/convergence_history.html">Convergence history</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/util.html">Array utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/yaml_util.html">YAML utilities</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/elliptic.html">Elliptic smoothing utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../references.html">Bibliography</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../changelog.html">Version history</a></li>
 </ul>
@@ -201,7 +201,6 @@
 <span class="sd">  conserved variable</span>
 <span class="sd">* :attr:`ConvergenceHistory.err_mdot` -- mass flow conservation error, inlet to</span>
 <span class="sd">  outlet</span>
-<span class="sd">* :attr:`ConvergenceHistory.err_mdot_row` -- the same, resolved per blade row</span>
 <span class="sd">* :attr:`ConvergenceHistory.psi` -- stagnation enthalpy rise across the machine</span>
 <span class="sd">* :attr:`ConvergenceHistory.zeta` -- entropy rise across the machine</span>
 <span class="sd">* :attr:`ConvergenceHistory.tpnps` -- wall-clock time per node per step</span>
@@ -906,29 +905,6 @@
         <span class="n">mdot</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">mdot_nd</span>
         <span class="n">mdot_in</span><span class="p">,</span> <span class="n">mdot_out</span> <span class="o">=</span> <span class="n">mdot</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="n">mdot</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">]</span>
         <span class="k">return</span> <span class="p">(</span><span class="n">mdot_out</span> <span class="o">-</span> <span class="n">mdot_in</span><span class="p">)</span> <span class="o">/</span> <span class="p">((</span><span class="n">mdot_in</span> <span class="o">+</span> <span class="n">mdot_out</span><span class="p">)</span> <span class="o">/</span> <span class="mi">2</span><span class="p">)</span>
-
-    <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">err_mdot_row</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Mass flow conservation error per blade row [-], shape ``(n_log, n_row)``.</span>
-
-<span class="sd">        As :attr:`err_mdot`, but taken across each blade row separately:</span>
-<span class="sd">        ``err[i, r] = (mdot_dn_r - mdot_up_r) / mdot_avg_r`` for record ``i``</span>
-<span class="sd">        and row ``r``.</span>
-
-<span class="sd">        Returns an empty NaN array if the ``n_row`` metadata is absent, as it is</span>
-<span class="sd">        for histories written before that key existed.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">n_row</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_metadata</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;n_row&quot;</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">n_row</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">full</span><span class="p">((</span><span class="bp">self</span><span class="o">.</span><span class="n">i_log</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">nan</span><span class="p">)</span>
-        <span class="n">n</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">i_log</span> <span class="o">+</span> <span class="mi">1</span>
-        <span class="n">out</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">((</span><span class="n">n</span><span class="p">,</span> <span class="n">n_row</span><span class="p">))</span>
-        <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_row</span><span class="p">):</span>
-            <span class="n">up</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_data_by_keys</span><span class="p">((</span><span class="sa">f</span><span class="s2">&quot;mdot_st</span><span class="si">{</span><span class="mi">2</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">r</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,))[:</span><span class="n">n</span><span class="p">]</span>
-            <span class="n">dn</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_data_by_keys</span><span class="p">((</span><span class="sa">f</span><span class="s2">&quot;mdot_st</span><span class="si">{</span><span class="mi">2</span><span class="w"> </span><span class="o">*</span><span class="w"> </span><span class="n">r</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">,))[:</span><span class="n">n</span><span class="p">]</span>
-            <span class="n">avg</span> <span class="o">=</span> <span class="p">(</span><span class="n">up</span> <span class="o">+</span> <span class="n">dn</span><span class="p">)</span> <span class="o">/</span> <span class="mf">2.0</span>
-            <span class="n">out</span><span class="p">[:,</span> <span class="n">r</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">dn</span> <span class="o">-</span> <span class="n">up</span><span class="p">)</span> <span class="o">/</span> <span class="n">avg</span>
-        <span class="k">return</span> <span class="n">out</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">ho_nd</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
