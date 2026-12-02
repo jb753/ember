@@ -92,8 +92,10 @@ repos:
         language: script
         stages: [commit-msg]
 
+  # The only ruff: not a dev dependency, and CI lints through this hook too.
+  # The rev pins ruff, which gains rules between releases. Bump deliberately.
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.12.8
+    rev: v0.15.20
     hooks:
       # Lint the same tree CI does on every commit, not only the staged files,
       # so an error already in the tree cannot pass here and fail in CI.
