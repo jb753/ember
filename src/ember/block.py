@@ -798,6 +798,17 @@ def _get_vol(xrt, dAi, dAj, dAk, out=None):
     return out
 
 
+def _listlike_to_array(x):
+    """`x` as an array if it is a list or tuple, otherwise unchanged.
+
+    Lets the scalar-field setters accept lists as documented without touching
+    scalars and arrays: a bare Python float must stay one, because NumPy
+    promotes it weakly to the float32 reference scale it is divided by, where
+    a 0-d array from ``np.asarray`` would promote the arithmetic to float64.
+    """
+    return np.asarray(x) if isinstance(x, (list, tuple)) else x
+
+
 class _MaskedBlock:
     """Proxy that confines any :class:`Block` setter to the masked nodes.
 
@@ -1584,7 +1595,7 @@ class Block(ember._struct.StructuredData):
             Specific entropy [J/kg/K]. Must be finite and broadcast to block shape.
 
         """
-        h, s = np.asarray(h), np.asarray(s)
+        h, s = _listlike_to_array(h), _listlike_to_array(s)
 
         if np.any(~np.isfinite(h)):
             raise ValueError("Enthalpy must be finite.")
@@ -1673,7 +1684,7 @@ class Block(ember._struct.StructuredData):
             Turbulent viscosity [kg/m/s]. Must be >=0 and finite, and broadcast to block shape.
 
         """
-        mu_turb = np.asarray(mu_turb)
+        mu_turb = _listlike_to_array(mu_turb)
         if np.any(mu_turb < 0) or np.any(~np.isfinite(mu_turb)):
             raise ValueError("mu_turb must be positive and finite.")
         self._set_data_by_keys(("mu_turb",), mu_turb)
@@ -1719,7 +1730,7 @@ class Block(ember._struct.StructuredData):
             Specific static enthalpy [J/kg]. Must be finite and broadcast to block shape.
 
         """
-        P, h = np.asarray(P), np.asarray(h)
+        P, h = _listlike_to_array(P), _listlike_to_array(h)
         if np.any(P <= 0) or np.any(~np.isfinite(P)):
             raise ValueError("Pressure must be positive and finite.")
         if np.any(~np.isfinite(h)):
@@ -1743,7 +1754,7 @@ class Block(ember._struct.StructuredData):
             Density [kg/m^3]. Must be positive, finite, and broadcast to block shape.
 
         """
-        P, rho = np.asarray(P), np.asarray(rho)
+        P, rho = _listlike_to_array(P), _listlike_to_array(rho)
         if np.any(P <= 0) or np.any(~np.isfinite(P)):
             raise ValueError("Pressure must be positive and finite.")
         if np.any(rho <= 0) or np.any(~np.isfinite(rho)):
@@ -1784,7 +1795,7 @@ class Block(ember._struct.StructuredData):
             Specific entropy [J/kg/K]. Must be finite and broadcast to block shape.
 
         """
-        P, s = np.asarray(P), np.asarray(s)
+        P, s = _listlike_to_array(P), _listlike_to_array(s)
         if np.any(P <= 0) or np.any(~np.isfinite(P)):
             raise ValueError("Pressure must be positive and finite.")
         if np.any(~np.isfinite(s)):
@@ -1806,7 +1817,7 @@ class Block(ember._struct.StructuredData):
             Temperature [K]. Must be positive, finite, and broadcast to block shape.
 
         """
-        P, T = np.asarray(P), np.asarray(T)
+        P, T = _listlike_to_array(P), _listlike_to_array(T)
 
         if np.any(P <= 0) or np.any(~np.isfinite(P)):
             raise ValueError("Pressure must be positive and finite.")
@@ -1826,7 +1837,7 @@ class Block(ember._struct.StructuredData):
             Radial coordinates [m]. Must be >0 and finite, and broadcast to block shape.
 
         """
-        r = np.asarray(r)
+        r = _listlike_to_array(r)
 
         if np.any(r <= 0) or np.any(~np.isfinite(r)):
             raise ValueError("Radial coordinate must be positive and finite.")
@@ -1855,7 +1866,7 @@ class Block(ember._struct.StructuredData):
             Specific entropy [J/kg/K]. Must be finite and broadcast to block shape.
 
         """
-        rho, s = np.asarray(rho), np.asarray(s)
+        rho, s = _listlike_to_array(rho), _listlike_to_array(s)
         if np.any(rho <= 0) or np.any(~np.isfinite(rho)):
             raise ValueError("Density must be positive and finite.")
         if np.any(~np.isfinite(s)):
@@ -1879,7 +1890,7 @@ class Block(ember._struct.StructuredData):
             Specific internal energy [J/kg]. Must be finite and broadcast to block shape.
 
         """
-        rho, u = np.asarray(rho), np.asarray(u)
+        rho, u = _listlike_to_array(rho), _listlike_to_array(u)
 
         if np.any(rho <= 0) or np.any(~np.isfinite(rho)):
             raise ValueError("Density must be positive and finite.")
@@ -1992,7 +2003,7 @@ class Block(ember._struct.StructuredData):
             Specific entropy [J/kg/K]. Must be finite and broadcast to block shape.
 
         """
-        T, s = np.asarray(T), np.asarray(s)
+        T, s = _listlike_to_array(T), _listlike_to_array(s)
         if np.any(T <= 0) or np.any(~np.isfinite(T)):
             raise ValueError("Temperature must be positive and finite.")
         if np.any(~np.isfinite(s)):
@@ -2170,7 +2181,7 @@ class Block(ember._struct.StructuredData):
             and broadcast to block shape.
 
         """
-        wdist = np.asarray(wdist)
+        wdist = _listlike_to_array(wdist)
         if np.any(wdist < 0) or np.any(~np.isfinite(wdist)):
             raise ValueError("wdist must be positive and finite.")
         self._set_data_by_keys(("wdist",), wdist / self.L_ref)
