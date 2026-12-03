@@ -41,9 +41,9 @@ def count_evals(fluid, fn, *a):
         n.__setitem__("p1", n["p1"] + 1),
         p1(s, r, u),
     )[1]
-    RealFluid._partials2 = lambda s, r, u: (
+    RealFluid._partials2 = lambda s, r, u, outs=None: (
         n.__setitem__("p2", n["p2"] + 1),
-        p2(s, r, u),
+        p2(s, r, u, outs=outs),
     )[1]
     try:
         fn(*a)

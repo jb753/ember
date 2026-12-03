@@ -50,7 +50,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 def collect(ncell, arm, reps, warmup, flush):
     """Time `reps` calls of one arm, keeping every sample."""
     from residual_arms import (  # noqa: PLC0415 - needs bench/ on sys.path
-        DAMPIN,
         build_case,
         callers,
         flush_llc,
@@ -59,7 +58,7 @@ def collect(ncell, arm, reps, warmup, flush):
     grid, b = build_case(ncell)
     du = b.residual_nd
     du.flags.writeable = True
-    fn = callers(b, du, DAMPIN)[arm]
+    fn = callers(b, du)[arm]
 
     for _ in range(warmup):
         if flush:

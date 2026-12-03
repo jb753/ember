@@ -133,7 +133,7 @@ def main():
     ap.add_argument(
         "--kernel",
         default="residual",
-        choices=("residual", "irs", "update", "viscpair", "rk"),
+        choices=("residual", "irs", "viscpair", "rk"),
         help="which kernel's arm set to time: set_residual "
         "(residual_arms.py), the IRS smoother (irs_arms.py), the viscous pair "
         "and its two phases (viscpair, visc_arms.py), or the RK stage advance "
@@ -168,7 +168,6 @@ def main():
     barrier = Barrier(os.environ["EMBER_BARRIER"], rank, args.nranks)
 
     from residual_arms import (  # noqa: PLC0415 - needs bench/ on sys.path
-        DAMPIN,
         build_case,
         callers,
     )
@@ -192,14 +191,6 @@ def main():
         # on the tau/q halo is applied once by the producer and only read by
         # the consumer, unlike the volume-halo kernel this replaced.
         built = visc_arms.callers_pair(grid, b)
-    elif args.kernel == "update":
-        # Phase 3: the limiter+IRS fusion spans set_residual and the smoother,
-        # so the pair is timed together. dU is an output of the first call, so
-        # unlike --kernel irs there is nothing to seed.
-        import irs_arms  # noqa: PLC0415 - only the selected arm
-
-        irs_arms.swirl_state(b)
-        built = irs_arms.callers_update(b, du)
     elif args.kernel == "rk":
         # The stage reads a residual and the frozen step-top snapshot, so both
         # are seeded untimed: pricing the residual build here would be timing
@@ -221,7 +212,7 @@ def main():
         irs_arms.seed_du(b)
         built = irs_arms.callers_irs(b, du)
     else:
-        built = callers(b, du, DAMPIN)
+        built = callers(b, du)
     if args.arm not in built:
         # The arm's symbol is not in the .so. Almost always means the build
         # did not include it (EMBER_BENCH_KERNELS unset, or `uv run` re-synced
