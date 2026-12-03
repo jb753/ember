@@ -2,8 +2,7 @@
 ! BENCHMARK ARM `prodsoa` -- production's kernel, unchanged, on SoA
 ! face-area geometry.
 !
-! Nothing in production calls this. See docs/dev/plan_nodal_primitives.md
-! and docs/dev/kernel_benchmark_methodology.md.
+! Nothing in production calls this. See bench/README.md.
 !
 ! Why it exists
 ! -------------

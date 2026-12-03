@@ -2,8 +2,7 @@
 ! BENCHMARK ARM `tbaos` -- the multall five-pass residual on ember's own
 ! component-first dA(3,i,j,k) geometry.
 !
-! Nothing in production calls this. See docs/dev/plan_nodal_primitives.md
-! and docs/dev/kernel_benchmark_methodology.md.
+! Nothing in production calls this. See bench/README.md.
 !
 ! Why it exists
 ! -------------

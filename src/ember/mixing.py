@@ -194,23 +194,6 @@ class MixingPatch(NonReflectingPatch):
         # class built at attach is still in force.
         self._sign_settled = False
 
-    def __setstate__(self, state):
-        """Restore pickled state, carrying a public ``reflective`` over.
-
-        The flag was briefly a public attribute (commits 46d9b79..cb98404)
-        before :attr:`ember.solver.Solver.mix_reflective` took ownership of
-        it. An EMB written in that window carries ``reflective`` in its state
-        and nothing else would read it, so a reflective plane would come back
-        as a Saxer one -- quietly, and only visibly in the answer. Map it onto
-        the private name instead. A patch from before the flag existed carries
-        neither, and takes the default applied at construction.
-        """
-        state = dict(state)
-        legacy = state.pop("reflective", None)
-        if legacy is not None:
-            state.setdefault("_reflective", legacy)
-        super().__setstate__(state)
-
     def _calc_entering(self, avg):
         """Span stations the mean flow enters through, from the shared direction.
 

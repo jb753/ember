@@ -29,7 +29,7 @@ Both estimators the harness offers are scored:
 NOTE this bounds WITHIN-launch precision only. It says nothing about
 launch-to-launch variation, which is a separate and larger effect (physical
 page placement, allocation alignment, thermal state at start) and needs
-repeat launches to measure -- see docs/dev/plan_nodal_primitives.md.
+repeat launches to measure.
 
 Usage:
     taskset -c 0 uv run python bench/bench_rep_convergence.py \

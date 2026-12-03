@@ -2,8 +2,7 @@
 ! BENCHMARK ARM `nodal` -- production's fused sweep, reading the nodal
 ! primitives instead of deriving them from `cons`.
 !
-! Nothing in production calls this. See docs/dev/plan_nodal_primitives.md
-! and docs/dev/kernel_benchmark_methodology.md.
+! Nothing in production calls this. See bench/README.md.
 !
 ! Why it exists
 ! -------------

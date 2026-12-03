@@ -4026,8 +4026,6 @@ class Block(ember._struct.StructuredData):
         "rhoe",
         "wdist",
         "mu_turb",
-        # Last, so that adding it was a pure append: StructuredData.__setstate__
-        # migrates a file written without it by appending a zero column.
         "fac_lam",
     )
 

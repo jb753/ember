@@ -1,7 +1,7 @@
 ! =====================================================================
 ! BENCHMARK ARM `rinv` -- production's kernel with 1/r staged as GEOMETRY.
 !
-! Nothing in production calls this. See docs/dev/plan_nodal_primitives.md.
+! Nothing in production calls this. See bench/README.md.
 !
 ! Production issues 8 divides per face corner-set: four reciprocals
 ! 1/cons(...,1), and four cons(...,4)/r(...) inside mf3. The second four

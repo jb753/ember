@@ -676,7 +676,7 @@ contains
     ! two cannot drift apart -- an earlier version of this file had the
     ! j/k sweeps duplicated into a bench arm, and identical-code folding
     ! then merged the two symbols and silently corrupted every timing
-    ! that involved either. See docs/dev/plan_irs_traffic.md.
+    ! that involved either.
     ! =================================================================
 
 

@@ -12,6 +12,8 @@ public API without a deprecation period.
 
 * Add ``kind="pchip"`` to ``util.interp1d``, a monotone piecewise cubic
   Hermite interpolant that does not overshoot the data
+* Drop reading of ``.emb`` files written before 0.4.4 (no ``fac_lam``
+  column) and ``.cnv`` files written before 0.3.0 (``P_throttle`` column)
 
 .. _v0.6.0:
 

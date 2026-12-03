@@ -15,17 +15,13 @@ What is pinned here:
   producer agreeing that a laminar cell is one with no mixing length;
 - that the wall blend reaches the row forms and the per-cell i-face wrapper
   and nothing else, by switching the mixing length off and differencing;
-- the setter's range check, that the value does not rescale with ``L_ref``;
-- and that an ``.emb`` written before the field existed still loads, reading
-  zeros.
+- and the setter's range check, that the value does not rescale with
+  ``L_ref``.
 
 ``fac_lam = 0`` leaving every kernel bit for bit unchanged is not repeated
 here: the viscous, residual and SFD goldens run with the default zero field
 and are the gate for it.
 """
-
-import pickle
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -33,17 +29,11 @@ import pytest
 import ember.block
 import ember.block_util
 import ember.fortran
-import ember.grid
-from ember import util
-from ember.fluid import PerfectFluid
-from ember.inviscid import InviscidPatch
-from ember.periodic import PeriodicPatch
 
 import viscous_util
 from test_viscous_phases_golden import _build_block
 
 _HELPERS = ember.fortran.viscous_helpers
-_DATA = Path(__file__).parent / "data"
 
 PR_TURB = 1.0
 LAWS = [pytest.param(0, id="fit"), pytest.param(1, id="reichardt")]
@@ -195,85 +185,3 @@ def test_fac_lam_does_not_rescale_with_L_ref():
     block.set_fac_lam(fac)
     block.set_L_ref(0.37)
     np.testing.assert_array_equal(block.fac_lam, fac)
-
-
-#
-# READING A FILE WRITTEN BEFORE THE FIELD EXISTED
-#
-# `_data` and its name-to-column map are pickled per block, so an `.emb` from
-# before `fac_lam` holds ten columns where the class now expects eleven. The
-# fixture was written by the pre-change code from the builder below, which
-# the test repeats to know what the old columns should hold.
-#
-
-
-def _fixture_block():
-    """The block tests/data/block_pre_fac_lam.emb was written from."""
-    shape = (6, 5, 4)
-    block = ember.block.Block(shape=shape)
-    block.set_Nb(36)
-    xrt = util.linmesh3((0.0, 0.1), (0.5, 0.6), (0.0, 2.0 * np.pi / 36), shape)
-    block.set_x(xrt[..., 0])
-    block.set_r(xrt[..., 1])
-    block.set_t(xrt[..., 2])
-    block.set_fluid(PerfectFluid(cp=1005.0, gamma=1.4, mu=1.8e-5, Pr=0.72))
-    block.set_P_T(101325.0, 300.0)
-    block.set_Vx(100.0 + 10.0 * xrt[..., 1])
-    block.set_Vt(40.0)
-    block.set_Vr(0.0)
-    block.set_wdist(0.001 + 0.01 * (xrt[..., 1] - 0.5))
-    block.set_mu_turb(np.full(shape, 2e-4))
-    block.set_L_ref(0.05)
-    block.patches.append(PeriodicPatch(k=0))
-    block.patches.append(PeriodicPatch(k=-1))
-    block.patches.append(InviscidPatch(i=0))
-    return block
-
-
-def test_an_emb_written_before_fac_lam_still_reads():
-    """The old file loads, reads zeros for the new field, and nothing moved."""
-    (block,) = ember.grid.Grid.read_emb(_DATA / "block_pre_fac_lam.emb")
-    want = _fixture_block()
-
-    assert block._data.shape[-1] == len(ember.block.Block._data_keys)
-    np.testing.assert_array_equal(block.fac_lam, 0.0)
-    for name in ("xrt_nd", "conserved_nd", "wdist_nd", "mu_turb"):
-        np.testing.assert_array_equal(getattr(block, name), getattr(want, name))
-
-
-def test_an_old_emb_takes_a_laminar_fraction_and_keeps_it(tmp_path):
-    """Once migrated the block is an ordinary one: set, write, read back."""
-    grid = ember.grid.Grid.read_emb(_DATA / "block_pre_fac_lam.emb")
-    grid[0].set_fac_lam(0.25)
-    grid.write_emb(tmp_path / "new.emb")
-    (block,) = ember.grid.Grid.read_emb(tmp_path / "new.emb")
-    np.testing.assert_array_equal(block.fac_lam, 0.25)
-
-
-def test_migration_gives_a_view_its_own_column():
-    """A view pickled with its parent shares its index map; both migrate.
-
-    The unpickler preserves that sharing but hands each its own copy of the
-    data, so extending the shared map in place would leave the second one
-    with an index past the end of its array.
-    """
-    # No patches: they hold weak references and are cleared by write_emb,
-    # which this bare pickle does not go through.
-    shape = (6, 5, 4)
-    parent = ember.block.Block(shape=shape)
-    parent.set_wdist(np.arange(np.prod(shape), dtype=np.float32).reshape(shape))
-    parent.set_mu_turb(np.full(shape, 2e-4))
-    view = parent[1:4]
-    nold = len(ember.block.Block._data_keys) - 1
-    # Make both look as they did when written before the field: one column
-    # short, and a shared map that does not name it.
-    del parent._data_inds["fac_lam"]
-    parent._data = np.asfortranarray(parent._data[..., :nold])
-    view._data = np.asfortranarray(view._data[..., :nold])
-    assert view._data_inds is parent._data_inds
-
-    parent2, view2 = pickle.loads(pickle.dumps((parent, view)))
-    for block in (parent2, view2):
-        np.testing.assert_array_equal(block.fac_lam, 0.0)
-        np.testing.assert_array_equal(block.mu_turb, np.float32(2e-4))
-    np.testing.assert_array_equal(view2.wdist_nd, parent2.wdist_nd[1:4])

@@ -33,9 +33,6 @@ round-robin-in-one-process timing loop that used to live here was dropped
 sweeping the arm set moved a ranking by double digits). Use
 bench_prod_baseline.py (one arm per process, barriered, launch-replicated)
 for real timing.
-
-See docs/dev/plan_nodal_primitives.md for the nodal/tbaos attribution study
-these arms were built to support.
 """
 
 import numpy as np
