@@ -122,9 +122,9 @@ def test_block_dA(block):
     # Test with the block fixture using its coordinate system
     xrt = block.xrt
 
-    dAi = ember.block._get_dai(xrt)
-    dAj = ember.block._get_daj(xrt)
-    dAk = ember.block._get_dak(xrt)
+    dAi = ember.block._get_da(xrt, 0)
+    dAj = ember.block._get_da(xrt, 1)
+    dAk = ember.block._get_da(xrt, 2)
     vol = ember.block._get_vol(xrt, dAi, dAj, dAk)
 
     assert np.allclose(block.dAi, np.moveaxis(dAi, -1, 0))

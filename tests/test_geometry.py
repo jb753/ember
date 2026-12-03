@@ -135,9 +135,9 @@ def test_box():
         axis=-1,
     )
 
-    dAi = ember.block._get_dai(xrt)
-    dAj = ember.block._get_daj(xrt)
-    dAk = ember.block._get_dak(xrt)
+    dAi = ember.block._get_da(xrt, 0)
+    dAj = ember.block._get_da(xrt, 1)
+    dAk = ember.block._get_da(xrt, 2)
 
     # Check the total volume
     vol = ember.block._get_vol(xrt, dAi, dAj, dAk)
@@ -190,9 +190,9 @@ def test_cylinder():
     At = L * dr
     vol_nominal = Ax * L
 
-    dAi = ember.block._get_dai(xrt)
-    dAj = ember.block._get_daj(xrt)
-    dAk = ember.block._get_dak(xrt)
+    dAi = ember.block._get_da(xrt, 0)
+    dAj = ember.block._get_da(xrt, 1)
+    dAk = ember.block._get_da(xrt, 2)
     vol = ember.block._get_vol(xrt, dAi, dAj, dAk)
 
     # Check the total volume
@@ -911,9 +911,9 @@ def _warped_grid(jitter, theta_offset=0.0, seed=2):
 
 def _face_areas(xrt):
     return (
-        ember.block._get_dai(xrt),
-        ember.block._get_daj(xrt),
-        ember.block._get_dak(xrt),
+        ember.block._get_da(xrt, 0),
+        ember.block._get_da(xrt, 1),
+        ember.block._get_da(xrt, 2),
     )
 
 
@@ -999,7 +999,7 @@ def test_geometry_is_invariant_to_the_slab_walk(chunk, monkeypatch):
 
 
 def test_face_areas_fill_a_components_first_buffer():
-    """The helpers write the cached dA*_nd layout directly, without a transpose.
+    """_get_da writes the cached dA*_nd layout directly, without a transpose.
 
     Block.dAi_nd and friends hand their own component-first buffer in as
     ``out``; that is what lets the walk avoid materialising a whole-block
@@ -1008,14 +1008,16 @@ def test_face_areas_fill_a_components_first_buffer():
     """
     xrt = np.asfortranarray(_warped_grid(0.02).astype(np.float32))
     ni, nj, nk = xrt.shape[:3]
-    for fn, shape in (
-        (ember.block._get_dai, (ni, nj - 1, nk - 1)),
-        (ember.block._get_daj, (ni - 1, nj, nk - 1)),
-        (ember.block._get_dak, (ni - 1, nj - 1, nk)),
+    for axis, shape in (
+        (0, (ni, nj - 1, nk - 1)),
+        (1, (ni - 1, nj, nk - 1)),
+        (2, (ni - 1, nj - 1, nk)),
     ):
         out = np.empty((3,) + shape, dtype=np.float32, order="F")
-        fn(xrt, out)
-        np.testing.assert_array_equal(out, np.moveaxis(fn(xrt), -1, 0))
+        ember.block._get_da(xrt, axis, out)
+        np.testing.assert_array_equal(
+            out, np.moveaxis(ember.block._get_da(xrt, axis), -1, 0)
+        )
 
     with pytest.raises(ValueError, match="components last"):
-        ember.block._get_dai(xrt, np.empty((5, 5, 5, 5), dtype=np.float32))
+        ember.block._get_da(xrt, 0, np.empty((5, 5, 5, 5), dtype=np.float32))
