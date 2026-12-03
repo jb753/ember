@@ -4,8 +4,8 @@
 # One build, all arms. That is only safe because pinning GCC's unit-level
 # inline budgets makes each kernel's codegen independent of what else is in
 # the program -- verified with bench/codegen_gauge.py, which reports an
-# identical fingerprint for set_residual under EMBER_BENCH_KERNELS unset /
-# nodal / all.
+# identical fingerprint for set_residual whatever EMBER_BENCH_KERNELS
+# builds in.
 # Without that pinning, the arms perturb each other's compilation and no
 # ranking means anything (production's set_residual went 7,818 -> 10,726
 # instructions purely from adding benchmark files).
@@ -27,10 +27,11 @@ LAUNCHES="${LAUNCHES:-10}"
 NRANKS="${NRANKS:-16}"
 NCELL="${NCELL:-1000000}"
 REPS="${REPS:-30}"
-ARMS="${ARMS:-prod staged split multall nodal tbaos prodsoa rinv}"
+ARMS="${ARMS:-prod padnjp alias4k}"
 RESULTS="${RESULTS:-bench/results/bench_all_arms.jsonl}"
 # Which kernel's arm set to time: `residual` (bench/residual_arms.py), `irs`
-# (bench/irs_arms.py) or `viscpair` (bench/visc_arms.py). Also picks the
+# (bench/irs_arms.py), `viscpair` (bench/visc_arms.py) or `rk`
+# (bench/rk_arms.py). Also picks the
 # symbol fingerprinted below.
 KERNEL="${KERNEL:-residual}"
 # viscpair only: make the duct's k faces periodic ("full" or "hmesh"). Without
@@ -39,8 +40,9 @@ PERIODIC_K="${PERIODIC_K:-}"
 PERIODIC_ARGS=()
 [ -n "$PERIODIC_K" ] && PERIODIC_ARGS=(--periodic-k "$PERIODIC_K")
 case "$KERNEL" in
-    irs | update) GAUGE_SYM="${GAUGE_SYM:-smooth_residual_tri_tiled_}" ;;
+    irs)          GAUGE_SYM="${GAUGE_SYM:-smooth_residual_tri_tiled_}" ;;
     viscpair)     GAUGE_SYM="${GAUGE_SYM:-set_visc_force_}" ;;
+    rk)           GAUGE_SYM="${GAUGE_SYM:-rk_mg_irs_}" ;;
     *)            GAUGE_SYM="${GAUGE_SYM:-set_residual_}" ;;
 esac
 

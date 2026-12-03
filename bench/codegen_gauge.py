@@ -132,7 +132,7 @@ def fingerprint(so, root):
 # was cloned from. The symbol then fingerprints as ~13 instructions and the
 # Rule 9 gate silently passes on a stub while the real body lives under the
 # other name, AND the thunked caller pays a PLT hop the other does not: that
-# cost 8% on byte-identical source in the IRS study (docs/dev/plan_irs_traffic.md).
+# cost 8% on byte-identical source in the IRS study.
 # Detect it and say so rather than reporting a hash of three instructions.
 _JMP = re.compile(r"^\s*jmp\s+[0-9a-f]+ <([^>+]+)")
 

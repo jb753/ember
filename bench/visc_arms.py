@@ -44,6 +44,7 @@ import argparse
 import numpy as np
 
 import ember.block
+import ember.block_util
 import ember.fortran as F
 
 from residual_arms import build_case, swirl  # noqa: F401  (re-export)
@@ -122,6 +123,7 @@ def _k2_kwargs(b):
         i_cusp_end=b.i_cusp[1],
         j_cusp_start=b.j_cusp[0],
         j_cusp_end=b.j_cusp[1],
+        wall_law=ember.block_util._wall_law_code("fit"),
         jbw_in=0,
     )
 

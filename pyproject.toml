@@ -124,10 +124,6 @@ dev = [
     {"include-group" = "docs"},
     "pre-commit>=4.3.0",
     "pytest>=8.4.1",
-    # Pinned, not floored: ruff gains rules between releases, so an unpinned
-    # floor turns CI's lint step red on a ruff release rather than on a change
-    # to this repo. Bump deliberately.
-    "ruff==0.15.20",
     'sphinx-autobuild',
     'twine',
     'ninja',

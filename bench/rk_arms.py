@@ -60,6 +60,7 @@ N_LEVELS = 3
 FAC_MGRID = 0.2
 EXPON_MGRID = 1.414
 SF_IRS = 1.0
+DAMPIN = 0.0
 
 
 def seed_stage(b):
@@ -82,7 +83,7 @@ def build_kwargs(b):
     ni, nj, nk = b.shape
     rbuf, *mg_bufs = util.carve_view(
         b.scratch,
-        (ni - 1, nj - 1, 5, 2),
+        (ni - 1, nj - 1, 6, 2),
         *ember.solver.mg_coarse_shapes(ni, nj, nk, N_LEVELS),
     )
     mg_scratch = dict(zip(ember.solver.MG_COARSE_NAMES, mg_bufs))
@@ -93,6 +94,9 @@ def build_kwargs(b):
         dt_vol=b.dt_vol_nd,
         alpha=ALPHA,
         cfl=CFL,
+        rfac=b.damp_rfac,
+        dampin=DAMPIN,
+        damp_shared=0,
     )
     mg = dict(
         common,
@@ -111,11 +115,16 @@ def build_kwargs(b):
         rknoirs=dict(mg, sf_irs=SF_IRS),
         # The plain path takes a full-volume increment instead of the rolling
         # pair, and none of the coarse scratch.
-        rkplain=dict(
-            common, tmp=util.carve_view(b.scratch, (ni - 1, nj - 1, nk - 1, 5))
-        ),
+        rkplain=dict(common, **_plain_scratch(b)),
     )
     return private
+
+
+def _plain_scratch(b):
+    """The plain path's increment volume and row, from one carve."""
+    ni, nj, nk = b.shape
+    tmp, drow = util.carve_view(b.scratch, (ni - 1, nj - 1, nk - 1, 5), (ni - 1,))
+    return dict(tmp=tmp, drow=drow)
 
 
 def callers_rk(b, active_arms=RK_ARMS):

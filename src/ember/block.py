@@ -628,128 +628,63 @@ def _get_da_tri(xrt, out=None):
     return _handle_output(0.5 * np.cross(qAC, qAB, axis=-1), out)
 
 
-def _get_dai(xrt, out=None):
-    r"""Area vectors of constant-i faces, backing :attr:`Block.dAi_nd <ember.block.Block.dAi_nd>`.
+def _get_da(xrt, axis, out=None):
+    r"""Face area vectors of the faces normal to `axis`, backing ``Block.dA*_nd``.
 
-    Each face is bounded by the four nodes
-    :math:`(i,j,k),\,(i,j,k{+}1),\,(i,j{+}1,k{+}1),\,(i,j{+}1,k)`,
-    circulating so that the area vector points along increasing i.
-    Evaluated as half the cross product of the face diagonals, which is
-    exact for a warped face; see :ref:`face-areas`.
+    `axis` is 0, 1 or 2 for the constant-i, -j or -k faces, behind
+    :attr:`Block.dAi_nd <ember.block.Block.dAi_nd>`,
+    :attr:`Block.dAj_nd <ember.block.Block.dAj_nd>` and
+    :attr:`Block.dAk_nd <ember.block.Block.dAk_nd>`. Each face is bounded by
+    four nodes, circulating so that the area vector points along the increasing
+    index of `axis`:
 
-    Parameters
-    ----------
-    xrt : Array, shape (ni, nj, nk, 3)
-        Polar coordinates :math:`(x, r, \theta)` at grid nodes.
-    out : Array, optional
-        Output array. Must have shape (ni, nj-1, nk-1, 3).
+    ====  ==================================================================
+    axis  nodes
+    ====  ==================================================================
+    0     :math:`(i,j,k),\,(i,j,k{+}1),\,(i,j{+}1,k{+}1),\,(i,j{+}1,k)`
+    1     :math:`(i,j,k),\,(i{+}1,j,k),\,(i{+}1,j,k{+}1),\,(i,j,k{+}1)`
+    2     :math:`(i,j,k),\,(i,j{+}1,k),\,(i{+}1,j{+}1,k),\,(i{+}1,j,k)`
+    ====  ==================================================================
 
-    Returns
-    -------
-    dAi : Array, shape (ni, nj-1, nk-1, 3)
-        Face area vectors in pseudo-Cartesian components :math:`(x, r, r\theta)`.
-    """
-    # Validate input
-    ndim = xrt.ndim - 1  # Spatial dimensions only
-    if ndim != 3:
-        raise ValueError(f"dAi is not defined for ndim={ndim}.")
-
-    # Preserve input dtype for precision
-    input_dtype = xrt.dtype
-    ni, nj, nk = xrt.shape[:3]
-    dest, comp_first = _da_dest(out, (ni, nj - 1, nk - 1, 3), input_dtype)
-
-    # A slab at a time: each i-face spans k..k+1, so a slab of n+1 node planes
-    # carries every stencil of its n face planes (see _GEOM_KCHUNK).
-    for k0, n_face, n_node in _slab_ranges(nk - 1, 1):
-        node = np.asarray(xrt[:, :, k0 : k0 + n_node, :], dtype=np.float64, order="F")
-        slab = util.allocate_or_reuse(None, (ni, nj - 1, n_face, 3), dtype=np.float64)
-        ember.fortran.get_dai(node, slab)
-        _store_slab(dest, slab, k0, n_face, comp_first)
-
-    return dest
-
-
-def _get_daj(xrt, out=None):
-    r"""Area vectors of constant-j faces, backing :attr:`Block.dAj_nd <ember.block.Block.dAj_nd>`.
-
-    Each face is bounded by the four nodes
-    :math:`(i,j,k),\,(i{+}1,j,k),\,(i{+}1,j,k{+}1),\,(i,j,k{+}1)`,
-    circulating so that the area vector points along increasing j.
-    Evaluated as half the cross product of the face diagonals, which is
-    exact for a warped face; see :ref:`face-areas`.
+    Evaluated as half the cross product of the face diagonals, which is exact
+    for a warped face; see :ref:`face-areas`. Computed in double precision a
+    k-slab at a time (see _GEOM_KCHUNK): an i- or j-face spans k..k+1, so a
+    slab of n+1 node planes carries every stencil of its n face planes, while a
+    k-face lies IN a node plane and needs no extra one.
 
     Parameters
     ----------
     xrt : Array, shape (ni, nj, nk, 3)
         Polar coordinates :math:`(x, r, \theta)` at grid nodes.
+    axis : {0, 1, 2}
+        Index direction the faces are normal to.
     out : Array, optional
-        Output array. Must have shape (ni-1, nj, nk-1, 3).
+        Output array, either components last, the shape returned below, or
+        components first, ``(3, ...)`` as the cached ``dA*_nd`` buffers are.
 
     Returns
     -------
-    dAj : Array, shape (ni-1, nj, nk-1, 3)
-        Face area vectors in pseudo-Cartesian components :math:`(x, r, r\theta)`.
+    dA : Array
+        Face area vectors in pseudo-Cartesian components :math:`(x, r, r\theta)`,
+        shape ``(ni, nj-1, nk-1, 3)``, ``(ni-1, nj, nk-1, 3)`` or
+        ``(ni-1, nj-1, nk, 3)`` for axis 0, 1 or 2, unless `out` is given.
     """
-    # Validate input
     ndim = xrt.ndim - 1  # Spatial dimensions only
     if ndim != 3:
-        raise ValueError(f"dAj is not defined for ndim={ndim}.")
+        raise ValueError(f"dA{'ijk'[axis]} is not defined for ndim={ndim}.")
 
-    # Preserve input dtype for precision
-    input_dtype = xrt.dtype
     ni, nj, nk = xrt.shape[:3]
-    dest, comp_first = _da_dest(out, (ni - 1, nj, nk - 1, 3), input_dtype)
+    # Faces normal to `axis` keep that axis's node count; the others lose one.
+    face = tuple(n if d == axis else n - 1 for d, n in enumerate((ni, nj, nk)))
+    kernel = (ember.fortran.get_dai, ember.fortran.get_daj, ember.fortran.get_dak)[axis]
+    # The result takes the coordinates' dtype; only the slab is double.
+    dest, comp_first = _da_dest(out, face + (3,), xrt.dtype)
 
-    # As _get_dai: a j-face spans k..k+1, so the slab carries one extra plane.
-    for k0, n_face, n_node in _slab_ranges(nk - 1, 1):
+    n_overlap = 0 if axis == 2 else 1
+    for k0, n_face, n_node in _slab_ranges(face[2], n_overlap):
         node = np.asarray(xrt[:, :, k0 : k0 + n_node, :], dtype=np.float64, order="F")
-        slab = util.allocate_or_reuse(None, (ni - 1, nj, n_face, 3), dtype=np.float64)
-        ember.fortran.get_daj(node, slab)
-        _store_slab(dest, slab, k0, n_face, comp_first)
-
-    return dest
-
-
-def _get_dak(xrt, out=None):
-    r"""Area vectors of constant-k faces, backing :attr:`Block.dAk_nd <ember.block.Block.dAk_nd>`.
-
-    Each face is bounded by the four nodes
-    :math:`(i,j,k),\,(i,j{+}1,k),\,(i{+}1,j{+}1,k),\,(i{+}1,j,k)`,
-    circulating so that the area vector points along increasing k.
-    Evaluated as half the cross product of the face diagonals, which is
-    exact for a warped face; see :ref:`face-areas`.
-
-    Parameters
-    ----------
-    xrt : Array, shape (ni, nj, nk, 3)
-        Polar coordinates :math:`(x, r, \theta)` at grid nodes.
-    out : Array, optional
-        Output array. Must have shape (ni-1, nj-1, nk, 3).
-
-    Returns
-    -------
-    dAk : Array, shape (ni-1, nj-1, nk, 3)
-        Face area vectors in pseudo-Cartesian components :math:`(x, r, r\theta)`.
-    """
-    # Validate input
-    ndim = xrt.ndim - 1  # Spatial dimensions only
-    if ndim != 3:
-        raise ValueError(f"dAk is not defined for ndim={ndim}.")
-
-    # Preserve input dtype for precision
-    input_dtype = xrt.dtype
-    ni, nj, nk = xrt.shape[:3]
-    dest, comp_first = _da_dest(out, (ni - 1, nj - 1, nk, 3), input_dtype)
-
-    # A k-face lies IN a node plane rather than spanning two, so here the slab
-    # needs no extra plane and there are nk of them, not nk-1.
-    for k0, n_face, n_node in _slab_ranges(nk, 0):
-        node = np.asarray(xrt[:, :, k0 : k0 + n_node, :], dtype=np.float64, order="F")
-        slab = util.allocate_or_reuse(
-            None, (ni - 1, nj - 1, n_face, 3), dtype=np.float64
-        )
-        ember.fortran.get_dak(node, slab)
+        slab = util.allocate_or_reuse(None, face[:2] + (n_face, 3), dtype=np.float64)
+        kernel(node, slab)
         _store_slab(dest, slab, k0, n_face, comp_first)
 
     return dest
@@ -758,7 +693,7 @@ def _get_dak(xrt, out=None):
 def _get_da_quad(xrt, out=None):
     r"""Area vectors of quadrilateral faces on a 2D cut, backing :attr:`Block.dA_quad <ember.block.Block.dA_quad>`.
 
-    Delegates to :func:`_get_dak` with a dummy third dimension added and then
+    Delegates to :func:`_get_da` (axis 2) with a dummy third dimension added and then
     removed.  The four nodes of each face are
     :math:`(i,j),\,(i,j{+}1),\,(i{+}1,j{+}1),\,(i{+}1,j)`.
 
@@ -775,11 +710,12 @@ def _get_da_quad(xrt, out=None):
         Face area vectors in pseudo-Cartesian components :math:`(x, r, r\theta)`.
     """
     ndim = xrt.ndim - 1  # Exclude the coordinate index
-    assert ndim == 2, "Face area is only defined for 2D grids"
+    if ndim != 2:
+        raise ValueError(f"Face area is only defined for 2D grids, got ndim={ndim}.")
 
     # Add a dummy third dimension for compatibility and calculate dAk
     xrt = xrt[:, :, None, :]
-    dA = _get_dak(xrt)
+    dA = _get_da(xrt, 2)
     dA = dA[:, :, 0, :]
 
     return _handle_output(dA, out)
@@ -819,7 +755,8 @@ def _get_vol(xrt, dAi, dAj, dAk, out=None):
     """
     # Check number of spatial dimensions
     ndim = xrt.ndim - 1  # Exclude the coordinate index
-    assert ndim == 3, "Volume is only defined for 3D grids"
+    if ndim != 3:
+        raise ValueError(f"Volume is only defined for 3D grids, got ndim={ndim}.")
 
     ni, nj, nk = xrt.shape[:3]
 
@@ -859,6 +796,17 @@ def _get_vol(xrt, dAi, dAj, dAk, out=None):
         out[:, :, ks] = slab
 
     return out
+
+
+def _listlike_to_array(x):
+    """`x` as an array if it is a list or tuple, otherwise unchanged.
+
+    Lets the scalar-field setters accept lists as documented without touching
+    scalars and arrays: a bare Python float must stay one, because NumPy
+    promotes it weakly to the float32 reference scale it is divided by, where
+    a 0-d array from ``np.asarray`` would promote the arithmetic to float64.
+    """
+    return np.asarray(x) if isinstance(x, (list, tuple)) else x
 
 
 class _MaskedBlock:
@@ -1040,10 +988,10 @@ class Block(ember._struct.StructuredData):
     def __post_init__(self):
         """Initialize the block with dummy values."""
 
-        # Set unity radius to avoid division by zero
+        # Nonzero dummy radius, so velocity getters do not divide by zero
         self._set_data_by_keys(("r",), -1.0, store_init=False)
 
-        # Set unity density to avoid division by zero in velocity calculations
+        # Nonzero dummy density, for the same reason
         self._set_data_by_keys(("rho",), -1.0, store_init=False)
 
         # Set zero velocities directly (before thermodynamic state is set)
@@ -1189,7 +1137,9 @@ class Block(ember._struct.StructuredData):
     def _halfVsq_rel_nd(self):
         """Nondimensional half relative velocity squared [-]."""
         Vxrt_nd = self._Vxrt_nd_uninit
-        return 0.5 * (Vxrt_nd[..., 0] ** 2 + Vxrt_nd[..., 1] ** 2 + self._Vt_rel_nd**2)
+        return 0.5 * (
+            Vxrt_nd[..., 0] ** 2 + Vxrt_nd[..., 1] ** 2 + self._Vt_rel_nd_uninit**2
+        )
 
     @property
     def _ho_rel_nd(self):
@@ -1208,16 +1158,6 @@ class Block(ember._struct.StructuredData):
         return self._get_data_by_keys(("rho",), raise_uninit=False)
 
     @property
-    def _rho_ref(self):
-        """Density reference scale [kg/m^3], falling back to 1.0 if no fluid is set.
-
-        Same rationale as _V_ref: allows set_conserved and related setters to
-        store nondimensional density before a fluid is assigned, with the
-        convention that nondimensional == dimensional when rho_ref=1.
-        """
-        return self.fluid.rho_ref if "fluid" in self._metadata else 1.0
-
-    @property
     def _rhoo_nd(self):
         """Nondimensional stagnation density [-]."""
         return self.fluid.set_h_s(self.ho_nd, self.s_nd)[0]
@@ -1226,16 +1166,6 @@ class Block(ember._struct.StructuredData):
     def _rhoo_rel_nd(self):
         """Nondimensional relative frame stagnation density [-]."""
         return self.fluid.set_h_s(self._ho_rel_nd, self.s_nd)[0]
-
-    @property
-    def _rhoV_ref(self):
-        """rho_ref * V_ref: reference scale for momentum [kg/m^2/s]."""
-        return self.fluid.rhoV_ref
-
-    @property
-    def _rhoVsq_ref(self):
-        """rho_ref * V_ref^2: reference scale for energy [J/m^3]."""
-        return self.fluid.P_ref
 
     @cached_array("rho", "rhoVx", "rhoVr", "rhorVt", "rhoe")
     def _u_nd_uninit(self, out):
@@ -1289,16 +1219,6 @@ class Block(ember._struct.StructuredData):
         velocity, which is consistent once a fluid is later set via set_fluid.
         """
         return self.fluid.V_ref if "fluid" in self._metadata else 1.0
-
-    @property
-    def _Vsq_ref(self):
-        """V_ref^2: reference scale for specific energy [J/kg]."""
-        return self.fluid.u_ref
-
-    @property
-    def _Vt_rel_nd(self):
-        """Nondimensional relative tangential velocity [-]."""
-        return self._Vt_rel_nd_uninit
 
     @property
     def _Vt_rel_nd_uninit(self):
@@ -1436,19 +1356,27 @@ class Block(ember._struct.StructuredData):
 
         return iwall, jwall, kwall
 
-    @property
-    def _face_wall_arrays(self):
-        """Permeable-variant face wall arrays (iwall, jwall, kwall)."""
-        return self._get_face_wall_arrays()
+    def _boundary_wall_masks(self, non_wall_patches):
+        """Six boundary-face wall masks for a Fortran kernel call.
 
-    @cached_object
-    def _face_wall_arrays_slip(self):
-        """Slip-variant face wall arrays (iwall, jwall, kwall).
-
-        Treats slip (frictionless) patches as non-wall, in addition to the
-        permeable types handled by :attr:`_face_wall_arrays`.
+        Keys walli1, wallni, wallj1, wallnj, wallk1, wallnk, each a float32
+        array (0.0=wall, 1.0=free) shaped for splatting into the kernels. The
+        full-volume face arrays from :meth:`_get_face_wall_arrays` are only a
+        temporary here: just their boundary layers are kept.
         """
-        return self._get_face_wall_arrays(self.patches.slip)
+        iwall, jwall, kwall = self._get_face_wall_arrays(non_wall_patches)
+
+        def _f(arr):
+            return (arr != 0).astype(np.float32, order="F")
+
+        return {
+            "walli1": _f(iwall[0])[np.newaxis, :, :],
+            "wallni": _f(iwall[-1])[np.newaxis, :, :],
+            "wallj1": _f(jwall[:, 0, :])[:, np.newaxis, :],
+            "wallnj": _f(jwall[:, -1, :])[:, np.newaxis, :],
+            "wallk1": _f(kwall[:, :, 0])[:, :, np.newaxis],
+            "wallnk": _f(kwall[:, :, -1])[:, :, np.newaxis],
+        }
 
     def _get_wall_nodes(self, non_wall_patches=None):
         """Boolean node array: True where the node lies on a wall surface.
@@ -1537,6 +1465,7 @@ class Block(ember._struct.StructuredData):
 
         """
 
+        conserved = np.array(conserved, dtype=float)
         if conserved.shape[-1] != 5:
             raise ValueError(
                 f"Expected conserved shape (..., 5), but got {conserved.shape}"
@@ -1546,13 +1475,12 @@ class Block(ember._struct.StructuredData):
         if np.any(~np.isfinite(conserved)):
             raise ValueError("Conserved variables must be finite.")
 
-        conserved = np.array(conserved, dtype=float)
         keys = ("rho", "rhoVx", "rhoVr", "rhorVt", "rhoe")
         conserved[..., 0] /= self.fluid.rho_ref
-        conserved[..., 1] /= self._rhoV_ref
-        conserved[..., 2] /= self._rhoV_ref
-        conserved[..., 3] /= self._rhoV_ref * self.L_ref
-        conserved[..., 4] /= self._rhoVsq_ref
+        conserved[..., 1] /= self.fluid.rhoV_ref
+        conserved[..., 2] /= self.fluid.rhoV_ref
+        conserved[..., 3] /= self.fluid.rhoV_ref * self.L_ref
+        conserved[..., 4] /= self.fluid.P_ref
         self._set_data_by_keys(keys, conserved)
 
     def set_fac_lam(self, fac_lam):
@@ -1667,6 +1595,7 @@ class Block(ember._struct.StructuredData):
             Specific entropy [J/kg/K]. Must be finite and broadcast to block shape.
 
         """
+        h, s = _listlike_to_array(h), _listlike_to_array(s)
 
         if np.any(~np.isfinite(h)):
             raise ValueError("Enthalpy must be finite.")
@@ -1755,6 +1684,7 @@ class Block(ember._struct.StructuredData):
             Turbulent viscosity [kg/m/s]. Must be >=0 and finite, and broadcast to block shape.
 
         """
+        mu_turb = _listlike_to_array(mu_turb)
         if np.any(mu_turb < 0) or np.any(~np.isfinite(mu_turb)):
             raise ValueError("mu_turb must be positive and finite.")
         self._set_data_by_keys(("mu_turb",), mu_turb)
@@ -1800,6 +1730,7 @@ class Block(ember._struct.StructuredData):
             Specific static enthalpy [J/kg]. Must be finite and broadcast to block shape.
 
         """
+        P, h = _listlike_to_array(P), _listlike_to_array(h)
         if np.any(P <= 0) or np.any(~np.isfinite(P)):
             raise ValueError("Pressure must be positive and finite.")
         if np.any(~np.isfinite(h)):
@@ -1823,6 +1754,7 @@ class Block(ember._struct.StructuredData):
             Density [kg/m^3]. Must be positive, finite, and broadcast to block shape.
 
         """
+        P, rho = _listlike_to_array(P), _listlike_to_array(rho)
         if np.any(P <= 0) or np.any(~np.isfinite(P)):
             raise ValueError("Pressure must be positive and finite.")
         if np.any(rho <= 0) or np.any(~np.isfinite(rho)):
@@ -1863,6 +1795,7 @@ class Block(ember._struct.StructuredData):
             Specific entropy [J/kg/K]. Must be finite and broadcast to block shape.
 
         """
+        P, s = _listlike_to_array(P), _listlike_to_array(s)
         if np.any(P <= 0) or np.any(~np.isfinite(P)):
             raise ValueError("Pressure must be positive and finite.")
         if np.any(~np.isfinite(s)):
@@ -1884,6 +1817,7 @@ class Block(ember._struct.StructuredData):
             Temperature [K]. Must be positive, finite, and broadcast to block shape.
 
         """
+        P, T = _listlike_to_array(P), _listlike_to_array(T)
 
         if np.any(P <= 0) or np.any(~np.isfinite(P)):
             raise ValueError("Pressure must be positive and finite.")
@@ -1903,9 +1837,10 @@ class Block(ember._struct.StructuredData):
             Radial coordinates [m]. Must be >0 and finite, and broadcast to block shape.
 
         """
+        r = _listlike_to_array(r)
 
-        if np.any(r == 0):
-            raise ValueError("Radial coordinate cannot be zero.")
+        if np.any(r <= 0) or np.any(~np.isfinite(r)):
+            raise ValueError("Radial coordinate must be positive and finite.")
 
         # Preserve angular momentum by scaling rhorVt
         # Both old and new r are nondim, so the ratio is L_ref-independent
@@ -1931,6 +1866,7 @@ class Block(ember._struct.StructuredData):
             Specific entropy [J/kg/K]. Must be finite and broadcast to block shape.
 
         """
+        rho, s = _listlike_to_array(rho), _listlike_to_array(s)
         if np.any(rho <= 0) or np.any(~np.isfinite(rho)):
             raise ValueError("Density must be positive and finite.")
         if np.any(~np.isfinite(s)):
@@ -1954,6 +1890,7 @@ class Block(ember._struct.StructuredData):
             Specific internal energy [J/kg]. Must be finite and broadcast to block shape.
 
         """
+        rho, u = _listlike_to_array(rho), _listlike_to_array(u)
 
         if np.any(rho <= 0) or np.any(~np.isfinite(rho)):
             raise ValueError("Density must be positive and finite.")
@@ -1961,7 +1898,7 @@ class Block(ember._struct.StructuredData):
         if np.any(~np.isfinite(u)):
             raise ValueError("Internal energy must be finite.")
 
-        self._set_rho_u_nd(rho / self.fluid.rho_ref, u / self._Vsq_ref)
+        self._set_rho_u_nd(rho / self.fluid.rho_ref, u / self.fluid.u_ref)
 
     def set_rho_u_Vxrt_nd(self, rho_nd, u_nd, Vx_nd, Vr_nd, Vt_nd):
         r"""Write conserved variables from non-dimensional density, internal energy, and velocity components.
@@ -2066,6 +2003,7 @@ class Block(ember._struct.StructuredData):
             Specific entropy [J/kg/K]. Must be finite and broadcast to block shape.
 
         """
+        T, s = _listlike_to_array(T), _listlike_to_array(s)
         if np.any(T <= 0) or np.any(~np.isfinite(T)):
             raise ValueError("Temperature must be positive and finite.")
         if np.any(~np.isfinite(s)):
@@ -2102,6 +2040,7 @@ class Block(ember._struct.StructuredData):
             Pitch angle :math:`\beta` [deg]. Must broadcast to block shape.
 
         """
+        V = np.asarray(V)
         # Use trigonometric identities to avoid tan(90 deg) singularity
         cosAlpha = np.cos(np.radians(Alpha))
         sinAlpha = np.sin(np.radians(Alpha))
@@ -2215,6 +2154,7 @@ class Block(ember._struct.StructuredData):
 
         """
 
+        Vxrt = np.asarray(Vxrt)
         if Vxrt.shape[-1] != 3:
             raise ValueError(f"Expected Vxrt shape (..., 3), but got {Vxrt.shape}")
 
@@ -2241,6 +2181,7 @@ class Block(ember._struct.StructuredData):
             and broadcast to block shape.
 
         """
+        wdist = _listlike_to_array(wdist)
         if np.any(wdist < 0) or np.any(~np.isfinite(wdist)):
             raise ValueError("wdist must be positive and finite.")
         self._set_data_by_keys(("wdist",), wdist / self.L_ref)
@@ -2269,6 +2210,7 @@ class Block(ember._struct.StructuredData):
 
         """
 
+        xrt = np.asarray(xrt)
         if xrt.shape[-1] != 3:
             raise ValueError(f"Expected xrt shape (..., 3), but got {xrt.shape}")
 
@@ -2278,15 +2220,15 @@ class Block(ember._struct.StructuredData):
         self.set_t(t)
 
     def set_xyz(self, xyz):
-        """Store Cartesian coordinates, converted to polar on write.
+        r"""Store Cartesian coordinates, converted to polar on write.
 
         Converts to polar coordinates via:
 
         .. math::
 
-            r = \\sqrt{y^2 + z^2}
+            r = \sqrt{y^2 + z^2}
 
-            \\theta = \\mathrm{arctan2}(-z,\\, y)
+            \theta = \mathrm{arctan2}(-z,\, y)
 
         Parameters
         ----------
@@ -2295,6 +2237,7 @@ class Block(ember._struct.StructuredData):
 
         """
 
+        xyz = np.asarray(xyz)
         if xyz.shape[-1] != 3:
             raise ValueError(f"Expected xyz shape (..., 3), but got {xyz.shape}")
 
@@ -2700,10 +2643,10 @@ class Block(ember._struct.StructuredData):
         nd = self.conserved_nd
         out = np.empty_like(nd)
         out[..., 0] = nd[..., 0] * self.fluid.rho_ref
-        out[..., 1] = nd[..., 1] * self._rhoV_ref
-        out[..., 2] = nd[..., 2] * self._rhoV_ref
-        out[..., 3] = nd[..., 3] * self._rhoV_ref * self.L_ref
-        out[..., 4] = nd[..., 4] * self._rhoV_ref * self.fluid.V_ref
+        out[..., 1] = nd[..., 1] * self.fluid.rhoV_ref
+        out[..., 2] = nd[..., 2] * self.fluid.rhoV_ref
+        out[..., 3] = nd[..., 3] * self.fluid.rhoV_ref * self.L_ref
+        out[..., 4] = nd[..., 4] * self.fluid.P_ref
         return out
 
     @cached_array()
@@ -2794,7 +2737,8 @@ class Block(ember._struct.StructuredData):
 
         See :ref:`face-areas` for the calculation.
         """
-        assert self.ndim == 2, "dA_quad is only defined for a two-dimensional cut."
+        if self.ndim != 2:
+            raise ValueError("dA_quad is only defined for a two-dimensional cut.")
         return _get_da_quad(self._xrt_nd)
 
     @derived_array
@@ -2815,7 +2759,7 @@ class Block(ember._struct.StructuredData):
         # directly, so neither a whole-block double array nor a transposed
         # copy of the result is ever materialised.
         out = util.allocate_or_reuse(out, (3,) + self.shape_iface)
-        return _get_dai(self._xrt_nd, out)
+        return _get_da(self._xrt_nd, 0, out)
 
     @derived_array
     def dAj(self):
@@ -2835,7 +2779,7 @@ class Block(ember._struct.StructuredData):
         # directly, so neither a whole-block double array nor a transposed
         # copy of the result is ever materialised.
         out = util.allocate_or_reuse(out, (3,) + self.shape_jface)
-        return _get_daj(self._xrt_nd, out)
+        return _get_da(self._xrt_nd, 1, out)
 
     @derived_array
     def dAk(self):
@@ -2855,7 +2799,7 @@ class Block(ember._struct.StructuredData):
         # directly, so neither a whole-block double array nor a transposed
         # copy of the result is ever materialised.
         out = util.allocate_or_reuse(out, (3,) + self.shape_kface)
-        return _get_dak(self._xrt_nd, out)
+        return _get_da(self._xrt_nd, 2, out)
 
     @scratch_array
     def damp_rfac(self, out):
@@ -2966,8 +2910,7 @@ class Block(ember._struct.StructuredData):
         alone leaves a log-law wall shear under a laminar layer.
 
         Dimensionless, so it has no ``_nd`` counterpart and, unlike
-        :attr:`wdist`, does not rescale with :attr:`L_ref`. A block unpickled
-        from before the field existed reads zeros.
+        :attr:`wdist`, does not rescale with :attr:`L_ref`.
         """
         return self._get_data_by_keys(("fac_lam",), raise_uninit=False)
 
@@ -3138,19 +3081,7 @@ class Block(ember._struct.StructuredData):
 
         Cached: patches must not be modified after first access.
         """
-        iwall, jwall, kwall = self._face_wall_arrays
-
-        def _f(arr):
-            return arr.astype(np.float32, order="F")
-
-        return {
-            "walli1": _f(~(iwall[0] == 0))[np.newaxis, :, :],
-            "wallni": _f(~(iwall[-1] == 0))[np.newaxis, :, :],
-            "wallj1": _f(~(jwall[:, 0, :] == 0))[:, np.newaxis, :],
-            "wallnj": _f(~(jwall[:, -1, :] == 0))[:, np.newaxis, :],
-            "wallk1": _f(~(kwall[:, :, 0] == 0))[:, :, np.newaxis],
-            "wallnk": _f(~(kwall[:, :, -1] == 0))[:, :, np.newaxis],
-        }
+        return self._boundary_wall_masks(self.patches.permeable)
 
     @cached_object
     def ijk_wall_visc(self):
@@ -3164,19 +3095,7 @@ class Block(ember._struct.StructuredData):
 
         Cached: patches must not be modified after first access.
         """
-        iwall, jwall, kwall = self._face_wall_arrays_slip
-
-        def _f(arr):
-            return arr.astype(np.float32, order="F")
-
-        return {
-            "walli1": _f(~(iwall[0] == 0))[np.newaxis, :, :],
-            "wallni": _f(~(iwall[-1] == 0))[np.newaxis, :, :],
-            "wallj1": _f(~(jwall[:, 0, :] == 0))[:, np.newaxis, :],
-            "wallnj": _f(~(jwall[:, -1, :] == 0))[:, np.newaxis, :],
-            "wallk1": _f(~(kwall[:, :, 0] == 0))[:, :, np.newaxis],
-            "wallnk": _f(~(kwall[:, :, -1] == 0))[:, :, np.newaxis],
-        }
+        return self._boundary_wall_masks(self.patches.slip)
 
     @cached_object
     def j_cusp(self):
@@ -3222,22 +3141,22 @@ class Block(ember._struct.StructuredData):
         """String label describing the block."""
         return self._get_metadata_by_key("label")
 
-    @property
+    @derived_array
     def Ma(self):
         r"""Absolute Mach number :math:`\mathit{M\kern-0.1ema}` [-], nodal array."""
         return self.V / self.a
 
-    @property
+    @derived_array
     def Ma_rel(self):
         r"""Relative-frame Mach number :math:`\mathit{M\kern-0.1ema}^\mathrm{rel}` [-], nodal array."""
         return self.V_rel / self.a
 
-    @property
+    @derived_array
     def Mam(self):
         r"""Meridional Mach number :math:`\mathit{M\kern-0.1ema}_m` [-], nodal array."""
         return self.Vm / self.a
 
-    @property
+    @derived_array
     def Max(self):
         r"""Axial Mach number :math:`\mathit{M\kern-0.1ema}_x` [-], nodal array."""
         return self.Vx / self.a
@@ -3511,7 +3430,7 @@ class Block(ember._struct.StructuredData):
             e = u + \tfrac{1}{2}(V_x^2 + V_r^2 + V_\theta^2)
 
         """
-        return self._get_data_by_keys(("rhoe",)) * self._rhoVsq_ref
+        return self._get_data_by_keys(("rhoe",)) * self.fluid.P_ref
 
     @derived_array
     def rhoo(self):
@@ -3526,7 +3445,7 @@ class Block(ember._struct.StructuredData):
     @derived_array
     def rhorVt(self):
         r"""Volumetric angular momentum :math:`\rho r V_\theta` [kg/m^2/s], nodal array."""
-        return self._get_data_by_keys(("rhorVt",)) * self._rhoV_ref * self.L_ref
+        return self._get_data_by_keys(("rhorVt",)) * self.fluid.rhoV_ref * self.L_ref
 
     @derived_array
     def rhoVm(self):
@@ -3536,12 +3455,12 @@ class Block(ember._struct.StructuredData):
     @derived_array
     def rhoVr(self):
         r"""Volumetric radial momentum :math:`\rho V_r` [kg/m^2/s], nodal array."""
-        return self._get_data_by_keys(("rhoVr",)) * self._rhoV_ref
+        return self._get_data_by_keys(("rhoVr",)) * self.fluid.rhoV_ref
 
     @derived_array
     def rhoVx(self):
         r"""Volumetric axial momentum :math:`\rho V_x` [kg/m^2/s], nodal array."""
-        return self._get_data_by_keys(("rhoVx",)) * self._rhoV_ref
+        return self._get_data_by_keys(("rhoVx",)) * self.fluid.rhoV_ref
 
     @property
     def rpm(self):
@@ -3752,7 +3671,7 @@ class Block(ember._struct.StructuredData):
         :math:`(p_\mathrm{dtm}, T_\mathrm{dtm})`; only changes in :math:`u` are
         physically meaningful, so :math:`u \neq c_v T`. See :ref:`datum-state`.
         """
-        return self.u_nd * self._Vsq_ref
+        return self.u_nd * self.fluid.u_ref
 
     @derived_array
     def u_nd(self):
@@ -3837,7 +3756,8 @@ class Block(ember._struct.StructuredData):
 
         See :ref:`cell-volumes` for the calculation.
         """
-        assert self.ndim == 3, "volume is only defined for a three-dimensional block."
+        if self.ndim != 3:
+            raise ValueError("volume is only defined for a three-dimensional block.")
         out = _get_vol(self._xrt_nd, self.dAi_nd, self.dAj_nd, self.dAk_nd, out)
         return out
 
@@ -3881,7 +3801,7 @@ class Block(ember._struct.StructuredData):
             V_\theta^\mathrm{rel} = V_\theta - \Omega r
 
         """
-        return self._Vt_rel_nd * self.fluid.V_ref
+        return self.Vt_rel_nd * self.fluid.V_ref
 
     @derived_array
     def Vt_rel_nd(self):
@@ -4026,8 +3946,6 @@ class Block(ember._struct.StructuredData):
         "rhoe",
         "wdist",
         "mu_turb",
-        # Last, so that adding it was a pure append: StructuredData.__setstate__
-        # migrates a file written without it by appending a zero column.
         "fac_lam",
     )
 
@@ -4037,18 +3955,6 @@ class Block(ember._struct.StructuredData):
         "label": None,
         "L_ref": np.float32(1.0),
     }
-
-    #
-    # METADATA SETTERS
-    #
-
-    #
-    # SINGLE VAR SETTERS
-    #
-
-    #
-    # MULTIVAR SETTERS
-    #
 
     cp = _make_fluid_property(
         "cp",
@@ -4096,12 +4002,12 @@ class Block(ember._struct.StructuredData):
 
     kappa = _make_fluid_property(
         "kappa",
-        "Thermal conductivity :math:`\\kappa` [W/m/K], nodal array.",
+        r"Thermal conductivity :math:`\kappa` [W/m/K], nodal array.",
         "kappa",
     )
 
     mu = _make_fluid_property(
-        "mu", "Dynamic viscosity :math:`\\mu` [kg/m/s], nodal array.", "rhoV"
+        "mu", r"Dynamic viscosity :math:`\mu` [kg/m/s], nodal array.", "rhoV"
     )
 
     P = _make_fluid_property("P", "Static pressure :math:`p` [Pa], nodal array", "P")

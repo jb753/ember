@@ -3,11 +3,9 @@
 Every fine cell under a coarse block takes that block's correction unaltered,
 and the correction -- a cell quantity like the fine term -- rides the same
 ``cell_to_node`` scatter. This replaced a cascaded trilinear prolongation whose
-final hop targeted the fine nodes through geometry-derived weights; see
-``docs/dev/plan_piecewise_constant_mgrid.md``.
+final hop targeted the fine nodes through geometry-derived weights.
 
-What these pin, in the order the design document
-(``docs/dev/plan_piecewise_constant_mgrid.md`` section 3) states them:
+What these pin:
 
 1. the state increment from the correction is block-uniform before the scatter,
    and after it is that block value on the nodes interior to a block and the
@@ -18,7 +16,7 @@ What these pin, in the order the design document
 3. the DC gain is ``fac_mgrid * sum_l b_l * expon_mgrid**-(l-1)`` fine terms,
    in closed form.
 
-Point 4 of that list -- the correction vanishes with the residual, so the steady
+A fourth property -- the correction vanishes with the residual, so the steady
 state is unchanged -- is structural: ``corr_all`` is linear in ``q`` and every
 test here differences against a ``fac_mgrid = 0`` run that relies on it.
 """

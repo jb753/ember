@@ -1569,5 +1569,75 @@ class TestInterp1d:
             util.interp1d([0.0, 1.0], [0.0, 1.0, 2.0])
 
 
+class TestInterp1dPchip:
+    """The monotone cubic Hermite kind.
+
+    Through (0, 0), (1, 1), (2, 0) the middle point is an extremum, so its
+    slope is zero, and the one-sided end slopes are 2 and -2, which gives
+    every value below by hand.
+    """
+
+    x = np.array([0.0, 1.0, 2.0])
+    y = np.array([0.0, 1.0, 0.0])
+
+    def test_inside_by_hand(self):
+        f = util.interp1d(self.x, self.y, kind="pchip")
+        np.testing.assert_allclose(f([0.5, 1.0, 1.5]), [0.75, 1.0, 0.75])
+
+    @pytest.mark.parametrize(
+        "mode, expected", [("cubic", -3.0), ("linear", -2.0), ("const", 0.0)]
+    )
+    def test_beyond_the_data_by_hand(self, mode, expected):
+        f = util.interp1d(self.x, self.y, mode, kind="pchip")
+        np.testing.assert_allclose(f([-1.0, 3.0]), [expected, expected])
+
+    def test_passes_through_the_points(self):
+        rng = np.random.default_rng(4)
+        x = np.cumsum(rng.uniform(0.1, 1.0, 8))
+        y = rng.standard_normal(8)
+        f = util.interp1d(x, y, kind="pchip")
+        np.testing.assert_allclose(f(x), y, rtol=1e-14, atol=1e-14)
+
+    def test_no_overshoot_between_points(self):
+        rng = np.random.default_rng(5)
+        x = np.cumsum(rng.uniform(0.1, 1.0, 12))
+        y = rng.standard_normal((12, 4))
+        y[3:6] = 0.0
+        f = util.interp1d(x, y, kind="pchip")
+        for i in range(11):
+            out = f(np.linspace(x[i], x[i + 1], 51))
+            lo = np.minimum(y[i], y[i + 1])
+            hi = np.maximum(y[i], y[i + 1])
+            assert np.all(out >= lo - 1e-12)
+            assert np.all(out <= hi + 1e-12)
+
+    def test_monotone_data_give_a_monotone_curve(self):
+        x = np.array([0.0, 1.0, 1.5, 4.0, 4.2, 6.0])
+        y = np.array([0.0, 0.1, 5.0, 5.1, 9.0, 9.0])
+        out = util.interp1d(x, y, "const", kind="pchip")(np.linspace(-1, 7, 801))
+        assert np.all(np.diff(out) >= 0.0)
+
+    @pytest.mark.parametrize("mode", ["linear", "cubic"])
+    def test_two_points_are_a_line_inside_and_out(self, mode):
+        f = util.interp1d([0.0, 1.0], [1.0, 3.0], mode, kind="pchip")
+        np.testing.assert_allclose(f([-1.0, 0.5, 2.0]), [-1.0, 2.0, 5.0])
+
+    def test_columns_and_axis(self):
+        rng = np.random.default_rng(6)
+        x = np.cumsum(rng.uniform(0.1, 1.0, 5))
+        y = rng.standard_normal((2, 5, 3))
+        xq = np.linspace(x[0] - 1.0, x[-1] + 1.0, 11)
+        out = util.interp1d(x, y, axis=1, kind="pchip")(xq)
+        assert out.shape == (2, 11, 3)
+        for j in range(2):
+            for k in range(3):
+                single = util.interp1d(x, y[j, :, k], kind="pchip")(xq)
+                np.testing.assert_array_equal(out[j, :, k], single)
+
+    def test_an_unknown_kind_is_refused(self):
+        with pytest.raises(ValueError, match="kind must be"):
+            util.interp1d(self.x, self.y, kind="akima")
+
+
 if __name__ == "__main__":
     pytest.main([__file__])

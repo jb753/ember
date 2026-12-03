@@ -145,13 +145,13 @@ end subroutine fine_term
 ! traversal disappear -- an early return here, an `if` around the plane pass in
 ! mg_fine_scatter -- rather than running it with rfac == 0 and relying on
 ! dU/(1 + |dU|*0) being dU. That identity is exact in IEEE, and it still is not
-! enough: these routines are inlined into each other (see inline_info.txt), so
-! merely READING the increment back between fine_term and the scatter changes
-! how the compiler contracts the multiply-add that built it, moving rk_plain's
-! increment by ~1 ULP. That is invisible on its own and not invisible at all in
-! test_golden_coarse_increment, which pins the difference between a multigrid
-! increment and a non-multigrid one, where the two nearly cancel and 1 ULP of
-! each becomes 0.2% of the difference.
+! enough: the -flto -fwhole-program build inlines these routines into each
+! other, so merely READING the increment back between fine_term and the
+! scatter changes how the compiler contracts the multiply-add that built it,
+! moving rk_plain's increment by ~1 ULP. That is invisible on its own and not
+! invisible at all in test_golden_coarse_increment, which pins the difference
+! between a multigrid increment and a non-multigrid one, where the two nearly
+! cancel and 1 ULP of each becomes 0.2% of the difference.
 !
 ! So the guard is what makes an undamped march byte-identical to the
 ! pre-limiter code, and it has to be a guard. It is per call and per k-plane,
@@ -374,8 +374,7 @@ end subroutine scree_roll_and_scatter
 !
 ! This replaced a cascade of factor-2 trilinear interpolations whose final hop
 ! targeted the fine NODES through geometry-derived weights. That scheme, its
-! weight cache (Block.weight_mgrid) and the geometry ladder behind it are gone;
-! see docs/dev/plan_piecewise_constant_mgrid.md for what it was and why it went.
+! weight cache (Block.weight_mgrid) and the geometry ladder behind it are gone.
 ! ============================================================================
 subroutine mg_restrict_levels(q, dt_vol, vol, scale, fmgrid, expon_mgrid, &
         sf_irs, n_levels, dtblk, rawbuf, sdt, sv, &

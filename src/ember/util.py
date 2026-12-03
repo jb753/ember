@@ -783,11 +783,22 @@ def cum_arc_length(xr):
     return cumsum0(np.sqrt(np.sum(dxr, axis=-1)), axis=0)
 
 
-def interp1d(x, y, extrapolate="linear", axis=0):
-    r"""Natural cubic spline through `x, y`, with a choice of extrapolation.
+def interp1d(x, y, extrapolate="linear", axis=0, kind="natural"):
+    r"""Cubic interpolant through `x, y`, with a choice of extrapolation.
 
-    Inside the data the curve is the natural cubic spline, with zero second
-    derivative at both ends. Beyond the data, `extrapolate` decides:
+    Inside the data, `kind` picks the curve:
+
+    ``"natural"``
+        The natural cubic spline, twice continuously differentiable with zero
+        second derivative at both ends.
+    ``"pchip"``
+        The monotone piecewise cubic Hermite interpolant of Fritsch and
+        Carlson, as ``scipy.interpolate.PchipInterpolator``. Only once
+        differentiable, but it never overshoots: between any two points the
+        curve stays within their values, and a local extremum of the data is
+        flat in the curve.
+
+    Beyond the data, `extrapolate` decides:
 
     ``"linear"``
         Straight lines continuing the end slopes. Unlike the end cubics, these
@@ -795,12 +806,12 @@ def interp1d(x, y, extrapolate="linear", axis=0):
     ``"const"``
         The end values held.
     ``"cubic"``
-        The end intervals' cubics continued, as
-        ``scipy.interpolate.CubicSpline`` extrapolates.
+        The end intervals' cubics continued, as ``scipy.interpolate``
+        extrapolates.
 
-    One point is a constant everywhere and two points a straight line, which
-    is the natural cubic through them, so ``"cubic"`` and ``"linear"`` agree
-    there; ``"const"`` still holds the end values beyond them.
+    One point is a constant everywhere and two points a straight line, for
+    either `kind`, so ``"cubic"`` and ``"linear"`` agree there; ``"const"``
+    still holds the end values beyond them.
 
     Parameters
     ----------
@@ -812,6 +823,8 @@ def interp1d(x, y, extrapolate="linear", axis=0):
         How the curve continues beyond the outermost points.
     axis : int
         Axis of `y` that runs along `x`.
+    kind : {"natural", "pchip"}
+        Which cubic joins the points.
 
     Returns
     -------
@@ -830,6 +843,8 @@ def interp1d(x, y, extrapolate="linear", axis=0):
             "extrapolate must be one of 'linear', 'const' or 'cubic', "
             f"got {extrapolate!r}."
         )
+    if kind not in ("natural", "pchip"):
+        raise ValueError(f"kind must be one of 'natural' or 'pchip', got {kind!r}.")
 
     x = np.asarray(x, dtype=np.float64)
     y = np.asarray(y, dtype=np.float64)
@@ -859,32 +874,58 @@ def interp1d(x, y, extrapolate="linear", axis=0):
 
         return constant
 
-    # Second derivatives, zero at the ends, from the tridiagonal system for
-    # the interior ones, solved by the Thomas algorithm over all columns
     h = np.diff(x).reshape((-1,) + (1,) * (y.ndim - 1))
     d = np.diff(y, axis=0) / h
-    M = np.zeros_like(y)
-    if n > 2:
-        sub, diag, sup = h[:-1], 2.0 * (h[:-1] + h[1:]), h[1:]
-        rhs = 6.0 * (d[1:] - d[:-1])
-        c_prime = np.empty_like(diag)
-        r_prime = np.empty_like(rhs)
-        c_prime[0] = sup[0] / diag[0]
-        r_prime[0] = rhs[0] / diag[0]
-        for i in range(1, n - 2):
-            denom = diag[i] - sub[i] * c_prime[i - 1]
-            c_prime[i] = sup[i] / denom
-            r_prime[i] = (rhs[i] - sub[i] * r_prime[i - 1]) / denom
-        M[n - 2] = r_prime[n - 3]
-        for i in range(n - 4, -1, -1):
-            M[i + 1] = r_prime[i] - c_prime[i] * M[i + 2]
 
-    # Each interval as a cubic in the distance from its left end, so the curve
-    # passes through every point exactly
-    b = d - h * (2.0 * M[:-1] + M[1:]) / 6.0
-    c = M[:-1] / 2.0
-    e = (M[1:] - M[:-1]) / (6.0 * h)
-    slope_hi = d[-1] + h[-1] * (M[-2] + 2.0 * M[-1]) / 6.0
+    if kind == "natural":
+        # Second derivatives, zero at the ends, from the tridiagonal system
+        # for the interior ones, solved by the Thomas algorithm over all
+        # columns
+        M = np.zeros_like(y)
+        if n > 2:
+            sub, diag, sup = h[:-1], 2.0 * (h[:-1] + h[1:]), h[1:]
+            rhs = 6.0 * (d[1:] - d[:-1])
+            c_prime = np.empty_like(diag)
+            r_prime = np.empty_like(rhs)
+            c_prime[0] = sup[0] / diag[0]
+            r_prime[0] = rhs[0] / diag[0]
+            for i in range(1, n - 2):
+                denom = diag[i] - sub[i] * c_prime[i - 1]
+                c_prime[i] = sup[i] / denom
+                r_prime[i] = (rhs[i] - sub[i] * r_prime[i - 1]) / denom
+            M[n - 2] = r_prime[n - 3]
+            for i in range(n - 4, -1, -1):
+                M[i + 1] = r_prime[i] - c_prime[i] * M[i + 2]
+
+        # Each interval as a cubic in the distance from its left end, so the
+        # curve passes through every point exactly
+        b = d - h * (2.0 * M[:-1] + M[1:]) / 6.0
+        c = M[:-1] / 2.0
+        e = (M[1:] - M[:-1]) / (6.0 * h)
+        slope_hi = d[-1] + h[-1] * (M[-2] + 2.0 * M[-1]) / 6.0
+
+    else:
+        # Slopes at the points: zero at a local extremum of the data, else a
+        # weighted harmonic mean of the secants either side
+        m = np.empty_like(y)
+        if n == 2:
+            m[:] = d
+        else:
+            w1 = 2.0 * h[1:] + h[:-1]
+            w2 = h[1:] + 2.0 * h[:-1]
+            same = np.sign(d[:-1]) * np.sign(d[1:]) > 0.0
+            with np.errstate(divide="ignore", invalid="ignore"):
+                inv = (w1 / d[:-1] + w2 / d[1:]) / (w1 + w2)
+                m[1:-1] = np.where(same, 1.0 / inv, 0.0)
+            m[0] = _pchip_end_slope(h[0], h[1], d[0], d[1])
+            m[-1] = _pchip_end_slope(h[-1], h[-2], d[-1], d[-2])
+
+        # Each interval as the cubic Hermite in the distance from its left
+        # end with those slopes
+        b = m[:-1]
+        c = (3.0 * d - 2.0 * m[:-1] - m[1:]) / h
+        e = (m[:-1] + m[1:] - 2.0 * d) / h**2
+        slope_hi = m[-1]
 
     def spline(xq):
         xq = np.asarray(xq, dtype=np.float64)
@@ -905,6 +946,19 @@ def interp1d(x, y, extrapolate="linear", axis=0):
         return reshape(out, xq)
 
     return spline
+
+
+def _pchip_end_slope(h0, h1, d0, d1):
+    """End slope of a PCHIP from a one-sided three-point estimate.
+
+    Zeroed if it opposes the end secant `d0`, and limited to three times it
+    if the data turn over at the next point, which keeps the end interval
+    monotone.
+    """
+    m = ((2.0 * h0 + h1) * d0 - h0 * d1) / (h0 + h1)
+    m = np.where(np.sign(m) != np.sign(d0), 0.0, m)
+    clip = (np.sign(d0) != np.sign(d1)) & (np.abs(m) > np.abs(3.0 * d0))
+    return np.where(clip, 3.0 * d0, m)
 
 
 def _segment_conformal(ds, r0, r1):

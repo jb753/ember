@@ -147,13 +147,13 @@ INTEL_FLAGS = "-O3 -xHost -ipo -no-prec-div -fp-model fast=2 -funroll-loops -inl
 #      70, purely because unrelated arms were added to the same build.
 #
 # EMBER_BENCH_KERNELS selects which to build back in:
-#     (unset)                     production only -- the shipped build
-#     EMBER_BENCH_KERNELS=nodal   production plus set_residual_nodal
-#     EMBER_BENCH_KERNELS=nodal,rinv
-#     EMBER_BENCH_KERNELS=all     everything under bench/subroutines/
+#     (unset)                          production only -- the shipped build
+#     EMBER_BENCH_KERNELS=irs_jacobi   production plus residual_irs_jacobi.f90
+#     EMBER_BENCH_KERNELS=irs_jacobi,irs_dirs
+#     EMBER_BENCH_KERNELS=all          everything under bench/subroutines/
 #
-# Module dependencies between kernels are resolved automatically, so asking
-# for `multall` also pulls in residual_staged.f90 for scale_du_all.
+# Module dependencies between kernels are resolved automatically: asking for
+# one file pulls in any other bench/subroutines/ file whose module it uses.
 #
 # Nothing here is a curated list: any file placed in bench/subroutines/ is
 # automatically selectable by name (see BENCH_SUBROUTINES_DIR below) and

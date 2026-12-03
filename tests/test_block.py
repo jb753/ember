@@ -122,9 +122,9 @@ def test_block_dA(block):
     # Test with the block fixture using its coordinate system
     xrt = block.xrt
 
-    dAi = ember.block._get_dai(xrt)
-    dAj = ember.block._get_daj(xrt)
-    dAk = ember.block._get_dak(xrt)
+    dAi = ember.block._get_da(xrt, 0)
+    dAj = ember.block._get_da(xrt, 1)
+    dAk = ember.block._get_da(xrt, 2)
     vol = ember.block._get_vol(xrt, dAi, dAj, dAk)
 
     assert np.allclose(block.dAi, np.moveaxis(dAi, -1, 0))
@@ -1297,14 +1297,14 @@ def test_individual_coordinate_setters(block):
     np.testing.assert_allclose(block.xrt, expected_xrt, rtol=rtol)
 
 
-def test_set_r_validates_zero_radius(block):
-    """Test that set_r raises ValueError for zero radius."""
-    # Test zero radius validation
-    r_with_zero = np.ones(block.shape)
-    r_with_zero.flat[0] = 0.0
+@pytest.mark.parametrize("bad", [0.0, -1.0, np.nan])
+def test_set_r_rejects_non_positive_or_non_finite(block, bad):
+    """set_r raises ValueError for a zero, negative or NaN radius."""
+    r = np.ones(block.shape)
+    r.flat[0] = bad
 
-    with pytest.raises(ValueError, match="Radial coordinate cannot be zero"):
-        block.set_r(r_with_zero)
+    with pytest.raises(ValueError, match="Radial coordinate must be positive"):
+        block.set_r(r)
 
 
 def test_individual_velocity_setters(block):

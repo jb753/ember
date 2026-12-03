@@ -30,9 +30,6 @@ compile :: venv
 	@uv pip install -e . --force-reinstall > /dev/null  || { echo "Error: Package installation failed"; exit 1; }
 	@echo "Package installed successfully"
 
-ci ::
-	act push
-
 docs ::
 	uv run sphinx-build -W -b html docs docs/_build/html
 

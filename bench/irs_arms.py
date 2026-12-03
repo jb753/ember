@@ -44,9 +44,7 @@ import ember.fortran as F
 from ember import util
 
 from residual_arms import (  # noqa: F401  (re-export)
-    DAMPIN,
     build_case,
-    build_kwargs,
     callers,
     swirl,
 )
@@ -138,13 +136,12 @@ def seed_du(b):
     IRS timing window would measure set_residual. It is therefore built once
     here and the smoother is timed on it.
 
-    Uses the production residual (with the change limiter active, dampin as in
-    the set_residual study) rather than random data, so the field has the
-    spectral content IRS actually sees.
+    Uses the production residual rather than random data, so the field has
+    the spectral content IRS actually sees.
     """
     du = b.residual_nd
     du.flags.writeable = True
-    callers(b, du, DAMPIN)["prod"]()
+    callers(b, du)["prod"]()
     return du
 
 
@@ -197,77 +194,6 @@ def callers_irs(b, du, sf=SF, active_arms=IRS_ARMS):
 # diagnostics skip whole solves, so gating either against `irs` would report a
 # bug that is not one -- they get check_jacobi() instead.
 FULL_ARMS = ("irs", "irsna", "irsnat", "irstr", "irsijk")
-
-
-# Arms for the FUSED-LIMITER study (Phase 3). The saving spans two kernels --
-# set_residual's trailing scaling pass and the smoother's i-solve -- so neither
-# can be timed alone; these arms time the pair.
-#
-# `unfused`/`fused` both compose damp-BEFORE-IRS (set_residual applies the
-# limiter, then the smoother runs) -- that was production between commits
-# 0384c83 and 495b415. `current` is what Grid.update_residual actually calls
-# today (see src/ember/grid.py): the original order restored, smooth-then-
-# damp, via the same three kernels called unfused -- set_residual(dampin=0),
-# then IRS (smooth_residual_scale_tri, dampin=0, i.e. its plain-gather branch,
-# exact against smooth_residual_tri_tiled), then damp_residual as a separate
-# post-IRS pass. `current` therefore pays what `unfused` pays PLUS
-# damp_residual's own reduction pass -- see bench/README.md's "Fold the change
-# limiter into set_residual" entry for why that reduction pass cannot be
-# fused into a pre-IRS kernel any more without reopening the ordering bug.
-UPDATE_ARMS = ("unfused", "fused", "current")
-
-
-def callers_update(b, du, dampin=DAMPIN, sf=SF):
-    """Time set_residual + IRS (+, for `current`, the limiter) as a unit.
-
-    All three arms are f2py calls against pre-built kwargs, so the Python
-    scaffolding around the kernels is identical and does not favour one.
-    `unfused` is the historical sequence: set_residual applies the change
-    limiter itself over the whole volume, then the standalone three-direction
-    smoother runs. `fused` defers the limiter's scaling to the smoother, which
-    applies it inside its i-solve gather -- one full-volume read/write pair
-    fewer. `unfused` and `fused` are bitwise identical to each other
-    (tests/test_irs_fused_damp.py, pre-restoration version); neither matches
-    `current`, which composes the kernels in the opposite order and is a
-    genuine numerics change from both (same test file, current version).
-    """
-    ni, nj, nk = b.shape
-    common, private = build_kwargs(b)
-    kw_damped = dict(common, **private["prod"], du=du, dampin=dampin)
-    kw_plain = dict(common, **private["prod"], du=du, dampin=0.0)
-    work = util.carve_view(b.scratch, (work_len((ni, nj, nk)),))
-    shape = dict(ni=ni, nj=nj, nk=nk)
-
-    def unfused():
-        F.set_residual(**kw_damped)
-        F.smooth_residual_tri_tiled(du=du, sf=sf, work=work, **shape)
-
-    def fused():
-        ravg = F.set_residual(**kw_plain)
-        F.smooth_residual_scale_tri(
-            du=du,
-            dt_vol=b.dt_vol_nd,
-            ravg=ravg,
-            dampin=dampin,
-            sf=sf,
-            work=work,
-            **shape,
-        )
-
-    def current():
-        F.set_residual(**kw_plain)
-        F.smooth_residual_scale_tri(
-            du=du,
-            dt_vol=b.dt_vol_nd,
-            ravg=np.zeros(5, dtype=du.dtype),
-            dampin=0.0,
-            sf=sf,
-            work=work,
-            **shape,
-        )
-        F.damp_residual(du=du, dt_vol=b.dt_vol_nd, dampin=dampin, **shape)
-
-    return dict(unfused=unfused, fused=fused, current=current)
 
 
 def check_correctness(b, du, ref, active_arms=FULL_ARMS):

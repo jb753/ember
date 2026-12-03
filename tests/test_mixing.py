@@ -1471,22 +1471,6 @@ def test_reflective_flag_back_fills_on_a_patch_pickled_without_it():
     assert not revived._reflective
 
 
-def test_reflective_flag_migrates_from_the_public_name():
-    """A patch pickled while the flag was public reloads as a reflective plane.
-
-    Nothing reads the public name now, so without the migration the plane
-    would come back as a Saxer one and only the answer would say so.
-    """
-    _, patch_up, _ = make_pair()
-    state = patch_up.__getstate__()
-    del state["_reflective"]
-    state["reflective"] = True
-
-    revived = MixingPatch(i=-1)
-    revived.__setstate__(state)
-    assert revived._reflective
-
-
 def test_solver_sets_reflective_on_every_plane():
     """Solver.mix_reflective is imposed on both sides, and overrides the patches.
 

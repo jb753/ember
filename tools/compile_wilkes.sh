@@ -2,18 +2,18 @@
 # Compile script that can use either Intel or GNU compilers
 #
 # Usage:
-#   ./tools/compile.sh [compiler] [options]
+#   ./tools/compile_wilkes.sh [compiler] [options]
 #
 # Arguments:
 #   compiler: intel or gfortran (default: gfortran)
 #
 # Options:
-#   --bench    Run benchmark after compilation
+#   --bench    Run the default duct case (tools/run_duct.py) after compilation
 #
 # Examples:
-#   ./tools/compile.sh intel           # Compile with Intel
-#   ./tools/compile.sh gfortran --bench # Compile with gfortran and run benchmark
-#   ./tools/compile.sh --bench         # Compile with gfortran (default) and run benchmark
+#   ./tools/compile_wilkes.sh intel           # Compile with Intel
+#   ./tools/compile_wilkes.sh gfortran --bench # Compile with gfortran and run benchmark
+#   ./tools/compile_wilkes.sh --bench         # Compile with gfortran (default) and run benchmark
 
 # Parse arguments
 COMPILER="gfortran"
@@ -94,7 +94,7 @@ else
     exit 1
 fi
 
-uv pip install numpy meson matplotlib ninja
+uv pip install numpy meson ninja
 uv pip install -e .
 
 echo ""
@@ -103,5 +103,5 @@ echo "Done! Ember compiled with $COMPILER"
 if [ "$RUN_BENCH" = true ]; then
     echo ""
     echo "Running benchmark..."
-    python scripts/run_duct_inviscid.py
+    uv run tools/run_duct.py
 fi

@@ -2,10 +2,8 @@
 
 This directory holds the harness for A/B-benchmarking `set_residual` and its
 neighbours (`set_visc_force`, `set_tau_q_faces`, the IRS smoother, the RK
-multigrid path), plus a condensed record of what was found the hard way. It
-replaces `docs/dev/kernel_benchmark_methodology.md` and
-`docs/dev/viscous_kernels.md`, which grew to ~3000 lines documenting a
-benchmarking story that twice reached the wrong answer before the instrument
+multigrid path), plus a condensed record of what was found the hard way: the
+benchmarking story here twice reached the wrong answer before the instrument
 itself was fixed. Read **"Dos and don'ts"** below before trusting any number
 you produce here, then **"Kernel optimization history"** for what's already
 known.
@@ -46,9 +44,6 @@ Build flags matter as much as the constants:
   regression** — profile data makes GCC un-inline exactly the helpers whose
   inlining is worth the 53%.
 
-`bench/README.md` documents the benchmarking harness and the protocol these
-numbers were measured under, including several ways of measuring them that
-produced confidently wrong answers.
 ## Why this harness looks the way it does
 
 The `set_residual` pass-structure question ("multall/multall evaluates the
@@ -96,14 +91,14 @@ on a Haswell workstation, not the production ifort/Sapphire target -- see
 
 | file | role |
 | --- | --- |
-| `residual_arms.py` | Shared library: grid/state setup (`build_case`), the scratch-carving kwargs builder (`build_kwargs`), one callable per arm (`callers`), the non-degenerate correctness state (`swirl`), the correctness gate (`check_correctness`), and an LLC-flush helper. Import this rather than copying any of it. Two of its arms, `padnjp` and `alias4k`, are not variant kernels at all: they call production with a different rolling-plane j-extent, to price the `njp` pad rule against the aliasing it prevents (both are bitwise identical to `prod` by construction). Run standalone (`uv run python bench/residual_arms.py --ncell 300000`) for a fast Gate-2 correctness pre-flight; it does **not** time anything -- that's `bench_prod_baseline.py`. |
+| `residual_arms.py` | Shared library: grid/state setup (`build_case`), the scratch-carving kwargs builder (`build_kwargs`), one callable per arm (`callers`), the non-degenerate correctness state (`swirl`), the correctness gate (`check_correctness`), and an LLC-flush helper. Import this rather than copying any of it. Its arms are all production: `prod`, plus `padnjp` and `alias4k`, which call production with a different rolling-plane j-extent to price the `njp` pad rule against the aliasing it prevents (both are bitwise identical to `prod` by construction). The competing implementations in the table above are in git history. Run standalone (`uv run python bench/residual_arms.py --ncell 300000`) for a fast Gate-2 correctness pre-flight; it does **not** time anything -- that's `bench_prod_baseline.py`. |
 | `bench_prod_baseline.py` | The corrected instrument: one arm per process, rank-barriered before every timed call, replication at the launch. `--analyze` summarises a results file. Normally driven by the two scripts below rather than invoked directly. |
 | `run_prod_baseline.sh` | Launch-repeat driver for a **single** arm (default `prod`). `bench/run_prod_baseline.sh [launches] [nranks] [ncell] [reps] [arm]`. |
-| `run_all_arms.sh` | Launch-outer/arm-inner sweep over every arm, on one fingerprint-verified binary (`EMBER_BENCH_KERNELS=all` build with the inline budgets pinned). This is what produced the table above. |
+| `run_all_arms.sh` | Launch-outer/arm-inner sweep over every arm of one kernel (`KERNEL=residual\|irs\|viscpair\|rk`), on one fingerprint-verified binary. Non-production arms need an `EMBER_BENCH_KERNELS` build with the inline budgets pinned. This is what produced the table above. |
 | `bench_rep_convergence.py` | Answers "how many reps does one launch need?" via a contiguous-block bootstrap over a long single-process trace. Orthogonal question to launch-replication -- see its docstring. |
 | `codegen_gauge.py` | Fingerprints a compiled symbol's machine code (recursive call closure, layout-normalised, hashed). The gate for any cross-build comparison: **`prod` must fingerprint identically between the builds you're comparing, or the comparison is meaningless** (Rule 9 below). |
 | `run_flag_sweep.sh` | One-factor-at-a-time compiler flag sweep, fingerprint-gated so a no-op flag is never timed. `MODE=serial\|contended`, `CONFIGS="name1 name2"` to run a subset. |
-| `irs_arms.py` | The IRS counterpart of `residual_arms.py`, for the implicit residual smoother (`smooth_residual_tri_tiled`) rather than `set_residual`. Same shape: `callers_irs`, a bitwise gate for the arms that compute the exact operator (`check_correctness`), a quantified gate for the ones that deliberately approximate it (`check_jacobi`), and `callers_update` for the `set_residual`+IRS pair, whose fusion spans both kernels. Also `check_denormals`, because the smoother runs in place and repeated reps compound. Drive it with `bench_prod_baseline.py --kernel irs` (or `--kernel update`); run standalone for a Gate-2 pre-flight. |
+| `irs_arms.py` | The IRS counterpart of `residual_arms.py`, for the implicit residual smoother (`smooth_residual_tri_tiled`) rather than `set_residual`. Same shape: `callers_irs`, a bitwise gate for the arms that compute the exact operator (`check_correctness`) and a quantified gate for the ones that deliberately approximate it (`check_jacobi`). Also `check_denormals`, because the smoother runs in place and repeated reps compound. Drive it with `bench_prod_baseline.py --kernel irs`; run standalone for a Gate-2 pre-flight. |
 | `visc_arms.py` | The viscous counterpart (`--kernel viscpair`), timing the pair (`prod`) and each phase alone (`p1`, `k2`), plus a sweep of the fused walk's j-panel width (`jbw4`...`jbw4096`, production being `jbw_in=0`). There is no competing implementation left to gate against -- correctness lives in pytest now -- so its `check_pair` gates what the METHOD needs instead: every arm idempotent (the kernel this replaced was not: its entry pass scaled the tau/q halo in place, so rep n read rep n-1's), and every panel width bitwise identical, or the sweep is comparing different computations. |
 | `run_visc_baseline.sh` | Production `set_visc_force` over the size ladder in the 8-rank socket-contended regime, plus one producer point for the phase split. |
 | `run_so_ab.sh` | A/B of two or more BUILDS of the same production kernel, swapping `src/ember/fortran*.so` between launches. The instrument for changing production itself, where freezing a copy of the old kernel as an arm would put two near-duplicate bodies in one translation unit and have their inline budgets starve each other (Rule 9's +56% swing). Launch-outer, build-inner, so drift cannot alias onto one build; `bench_prod_baseline.py --label` records which build a row came from and the paired-within-launch analysis differences them inside a launch. Build each candidate with `make compile` and copy the `.so` aside first. |
@@ -112,11 +107,9 @@ on a Haswell workstation, not the production ifort/Sapphire target -- see
 | `results/` | Tracked `.jsonl` result files from the corrected instrument (`bench_all_arms.jsonl`, `bench_prod_baseline.jsonl`, `bench_flagsweep_{serial,phase2}.jsonl`) plus wherever you point `--json`/`--out`/`RESULTS`/`OUT`. Untracked `.pdf`/`.npz` plots regenerate from the jsonl in seconds; don't commit them. |
 
 The production kernel this harness exercises, `set_residual`, lives in
-`src/ember/_fortran/residual.f90` and is always built. Its non-production
-arms (`residual_staged.f90`, `residual_multall.f90`, `residual_multall_aos.f90`,
-`residual_nodal.f90`, `residual_prod_soa.f90`, `residual_rinv.f90`,
-`residual_consa.f90`, `residual_irs_dirs.f90`, `residual_irs_km.f90`,
-`perfect.f90`, and others) live in `bench/subroutines/` instead of
+`src/ember/_fortran/residual.f90` and is always built. Non-production arms
+(today the IRS variants `residual_irs_*.f90`, plus `residual_damp_fused.f90`,
+`viscous_tauq_split.f90` and `perfect.f90`) live in `bench/subroutines/` instead of
 `src/ember/_fortran/`, so the default build's glob never sees them at all --
 no denylist to keep in sync, and no cross-file provider-ordering problem for
 `tools/check_compile.sh`'s pre-commit syntax check (which only ever globs
@@ -124,8 +117,7 @@ no denylist to keep in sync, and no cross-file provider-ordering problem for
 `EMBER_BENCH_KERNELS=<name>[,<name>...]` or `EMBER_BENCH_KERNELS=all`; any
 `.f90` file dropped into `bench/subroutines/` is automatically selectable by
 name (`setup.py`'s `select_bench_kernels()` resolves its `use` dependencies
-within that directory too, so e.g. asking for `multall` also pulls in
-`residual_staged.f90` for `scale_du_all`). `make compile` itself (f2py's
+within that directory too). `make compile` itself (f2py's
 meson backend) does real dependency-graph resolution regardless of file
 order, so nothing in `bench/subroutines/` needs a naming convention either --
 name new files however reads best.
@@ -306,9 +298,12 @@ uv run python bench/codegen_gauge.py set_residual_
 # One arm, launch-replicated (the diagnostic number)
 taskset -c 0 bench/run_prod_baseline.sh 10 1 1000000 30 prod
 
-# Every arm, on one fingerprint-verified binary (needs EMBER_BENCH_KERNELS=all)
-EMBER_BENCH_KERNELS=all EMBER_MARCH="-march=native -mtune=native" make compile
+# Every residual arm (all production), launch-outer/arm-inner
 bench/run_all_arms.sh
+
+# The IRS variants, which do need their arms built in
+EMBER_BENCH_KERNELS=all EMBER_MARCH="-march=native -mtune=native" make compile
+KERNEL=irs ARMS="irs irsna irsnat irstr" bench/run_all_arms.sh
 
 # How many reps does a launch actually need?
 taskset -c 0 uv run python bench/bench_rep_convergence.py \

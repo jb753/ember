@@ -165,38 +165,6 @@ class ConvergenceHistory(StructuredData):
         for k in self._data_keys:
             self._versions[k] += 1
 
-    # Column names that have been renamed, old to new. A `.cnv` is a pickle of
-    # this object and the name-to-column map travels inside it, so a file
-    # written before a rename comes back labelled the way it was written and
-    # every lookup by the new name misses.
-    _RENAMED_KEYS = {"P_throttle": "dP_throttle"}
-
-    def __setstate__(self, state):
-        """Restore a pickled history, relabelling columns that have been renamed.
-
-        Positions are untouched: a rename moves a name from one dict key to
-        another in the maps a lookup goes through, and the data array behind
-        them is the same array in the same order. So an old file reads as a new
-        one rather than needing conversion, and a file written since the rename
-        passes through unchanged because it has none of the old names in it.
-
-        The column-key tuple is handled but usually absent. A history is
-        written after being trimmed to the records it actually holds, and the
-        trimming carries the name-to-index map but not the key tuple --- so the
-        maps below, not that tuple, are what a lookup by name actually reads.
-        """
-        super().__setstate__(state)
-
-        for old_key, new_key in self._RENAMED_KEYS.items():
-            if old_key in self._data_inds:
-                self._data_inds[new_key] = self._data_inds.pop(old_key)
-            if old_key in self._versions:
-                self._versions[new_key] = self._versions.pop(old_key)
-
-        keys = self.__dict__.get("_data_keys")
-        if keys is not None:
-            self._data_keys = tuple(self._RENAMED_KEYS.get(k, k) for k in keys)
-
     @property
     def _n_station(self):
         """Number of through-flow stations, ``2 * n_row`` (defaults to 2)."""
