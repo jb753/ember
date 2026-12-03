@@ -120,8 +120,8 @@ contains
         ! ifort DOES inline accum()/put() under -inline-forceinline
         ! -inline-factor=10000 (the report marks the standalone symbol DEAD
         ! STATIC FUNCTION), so the calls were never the problem -- the
-        ! arrays are. See docs/dev/viscous_kernels.md section 17;
-        ! the rewrite is kept at _fortran/residual_cand.f90.
+        ! arrays are. The rewrite that showed this, bench arm
+        ! residual_cand.f90, is in git history.
         !   pm = (Vx, Vr, r*Vt_abs, ho, P-P_offset, r*(P-P_offset))
         !   mf = (rho*Vx, rho*Vr, rho*Vt_rel)
         !
