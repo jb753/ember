@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.block &#8212; ember 0.5.1.dev34+gd7270de5f documentation</title>
+    <title>ember.block &#8212; ember 0.6.1.dev11+g6e2a362a2 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -12,7 +12,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=3c195d11"></script>
+    <script src="../../_static/documentation_options.js?v=4cb0fc71"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +34,7 @@
 
 
 
-<p class="blurb">Version 0.5.1.dev34+gd7270de5f</p>
+<p class="blurb">Version 0.6.1.dev11+g6e2a362a2</p>
 
 
 
@@ -788,128 +788,63 @@
     <span class="k">return</span> <span class="n">_handle_output</span><span class="p">(</span><span class="mf">0.5</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">cross</span><span class="p">(</span><span class="n">qAC</span><span class="p">,</span> <span class="n">qAB</span><span class="p">,</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">),</span> <span class="n">out</span><span class="p">)</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_get_dai</span><span class="p">(</span><span class="n">xrt</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Area vectors of constant-i faces, backing :attr:`Block.dAi_nd &lt;ember.block.Block.dAi_nd&gt;`.</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_get_da</span><span class="p">(</span><span class="n">xrt</span><span class="p">,</span> <span class="n">axis</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Face area vectors of the faces normal to `axis`, backing ``Block.dA*_nd``.</span>
 
-<span class="sd">    Each face is bounded by the four nodes</span>
-<span class="sd">    :math:`(i,j,k),\,(i,j,k{+}1),\,(i,j{+}1,k{+}1),\,(i,j{+}1,k)`,</span>
-<span class="sd">    circulating so that the area vector points along increasing i.</span>
-<span class="sd">    Evaluated as half the cross product of the face diagonals, which is</span>
-<span class="sd">    exact for a warped face; see :ref:`face-areas`.</span>
+<span class="sd">    `axis` is 0, 1 or 2 for the constant-i, -j or -k faces, behind</span>
+<span class="sd">    :attr:`Block.dAi_nd &lt;ember.block.Block.dAi_nd&gt;`,</span>
+<span class="sd">    :attr:`Block.dAj_nd &lt;ember.block.Block.dAj_nd&gt;` and</span>
+<span class="sd">    :attr:`Block.dAk_nd &lt;ember.block.Block.dAk_nd&gt;`. Each face is bounded by</span>
+<span class="sd">    four nodes, circulating so that the area vector points along the increasing</span>
+<span class="sd">    index of `axis`:</span>
 
-<span class="sd">    Parameters</span>
-<span class="sd">    ----------</span>
-<span class="sd">    xrt : Array, shape (ni, nj, nk, 3)</span>
-<span class="sd">        Polar coordinates :math:`(x, r, \theta)` at grid nodes.</span>
-<span class="sd">    out : Array, optional</span>
-<span class="sd">        Output array. Must have shape (ni, nj-1, nk-1, 3).</span>
+<span class="sd">    ====  ==================================================================</span>
+<span class="sd">    axis  nodes</span>
+<span class="sd">    ====  ==================================================================</span>
+<span class="sd">    0     :math:`(i,j,k),\,(i,j,k{+}1),\,(i,j{+}1,k{+}1),\,(i,j{+}1,k)`</span>
+<span class="sd">    1     :math:`(i,j,k),\,(i{+}1,j,k),\,(i{+}1,j,k{+}1),\,(i,j,k{+}1)`</span>
+<span class="sd">    2     :math:`(i,j,k),\,(i,j{+}1,k),\,(i{+}1,j{+}1,k),\,(i{+}1,j,k)`</span>
+<span class="sd">    ====  ==================================================================</span>
 
-<span class="sd">    Returns</span>
-<span class="sd">    -------</span>
-<span class="sd">    dAi : Array, shape (ni, nj-1, nk-1, 3)</span>
-<span class="sd">        Face area vectors in pseudo-Cartesian components :math:`(x, r, r\theta)`.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="c1"># Validate input</span>
-    <span class="n">ndim</span> <span class="o">=</span> <span class="n">xrt</span><span class="o">.</span><span class="n">ndim</span> <span class="o">-</span> <span class="mi">1</span>  <span class="c1"># Spatial dimensions only</span>
-    <span class="k">if</span> <span class="n">ndim</span> <span class="o">!=</span> <span class="mi">3</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;dAi is not defined for ndim=</span><span class="si">{</span><span class="n">ndim</span><span class="si">}</span><span class="s2">.&quot;</span><span class="p">)</span>
-
-    <span class="c1"># Preserve input dtype for precision</span>
-    <span class="n">input_dtype</span> <span class="o">=</span> <span class="n">xrt</span><span class="o">.</span><span class="n">dtype</span>
-    <span class="n">ni</span><span class="p">,</span> <span class="n">nj</span><span class="p">,</span> <span class="n">nk</span> <span class="o">=</span> <span class="n">xrt</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="mi">3</span><span class="p">]</span>
-    <span class="n">dest</span><span class="p">,</span> <span class="n">comp_first</span> <span class="o">=</span> <span class="n">_da_dest</span><span class="p">(</span><span class="n">out</span><span class="p">,</span> <span class="p">(</span><span class="n">ni</span><span class="p">,</span> <span class="n">nj</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="n">nk</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">input_dtype</span><span class="p">)</span>
-
-    <span class="c1"># A slab at a time: each i-face spans k..k+1, so a slab of n+1 node planes</span>
-    <span class="c1"># carries every stencil of its n face planes (see _GEOM_KCHUNK).</span>
-    <span class="k">for</span> <span class="n">k0</span><span class="p">,</span> <span class="n">n_face</span><span class="p">,</span> <span class="n">n_node</span> <span class="ow">in</span> <span class="n">_slab_ranges</span><span class="p">(</span><span class="n">nk</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">):</span>
-        <span class="n">node</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">xrt</span><span class="p">[:,</span> <span class="p">:,</span> <span class="n">k0</span> <span class="p">:</span> <span class="n">k0</span> <span class="o">+</span> <span class="n">n_node</span><span class="p">,</span> <span class="p">:],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">&quot;F&quot;</span><span class="p">)</span>
-        <span class="n">slab</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">allocate_or_reuse</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="p">(</span><span class="n">ni</span><span class="p">,</span> <span class="n">nj</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="n">n_face</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
-        <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">get_dai</span><span class="p">(</span><span class="n">node</span><span class="p">,</span> <span class="n">slab</span><span class="p">)</span>
-        <span class="n">_store_slab</span><span class="p">(</span><span class="n">dest</span><span class="p">,</span> <span class="n">slab</span><span class="p">,</span> <span class="n">k0</span><span class="p">,</span> <span class="n">n_face</span><span class="p">,</span> <span class="n">comp_first</span><span class="p">)</span>
-
-    <span class="k">return</span> <span class="n">dest</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_get_daj</span><span class="p">(</span><span class="n">xrt</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Area vectors of constant-j faces, backing :attr:`Block.dAj_nd &lt;ember.block.Block.dAj_nd&gt;`.</span>
-
-<span class="sd">    Each face is bounded by the four nodes</span>
-<span class="sd">    :math:`(i,j,k),\,(i{+}1,j,k),\,(i{+}1,j,k{+}1),\,(i,j,k{+}1)`,</span>
-<span class="sd">    circulating so that the area vector points along increasing j.</span>
-<span class="sd">    Evaluated as half the cross product of the face diagonals, which is</span>
-<span class="sd">    exact for a warped face; see :ref:`face-areas`.</span>
+<span class="sd">    Evaluated as half the cross product of the face diagonals, which is exact</span>
+<span class="sd">    for a warped face; see :ref:`face-areas`. Computed in double precision a</span>
+<span class="sd">    k-slab at a time (see _GEOM_KCHUNK): an i- or j-face spans k..k+1, so a</span>
+<span class="sd">    slab of n+1 node planes carries every stencil of its n face planes, while a</span>
+<span class="sd">    k-face lies IN a node plane and needs no extra one.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
 <span class="sd">    xrt : Array, shape (ni, nj, nk, 3)</span>
 <span class="sd">        Polar coordinates :math:`(x, r, \theta)` at grid nodes.</span>
+<span class="sd">    axis : {0, 1, 2}</span>
+<span class="sd">        Index direction the faces are normal to.</span>
 <span class="sd">    out : Array, optional</span>
-<span class="sd">        Output array. Must have shape (ni-1, nj, nk-1, 3).</span>
+<span class="sd">        Output array, either components last, the shape returned below, or</span>
+<span class="sd">        components first, ``(3, ...)`` as the cached ``dA*_nd`` buffers are.</span>
 
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
-<span class="sd">    dAj : Array, shape (ni-1, nj, nk-1, 3)</span>
-<span class="sd">        Face area vectors in pseudo-Cartesian components :math:`(x, r, r\theta)`.</span>
+<span class="sd">    dA : Array</span>
+<span class="sd">        Face area vectors in pseudo-Cartesian components :math:`(x, r, r\theta)`,</span>
+<span class="sd">        shape ``(ni, nj-1, nk-1, 3)``, ``(ni-1, nj, nk-1, 3)`` or</span>
+<span class="sd">        ``(ni-1, nj-1, nk, 3)`` for axis 0, 1 or 2, unless `out` is given.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-    <span class="c1"># Validate input</span>
     <span class="n">ndim</span> <span class="o">=</span> <span class="n">xrt</span><span class="o">.</span><span class="n">ndim</span> <span class="o">-</span> <span class="mi">1</span>  <span class="c1"># Spatial dimensions only</span>
     <span class="k">if</span> <span class="n">ndim</span> <span class="o">!=</span> <span class="mi">3</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;dAj is not defined for ndim=</span><span class="si">{</span><span class="n">ndim</span><span class="si">}</span><span class="s2">.&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;dA</span><span class="si">{</span><span class="s1">&#39;ijk&#39;</span><span class="p">[</span><span class="n">axis</span><span class="p">]</span><span class="si">}</span><span class="s2"> is not defined for ndim=</span><span class="si">{</span><span class="n">ndim</span><span class="si">}</span><span class="s2">.&quot;</span><span class="p">)</span>
 
-    <span class="c1"># Preserve input dtype for precision</span>
-    <span class="n">input_dtype</span> <span class="o">=</span> <span class="n">xrt</span><span class="o">.</span><span class="n">dtype</span>
     <span class="n">ni</span><span class="p">,</span> <span class="n">nj</span><span class="p">,</span> <span class="n">nk</span> <span class="o">=</span> <span class="n">xrt</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="mi">3</span><span class="p">]</span>
-    <span class="n">dest</span><span class="p">,</span> <span class="n">comp_first</span> <span class="o">=</span> <span class="n">_da_dest</span><span class="p">(</span><span class="n">out</span><span class="p">,</span> <span class="p">(</span><span class="n">ni</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="n">nj</span><span class="p">,</span> <span class="n">nk</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">input_dtype</span><span class="p">)</span>
+    <span class="c1"># Faces normal to `axis` keep that axis&#39;s node count; the others lose one.</span>
+    <span class="n">face</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">n</span> <span class="k">if</span> <span class="n">d</span> <span class="o">==</span> <span class="n">axis</span> <span class="k">else</span> <span class="n">n</span> <span class="o">-</span> <span class="mi">1</span> <span class="k">for</span> <span class="n">d</span><span class="p">,</span> <span class="n">n</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">((</span><span class="n">ni</span><span class="p">,</span> <span class="n">nj</span><span class="p">,</span> <span class="n">nk</span><span class="p">)))</span>
+    <span class="n">kernel</span> <span class="o">=</span> <span class="p">(</span><span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">get_dai</span><span class="p">,</span> <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">get_daj</span><span class="p">,</span> <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">get_dak</span><span class="p">)[</span><span class="n">axis</span><span class="p">]</span>
+    <span class="c1"># The result takes the coordinates&#39; dtype; only the slab is double.</span>
+    <span class="n">dest</span><span class="p">,</span> <span class="n">comp_first</span> <span class="o">=</span> <span class="n">_da_dest</span><span class="p">(</span><span class="n">out</span><span class="p">,</span> <span class="n">face</span> <span class="o">+</span> <span class="p">(</span><span class="mi">3</span><span class="p">,),</span> <span class="n">xrt</span><span class="o">.</span><span class="n">dtype</span><span class="p">)</span>
 
-    <span class="c1"># As _get_dai: a j-face spans k..k+1, so the slab carries one extra plane.</span>
-    <span class="k">for</span> <span class="n">k0</span><span class="p">,</span> <span class="n">n_face</span><span class="p">,</span> <span class="n">n_node</span> <span class="ow">in</span> <span class="n">_slab_ranges</span><span class="p">(</span><span class="n">nk</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">):</span>
+    <span class="n">n_overlap</span> <span class="o">=</span> <span class="mi">0</span> <span class="k">if</span> <span class="n">axis</span> <span class="o">==</span> <span class="mi">2</span> <span class="k">else</span> <span class="mi">1</span>
+    <span class="k">for</span> <span class="n">k0</span><span class="p">,</span> <span class="n">n_face</span><span class="p">,</span> <span class="n">n_node</span> <span class="ow">in</span> <span class="n">_slab_ranges</span><span class="p">(</span><span class="n">face</span><span class="p">[</span><span class="mi">2</span><span class="p">],</span> <span class="n">n_overlap</span><span class="p">):</span>
         <span class="n">node</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">xrt</span><span class="p">[:,</span> <span class="p">:,</span> <span class="n">k0</span> <span class="p">:</span> <span class="n">k0</span> <span class="o">+</span> <span class="n">n_node</span><span class="p">,</span> <span class="p">:],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">&quot;F&quot;</span><span class="p">)</span>
-        <span class="n">slab</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">allocate_or_reuse</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="p">(</span><span class="n">ni</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="n">nj</span><span class="p">,</span> <span class="n">n_face</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
-        <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">get_daj</span><span class="p">(</span><span class="n">node</span><span class="p">,</span> <span class="n">slab</span><span class="p">)</span>
-        <span class="n">_store_slab</span><span class="p">(</span><span class="n">dest</span><span class="p">,</span> <span class="n">slab</span><span class="p">,</span> <span class="n">k0</span><span class="p">,</span> <span class="n">n_face</span><span class="p">,</span> <span class="n">comp_first</span><span class="p">)</span>
-
-    <span class="k">return</span> <span class="n">dest</span>
-
-
-<span class="k">def</span><span class="w"> </span><span class="nf">_get_dak</span><span class="p">(</span><span class="n">xrt</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Area vectors of constant-k faces, backing :attr:`Block.dAk_nd &lt;ember.block.Block.dAk_nd&gt;`.</span>
-
-<span class="sd">    Each face is bounded by the four nodes</span>
-<span class="sd">    :math:`(i,j,k),\,(i,j{+}1,k),\,(i{+}1,j{+}1,k),\,(i{+}1,j,k)`,</span>
-<span class="sd">    circulating so that the area vector points along increasing k.</span>
-<span class="sd">    Evaluated as half the cross product of the face diagonals, which is</span>
-<span class="sd">    exact for a warped face; see :ref:`face-areas`.</span>
-
-<span class="sd">    Parameters</span>
-<span class="sd">    ----------</span>
-<span class="sd">    xrt : Array, shape (ni, nj, nk, 3)</span>
-<span class="sd">        Polar coordinates :math:`(x, r, \theta)` at grid nodes.</span>
-<span class="sd">    out : Array, optional</span>
-<span class="sd">        Output array. Must have shape (ni-1, nj-1, nk, 3).</span>
-
-<span class="sd">    Returns</span>
-<span class="sd">    -------</span>
-<span class="sd">    dAk : Array, shape (ni-1, nj-1, nk, 3)</span>
-<span class="sd">        Face area vectors in pseudo-Cartesian components :math:`(x, r, r\theta)`.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="c1"># Validate input</span>
-    <span class="n">ndim</span> <span class="o">=</span> <span class="n">xrt</span><span class="o">.</span><span class="n">ndim</span> <span class="o">-</span> <span class="mi">1</span>  <span class="c1"># Spatial dimensions only</span>
-    <span class="k">if</span> <span class="n">ndim</span> <span class="o">!=</span> <span class="mi">3</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;dAk is not defined for ndim=</span><span class="si">{</span><span class="n">ndim</span><span class="si">}</span><span class="s2">.&quot;</span><span class="p">)</span>
-
-    <span class="c1"># Preserve input dtype for precision</span>
-    <span class="n">input_dtype</span> <span class="o">=</span> <span class="n">xrt</span><span class="o">.</span><span class="n">dtype</span>
-    <span class="n">ni</span><span class="p">,</span> <span class="n">nj</span><span class="p">,</span> <span class="n">nk</span> <span class="o">=</span> <span class="n">xrt</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="mi">3</span><span class="p">]</span>
-    <span class="n">dest</span><span class="p">,</span> <span class="n">comp_first</span> <span class="o">=</span> <span class="n">_da_dest</span><span class="p">(</span><span class="n">out</span><span class="p">,</span> <span class="p">(</span><span class="n">ni</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="n">nj</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="n">nk</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">input_dtype</span><span class="p">)</span>
-
-    <span class="c1"># A k-face lies IN a node plane rather than spanning two, so here the slab</span>
-    <span class="c1"># needs no extra plane and there are nk of them, not nk-1.</span>
-    <span class="k">for</span> <span class="n">k0</span><span class="p">,</span> <span class="n">n_face</span><span class="p">,</span> <span class="n">n_node</span> <span class="ow">in</span> <span class="n">_slab_ranges</span><span class="p">(</span><span class="n">nk</span><span class="p">,</span> <span class="mi">0</span><span class="p">):</span>
-        <span class="n">node</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">xrt</span><span class="p">[:,</span> <span class="p">:,</span> <span class="n">k0</span> <span class="p">:</span> <span class="n">k0</span> <span class="o">+</span> <span class="n">n_node</span><span class="p">,</span> <span class="p">:],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">&quot;F&quot;</span><span class="p">)</span>
-        <span class="n">slab</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">allocate_or_reuse</span><span class="p">(</span>
-            <span class="kc">None</span><span class="p">,</span> <span class="p">(</span><span class="n">ni</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="n">nj</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="n">n_face</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span>
-        <span class="p">)</span>
-        <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">get_dak</span><span class="p">(</span><span class="n">node</span><span class="p">,</span> <span class="n">slab</span><span class="p">)</span>
+        <span class="n">slab</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">allocate_or_reuse</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">face</span><span class="p">[:</span><span class="mi">2</span><span class="p">]</span> <span class="o">+</span> <span class="p">(</span><span class="n">n_face</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
+        <span class="n">kernel</span><span class="p">(</span><span class="n">node</span><span class="p">,</span> <span class="n">slab</span><span class="p">)</span>
         <span class="n">_store_slab</span><span class="p">(</span><span class="n">dest</span><span class="p">,</span> <span class="n">slab</span><span class="p">,</span> <span class="n">k0</span><span class="p">,</span> <span class="n">n_face</span><span class="p">,</span> <span class="n">comp_first</span><span class="p">)</span>
 
     <span class="k">return</span> <span class="n">dest</span>
@@ -918,7 +853,7 @@
 <span class="k">def</span><span class="w"> </span><span class="nf">_get_da_quad</span><span class="p">(</span><span class="n">xrt</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 <span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Area vectors of quadrilateral faces on a 2D cut, backing :attr:`Block.dA_quad &lt;ember.block.Block.dA_quad&gt;`.</span>
 
-<span class="sd">    Delegates to :func:`_get_dak` with a dummy third dimension added and then</span>
+<span class="sd">    Delegates to :func:`_get_da` (axis 2) with a dummy third dimension added and then</span>
 <span class="sd">    removed.  The four nodes of each face are</span>
 <span class="sd">    :math:`(i,j),\,(i,j{+}1),\,(i{+}1,j{+}1),\,(i{+}1,j)`.</span>
 
@@ -935,11 +870,12 @@
 <span class="sd">        Face area vectors in pseudo-Cartesian components :math:`(x, r, r\theta)`.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="n">ndim</span> <span class="o">=</span> <span class="n">xrt</span><span class="o">.</span><span class="n">ndim</span> <span class="o">-</span> <span class="mi">1</span>  <span class="c1"># Exclude the coordinate index</span>
-    <span class="k">assert</span> <span class="n">ndim</span> <span class="o">==</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">&quot;Face area is only defined for 2D grids&quot;</span>
+    <span class="k">if</span> <span class="n">ndim</span> <span class="o">!=</span> <span class="mi">2</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Face area is only defined for 2D grids, got ndim=</span><span class="si">{</span><span class="n">ndim</span><span class="si">}</span><span class="s2">.&quot;</span><span class="p">)</span>
 
     <span class="c1"># Add a dummy third dimension for compatibility and calculate dAk</span>
     <span class="n">xrt</span> <span class="o">=</span> <span class="n">xrt</span><span class="p">[:,</span> <span class="p">:,</span> <span class="kc">None</span><span class="p">,</span> <span class="p">:]</span>
-    <span class="n">dA</span> <span class="o">=</span> <span class="n">_get_dak</span><span class="p">(</span><span class="n">xrt</span><span class="p">)</span>
+    <span class="n">dA</span> <span class="o">=</span> <span class="n">_get_da</span><span class="p">(</span><span class="n">xrt</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
     <span class="n">dA</span> <span class="o">=</span> <span class="n">dA</span><span class="p">[:,</span> <span class="p">:,</span> <span class="mi">0</span><span class="p">,</span> <span class="p">:]</span>
 
     <span class="k">return</span> <span class="n">_handle_output</span><span class="p">(</span><span class="n">dA</span><span class="p">,</span> <span class="n">out</span><span class="p">)</span>
@@ -979,7 +915,8 @@
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="c1"># Check number of spatial dimensions</span>
     <span class="n">ndim</span> <span class="o">=</span> <span class="n">xrt</span><span class="o">.</span><span class="n">ndim</span> <span class="o">-</span> <span class="mi">1</span>  <span class="c1"># Exclude the coordinate index</span>
-    <span class="k">assert</span> <span class="n">ndim</span> <span class="o">==</span> <span class="mi">3</span><span class="p">,</span> <span class="s2">&quot;Volume is only defined for 3D grids&quot;</span>
+    <span class="k">if</span> <span class="n">ndim</span> <span class="o">!=</span> <span class="mi">3</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Volume is only defined for 3D grids, got ndim=</span><span class="si">{</span><span class="n">ndim</span><span class="si">}</span><span class="s2">.&quot;</span><span class="p">)</span>
 
     <span class="n">ni</span><span class="p">,</span> <span class="n">nj</span><span class="p">,</span> <span class="n">nk</span> <span class="o">=</span> <span class="n">xrt</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="mi">3</span><span class="p">]</span>
 
@@ -1019,6 +956,17 @@
         <span class="n">out</span><span class="p">[:,</span> <span class="p">:,</span> <span class="n">ks</span><span class="p">]</span> <span class="o">=</span> <span class="n">slab</span>
 
     <span class="k">return</span> <span class="n">out</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_listlike_to_array</span><span class="p">(</span><span class="n">x</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;`x` as an array if it is a list or tuple, otherwise unchanged.</span>
+
+<span class="sd">    Lets the scalar-field setters accept lists as documented without touching</span>
+<span class="sd">    scalars and arrays: a bare Python float must stay one, because NumPy</span>
+<span class="sd">    promotes it weakly to the float32 reference scale it is divided by, where</span>
+<span class="sd">    a 0-d array from ``np.asarray`` would promote the arithmetic to float64.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">))</span> <span class="k">else</span> <span class="n">x</span>
 
 
 <span class="k">class</span><span class="w"> </span><span class="nc">_MaskedBlock</span><span class="p">:</span>
@@ -1202,10 +1150,10 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Initialize the block with dummy values.&quot;&quot;&quot;</span>
 
-        <span class="c1"># Set unity radius to avoid division by zero</span>
+        <span class="c1"># Nonzero dummy radius, so velocity getters do not divide by zero</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_set_data_by_keys</span><span class="p">((</span><span class="s2">&quot;r&quot;</span><span class="p">,),</span> <span class="o">-</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">store_init</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 
-        <span class="c1"># Set unity density to avoid division by zero in velocity calculations</span>
+        <span class="c1"># Nonzero dummy density, for the same reason</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_set_data_by_keys</span><span class="p">((</span><span class="s2">&quot;rho&quot;</span><span class="p">,),</span> <span class="o">-</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">store_init</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 
         <span class="c1"># Set zero velocities directly (before thermodynamic state is set)</span>
@@ -1351,7 +1299,9 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">_halfVsq_rel_nd</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Nondimensional half relative velocity squared [-].&quot;&quot;&quot;</span>
         <span class="n">Vxrt_nd</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_Vxrt_nd_uninit</span>
-        <span class="k">return</span> <span class="mf">0.5</span> <span class="o">*</span> <span class="p">(</span><span class="n">Vxrt_nd</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">**</span> <span class="mi">2</span> <span class="o">+</span> <span class="n">Vxrt_nd</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">**</span> <span class="mi">2</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">_Vt_rel_nd</span><span class="o">**</span><span class="mi">2</span><span class="p">)</span>
+        <span class="k">return</span> <span class="mf">0.5</span> <span class="o">*</span> <span class="p">(</span>
+            <span class="n">Vxrt_nd</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">**</span> <span class="mi">2</span> <span class="o">+</span> <span class="n">Vxrt_nd</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">**</span> <span class="mi">2</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">_Vt_rel_nd_uninit</span><span class="o">**</span><span class="mi">2</span>
+        <span class="p">)</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">_ho_rel_nd</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
@@ -1370,16 +1320,6 @@
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_data_by_keys</span><span class="p">((</span><span class="s2">&quot;rho&quot;</span><span class="p">,),</span> <span class="n">raise_uninit</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 
     <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">_rho_ref</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Density reference scale [kg/m^3], falling back to 1.0 if no fluid is set.</span>
-
-<span class="sd">        Same rationale as _V_ref: allows set_conserved and related setters to</span>
-<span class="sd">        store nondimensional density before a fluid is assigned, with the</span>
-<span class="sd">        convention that nondimensional == dimensional when rho_ref=1.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">rho_ref</span> <span class="k">if</span> <span class="s2">&quot;fluid&quot;</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_metadata</span> <span class="k">else</span> <span class="mf">1.0</span>
-
-    <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">_rhoo_nd</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Nondimensional stagnation density [-].&quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">set_h_s</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ho_nd</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">s_nd</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
@@ -1388,16 +1328,6 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">_rhoo_rel_nd</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Nondimensional relative frame stagnation density [-].&quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">set_h_s</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_ho_rel_nd</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">s_nd</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
-
-    <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">_rhoV_ref</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;rho_ref * V_ref: reference scale for momentum [kg/m^2/s].&quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">rhoV_ref</span>
-
-    <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">_rhoVsq_ref</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;rho_ref * V_ref^2: reference scale for energy [J/m^3].&quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">P_ref</span>
 
     <span class="nd">@cached_array</span><span class="p">(</span><span class="s2">&quot;rho&quot;</span><span class="p">,</span> <span class="s2">&quot;rhoVx&quot;</span><span class="p">,</span> <span class="s2">&quot;rhoVr&quot;</span><span class="p">,</span> <span class="s2">&quot;rhorVt&quot;</span><span class="p">,</span> <span class="s2">&quot;rhoe&quot;</span><span class="p">)</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">_u_nd_uninit</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">out</span><span class="p">):</span>
@@ -1451,16 +1381,6 @@
 <span class="sd">        velocity, which is consistent once a fluid is later set via set_fluid.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">V_ref</span> <span class="k">if</span> <span class="s2">&quot;fluid&quot;</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_metadata</span> <span class="k">else</span> <span class="mf">1.0</span>
-
-    <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">_Vsq_ref</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;V_ref^2: reference scale for specific energy [J/kg].&quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">u_ref</span>
-
-    <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">_Vt_rel_nd</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Nondimensional relative tangential velocity [-].&quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_Vt_rel_nd_uninit</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">_Vt_rel_nd_uninit</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
@@ -1598,19 +1518,27 @@
 
         <span class="k">return</span> <span class="n">iwall</span><span class="p">,</span> <span class="n">jwall</span><span class="p">,</span> <span class="n">kwall</span>
 
-    <span class="nd">@property</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">_face_wall_arrays</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Permeable-variant face wall arrays (iwall, jwall, kwall).&quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_face_wall_arrays</span><span class="p">()</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_boundary_wall_masks</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">non_wall_patches</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Six boundary-face wall masks for a Fortran kernel call.</span>
 
-    <span class="nd">@cached_object</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">_face_wall_arrays_slip</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Slip-variant face wall arrays (iwall, jwall, kwall).</span>
-
-<span class="sd">        Treats slip (frictionless) patches as non-wall, in addition to the</span>
-<span class="sd">        permeable types handled by :attr:`_face_wall_arrays`.</span>
+<span class="sd">        Keys walli1, wallni, wallj1, wallnj, wallk1, wallnk, each a float32</span>
+<span class="sd">        array (0.0=wall, 1.0=free) shaped for splatting into the kernels. The</span>
+<span class="sd">        full-volume face arrays from :meth:`_get_face_wall_arrays` are only a</span>
+<span class="sd">        temporary here: just their boundary layers are kept.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_face_wall_arrays</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">patches</span><span class="o">.</span><span class="n">slip</span><span class="p">)</span>
+        <span class="n">iwall</span><span class="p">,</span> <span class="n">jwall</span><span class="p">,</span> <span class="n">kwall</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_face_wall_arrays</span><span class="p">(</span><span class="n">non_wall_patches</span><span class="p">)</span>
+
+        <span class="k">def</span><span class="w"> </span><span class="nf">_f</span><span class="p">(</span><span class="n">arr</span><span class="p">):</span>
+            <span class="k">return</span> <span class="p">(</span><span class="n">arr</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">&quot;F&quot;</span><span class="p">)</span>
+
+        <span class="k">return</span> <span class="p">{</span>
+            <span class="s2">&quot;walli1&quot;</span><span class="p">:</span> <span class="n">_f</span><span class="p">(</span><span class="n">iwall</span><span class="p">[</span><span class="mi">0</span><span class="p">])[</span><span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="p">:,</span> <span class="p">:],</span>
+            <span class="s2">&quot;wallni&quot;</span><span class="p">:</span> <span class="n">_f</span><span class="p">(</span><span class="n">iwall</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">])[</span><span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="p">:,</span> <span class="p">:],</span>
+            <span class="s2">&quot;wallj1&quot;</span><span class="p">:</span> <span class="n">_f</span><span class="p">(</span><span class="n">jwall</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">,</span> <span class="p">:])[:,</span> <span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="p">:],</span>
+            <span class="s2">&quot;wallnj&quot;</span><span class="p">:</span> <span class="n">_f</span><span class="p">(</span><span class="n">jwall</span><span class="p">[:,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="p">:])[:,</span> <span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="p">:],</span>
+            <span class="s2">&quot;wallk1&quot;</span><span class="p">:</span> <span class="n">_f</span><span class="p">(</span><span class="n">kwall</span><span class="p">[:,</span> <span class="p">:,</span> <span class="mi">0</span><span class="p">])[:,</span> <span class="p">:,</span> <span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">],</span>
+            <span class="s2">&quot;wallnk&quot;</span><span class="p">:</span> <span class="n">_f</span><span class="p">(</span><span class="n">kwall</span><span class="p">[:,</span> <span class="p">:,</span> <span class="o">-</span><span class="mi">1</span><span class="p">])[:,</span> <span class="p">:,</span> <span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">],</span>
+        <span class="p">}</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_get_wall_nodes</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">non_wall_patches</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Boolean node array: True where the node lies on a wall surface.</span>
@@ -1701,6 +1629,7 @@
 
 <span class="sd">        &quot;&quot;&quot;</span>
 
+        <span class="n">conserved</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">conserved</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">conserved</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">5</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">&quot;Expected conserved shape (..., 5), but got </span><span class="si">{</span><span class="n">conserved</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">&quot;</span>
@@ -1710,13 +1639,12 @@
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">conserved</span><span class="p">)):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Conserved variables must be finite.&quot;</span><span class="p">)</span>
 
-        <span class="n">conserved</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">conserved</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">)</span>
         <span class="n">keys</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;rho&quot;</span><span class="p">,</span> <span class="s2">&quot;rhoVx&quot;</span><span class="p">,</span> <span class="s2">&quot;rhoVr&quot;</span><span class="p">,</span> <span class="s2">&quot;rhorVt&quot;</span><span class="p">,</span> <span class="s2">&quot;rhoe&quot;</span><span class="p">)</span>
         <span class="n">conserved</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">/=</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">rho_ref</span>
-        <span class="n">conserved</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">/=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rhoV_ref</span>
-        <span class="n">conserved</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span> <span class="o">/=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rhoV_ref</span>
-        <span class="n">conserved</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span> <span class="o">/=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rhoV_ref</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">L_ref</span>
-        <span class="n">conserved</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">4</span><span class="p">]</span> <span class="o">/=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rhoVsq_ref</span>
+        <span class="n">conserved</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">/=</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">rhoV_ref</span>
+        <span class="n">conserved</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span> <span class="o">/=</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">rhoV_ref</span>
+        <span class="n">conserved</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span> <span class="o">/=</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">rhoV_ref</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">L_ref</span>
+        <span class="n">conserved</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">4</span><span class="p">]</span> <span class="o">/=</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">P_ref</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_set_data_by_keys</span><span class="p">(</span><span class="n">keys</span><span class="p">,</span> <span class="n">conserved</span><span class="p">)</span></div>
 
 
@@ -1840,6 +1768,7 @@
 <span class="sd">            Specific entropy [J/kg/K]. Must be finite and broadcast to block shape.</span>
 
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">h</span><span class="p">,</span> <span class="n">s</span> <span class="o">=</span> <span class="n">_listlike_to_array</span><span class="p">(</span><span class="n">h</span><span class="p">),</span> <span class="n">_listlike_to_array</span><span class="p">(</span><span class="n">s</span><span class="p">)</span>
 
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">h</span><span class="p">)):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Enthalpy must be finite.&quot;</span><span class="p">)</span>
@@ -1937,6 +1866,7 @@
 <span class="sd">            Turbulent viscosity [kg/m/s]. Must be &gt;=0 and finite, and broadcast to block shape.</span>
 
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">mu_turb</span> <span class="o">=</span> <span class="n">_listlike_to_array</span><span class="p">(</span><span class="n">mu_turb</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">mu_turb</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">)</span> <span class="ow">or</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">mu_turb</span><span class="p">)):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;mu_turb must be positive and finite.&quot;</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_set_data_by_keys</span><span class="p">((</span><span class="s2">&quot;mu_turb&quot;</span><span class="p">,),</span> <span class="n">mu_turb</span><span class="p">)</span></div>
@@ -1991,6 +1921,7 @@
 <span class="sd">            Specific static enthalpy [J/kg]. Must be finite and broadcast to block shape.</span>
 
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">P</span><span class="p">,</span> <span class="n">h</span> <span class="o">=</span> <span class="n">_listlike_to_array</span><span class="p">(</span><span class="n">P</span><span class="p">),</span> <span class="n">_listlike_to_array</span><span class="p">(</span><span class="n">h</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">P</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">)</span> <span class="ow">or</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">P</span><span class="p">)):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Pressure must be positive and finite.&quot;</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">h</span><span class="p">)):</span>
@@ -2017,6 +1948,7 @@
 <span class="sd">            Density [kg/m^3]. Must be positive, finite, and broadcast to block shape.</span>
 
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">P</span><span class="p">,</span> <span class="n">rho</span> <span class="o">=</span> <span class="n">_listlike_to_array</span><span class="p">(</span><span class="n">P</span><span class="p">),</span> <span class="n">_listlike_to_array</span><span class="p">(</span><span class="n">rho</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">P</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">)</span> <span class="ow">or</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">P</span><span class="p">)):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Pressure must be positive and finite.&quot;</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">rho</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">)</span> <span class="ow">or</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">rho</span><span class="p">)):</span>
@@ -2063,6 +1995,7 @@
 <span class="sd">            Specific entropy [J/kg/K]. Must be finite and broadcast to block shape.</span>
 
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">P</span><span class="p">,</span> <span class="n">s</span> <span class="o">=</span> <span class="n">_listlike_to_array</span><span class="p">(</span><span class="n">P</span><span class="p">),</span> <span class="n">_listlike_to_array</span><span class="p">(</span><span class="n">s</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">P</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">)</span> <span class="ow">or</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">P</span><span class="p">)):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Pressure must be positive and finite.&quot;</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">s</span><span class="p">)):</span>
@@ -2087,6 +2020,7 @@
 <span class="sd">            Temperature [K]. Must be positive, finite, and broadcast to block shape.</span>
 
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">P</span><span class="p">,</span> <span class="n">T</span> <span class="o">=</span> <span class="n">_listlike_to_array</span><span class="p">(</span><span class="n">P</span><span class="p">),</span> <span class="n">_listlike_to_array</span><span class="p">(</span><span class="n">T</span><span class="p">)</span>
 
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">P</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">)</span> <span class="ow">or</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">P</span><span class="p">)):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Pressure must be positive and finite.&quot;</span><span class="p">)</span>
@@ -2109,9 +2043,10 @@
 <span class="sd">            Radial coordinates [m]. Must be &gt;0 and finite, and broadcast to block shape.</span>
 
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">r</span> <span class="o">=</span> <span class="n">_listlike_to_array</span><span class="p">(</span><span class="n">r</span><span class="p">)</span>
 
-        <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">r</span> <span class="o">==</span> <span class="mi">0</span><span class="p">):</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Radial coordinate cannot be zero.&quot;</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">r</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">)</span> <span class="ow">or</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">r</span><span class="p">)):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Radial coordinate must be positive and finite.&quot;</span><span class="p">)</span>
 
         <span class="c1"># Preserve angular momentum by scaling rhorVt</span>
         <span class="c1"># Both old and new r are nondim, so the ratio is L_ref-independent</span>
@@ -2140,6 +2075,7 @@
 <span class="sd">            Specific entropy [J/kg/K]. Must be finite and broadcast to block shape.</span>
 
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">rho</span><span class="p">,</span> <span class="n">s</span> <span class="o">=</span> <span class="n">_listlike_to_array</span><span class="p">(</span><span class="n">rho</span><span class="p">),</span> <span class="n">_listlike_to_array</span><span class="p">(</span><span class="n">s</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">rho</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">)</span> <span class="ow">or</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">rho</span><span class="p">)):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Density must be positive and finite.&quot;</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">s</span><span class="p">)):</span>
@@ -2166,6 +2102,7 @@
 <span class="sd">            Specific internal energy [J/kg]. Must be finite and broadcast to block shape.</span>
 
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">rho</span><span class="p">,</span> <span class="n">u</span> <span class="o">=</span> <span class="n">_listlike_to_array</span><span class="p">(</span><span class="n">rho</span><span class="p">),</span> <span class="n">_listlike_to_array</span><span class="p">(</span><span class="n">u</span><span class="p">)</span>
 
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">rho</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">)</span> <span class="ow">or</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">rho</span><span class="p">)):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Density must be positive and finite.&quot;</span><span class="p">)</span>
@@ -2173,7 +2110,7 @@
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">u</span><span class="p">)):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Internal energy must be finite.&quot;</span><span class="p">)</span>
 
-        <span class="bp">self</span><span class="o">.</span><span class="n">_set_rho_u_nd</span><span class="p">(</span><span class="n">rho</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">rho_ref</span><span class="p">,</span> <span class="n">u</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">_Vsq_ref</span><span class="p">)</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_set_rho_u_nd</span><span class="p">(</span><span class="n">rho</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">rho_ref</span><span class="p">,</span> <span class="n">u</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">u_ref</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="Block.set_rho_u_Vxrt_nd">
@@ -2290,6 +2227,7 @@
 <span class="sd">            Specific entropy [J/kg/K]. Must be finite and broadcast to block shape.</span>
 
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">T</span><span class="p">,</span> <span class="n">s</span> <span class="o">=</span> <span class="n">_listlike_to_array</span><span class="p">(</span><span class="n">T</span><span class="p">),</span> <span class="n">_listlike_to_array</span><span class="p">(</span><span class="n">s</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">T</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">)</span> <span class="ow">or</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">T</span><span class="p">)):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Temperature must be positive and finite.&quot;</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">s</span><span class="p">)):</span>
@@ -2329,6 +2267,7 @@
 <span class="sd">            Pitch angle :math:`\beta` [deg]. Must broadcast to block shape.</span>
 
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">V</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">V</span><span class="p">)</span>
         <span class="c1"># Use trigonometric identities to avoid tan(90 deg) singularity</span>
         <span class="n">cosAlpha</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">radians</span><span class="p">(</span><span class="n">Alpha</span><span class="p">))</span>
         <span class="n">sinAlpha</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">radians</span><span class="p">(</span><span class="n">Alpha</span><span class="p">))</span>
@@ -2454,6 +2393,7 @@
 
 <span class="sd">        &quot;&quot;&quot;</span>
 
+        <span class="n">Vxrt</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">Vxrt</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">Vxrt</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">3</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Expected Vxrt shape (..., 3), but got </span><span class="si">{</span><span class="n">Vxrt</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
 
@@ -2483,6 +2423,7 @@
 <span class="sd">            and broadcast to block shape.</span>
 
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">wdist</span> <span class="o">=</span> <span class="n">_listlike_to_array</span><span class="p">(</span><span class="n">wdist</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">wdist</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">)</span> <span class="ow">or</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="o">~</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">wdist</span><span class="p">)):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;wdist must be positive and finite.&quot;</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_set_data_by_keys</span><span class="p">((</span><span class="s2">&quot;wdist&quot;</span><span class="p">,),</span> <span class="n">wdist</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">L_ref</span><span class="p">)</span></div>
@@ -2517,6 +2458,7 @@
 
 <span class="sd">        &quot;&quot;&quot;</span>
 
+        <span class="n">xrt</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">xrt</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">xrt</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">3</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Expected xrt shape (..., 3), but got </span><span class="si">{</span><span class="n">xrt</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
 
@@ -2529,15 +2471,15 @@
 <div class="viewcode-block" id="Block.set_xyz">
 <a class="viewcode-back" href="../../api/block.html#ember.block.Block.set_xyz">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">set_xyz</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">xyz</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Store Cartesian coordinates, converted to polar on write.</span>
+<span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Store Cartesian coordinates, converted to polar on write.</span>
 
 <span class="sd">        Converts to polar coordinates via:</span>
 
 <span class="sd">        .. math::</span>
 
-<span class="sd">            r = \\sqrt{y^2 + z^2}</span>
+<span class="sd">            r = \sqrt{y^2 + z^2}</span>
 
-<span class="sd">            \\theta = \\mathrm{arctan2}(-z,\\, y)</span>
+<span class="sd">            \theta = \mathrm{arctan2}(-z,\, y)</span>
 
 <span class="sd">        Parameters</span>
 <span class="sd">        ----------</span>
@@ -2546,6 +2488,7 @@
 
 <span class="sd">        &quot;&quot;&quot;</span>
 
+        <span class="n">xyz</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">xyz</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">xyz</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">3</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Expected xyz shape (..., 3), but got </span><span class="si">{</span><span class="n">xyz</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
 
@@ -2973,10 +2916,10 @@
         <span class="n">nd</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">conserved_nd</span>
         <span class="n">out</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty_like</span><span class="p">(</span><span class="n">nd</span><span class="p">)</span>
         <span class="n">out</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="n">nd</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">rho_ref</span>
-        <span class="n">out</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">nd</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rhoV_ref</span>
-        <span class="n">out</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span> <span class="o">=</span> <span class="n">nd</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rhoV_ref</span>
-        <span class="n">out</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span> <span class="o">=</span> <span class="n">nd</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rhoV_ref</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">L_ref</span>
-        <span class="n">out</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">4</span><span class="p">]</span> <span class="o">=</span> <span class="n">nd</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">4</span><span class="p">]</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rhoV_ref</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">V_ref</span>
+        <span class="n">out</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">nd</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">rhoV_ref</span>
+        <span class="n">out</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span> <span class="o">=</span> <span class="n">nd</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">rhoV_ref</span>
+        <span class="n">out</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span> <span class="o">=</span> <span class="n">nd</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">rhoV_ref</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">L_ref</span>
+        <span class="n">out</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">4</span><span class="p">]</span> <span class="o">=</span> <span class="n">nd</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">4</span><span class="p">]</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">P_ref</span>
         <span class="k">return</span> <span class="n">out</span>
 
     <span class="nd">@cached_array</span><span class="p">()</span>
@@ -3067,7 +3010,8 @@
 
 <span class="sd">        See :ref:`face-areas` for the calculation.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">assert</span> <span class="bp">self</span><span class="o">.</span><span class="n">ndim</span> <span class="o">==</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">&quot;dA_quad is only defined for a two-dimensional cut.&quot;</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">ndim</span> <span class="o">!=</span> <span class="mi">2</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;dA_quad is only defined for a two-dimensional cut.&quot;</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">_get_da_quad</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_xrt_nd</span><span class="p">)</span>
 
     <span class="nd">@derived_array</span>
@@ -3088,7 +3032,7 @@
         <span class="c1"># directly, so neither a whole-block double array nor a transposed</span>
         <span class="c1"># copy of the result is ever materialised.</span>
         <span class="n">out</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">allocate_or_reuse</span><span class="p">(</span><span class="n">out</span><span class="p">,</span> <span class="p">(</span><span class="mi">3</span><span class="p">,)</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">shape_iface</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">_get_dai</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_xrt_nd</span><span class="p">,</span> <span class="n">out</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">_get_da</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_xrt_nd</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">out</span><span class="p">)</span>
 
     <span class="nd">@derived_array</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">dAj</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
@@ -3108,7 +3052,7 @@
         <span class="c1"># directly, so neither a whole-block double array nor a transposed</span>
         <span class="c1"># copy of the result is ever materialised.</span>
         <span class="n">out</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">allocate_or_reuse</span><span class="p">(</span><span class="n">out</span><span class="p">,</span> <span class="p">(</span><span class="mi">3</span><span class="p">,)</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">shape_jface</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">_get_daj</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_xrt_nd</span><span class="p">,</span> <span class="n">out</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">_get_da</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_xrt_nd</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="n">out</span><span class="p">)</span>
 
     <span class="nd">@derived_array</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">dAk</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
@@ -3128,7 +3072,7 @@
         <span class="c1"># directly, so neither a whole-block double array nor a transposed</span>
         <span class="c1"># copy of the result is ever materialised.</span>
         <span class="n">out</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">allocate_or_reuse</span><span class="p">(</span><span class="n">out</span><span class="p">,</span> <span class="p">(</span><span class="mi">3</span><span class="p">,)</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">shape_kface</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">_get_dak</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_xrt_nd</span><span class="p">,</span> <span class="n">out</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">_get_da</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_xrt_nd</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="n">out</span><span class="p">)</span>
 
     <span class="nd">@scratch_array</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">damp_rfac</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">out</span><span class="p">):</span>
@@ -3239,8 +3183,7 @@
 <span class="sd">        alone leaves a log-law wall shear under a laminar layer.</span>
 
 <span class="sd">        Dimensionless, so it has no ``_nd`` counterpart and, unlike</span>
-<span class="sd">        :attr:`wdist`, does not rescale with :attr:`L_ref`. A block unpickled</span>
-<span class="sd">        from before the field existed reads zeros.</span>
+<span class="sd">        :attr:`wdist`, does not rescale with :attr:`L_ref`.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_data_by_keys</span><span class="p">((</span><span class="s2">&quot;fac_lam&quot;</span><span class="p">,),</span> <span class="n">raise_uninit</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 
@@ -3411,19 +3354,7 @@
 
 <span class="sd">        Cached: patches must not be modified after first access.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">iwall</span><span class="p">,</span> <span class="n">jwall</span><span class="p">,</span> <span class="n">kwall</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_face_wall_arrays</span>
-
-        <span class="k">def</span><span class="w"> </span><span class="nf">_f</span><span class="p">(</span><span class="n">arr</span><span class="p">):</span>
-            <span class="k">return</span> <span class="n">arr</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">&quot;F&quot;</span><span class="p">)</span>
-
-        <span class="k">return</span> <span class="p">{</span>
-            <span class="s2">&quot;walli1&quot;</span><span class="p">:</span> <span class="n">_f</span><span class="p">(</span><span class="o">~</span><span class="p">(</span><span class="n">iwall</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">))[</span><span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="p">:,</span> <span class="p">:],</span>
-            <span class="s2">&quot;wallni&quot;</span><span class="p">:</span> <span class="n">_f</span><span class="p">(</span><span class="o">~</span><span class="p">(</span><span class="n">iwall</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">))[</span><span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="p">:,</span> <span class="p">:],</span>
-            <span class="s2">&quot;wallj1&quot;</span><span class="p">:</span> <span class="n">_f</span><span class="p">(</span><span class="o">~</span><span class="p">(</span><span class="n">jwall</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">,</span> <span class="p">:]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">))[:,</span> <span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="p">:],</span>
-            <span class="s2">&quot;wallnj&quot;</span><span class="p">:</span> <span class="n">_f</span><span class="p">(</span><span class="o">~</span><span class="p">(</span><span class="n">jwall</span><span class="p">[:,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="p">:]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">))[:,</span> <span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="p">:],</span>
-            <span class="s2">&quot;wallk1&quot;</span><span class="p">:</span> <span class="n">_f</span><span class="p">(</span><span class="o">~</span><span class="p">(</span><span class="n">kwall</span><span class="p">[:,</span> <span class="p">:,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">))[:,</span> <span class="p">:,</span> <span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">],</span>
-            <span class="s2">&quot;wallnk&quot;</span><span class="p">:</span> <span class="n">_f</span><span class="p">(</span><span class="o">~</span><span class="p">(</span><span class="n">kwall</span><span class="p">[:,</span> <span class="p">:,</span> <span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">))[:,</span> <span class="p">:,</span> <span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">],</span>
-        <span class="p">}</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_boundary_wall_masks</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">patches</span><span class="o">.</span><span class="n">permeable</span><span class="p">)</span>
 
     <span class="nd">@cached_object</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">ijk_wall_visc</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
@@ -3437,19 +3368,7 @@
 
 <span class="sd">        Cached: patches must not be modified after first access.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">iwall</span><span class="p">,</span> <span class="n">jwall</span><span class="p">,</span> <span class="n">kwall</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_face_wall_arrays_slip</span>
-
-        <span class="k">def</span><span class="w"> </span><span class="nf">_f</span><span class="p">(</span><span class="n">arr</span><span class="p">):</span>
-            <span class="k">return</span> <span class="n">arr</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">&quot;F&quot;</span><span class="p">)</span>
-
-        <span class="k">return</span> <span class="p">{</span>
-            <span class="s2">&quot;walli1&quot;</span><span class="p">:</span> <span class="n">_f</span><span class="p">(</span><span class="o">~</span><span class="p">(</span><span class="n">iwall</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">))[</span><span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="p">:,</span> <span class="p">:],</span>
-            <span class="s2">&quot;wallni&quot;</span><span class="p">:</span> <span class="n">_f</span><span class="p">(</span><span class="o">~</span><span class="p">(</span><span class="n">iwall</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">))[</span><span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="p">:,</span> <span class="p">:],</span>
-            <span class="s2">&quot;wallj1&quot;</span><span class="p">:</span> <span class="n">_f</span><span class="p">(</span><span class="o">~</span><span class="p">(</span><span class="n">jwall</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">,</span> <span class="p">:]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">))[:,</span> <span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="p">:],</span>
-            <span class="s2">&quot;wallnj&quot;</span><span class="p">:</span> <span class="n">_f</span><span class="p">(</span><span class="o">~</span><span class="p">(</span><span class="n">jwall</span><span class="p">[:,</span> <span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="p">:]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">))[:,</span> <span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">,</span> <span class="p">:],</span>
-            <span class="s2">&quot;wallk1&quot;</span><span class="p">:</span> <span class="n">_f</span><span class="p">(</span><span class="o">~</span><span class="p">(</span><span class="n">kwall</span><span class="p">[:,</span> <span class="p">:,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">))[:,</span> <span class="p">:,</span> <span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">],</span>
-            <span class="s2">&quot;wallnk&quot;</span><span class="p">:</span> <span class="n">_f</span><span class="p">(</span><span class="o">~</span><span class="p">(</span><span class="n">kwall</span><span class="p">[:,</span> <span class="p">:,</span> <span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">))[:,</span> <span class="p">:,</span> <span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">],</span>
-        <span class="p">}</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_boundary_wall_masks</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">patches</span><span class="o">.</span><span class="n">slip</span><span class="p">)</span>
 
     <span class="nd">@cached_object</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">j_cusp</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
@@ -3495,22 +3414,22 @@
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;String label describing the block.&quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_metadata_by_key</span><span class="p">(</span><span class="s2">&quot;label&quot;</span><span class="p">)</span>
 
-    <span class="nd">@property</span>
+    <span class="nd">@derived_array</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">Ma</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Absolute Mach number :math:`\mathit{M\kern-0.1ema}` [-], nodal array.&quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">V</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">a</span>
 
-    <span class="nd">@property</span>
+    <span class="nd">@derived_array</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">Ma_rel</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Relative-frame Mach number :math:`\mathit{M\kern-0.1ema}^\mathrm{rel}` [-], nodal array.&quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">V_rel</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">a</span>
 
-    <span class="nd">@property</span>
+    <span class="nd">@derived_array</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">Mam</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Meridional Mach number :math:`\mathit{M\kern-0.1ema}_m` [-], nodal array.&quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">Vm</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">a</span>
 
-    <span class="nd">@property</span>
+    <span class="nd">@derived_array</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">Max</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Axial Mach number :math:`\mathit{M\kern-0.1ema}_x` [-], nodal array.&quot;&quot;&quot;</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">Vx</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">a</span>
@@ -3784,7 +3703,7 @@
 <span class="sd">            e = u + \tfrac{1}{2}(V_x^2 + V_r^2 + V_\theta^2)</span>
 
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_data_by_keys</span><span class="p">((</span><span class="s2">&quot;rhoe&quot;</span><span class="p">,))</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rhoVsq_ref</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_data_by_keys</span><span class="p">((</span><span class="s2">&quot;rhoe&quot;</span><span class="p">,))</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">P_ref</span>
 
     <span class="nd">@derived_array</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">rhoo</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
@@ -3799,7 +3718,7 @@
     <span class="nd">@derived_array</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">rhorVt</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Volumetric angular momentum :math:`\rho r V_\theta` [kg/m^2/s], nodal array.&quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_data_by_keys</span><span class="p">((</span><span class="s2">&quot;rhorVt&quot;</span><span class="p">,))</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rhoV_ref</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">L_ref</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_data_by_keys</span><span class="p">((</span><span class="s2">&quot;rhorVt&quot;</span><span class="p">,))</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">rhoV_ref</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">L_ref</span>
 
     <span class="nd">@derived_array</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">rhoVm</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
@@ -3809,12 +3728,12 @@
     <span class="nd">@derived_array</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">rhoVr</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Volumetric radial momentum :math:`\rho V_r` [kg/m^2/s], nodal array.&quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_data_by_keys</span><span class="p">((</span><span class="s2">&quot;rhoVr&quot;</span><span class="p">,))</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rhoV_ref</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_data_by_keys</span><span class="p">((</span><span class="s2">&quot;rhoVr&quot;</span><span class="p">,))</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">rhoV_ref</span>
 
     <span class="nd">@derived_array</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">rhoVx</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Volumetric axial momentum :math:`\rho V_x` [kg/m^2/s], nodal array.&quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_data_by_keys</span><span class="p">((</span><span class="s2">&quot;rhoVx&quot;</span><span class="p">,))</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rhoV_ref</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_data_by_keys</span><span class="p">((</span><span class="s2">&quot;rhoVx&quot;</span><span class="p">,))</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">rhoV_ref</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">rpm</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
@@ -4025,7 +3944,7 @@
 <span class="sd">        :math:`(p_\mathrm{dtm}, T_\mathrm{dtm})`; only changes in :math:`u` are</span>
 <span class="sd">        physically meaningful, so :math:`u \neq c_v T`. See :ref:`datum-state`.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">u_nd</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_Vsq_ref</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">u_nd</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">u_ref</span>
 
     <span class="nd">@derived_array</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">u_nd</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
@@ -4110,7 +4029,8 @@
 
 <span class="sd">        See :ref:`cell-volumes` for the calculation.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">assert</span> <span class="bp">self</span><span class="o">.</span><span class="n">ndim</span> <span class="o">==</span> <span class="mi">3</span><span class="p">,</span> <span class="s2">&quot;volume is only defined for a three-dimensional block.&quot;</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">ndim</span> <span class="o">!=</span> <span class="mi">3</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;volume is only defined for a three-dimensional block.&quot;</span><span class="p">)</span>
         <span class="n">out</span> <span class="o">=</span> <span class="n">_get_vol</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_xrt_nd</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">dAi_nd</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">dAj_nd</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">dAk_nd</span><span class="p">,</span> <span class="n">out</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">out</span>
 
@@ -4154,7 +4074,7 @@
 <span class="sd">            V_\theta^\mathrm{rel} = V_\theta - \Omega r</span>
 
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_Vt_rel_nd</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">V_ref</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">Vt_rel_nd</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">V_ref</span>
 
     <span class="nd">@derived_array</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">Vt_rel_nd</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
@@ -4299,8 +4219,6 @@
         <span class="s2">&quot;rhoe&quot;</span><span class="p">,</span>
         <span class="s2">&quot;wdist&quot;</span><span class="p">,</span>
         <span class="s2">&quot;mu_turb&quot;</span><span class="p">,</span>
-        <span class="c1"># Last, so that adding it was a pure append: StructuredData.__setstate__</span>
-        <span class="c1"># migrates a file written without it by appending a zero column.</span>
         <span class="s2">&quot;fac_lam&quot;</span><span class="p">,</span>
     <span class="p">)</span>
 
@@ -4310,18 +4228,6 @@
         <span class="s2">&quot;label&quot;</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span>
         <span class="s2">&quot;L_ref&quot;</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">(</span><span class="mf">1.0</span><span class="p">),</span>
     <span class="p">}</span>
-
-    <span class="c1">#</span>
-    <span class="c1"># METADATA SETTERS</span>
-    <span class="c1">#</span>
-
-    <span class="c1">#</span>
-    <span class="c1"># SINGLE VAR SETTERS</span>
-    <span class="c1">#</span>
-
-    <span class="c1">#</span>
-    <span class="c1"># MULTIVAR SETTERS</span>
-    <span class="c1">#</span>
 
     <span class="n">cp</span> <span class="o">=</span> <span class="n">_make_fluid_property</span><span class="p">(</span>
         <span class="s2">&quot;cp&quot;</span><span class="p">,</span>
@@ -4369,12 +4275,12 @@
 
     <span class="n">kappa</span> <span class="o">=</span> <span class="n">_make_fluid_property</span><span class="p">(</span>
         <span class="s2">&quot;kappa&quot;</span><span class="p">,</span>
-        <span class="s2">&quot;Thermal conductivity :math:`</span><span class="se">\\</span><span class="s2">kappa` [W/m/K], nodal array.&quot;</span><span class="p">,</span>
+        <span class="sa">r</span><span class="s2">&quot;Thermal conductivity :math:`\kappa` [W/m/K], nodal array.&quot;</span><span class="p">,</span>
         <span class="s2">&quot;kappa&quot;</span><span class="p">,</span>
     <span class="p">)</span>
 
     <span class="n">mu</span> <span class="o">=</span> <span class="n">_make_fluid_property</span><span class="p">(</span>
-        <span class="s2">&quot;mu&quot;</span><span class="p">,</span> <span class="s2">&quot;Dynamic viscosity :math:`</span><span class="se">\\</span><span class="s2">mu` [kg/m/s], nodal array.&quot;</span><span class="p">,</span> <span class="s2">&quot;rhoV&quot;</span>
+        <span class="s2">&quot;mu&quot;</span><span class="p">,</span> <span class="sa">r</span><span class="s2">&quot;Dynamic viscosity :math:`\mu` [kg/m/s], nodal array.&quot;</span><span class="p">,</span> <span class="s2">&quot;rhoV&quot;</span>
     <span class="p">)</span>
 
     <span class="n">P</span> <span class="o">=</span> <span class="n">_make_fluid_property</span><span class="p">(</span><span class="s2">&quot;P&quot;</span><span class="p">,</span> <span class="s2">&quot;Static pressure :math:`p` [Pa], nodal array&quot;</span><span class="p">,</span> <span class="s2">&quot;P&quot;</span><span class="p">)</span>

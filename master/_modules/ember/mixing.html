@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.mixing &#8212; ember 0.5.1.dev34+gd7270de5f documentation</title>
+    <title>ember.mixing &#8212; ember 0.6.1.dev11+g6e2a362a2 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -12,7 +12,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=3c195d11"></script>
+    <script src="../../_static/documentation_options.js?v=4cb0fc71"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +34,7 @@
 
 
 
-<p class="blurb">Version 0.5.1.dev34+gd7270de5f</p>
+<p class="blurb">Version 0.6.1.dev11+g6e2a362a2</p>
 
 
 
@@ -355,23 +355,6 @@
         <span class="c1"># _enter_resolved. False means the provisional geometric frame the base</span>
         <span class="c1"># class built at attach is still in force.</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_sign_settled</span> <span class="o">=</span> <span class="kc">False</span>
-
-    <span class="k">def</span><span class="w"> </span><span class="nf">__setstate__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">state</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Restore pickled state, carrying a public ``reflective`` over.</span>
-
-<span class="sd">        The flag was briefly a public attribute (commits 46d9b79..cb98404)</span>
-<span class="sd">        before :attr:`ember.solver.Solver.mix_reflective` took ownership of</span>
-<span class="sd">        it. An EMB written in that window carries ``reflective`` in its state</span>
-<span class="sd">        and nothing else would read it, so a reflective plane would come back</span>
-<span class="sd">        as a Saxer one -- quietly, and only visibly in the answer. Map it onto</span>
-<span class="sd">        the private name instead. A patch from before the flag existed carries</span>
-<span class="sd">        neither, and takes the default applied at construction.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">state</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">state</span><span class="p">)</span>
-        <span class="n">legacy</span> <span class="o">=</span> <span class="n">state</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">&quot;reflective&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">legacy</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">state</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">&quot;_reflective&quot;</span><span class="p">,</span> <span class="n">legacy</span><span class="p">)</span>
-        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">__setstate__</span><span class="p">(</span><span class="n">state</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_calc_entering</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">avg</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Span stations the mean flow enters through, from the shared direction.</span>
