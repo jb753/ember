@@ -14,6 +14,10 @@ public API without a deprecation period.
   Hermite interpolant that does not overshoot the data
 * Drop reading of ``.emb`` files written before 0.4.4 (no ``fac_lam``
   column) and ``.cnv`` files written before 0.3.0 (``P_throttle`` column)
+* Fix ``Block`` setters to accept scalars and lists as documented, and
+  ``set_r`` to reject negative and non-finite radii as documented. ``Vt_rel``
+  now raises on unset velocity like ``Vt``, and the Mach number properties
+  are read-only like other derived quantities
 
 .. _v0.6.0:
 

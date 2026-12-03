@@ -1189,7 +1189,9 @@ class Block(ember._struct.StructuredData):
     def _halfVsq_rel_nd(self):
         """Nondimensional half relative velocity squared [-]."""
         Vxrt_nd = self._Vxrt_nd_uninit
-        return 0.5 * (Vxrt_nd[..., 0] ** 2 + Vxrt_nd[..., 1] ** 2 + self._Vt_rel_nd**2)
+        return 0.5 * (
+            Vxrt_nd[..., 0] ** 2 + Vxrt_nd[..., 1] ** 2 + self._Vt_rel_nd_uninit**2
+        )
 
     @property
     def _ho_rel_nd(self):
@@ -1206,16 +1208,6 @@ class Block(ember._struct.StructuredData):
         For the raising counterpart, use the public :attr:`rho_nd`.
         """
         return self._get_data_by_keys(("rho",), raise_uninit=False)
-
-    @property
-    def _rho_ref(self):
-        """Density reference scale [kg/m^3], falling back to 1.0 if no fluid is set.
-
-        Same rationale as _V_ref: allows set_conserved and related setters to
-        store nondimensional density before a fluid is assigned, with the
-        convention that nondimensional == dimensional when rho_ref=1.
-        """
-        return self.fluid.rho_ref if "fluid" in self._metadata else 1.0
 
     @property
     def _rhoo_nd(self):
@@ -1294,11 +1286,6 @@ class Block(ember._struct.StructuredData):
     def _Vsq_ref(self):
         """V_ref^2: reference scale for specific energy [J/kg]."""
         return self.fluid.u_ref
-
-    @property
-    def _Vt_rel_nd(self):
-        """Nondimensional relative tangential velocity [-]."""
-        return self._Vt_rel_nd_uninit
 
     @property
     def _Vt_rel_nd_uninit(self):
@@ -1537,6 +1524,7 @@ class Block(ember._struct.StructuredData):
 
         """
 
+        conserved = np.array(conserved, dtype=float)
         if conserved.shape[-1] != 5:
             raise ValueError(
                 f"Expected conserved shape (..., 5), but got {conserved.shape}"
@@ -1546,7 +1534,6 @@ class Block(ember._struct.StructuredData):
         if np.any(~np.isfinite(conserved)):
             raise ValueError("Conserved variables must be finite.")
 
-        conserved = np.array(conserved, dtype=float)
         keys = ("rho", "rhoVx", "rhoVr", "rhorVt", "rhoe")
         conserved[..., 0] /= self.fluid.rho_ref
         conserved[..., 1] /= self._rhoV_ref
@@ -1667,6 +1654,7 @@ class Block(ember._struct.StructuredData):
             Specific entropy [J/kg/K]. Must be finite and broadcast to block shape.
 
         """
+        h, s = np.asarray(h), np.asarray(s)
 
         if np.any(~np.isfinite(h)):
             raise ValueError("Enthalpy must be finite.")
@@ -1755,6 +1743,7 @@ class Block(ember._struct.StructuredData):
             Turbulent viscosity [kg/m/s]. Must be >=0 and finite, and broadcast to block shape.
 
         """
+        mu_turb = np.asarray(mu_turb)
         if np.any(mu_turb < 0) or np.any(~np.isfinite(mu_turb)):
             raise ValueError("mu_turb must be positive and finite.")
         self._set_data_by_keys(("mu_turb",), mu_turb)
@@ -1800,6 +1789,7 @@ class Block(ember._struct.StructuredData):
             Specific static enthalpy [J/kg]. Must be finite and broadcast to block shape.
 
         """
+        P, h = np.asarray(P), np.asarray(h)
         if np.any(P <= 0) or np.any(~np.isfinite(P)):
             raise ValueError("Pressure must be positive and finite.")
         if np.any(~np.isfinite(h)):
@@ -1823,6 +1813,7 @@ class Block(ember._struct.StructuredData):
             Density [kg/m^3]. Must be positive, finite, and broadcast to block shape.
 
         """
+        P, rho = np.asarray(P), np.asarray(rho)
         if np.any(P <= 0) or np.any(~np.isfinite(P)):
             raise ValueError("Pressure must be positive and finite.")
         if np.any(rho <= 0) or np.any(~np.isfinite(rho)):
@@ -1863,6 +1854,7 @@ class Block(ember._struct.StructuredData):
             Specific entropy [J/kg/K]. Must be finite and broadcast to block shape.
 
         """
+        P, s = np.asarray(P), np.asarray(s)
         if np.any(P <= 0) or np.any(~np.isfinite(P)):
             raise ValueError("Pressure must be positive and finite.")
         if np.any(~np.isfinite(s)):
@@ -1884,6 +1876,7 @@ class Block(ember._struct.StructuredData):
             Temperature [K]. Must be positive, finite, and broadcast to block shape.
 
         """
+        P, T = np.asarray(P), np.asarray(T)
 
         if np.any(P <= 0) or np.any(~np.isfinite(P)):
             raise ValueError("Pressure must be positive and finite.")
@@ -1903,9 +1896,10 @@ class Block(ember._struct.StructuredData):
             Radial coordinates [m]. Must be >0 and finite, and broadcast to block shape.
 
         """
+        r = np.asarray(r)
 
-        if np.any(r == 0):
-            raise ValueError("Radial coordinate cannot be zero.")
+        if np.any(r <= 0) or np.any(~np.isfinite(r)):
+            raise ValueError("Radial coordinate must be positive and finite.")
 
         # Preserve angular momentum by scaling rhorVt
         # Both old and new r are nondim, so the ratio is L_ref-independent
@@ -1931,6 +1925,7 @@ class Block(ember._struct.StructuredData):
             Specific entropy [J/kg/K]. Must be finite and broadcast to block shape.
 
         """
+        rho, s = np.asarray(rho), np.asarray(s)
         if np.any(rho <= 0) or np.any(~np.isfinite(rho)):
             raise ValueError("Density must be positive and finite.")
         if np.any(~np.isfinite(s)):
@@ -1954,6 +1949,7 @@ class Block(ember._struct.StructuredData):
             Specific internal energy [J/kg]. Must be finite and broadcast to block shape.
 
         """
+        rho, u = np.asarray(rho), np.asarray(u)
 
         if np.any(rho <= 0) or np.any(~np.isfinite(rho)):
             raise ValueError("Density must be positive and finite.")
@@ -2066,6 +2062,7 @@ class Block(ember._struct.StructuredData):
             Specific entropy [J/kg/K]. Must be finite and broadcast to block shape.
 
         """
+        T, s = np.asarray(T), np.asarray(s)
         if np.any(T <= 0) or np.any(~np.isfinite(T)):
             raise ValueError("Temperature must be positive and finite.")
         if np.any(~np.isfinite(s)):
@@ -2102,6 +2099,7 @@ class Block(ember._struct.StructuredData):
             Pitch angle :math:`\beta` [deg]. Must broadcast to block shape.
 
         """
+        V = np.asarray(V)
         # Use trigonometric identities to avoid tan(90 deg) singularity
         cosAlpha = np.cos(np.radians(Alpha))
         sinAlpha = np.sin(np.radians(Alpha))
@@ -2215,6 +2213,7 @@ class Block(ember._struct.StructuredData):
 
         """
 
+        Vxrt = np.asarray(Vxrt)
         if Vxrt.shape[-1] != 3:
             raise ValueError(f"Expected Vxrt shape (..., 3), but got {Vxrt.shape}")
 
@@ -2241,6 +2240,7 @@ class Block(ember._struct.StructuredData):
             and broadcast to block shape.
 
         """
+        wdist = np.asarray(wdist)
         if np.any(wdist < 0) or np.any(~np.isfinite(wdist)):
             raise ValueError("wdist must be positive and finite.")
         self._set_data_by_keys(("wdist",), wdist / self.L_ref)
@@ -2269,6 +2269,7 @@ class Block(ember._struct.StructuredData):
 
         """
 
+        xrt = np.asarray(xrt)
         if xrt.shape[-1] != 3:
             raise ValueError(f"Expected xrt shape (..., 3), but got {xrt.shape}")
 
@@ -2295,6 +2296,7 @@ class Block(ember._struct.StructuredData):
 
         """
 
+        xyz = np.asarray(xyz)
         if xyz.shape[-1] != 3:
             raise ValueError(f"Expected xyz shape (..., 3), but got {xyz.shape}")
 
@@ -2966,8 +2968,7 @@ class Block(ember._struct.StructuredData):
         alone leaves a log-law wall shear under a laminar layer.
 
         Dimensionless, so it has no ``_nd`` counterpart and, unlike
-        :attr:`wdist`, does not rescale with :attr:`L_ref`. A block unpickled
-        from before the field existed reads zeros.
+        :attr:`wdist`, does not rescale with :attr:`L_ref`.
         """
         return self._get_data_by_keys(("fac_lam",), raise_uninit=False)
 
@@ -3222,22 +3223,22 @@ class Block(ember._struct.StructuredData):
         """String label describing the block."""
         return self._get_metadata_by_key("label")
 
-    @property
+    @derived_array
     def Ma(self):
         r"""Absolute Mach number :math:`\mathit{M\kern-0.1ema}` [-], nodal array."""
         return self.V / self.a
 
-    @property
+    @derived_array
     def Ma_rel(self):
         r"""Relative-frame Mach number :math:`\mathit{M\kern-0.1ema}^\mathrm{rel}` [-], nodal array."""
         return self.V_rel / self.a
 
-    @property
+    @derived_array
     def Mam(self):
         r"""Meridional Mach number :math:`\mathit{M\kern-0.1ema}_m` [-], nodal array."""
         return self.Vm / self.a
 
-    @property
+    @derived_array
     def Max(self):
         r"""Axial Mach number :math:`\mathit{M\kern-0.1ema}_x` [-], nodal array."""
         return self.Vx / self.a
@@ -3881,7 +3882,7 @@ class Block(ember._struct.StructuredData):
             V_\theta^\mathrm{rel} = V_\theta - \Omega r
 
         """
-        return self._Vt_rel_nd * self.fluid.V_ref
+        return self.Vt_rel_nd * self.fluid.V_ref
 
     @derived_array
     def Vt_rel_nd(self):
