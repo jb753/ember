@@ -5,6 +5,14 @@ ember roughly follows `semantic versioning <https://semver.org/>`_ starting at
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.
 
+.. _v0.6.1:
+
+0.6.1 (unreleased)
+------------------
+
+* Add ``kind="pchip"`` to ``util.interp1d``, a monotone piecewise cubic
+  Hermite interpolant that does not overshoot the data
+
 .. _v0.6.0:
 
 0.6.0 (2026-12-01)
