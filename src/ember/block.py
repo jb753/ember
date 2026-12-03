@@ -1423,19 +1423,27 @@ class Block(ember._struct.StructuredData):
 
         return iwall, jwall, kwall
 
-    @property
-    def _face_wall_arrays(self):
-        """Permeable-variant face wall arrays (iwall, jwall, kwall)."""
-        return self._get_face_wall_arrays()
+    def _boundary_wall_masks(self, non_wall_patches):
+        """Six boundary-face wall masks for a Fortran kernel call.
 
-    @cached_object
-    def _face_wall_arrays_slip(self):
-        """Slip-variant face wall arrays (iwall, jwall, kwall).
-
-        Treats slip (frictionless) patches as non-wall, in addition to the
-        permeable types handled by :attr:`_face_wall_arrays`.
+        Keys walli1, wallni, wallj1, wallnj, wallk1, wallnk, each a float32
+        array (0.0=wall, 1.0=free) shaped for splatting into the kernels. The
+        full-volume face arrays from :meth:`_get_face_wall_arrays` are only a
+        temporary here: just their boundary layers are kept.
         """
-        return self._get_face_wall_arrays(self.patches.slip)
+        iwall, jwall, kwall = self._get_face_wall_arrays(non_wall_patches)
+
+        def _f(arr):
+            return (arr != 0).astype(np.float32, order="F")
+
+        return {
+            "walli1": _f(iwall[0])[np.newaxis, :, :],
+            "wallni": _f(iwall[-1])[np.newaxis, :, :],
+            "wallj1": _f(jwall[:, 0, :])[:, np.newaxis, :],
+            "wallnj": _f(jwall[:, -1, :])[:, np.newaxis, :],
+            "wallk1": _f(kwall[:, :, 0])[:, :, np.newaxis],
+            "wallnk": _f(kwall[:, :, -1])[:, :, np.newaxis],
+        }
 
     def _get_wall_nodes(self, non_wall_patches=None):
         """Boolean node array: True where the node lies on a wall surface.
@@ -3139,19 +3147,7 @@ class Block(ember._struct.StructuredData):
 
         Cached: patches must not be modified after first access.
         """
-        iwall, jwall, kwall = self._face_wall_arrays
-
-        def _f(arr):
-            return arr.astype(np.float32, order="F")
-
-        return {
-            "walli1": _f(~(iwall[0] == 0))[np.newaxis, :, :],
-            "wallni": _f(~(iwall[-1] == 0))[np.newaxis, :, :],
-            "wallj1": _f(~(jwall[:, 0, :] == 0))[:, np.newaxis, :],
-            "wallnj": _f(~(jwall[:, -1, :] == 0))[:, np.newaxis, :],
-            "wallk1": _f(~(kwall[:, :, 0] == 0))[:, :, np.newaxis],
-            "wallnk": _f(~(kwall[:, :, -1] == 0))[:, :, np.newaxis],
-        }
+        return self._boundary_wall_masks(self.patches.permeable)
 
     @cached_object
     def ijk_wall_visc(self):
@@ -3165,19 +3161,7 @@ class Block(ember._struct.StructuredData):
 
         Cached: patches must not be modified after first access.
         """
-        iwall, jwall, kwall = self._face_wall_arrays_slip
-
-        def _f(arr):
-            return arr.astype(np.float32, order="F")
-
-        return {
-            "walli1": _f(~(iwall[0] == 0))[np.newaxis, :, :],
-            "wallni": _f(~(iwall[-1] == 0))[np.newaxis, :, :],
-            "wallj1": _f(~(jwall[:, 0, :] == 0))[:, np.newaxis, :],
-            "wallnj": _f(~(jwall[:, -1, :] == 0))[:, np.newaxis, :],
-            "wallk1": _f(~(kwall[:, :, 0] == 0))[:, :, np.newaxis],
-            "wallnk": _f(~(kwall[:, :, -1] == 0))[:, :, np.newaxis],
-        }
+        return self._boundary_wall_masks(self.patches.slip)
 
     @cached_object
     def j_cusp(self):
