@@ -1373,7 +1373,6 @@ def test_iterative_setters_realistic_conditions():
 
 # ============================================================================
 # Broadcasting contract (all five public setters)
-#
 # The setters do not reshape their inputs against ``block.shape``; they rely on
 # NumPy broadcasting between the arguments and on the ``Block.set_*`` machinery
 # broadcasting on assignment. These tests pin that contract: a scalar is
@@ -1545,11 +1544,18 @@ if __name__ == "__main__":
     pytest.main([__file__])
 
 
-@pytest.mark.parametrize("Mam", [0.5, 0.95, 1.05, 1.3, 2.0])
+@pytest.mark.parametrize("Mam", [0.5, 0.95, 0.99, 1.01, 1.05, 1.3, 2.0])
 @pytest.mark.parametrize("fluid_kind", ["perfect", "real"])
 def test_set_ho_s_rhoVm_Vt_Beta_round_trip_both_branches(fluid_kind, Mam):
     """A state's own ho, s, rhoVm, Vt and pitch angle give it back, on either
     meridional branch, as `supersonic` selects.
+
+    What the solve guarantees is its inputs: ho, s and rhoVm are matched to
+    float32 round-off at any Mach number. The state they pin down is only as
+    sharp as the problem allows. Near sonic the mass flux barely moves with
+    density, d ln(rho) / d ln(rhoVm) = Ma^2 / (Ma^2 - 1), so round-off in the
+    mass flux is amplified that many times in the state, and Vm and P are
+    held to round-off scaled by it.
 
     The real gas is a fitted van der Waals gas at a density low enough that
     the stagnation state of the sonic search stays inside its fit box.
@@ -1583,12 +1589,23 @@ def test_set_ho_s_rhoVm_Vt_Beta_round_trip_both_branches(fluid_kind, Mam):
         Beta=beta,
         supersonic=Mam > 1.0,
     )
-    # Convergence slows as 1/Ma^2 or Ma^2 tends to one, hence the looser
-    # tolerance near sonic
-    rtol = 3e-5 if abs(Mam - 1.0) < 0.1 else 3e-6
+    eps = float(np.finfo(np.float32).eps)
+
+    # The inputs, to a few ulps. The mass flux is carried exactly, so what is
+    # left of the residual lands on the stagnation enthalpy: the solve accepts
+    # it at four ulps of ho_m - h, which is up to a dozen of ho. Entropy is
+    # resolved by the stored state no finer than cp * eps, what one ulp of
+    # temperature or density carries.
+    np.testing.assert_allclose(block.rho * block.Vm, ref.rho * ref.Vm, rtol=8 * eps)
+    np.testing.assert_allclose(block.ho, ref.ho, rtol=16 * eps)
+    cp = float(ref.cp_nd) * fluid.Rgas_ref
+    np.testing.assert_allclose(block.s, ref.s, rtol=0, atol=8 * eps * (cp + abs(ref.s)))
+    np.testing.assert_allclose(block.Vt, ref.Vt, rtol=1e-6)
+
+    # The state, to round-off times the conditioning of the mass flux
+    rtol = 32 * eps * max(1.0, Mam**2 / abs(Mam**2 - 1.0))
     np.testing.assert_allclose(block.Vm, ref.Vm, rtol=rtol)
     np.testing.assert_allclose(block.P, ref.P, rtol=rtol)
-    np.testing.assert_allclose(block.Vt, ref.Vt, rtol=1e-6)
 
 
 @pytest.mark.parametrize("supersonic", [False, True])

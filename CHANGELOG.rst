@@ -18,6 +18,12 @@ public API without a deprecation period.
   ``set_r`` to reject negative and non-finite radii as documented. ``Vt_rel``
   now raises on unset velocity like ``Vt``, and the Mach number properties
   are read-only like other derived quantities
+* Speed up ``set_iterative.set_ho_s_rhoVm_Vt_Beta``, and so
+  ``average.mix_out`` with ``AR != 1``, with a safeguarded Newton solve on
+  density: several times faster for real fluids, and converging within a few
+  percent of sonic where it previously failed. Results change at float32
+  round-off, and a supersonic state within a few percent of the low-density
+  edge of a real fluid's fit box may now raise rather than converge
 
 .. _v0.6.0:
 
