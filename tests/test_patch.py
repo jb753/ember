@@ -4222,6 +4222,34 @@ class TestPatchSpanFractionVector:
         assert np.all(np.diff(spf) >= 0)
         np.testing.assert_allclose(spf[-1], 1.0, rtol=1e-6)
 
+    def test_spf_follows_arc_length_of_stretched_curved_span(self):
+        """spf is the arc length fraction along a curved span, not node count.
+
+        The span nodes sit on a quarter circle in the meridional plane, at
+        angles clustered towards one end, so the fraction of arc length
+        reached at each node is the fraction of the angle and not j/(nj-1).
+        """
+        shape = (4, 9, 5)
+        frac = np.linspace(0.0, 1.0, shape[1]) ** 2
+        phi = 0.5 * np.pi * frac
+        x = np.broadcast_to((0.3 * np.cos(phi)).reshape(1, -1, 1), shape)
+        r = np.broadcast_to((1.0 + 0.3 * np.sin(phi)).reshape(1, -1, 1), shape)
+        t = np.broadcast_to(np.linspace(0.0, 0.2, shape[2]).reshape(1, 1, -1), shape)
+
+        block = ember.block.Block(shape=shape)
+        block.set_x(x)
+        block.set_r(r)
+        block.set_t(t)
+
+        patch = _RevolutionVehicle(i=0)
+        patch.attach_to_block(block)
+
+        # Straight chords join the nodes, so arc length is the chord sum
+        chord = 2.0 * np.sin(0.5 * np.diff(phi))
+        expected = np.concatenate(([0.0], np.cumsum(chord))) / np.sum(chord)
+        np.testing.assert_allclose(patch.spf, expected, atol=1e-6)
+        assert not np.allclose(patch.spf, np.linspace(0.0, 1.0, shape[1]), atol=0.05)
+
 
 class TestMdot:
     """Tests for dA and mdot on RevolutionPatch subclasses."""

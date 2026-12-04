@@ -1008,6 +1008,20 @@ class RevolutionPatch(Patch):
         a subclass settling its frame from the flow needs. Does nothing here.
         """
 
+    def _rotate(self, rot):
+        """Rotate the (x, r) momentum of ``block_view`` in place by ``rot``.
+
+        Shared by :meth:`resolve_to_interface` and
+        :meth:`resolve_from_interface`, which pass the matrix for their
+        direction. A no-op on a face already aligned with :math:`x`.
+        """
+        if self._rot_identity:
+            return
+        cons = self.block_view.conserved_nd
+        util.matvec(rot, cons[..., 1:3], out=self._rot_buf)
+        cons[..., 1:3] = self._rot_buf
+        self.block_view.update_cached_conserved()
+
     def set_block_avg(self):
         """Compute pitch-averaged conserved variables and store in block_avg.
 
@@ -1101,9 +1115,8 @@ class RevolutionPatch(Patch):
         # If we found a span direction, set span fraction vector
         xm = x.mean(axis=self.pitch_dim).squeeze()
         rm = r.mean(axis=self.pitch_dim).squeeze()
-        ds = np.sqrt(np.diff(xm) ** 2 + np.diff(rm) ** 2)
-        spf_raw = np.cumsum(np.concatenate(([0.0], ds)))
-        self._spf = spf_raw / spf_raw[-1]
+        spf = util.cum_arc_length(np.stack((xm, rm), axis=-1))
+        self._spf = spf / spf[-1]
 
         # Compute pitch-normalised face area fractions
         # Note: use if/elif rather than tuple indexing to avoid eagerly evaluating
@@ -1157,12 +1170,7 @@ class RevolutionPatch(Patch):
         A no-op on a face whose frame axis already is :math:`x`; see
         :attr:`chi_node`.
         """
-        if self._rot_identity:
-            return
-        cons = self.block_view.conserved_nd
-        util.matvec(self._rot_from, cons[..., 1:3], out=self._rot_buf)
-        cons[..., 1:3] = self._rot_buf
-        self.block_view.update_cached_conserved()
+        self._rotate(self._rot_from)
 
     def resolve_to_interface(self):
         """Rotate block_view momentum in-place from (x, r) to (norm, span) coordinates.
@@ -1177,12 +1185,7 @@ class RevolutionPatch(Patch):
         ``span_dim`` to match the full block shape. A no-op on a face whose
         frame axis already is :math:`x`; see :attr:`chi_node`.
         """
-        if self._rot_identity:
-            return
-        cons = self.block_view.conserved_nd
-        util.matvec(self._rot_to, cons[..., 1:3], out=self._rot_buf)
-        cons[..., 1:3] = self._rot_buf
-        self.block_view.update_cached_conserved()
+        self._rotate(self._rot_to)
 
     def update_ref_scales(self):
         """Re-sync the pitch-averaged block to the parent's reference scales.
