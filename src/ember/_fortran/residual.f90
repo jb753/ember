@@ -4,7 +4,7 @@ module residual_helpers
     public :: iface_flow_row, jface_flow_row, kface_flow_plane
     public :: correct_cusp_kface_du
     public :: irs_tri_coeffs, irs_gather_tile
-    public :: irs_scatter_tile, irs_tile_solve, irs_jk_strips, irs_jac_line
+    public :: irs_scatter_tile, irs_tile_solve, irs_jk_strips
     public :: IRS_BJ, IRS_TB, IRS_W
     public :: RES_JAREA, RES_JMIN
 
@@ -755,30 +755,6 @@ contains
             x(ii) = x(ii) - cc*xnext(ii)
         end do
     end subroutine irs_line_back
-
-    ! One Jacobi sweep of (1 - sf*d2_i) y = d, Neumann ends, over a single
-    ! row. Reads x, writes y (separate dummies, same reason as the three
-    ! above: no aliasing to disprove, so it vectorises along the unit-stride
-    ! axis with no transpose). See IRS_NJAC for why this replaces the exact
-    ! i-solve in smooth_residual_tri_tiled.
-    subroutine irs_jac_line(d, x, y, n, e, rint, rend)
-        implicit none
-        integer, intent(in) :: n
-        real, intent(in)    :: e, rint, rend
-        real, intent(in)    :: d(n), x(n)
-        real, intent(out)   :: y(n)
-        integer :: p
-
-        if (n == 1) then
-            y(1) = d(1)
-            return
-        end if
-        y(1) = (d(1) + e*x(2)) * rend
-        do p = 2, n-1
-            y(p) = (d(p) + e*(x(p-1) + x(p+1))) * rint
-        end do
-        y(n) = (d(n) + e*x(n-1)) * rend
-    end subroutine irs_jac_line
 
 
     ! ---- blocked transpose ------------------------------------------

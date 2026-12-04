@@ -12,11 +12,10 @@ module viscous_helpers
     public :: vel_at, iface_vel, jface_vel, kface_vel
     public :: wall_cf, wall_cf_fit, wall_cf_reichardt
     public :: wall_core, wall_func, wall_yplus
-    public :: wall_func_iface, wall_func_jface, wall_func_kface
+    public :: wall_func_iface
     public :: wall_yplus_iface, wall_yplus_jface, wall_yplus_kface
     public :: kface_flow_tq, tau_q_at_cell
     public :: load_kface, load_ijedge_faces
-    public :: zero_wall_fvisc_border
     public :: wall_row_kface, wall_row_jface
     public :: VISC_JAREA
     public :: XLEN_FAC
@@ -370,46 +369,12 @@ contains
         flow = flow * di
     end subroutine wall_func_iface
 
-    pure subroutine wall_func_jface(cons, r, dA, vol, Omega_block, Omega_wall, mu, fac_lam, law, i, j, k, dj, flow)
-        implicit none
-        real, intent(in), contiguous :: cons(:,:,:,:), r(:,:,:), mu(:,:,:), fac_lam(:,:,:)
-        real, intent(in), contiguous :: dA(:,:,:,:), vol(:,:,:)
-        real, intent(in) :: Omega_block, Omega_wall
-        integer, intent(in) :: law, i, j, k, dj
-        real :: Vxf, Vrf, Vtf, rf, rhof, muf, flf
-        real, intent(out) :: flow(4)
-        call jface_vel(cons, r, Omega_block, i, j+dj, k, Vxf, Vrf, Vtf, rhof)
-        muf  = jface(mu,  i, j+dj, k) * 0.25e0
-        rf   = jface(r, i, j, k) * 0.25e0
-        flf  = jface(fac_lam, i, j, k) * 0.25e0
-        call  wall_func(rf, dA(:,i,j,k), vol(i,j+(dj-1)/2,k), Omega_block, Omega_wall, muf, law, flf, &
-                        rhof, Vxf, Vrf, Vtf, flow)
-        flow = flow * dj
-    end subroutine wall_func_jface
-
-    pure subroutine wall_func_kface(cons, r, dA, vol, Omega_block, Omega_wall, mu, fac_lam, law, i, j, k, dk, flow)
-        implicit none
-        real, intent(in), contiguous :: cons(:,:,:,:), r(:,:,:), mu(:,:,:), fac_lam(:,:,:)
-        real, intent(in), contiguous :: dA(:,:,:,:), vol(:,:,:)
-        real, intent(in) :: Omega_block, Omega_wall
-        integer, intent(in) :: law, i, j, k, dk
-        real :: Vxf, Vrf, Vtf, rf, rhof, muf, flf
-        real, intent(out) :: flow(4)
-        call kface_vel(cons, r, Omega_block, i, j, k+dk, Vxf, Vrf, Vtf, rhof)
-        muf  = kface(mu,  i, j, k+dk) * 0.25e0
-        rf   = kface(r, i, j, k) * 0.25e0
-        flf  = kface(fac_lam, i, j, k) * 0.25e0
-        call wall_func(rf, dA(:,i,j,k), vol(i,j,k+(dk-1)/2), Omega_block, Omega_wall, muf, law, flf, &
-                       rhof, Vxf, Vrf, Vtf, flow)
-        flow = flow * dk
-    end subroutine wall_func_kface
-
     ! ------------------------------------------------------------------
-    ! Row forms of wall_func_kface/jface, blending straight into the face-
+    ! Row forms of the k- and j-face wall functions, blending straight into the face-
     ! flow buffer the sweep is filling.
     !
-    ! WHY THESE EXIST. The per-cell forms above are called from an `i` loop at
-    ! every wall face, and that loop does not vectorize: the opt report says
+    ! WHY THESE EXIST. Per-cell j- and k-face wall functions, like
+    ! wall_func_iface above, called from an `i` loop at every wall face, and that loop does not vectorize: the opt report says
     ! "unsupported control flow in loop", which is wall_core's Re branch, and
     ! GCC then leaves a real call in the loop as well. The result is four
     ! SCALAR divides and two scalar square roots per wall face cell, on their
@@ -643,66 +608,6 @@ contains
         call wall_yplus(rf, dA(:,i,j,k), vol(i,j,k+(dk-1)/2), Omega_block, Omega_wall, muf, law, flf, &
                         rhof, Vxf, Vrf, Vtf, yplus)
     end subroutine wall_yplus_kface
-
-
-    ! zero_wall_fvisc for set_visc_force, whose fused store has ALREADY
-    ! applied the i-mask to every row interior in j and k. Only the border of
-    ! the i-sheet is left: the rows that also carry a j- or k-mask, and so
-    ! could not be finished inside the store. O(nj+nk) instead of O(nj*nk),
-    ! which is the strided traffic the opt-report flagged.
-    subroutine zero_wall_fvisc_border(fvisc, walli1, wallj1, wallk1, &
-        wallni, wallnj, wallnk, ni, nj, nk)
-        implicit none
-        integer, intent(in) :: ni, nj, nk
-        real, intent(inout) :: fvisc(ni-1, nj-1, nk-1, 4)
-        real, intent(in) :: walli1(nj-1, nk-1), wallni(nj-1, nk-1)
-        real, intent(in) :: wallj1(ni-1, nk-1), wallnj(ni-1, nk-1)
-        real, intent(in) :: wallk1(ni-1, nj-1), wallnk(ni-1, nj-1)
-        integer :: i, j, k, m
-        ! i-mask on the j-boundary rows (all k), then on the k-boundary rows
-        ! for interior j -- each (j,k) visited exactly once, as production's
-        ! full-sheet loop does.
-        do m = 1, 4
-        do k = 1, nk-1
-            fvisc(1,1,k,m)       = fvisc(1,1,k,m)       * walli1(1,k)
-            fvisc(ni-1,1,k,m)    = fvisc(ni-1,1,k,m)    * wallni(1,k)
-            fvisc(1,nj-1,k,m)    = fvisc(1,nj-1,k,m)    * walli1(nj-1,k)
-            fvisc(ni-1,nj-1,k,m) = fvisc(ni-1,nj-1,k,m) * wallni(nj-1,k)
-        end do
-        end do
-        do m = 1, 4
-        do j = 2, nj-2
-            fvisc(1,j,1,m)       = fvisc(1,j,1,m)       * walli1(j,1)
-            fvisc(ni-1,j,1,m)    = fvisc(ni-1,j,1,m)    * wallni(j,1)
-            fvisc(1,j,nk-1,m)    = fvisc(1,j,nk-1,m)    * walli1(j,nk-1)
-            fvisc(ni-1,j,nk-1,m) = fvisc(ni-1,j,nk-1,m) * wallni(j,nk-1)
-        end do
-        end do
-        do k = 1, nk-1
-        do i = 1, ni-1
-            fvisc(i,1,k,1)    = fvisc(i,1,k,1)    * wallj1(i,k)
-            fvisc(i,1,k,2)    = fvisc(i,1,k,2)    * wallj1(i,k)
-            fvisc(i,1,k,3)    = fvisc(i,1,k,3)    * wallj1(i,k)
-            fvisc(i,1,k,4)    = fvisc(i,1,k,4)    * wallj1(i,k)
-            fvisc(i,nj-1,k,1) = fvisc(i,nj-1,k,1) * wallnj(i,k)
-            fvisc(i,nj-1,k,2) = fvisc(i,nj-1,k,2) * wallnj(i,k)
-            fvisc(i,nj-1,k,3) = fvisc(i,nj-1,k,3) * wallnj(i,k)
-            fvisc(i,nj-1,k,4) = fvisc(i,nj-1,k,4) * wallnj(i,k)
-        end do
-        end do
-        do j = 1, nj-1
-        do i = 1, ni-1
-            fvisc(i,j,1,1)    = fvisc(i,j,1,1)    * wallk1(i,j)
-            fvisc(i,j,1,2)    = fvisc(i,j,1,2)    * wallk1(i,j)
-            fvisc(i,j,1,3)    = fvisc(i,j,1,3)    * wallk1(i,j)
-            fvisc(i,j,1,4)    = fvisc(i,j,1,4)    * wallk1(i,j)
-            fvisc(i,j,nk-1,1) = fvisc(i,j,nk-1,1) * wallnk(i,j)
-            fvisc(i,j,nk-1,2) = fvisc(i,j,nk-1,2) * wallnk(i,j)
-            fvisc(i,j,nk-1,3) = fvisc(i,j,nk-1,3) * wallnk(i,j)
-            fvisc(i,j,nk-1,4) = fvisc(i,j,nk-1,4) * wallnk(i,j)
-        end do
-        end do
-    end subroutine zero_wall_fvisc_border
 
 
     ! tau/q for ONE cell: the expressions of the row body written for a single
@@ -1788,7 +1693,7 @@ subroutine set_visc_force( &
                          + (wvisc(3)-qf(3))*dAk(3,i,j,k)
     end do
     end do
-    ! The wall blend takes the ROW form. The per-cell wall_func_kface leaves a
+    ! The wall blend takes the ROW form. A per-cell wall function leaves a
     ! real call in the i loop -- GCC does not inline it, and the opt report
     ! shows the argument descriptors being rebuilt per iteration -- so the loop
     ! keeps four scalar divides and two scalar sqrt per wall face cell. That is

@@ -508,30 +508,6 @@ contains
         end do
     end subroutine
 
-    subroutine gauss_wrap(g, n, sigma, out)
-        ! As scipy.ndimage.gaussian_filter1d(g, sigma, mode="wrap").
-        integer, intent(in) :: n
-        real(dp), intent(in) :: g(n), sigma
-        real(dp), intent(out) :: out(n)
-        integer :: r, i, j, q
-        real(dp) :: w(-400:400), tot
-        r = int(4.0d0 * sigma + 0.5d0)
-        r = min(r, 400)
-        tot = 0.0d0
-        do j = -r, r
-            w(j) = exp(-0.5d0 * (dble(j) / sigma)**2)
-            tot = tot + w(j)
-        end do
-        w(-r:r) = w(-r:r) / tot
-        do i = 1, n
-            out(i) = 0.0d0
-            do j = -r, r
-                q = modulo(i + j - 1, n) + 1
-                out(i) = out(i) + w(j) * g(q)
-            end do
-        end do
-    end subroutine
-
     subroutine sort_real(a, n)
         ! Ascending, in place: insertion sort below 32, else heap sort.
         integer, intent(in) :: n
