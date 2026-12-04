@@ -19,7 +19,7 @@ Test cases:
 - test_grid_check_passes_valid_grid: Valid grid validation passing
 - test_conserved_round_trip: Round trip conserved variables conversion
 - test_primitive_round_trip: Round trip primitive variables conversion
-- test_identity_transformation: Identity transformation detection in _align_cartesian
+- test_identity_transformation: Identity transformation detection in align_cart_unstr
 - test_permutation_only: Coordinate permutation detection
 - test_sign_flips_only: Coordinate sign flip detection
 - test_combined_transformation: Combined permutation and sign flip detection
@@ -1313,7 +1313,7 @@ class TestGridCartesianUnstructured:
 
 
 class TestAlignCartesian:
-    """Tests for Grid._align_cartesian method."""
+    """Tests for Grid.align_cart_unstr method."""
 
     @pytest.fixture
     def align_test_grid(self):
@@ -1360,7 +1360,7 @@ class TestAlignCartesian:
         _f = _flatten(align_test_grid)
         xyz_input = np.stack([_f.x, _f.y, _f.z], axis=-1)
 
-        perm, signs, block_indices = align_test_grid._align_cartesian(xyz_input)
+        perm, signs, block_indices = align_test_grid.align_cart_unstr(xyz_input)
 
         # Should be identity transformation
         assert perm == (0, 1, 2)
@@ -1386,7 +1386,7 @@ class TestAlignCartesian:
         xyz_original = np.stack([_f.x, _f.y, _f.z], axis=-1)
         xyz_input = xyz_original[:, list(perm)]
 
-        detected_perm, signs, block_indices = align_test_grid._align_cartesian(
+        detected_perm, signs, block_indices = align_test_grid.align_cart_unstr(
             xyz_input
         )
 
@@ -1414,7 +1414,7 @@ class TestAlignCartesian:
         xyz_original = np.stack([_f.x, _f.y, _f.z], axis=-1)
         xyz_input = xyz_original * np.array(signs)
 
-        perm, detected_signs, block_indices = align_test_grid._align_cartesian(
+        perm, detected_signs, block_indices = align_test_grid.align_cart_unstr(
             xyz_input
         )
 
@@ -1430,7 +1430,7 @@ class TestAlignCartesian:
 
         xyz_input = xyz_original[:, list(perm)] * np.array(signs)
 
-        detected_perm, detected_signs, block_indices = align_test_grid._align_cartesian(
+        detected_perm, detected_signs, block_indices = align_test_grid.align_cart_unstr(
             xyz_input
         )
 
@@ -1447,7 +1447,7 @@ class TestAlignCartesian:
         xyz_wrong = np.random.randn(align_test_grid.size + 5, 3)
 
         with pytest.raises(AssertionError, match="Input has .* points, grid has .*"):
-            align_test_grid._align_cartesian(xyz_wrong)
+            align_test_grid.align_cart_unstr(xyz_wrong)
 
     def test_wrong_coordinate_dimensions(self, align_test_grid):
         """Test error when input has wrong coordinate dimensions."""
@@ -1456,7 +1456,7 @@ class TestAlignCartesian:
         )  # Only 2 columns instead of 3
 
         with pytest.raises(AssertionError, match="xyz must have 3 columns"):
-            align_test_grid._align_cartesian(xyz_wrong)
+            align_test_grid.align_cart_unstr(xyz_wrong)
 
     def test_unmatchable_coordinates(self, align_test_grid):
         """Test error when coordinates cannot be matched to any transformation."""
@@ -1466,14 +1466,14 @@ class TestAlignCartesian:
         with pytest.raises(
             ValueError, match="No valid coordinate transformation found"
         ):
-            align_test_grid._align_cartesian(xyz_random)
+            align_test_grid.align_cart_unstr(xyz_random)
 
     def test_block_indices_structure(self, align_test_grid):
         """Test that block indices have correct structure and values."""
         _f = _flatten(align_test_grid)
         xyz_input = np.stack([_f.x, _f.y, _f.z], axis=-1)
 
-        perm, signs, block_indices = align_test_grid._align_cartesian(xyz_input)
+        perm, signs, block_indices = align_test_grid.align_cart_unstr(xyz_input)
 
         # Check structure
         assert len(block_indices) == len(align_test_grid)
@@ -1485,21 +1485,6 @@ class TestAlignCartesian:
             # All indices should be valid
             assert np.all(indices >= 0)
             assert np.all(indices < xyz_input.shape[0])
-
-    def test_public_wrapper_matches_private(self, align_test_grid):
-        """align_cart_unstr returns exactly what _align_cartesian does."""
-        _f = _flatten(align_test_grid)
-        # A rotated/reflected cloud, so the wrapper is exercised on a case where
-        # perm and signs are not both trivial.
-        xyz_input = np.stack([_f.y, -_f.z, _f.x], axis=-1)
-
-        expected = align_test_grid._align_cartesian(xyz_input)
-        perm, signs, block_indices = align_test_grid.align_cart_unstr(xyz_input)
-
-        assert perm == expected[0]
-        assert signs == expected[1]
-        for actual, want in zip(block_indices, expected[2]):
-            np.testing.assert_array_equal(actual, want)
 
     def test_scatter_nodal_field_out(self, align_test_grid):
         """The correspondence can send a nodal field out to unstructured order.
@@ -1525,7 +1510,7 @@ class TestAlignCartesian:
 
 
 class TestAlignCartesianMerged:
-    """Tests for Grid._align_cartesian with merged=True."""
+    """Tests for Grid.align_cart_unstr with merged=True."""
 
     @pytest.fixture
     def abutting_grid(self):
@@ -1568,7 +1553,7 @@ class TestAlignCartesianMerged:
         nj, nk = abutting_grid[0].shape[1:]
         assert len(xyz) == abutting_grid.size - nj * nk
 
-        perm, signs, block_indices = abutting_grid._align_cartesian(xyz, merged=True)
+        perm, signs, block_indices = abutting_grid.align_cart_unstr(xyz, merged=True)
 
         assert perm == (0, 1, 2)
         assert signs == (1, 1, 1)
@@ -1590,21 +1575,21 @@ class TestAlignCartesianMerged:
         with pytest.raises(
             ValueError, match="No valid coordinate transformation found"
         ):
-            abutting_grid._align_cartesian(xyz, merged=True)
+            abutting_grid.align_cart_unstr(xyz, merged=True)
 
     def test_merged_needs_flag(self, abutting_grid):
         """Without the flag the point count must still equal the grid size."""
         xyz = self._merged_cloud(abutting_grid)
 
         with pytest.raises(AssertionError, match="Input has .* points, grid has .*"):
-            abutting_grid._align_cartesian(xyz)
+            abutting_grid.align_cart_unstr(xyz)
 
     def test_merged_too_many_points(self, abutting_grid):
         """A merged cloud cannot hold more points than the grid has nodes."""
         xyz = np.random.randn(abutting_grid.size + 1, 3)
 
         with pytest.raises(AssertionError, match="more than the grid's"):
-            abutting_grid._align_cartesian(xyz, merged=True)
+            abutting_grid.align_cart_unstr(xyz, merged=True)
 
 
 class TestBoundingBoxFunction:
@@ -2116,3 +2101,174 @@ class TestApplyGuessQuasi3D:
         P_k0 = target.P[:, :, 0]
         for k in range(1, target.shape[2]):
             np.testing.assert_allclose(target.P[:, :, k], P_k0, rtol=1e-5)
+
+
+def _i_direction(block):
+    """Unit vectors along the i grid lines: meridional (lx, lr), and 3-D (x, r, rt)."""
+    dx = np.gradient(block.x, axis=0)
+    dr = np.gradient(block.r, axis=0)
+    drt = np.gradient(block.r * block.t, axis=0)
+    dm = np.sqrt(dx**2 + dr**2)
+    ds = np.sqrt(dx**2 + dr**2 + drt**2)
+    return dx / dm, dr / dm, np.sign(drt), (dx / ds, dr / ds, drt / ds)
+
+
+def _snap_guess_meridional(ni=21):
+    """1-D guess along x whose pressure falls over the first half only."""
+    from ember.fluid import PerfectFluid
+
+    b = Block(shape=(ni,))
+    b.set_fluid(PerfectFluid(cp=1005.0, gamma=1.4, mu=1.8e-5, Pr=0.72))
+    x = np.linspace(-0.2, 1.4, ni)
+    b.set_x(x)
+    b.set_r(np.full(ni, 0.6))
+    b.set_t(np.zeros(ni))
+    b.set_P_T(np.where(x < 0.6, 1.2e5 - 4e4 * x, 0.96e5), 300.0)
+    b.set_Vx(50.0)
+    b.set_Vr(5.0)
+    b.set_Vt(-20.0)
+    return b
+
+
+def _snap_target_meridional(ni=9, nj=4, nk=5):
+    """Skewed, curved passage: its k faces sit at different x, so see loading."""
+    s = np.linspace(0.0, 1.0, ni)[:, None, None]
+    span = np.linspace(0.0, 1.0, nj)[None, :, None]
+    kf = np.linspace(0.0, 1.0, nk)[None, None, :]
+    shape = (ni, nj, nk)
+    b = Block(shape=shape)
+    b.set_x(np.broadcast_to(s + 0.1 * kf, shape).copy())
+    b.set_r(np.broadcast_to(0.5 + 0.2 * span + 0.05 * np.sin(np.pi * s), shape).copy())
+    b.set_t(np.broadcast_to(0.3 * s + 0.1 * kf, shape).copy())
+    return b
+
+
+class TestApplyGuessSnap:
+    """The velocity snap of both guess methods, in loaded blade passages."""
+
+    def test_meridional_snap(self):
+        guess = _snap_guess_meridional()
+        snapped = _snap_target_meridional()
+        plain = _snap_target_meridional()
+        Grid([snapped]).apply_guess_meridional(guess)
+        Grid([plain]).apply_guess_meridional(guess, snap=False)
+
+        loaded = np.abs(plain.P[:, :, 0] - plain.P[:, :, -1]) / np.mean(guess.P) > 1e-4
+        assert loaded.any() and not loaded.all()
+        mask = np.broadcast_to(loaded[:, :, None], plain.shape)
+
+        # The thermodynamic state is untouched either way
+        np.testing.assert_allclose(snapped.P, plain.P, rtol=1e-5)
+        np.testing.assert_allclose(snapped.T, plain.T, rtol=1e-5)
+
+        # Unloaded nodes keep the guess velocity
+        for name in ("Vx", "Vr", "Vt"):
+            np.testing.assert_allclose(
+                getattr(snapped, name)[~mask], getattr(plain, name)[~mask], rtol=1e-5
+            )
+
+        # Loaded nodes: meridional velocity along the i line, its component
+        # along the line kept, and |Vt| kept with the sign of the line's drt
+        lx, lr, sign_rt, _ = _i_direction(plain)
+        Vm = plain.Vx * lx + plain.Vr * lr
+        atol = 1e-4 * 50.0
+        np.testing.assert_allclose(snapped.Vx[mask], (Vm * lx)[mask], atol=atol)
+        np.testing.assert_allclose(snapped.Vr[mask], (Vm * lr)[mask], atol=atol)
+        np.testing.assert_allclose(
+            snapped.Vt[mask], (np.abs(plain.Vt) * sign_rt)[mask], atol=atol
+        )
+
+    def test_meridional_snap_off_is_nearest_neighbour(self):
+        guess = _snap_guess_meridional()
+        plain = _snap_target_meridional()
+        Grid([plain]).apply_guess_meridional(guess, snap=False)
+        np.testing.assert_allclose(plain.Vx, 50.0, rtol=1e-5)
+        np.testing.assert_allclose(plain.Vr, 5.0, rtol=1e-5)
+        # Conserved variables are carried, so angular momentum r * Vt is
+        np.testing.assert_allclose(plain.r * plain.Vt, 0.6 * -20.0, rtol=1e-5)
+
+    def test_quasi3d_snap(self):
+        ni, nj, nk = 7, 3, 5
+        guess = _make_quasi3d_guess(ni=ni, nj=nj)
+        guess.set_Vr(5.0)
+        guess.set_Vt(20.0)
+        # Twist the target's i lines in theta, keeping each (i, j) on the
+        # guess's (x, r) so the k faces take the guess values exactly
+        target = _make_target_block(ni=ni, nj=nj, nk=nk)
+        t = np.linspace(0.0, 0.2, ni)[:, None, None] + target.t
+        target.set_t(t)
+        Grid([target]).apply_guess_quasi3d(guess)
+
+        loaded = np.abs(target.P[:, :, 0] - target.P[:, :, -1]) / 1e5 > 1e-4
+        assert loaded.all()
+
+        # Velocity along the 3-D i line, with the guess's component along it
+        *_, (lx, lr, lrt) = _i_direction(target)
+        V_i = 50.0 * lx + 5.0 * lr + 20.0 * lrt
+        for k in (0, -1):
+            np.testing.assert_allclose(
+                target.Vx[:, :, k], (V_i * lx)[:, :, k], rtol=1e-4
+            )
+            np.testing.assert_allclose(
+                target.Vr[:, :, k], (V_i * lr)[:, :, k], rtol=1e-4
+            )
+            np.testing.assert_allclose(
+                target.Vt[:, :, k], (V_i * lrt)[:, :, k], rtol=1e-4
+            )
+
+
+class TestRowOrdering:
+    """Grid.rows and row_station_bid_pid do not depend on block order."""
+
+    @staticmethod
+    def _three_rows(split_middle=False):
+        """Three rows inlet to outlet; the middle one optionally two blocks."""
+        L = 0.1
+        b1 = _make_row(0.0, L, L)
+        b3 = _make_row(2 * L, 3 * L, L)
+        b1.patches.extend([InletPatch(i=0), MixingPatch(i=-1)])
+        b3.patches.extend([MixingPatch(i=0), OutletPatch(i=-1)])
+        if not split_middle:
+            b2 = _make_row(L, 2 * L, L)
+            b2.patches.extend([MixingPatch(i=0), MixingPatch(i=-1)])
+            return [b1, [b2], b3]
+        # Middle row split axially into two blocks, joined periodically
+        halves = []
+        for x0, x1, inner in ((L, 1.5 * L, "i_end"), (1.5 * L, 2 * L, "i_start")):
+            b = _make_row(x0, x1, L)
+            # _make_row sets r from its own length; match the neighbours'
+            xrt = util.linmesh3(
+                [x0, x1], [2.0, 2.0 + L], [-np.pi / b.Nb, np.pi / b.Nb], b.shape
+            )
+            b.set_r(xrt[..., 1])
+            if inner == "i_end":
+                b.patches.extend([MixingPatch(i=0), PeriodicPatch(i=-1)])
+            else:
+                b.patches.extend([PeriodicPatch(i=0), MixingPatch(i=-1)])
+            halves.append(b)
+        return [b1, halves, b3]
+
+    @pytest.mark.parametrize("split_middle", [False, True])
+    @pytest.mark.parametrize("order", [(0, 1, 2), (2, 1, 0), (1, 2, 0), (2, 0, 1)])
+    def test_rows_ordered_inlet_to_outlet(self, split_middle, order):
+        b1, middle, b3 = self._three_rows(split_middle)
+        rows_expected = [[b1], middle, [b3]]
+        blocks = [[b1], middle, [b3]]
+        grid = Grid([b for i in order for b in blocks[i]])
+
+        rows = grid.rows
+        assert len(rows) == 3
+        for got, want in zip(rows, rows_expected):
+            assert {id(b) for b in got} == {id(b) for b in want}
+
+        # Each row's stations: the inlet first, the outlet last, mixing between
+        stations = grid.row_station_bid_pid
+        assert len(stations) == 3
+        for i, (up, dn) in enumerate(stations):
+            assert up and dn
+            up_types = {type(grid[bid].patches[pid]) for bid, pid in up}
+            dn_types = {type(grid[bid].patches[pid]) for bid, pid in dn}
+            assert (up_types == {InletPatch}) == (i == 0)
+            assert (dn_types == {OutletPatch}) == (i == 2)
+            for bid, _ in up + dn:
+                assert grid[bid] in rows[i]
