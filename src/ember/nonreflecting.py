@@ -124,7 +124,6 @@ ember.patch.MixingPatch : Either side of an interface
 ember.perturbation.chic_to_mix : Jacobian the characteristic solves are built on
 """
 
-import contextlib
 import functools
 import warnings
 
@@ -136,10 +135,8 @@ from ember.basepatch import RevolutionPatch
 
 
 # Numpy error state for a mean state already reported outside the implemented
-# envelope, and the do-nothing stand-in for the ordinary path; see
-# NonReflectingPatch._calc_reference.
+# envelope; see NonReflectingPatch._calc_reference.
 _INVALID_IGNORED = {"invalid": "ignore", "divide": "ignore", "over": "ignore"}
-_NULL_CONTEXT = contextlib.nullcontext()
 
 
 class UnsupportedMeanStateWarning(UserWarning):
@@ -213,6 +210,13 @@ def calc_backflow_rho(fluid, snapshot, rho_soln_nd, rho_nd, Max, rf):
         rho_nd - rho_soln_nd
     )
     return np.minimum(rho_new_nd, 0.9999 * rho_cap_nd)
+
+
+def _sized(buf, shape):
+    """``buf`` if it already has ``shape``, else a fresh zeroed float32 array."""
+    if buf is None or buf.shape != shape:
+        return util.zeros(shape)
+    return buf
 
 
 def replayable(setter):
@@ -905,7 +909,7 @@ class NonReflectingPatch(RevolutionPatch):
         # and a diverging march would emit them every step from deep inside the
         # linear algebra. Suppressed only on the branch that has already warned,
         # so the ordinary path still surfaces an unexpected invalid value.
-        with np.errstate(**_INVALID_IGNORED) if unsupported else _NULL_CONTEXT:
+        with np.errstate(**(_INVALID_IGNORED if unsupported else {})):
             self._calc_reference_tail(avg, Mn, Mt, Msq)
 
     def _calc_reference_tail(self, avg, Mn, Mt, Msq):
@@ -920,11 +924,7 @@ class NonReflectingPatch(RevolutionPatch):
         # of allocating prim/p2c/c2p fresh every timestep; _span_bcast's
         # reshape is a view of the same buffer, not a copy, so this remains
         # zero-allocation on repeat calls.
-        np.stack(
-            (avg.rho_nd, avg.Vx_nd, avg.Vr_nd, avg.Vt_nd, avg.P_nd),
-            axis=-1,
-            out=self._ref_prim_buf,
-        )
+        self._prim(avg, out=self._ref_prim_buf)
         perturbation.primitive_to_chic(avg, out=self._ref_p2c_buf)
         perturbation.chic_to_primitive(avg, out=self._ref_c2p_buf)
         self._ref = {
@@ -1112,6 +1112,15 @@ class NonReflectingPatch(RevolutionPatch):
         # new block must share the reference scales of the old one; every block
         # of a grid does.
 
+    @staticmethod
+    def _prim(block, out=None):
+        """Nondimensional primitives ``[rho, Vx, Vr, Vt, P]`` of a block, stacked last."""
+        return np.stack(
+            (block.rho_nd, block.Vx_nd, block.Vr_nd, block.Vt_nd, block.P_nd),
+            axis=-1,
+            out=out,
+        )
+
     def _ho_s_from_prim(self, prim):
         """Stagnation enthalpy and entropy of a primitive state.
 
@@ -1249,10 +1258,7 @@ class NonReflectingPatch(RevolutionPatch):
         if not rows:
             return
         with self._resolved():
-            b = self.block_view
-            target = self._target_from_prim(
-                np.stack((b.rho_nd, b.Vx_nd, b.Vr_nd, b.Vt_nd, b.P_nd), axis=-1)
-            )
+            target = self._target_from_prim(self._prim(self.block_view))
             for row in rows:
                 self._target[..., row] = self._pitch_mean(target[row])
                 self._target_set[row] = True
@@ -1454,9 +1460,7 @@ class NonReflectingPatch(RevolutionPatch):
         ref = self._ref
 
         if self._prim_prev is None:
-            self._prim_prev = np.stack(
-                (b.rho_nd, b.Vx_nd, b.Vr_nd, b.Vt_nd, b.P_nd), axis=-1
-            ).copy()
+            self._prim_prev = self._prim(b)
 
         # Resolved by span_dim on every call rather than cached on attach: a
         # cached bound reference to an f2py-wrapped subroutine isn't
@@ -1573,22 +1577,14 @@ class NonReflectingPatch(RevolutionPatch):
             self._target_set = np.zeros(5, dtype=bool)
             self._replay_target_calls()
 
-        if self._mask_out_bcast is None or self._mask_out_bcast.shape != shape:
-            self._mask_out_bcast = util.zeros(shape)
-
         nspan = self._block_view.shape[self.span_dim]
-        if self._ref_prim_buf is None or self._ref_prim_buf.shape[0] != nspan:
-            self._ref_prim_buf = util.zeros((nspan, 5))
-            self._ref_p2c_buf = util.zeros((nspan, 5, 5))
-            self._ref_c2p_buf = util.zeros((nspan, 5, 5))
-
-        recombine_shape = self._block_view.shape + (5,)
-        if (
-            self._recombine_dchic is None
-            or self._recombine_dchic.shape != recombine_shape
-        ):
-            self._recombine_dchic = util.zeros(recombine_shape)
-            self._recombine_prim = util.zeros(recombine_shape)
+        face = self._block_view.shape + (5,)
+        self._mask_out_bcast = _sized(self._mask_out_bcast, shape)
+        self._ref_prim_buf = _sized(self._ref_prim_buf, (nspan, 5))
+        self._ref_p2c_buf = _sized(self._ref_p2c_buf, (nspan, 5, 5))
+        self._ref_c2p_buf = _sized(self._ref_c2p_buf, (nspan, 5, 5))
+        self._recombine_dchic = _sized(self._recombine_dchic, face)
+        self._recombine_prim = _sized(self._recombine_prim, face)
 
     def attach_to_block_resampled(self, block, src):
         """Attach to a resampled ``block``, interpolating prescribed profiles.
@@ -1657,8 +1653,7 @@ class NonReflectingPatch(RevolutionPatch):
         if self._target is None:
             return
 
-        for row in self._target_seeded:
-            self._target_set[row] = False
+        self._target_set[list(self._target_seeded)] = False
 
         self._replay_target_calls()
 

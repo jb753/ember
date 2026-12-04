@@ -49,7 +49,7 @@ ember.perturbation.chic_to_mix : Jacobian the mean-mode solves are built on
 
 import numpy as np
 
-from ember import average
+from ember import average, util
 from ember.nonreflecting import NonReflectingPatch, replayable
 
 
@@ -113,6 +113,19 @@ class OutletPatch(NonReflectingPatch):
     # the Giles/Saxer theory to begin with.
     _nodal_backflow = False
 
+    def _clear_throttle(self):
+        """Forget the throttle: no setpoint, no gains, no controller memory."""
+        # None means no throttle and the prescribed pressure stands as set.
+        self._mdot_target = None
+        self._Kp = 0.0
+        self._Ki = 0.0
+        # The controller's whole memory: the running sum of the fractional
+        # mass-flow error, and the mass flow last measured. Every throttle
+        # quantity reported by get_throttle_stats is derived from these two, so
+        # neither the split correction terms nor a previous error is stored.
+        self._eps_int = 0.0
+        self._mdot = 0.0
+
     def _copy(self, c):
         super()._copy(c)
         c._P_raw = None if self._P_raw is None else np.copy(self._P_raw)
@@ -142,16 +155,7 @@ class OutletPatch(NonReflectingPatch):
         self._adjustment = {}
         # Relaxation state of that adjustment, built by update_target.
         self._P_last_nd = None
-        # None means no throttle and the prescribed pressure stands as set.
-        self._mdot_target = None
-        self._Kp = 0.0
-        self._Ki = 0.0
-        # The controller's whole memory: the running sum of the fractional
-        # mass-flow error, and the mass flow last measured. Every throttle
-        # quantity reported by get_throttle_stats is derived from these two, so
-        # neither the split correction terms nor a previous error is stored.
-        self._eps_int = 0.0
-        self._mdot = 0.0
+        self._clear_throttle()
 
     def set_adjustment(self, radial_equilibrium=True, rf=0.1):
         r"""Configure the spanwise adjustment to the prescribed pressure.
@@ -186,7 +190,7 @@ class OutletPatch(NonReflectingPatch):
         rf : float, optional
             Relaxation factor applied to the profile each step. Default 0.1.
         """
-        if self._P_raw is not None and self._P_raw.ndim > 0 and self._P_raw.size > 1:
+        if self._P_raw is not None and self._P_raw.size > 1:
             raise ValueError("Adjustment is incompatible with non-scalar P")
         self._adjustment = {
             "radial_equilibrium": bool(radial_equilibrium),
@@ -320,9 +324,9 @@ class OutletPatch(NonReflectingPatch):
             raise ValueError("P must be finite")
         if not (arr > 0.0).all():
             raise ValueError("P must be positive")
-        if self._adjustment and arr.ndim > 0 and arr.size > 1:
+        if self._adjustment and arr.size > 1:
             raise ValueError("Non-scalar P is incompatible with the adjustment")
-        if self._mdot_target is not None and arr.ndim > 0 and arr.size > 1:
+        if self._mdot_target is not None and arr.size > 1:
             raise ValueError("Non-scalar P is incompatible with the throttle")
         self._P_raw = arr
         # The level is the whole target until update_target folds in the
@@ -402,18 +406,14 @@ class OutletPatch(NonReflectingPatch):
             logged to the convergence history
         """
         if mdot_target is None:
-            self._mdot_target = None
-            self._Kp = 0.0
-            self._Ki = 0.0
-            self._eps_int = 0.0
-            self._mdot = 0.0
+            self._clear_throttle()
             return
 
         if not np.isscalar(mdot_target):
             raise TypeError("mdot_target must be a scalar")
         if not (np.isfinite(mdot_target) and mdot_target > 0.0):
             raise ValueError("mdot_target must be positive and finite")
-        if self._P_raw is not None and self._P_raw.ndim > 0 and self._P_raw.size > 1:
+        if self._P_raw is not None and self._P_raw.size > 1:
             raise ValueError("Non-scalar P is incompatible with the throttle")
 
         self._mdot_target = float(mdot_target)
@@ -528,12 +528,7 @@ class OutletPatch(NonReflectingPatch):
         # on its next pass, the same graceful path every other divergence
         # takes. Raising here instead pre-empts that with a hard, uncaught
         # crash.
-        dPdr_nd = rhoVt_mean * Vt_mean / r_nd
-        dr_nd = np.diff(r_nd)
-        P_re_span_nd = np.empty(len(r_nd))
-        P_re_span_nd[0] = 0.0
-        P_re_span_nd[1:] = np.cumsum(0.5 * (dPdr_nd[:-1] + dPdr_nd[1:]) * dr_nd)
-        return P_re_span_nd
+        return util.cumtrapz0(rhoVt_mean * Vt_mean / r_nd, r_nd)
 
     def update_ref_scales(self):
         r"""Re-derive the prescribed pressure and drop the spanwise adjustment.
@@ -600,9 +595,7 @@ class OutletPatch(NonReflectingPatch):
             return
 
         if self._adjustment["radial_equilibrium"]:
-            profile = self._span_bcast(
-                self.calc_radial_equilibrium().astype(np.float32)
-            )
+            profile = self._span_bcast(self.calc_radial_equilibrium())
         else:
             profile = np.zeros_like(self._P_level_nd)
 

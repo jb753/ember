@@ -87,6 +87,12 @@ def test_no_swirl_gives_no_profile():
 # ---------------------------------------------------------------------------
 
 
+def test_returns_float32_like_the_flow():
+    """The profile comes back in the precision of the flow it is built from."""
+    _, patch = _attached(Vt=VT_SWIRL)
+    assert patch.calc_radial_equilibrium().dtype == np.float32
+
+
 def test_anchored_at_the_hub():
     """The profile is exactly zero at the first span station."""
     _, patch = _attached(Vt=VT_SWIRL)

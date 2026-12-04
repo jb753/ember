@@ -38,6 +38,8 @@ public API without a deprecation period.
   which reset mixing planes' settled frame direction. Blocks and grids now
   pickle and deep-copy with their patches attached, and EMB files no longer
   store a copy of each patch face
+* ``OutletPatch.calc_radial_equilibrium`` returns float32, the precision of
+  the flow it is computed from, rather than float64
 
 .. _v0.6.0:
 
