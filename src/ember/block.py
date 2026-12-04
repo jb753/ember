@@ -1020,6 +1020,22 @@ class Block(ember._struct.StructuredData):
             patch_collection = ember.collections.BlockPatchCollection(self)
             self._set_metadata_by_key("patches", patch_collection)
 
+    def __setstate__(self, state):
+        """Restore pickled state, then attach the patches to this block again.
+
+        A patch pickles without its reference to the block or its views of it
+        (see :meth:`ember.basepatch.Patch.__getstate__`), and by the time this
+        runs every patch has been fully unpickled, so attaching here is what
+        brings a block back whole however it was unpickled or deep-copied.
+        """
+        super().__setstate__(state)
+        patches = self._metadata.get("patches")
+        # A sliced view shares its parent's metadata, collection included; its
+        # patches belong to the parent and are attached there
+        if patches is not None and patches._block is self:
+            for patch in patches:
+                patch.attach_to_block(self)
+
     def _update_ref_scales(self):
         """Re-derive the patches' nondimensional values after a scale change."""
         for p in self.patches:

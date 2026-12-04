@@ -41,8 +41,6 @@ import ember.fortran as ft
 
 logger = logging.getLogger(__name__)
 
-_NOT_ATTACHED = "Patch is not attached to any block. Call attach_to_block() first."
-
 ULP_TOL = 16.0
 """Least tolerance on matching coordinates, in units of their storage
 precision at their own magnitude. Not one: a mesher builds the two faces of a
@@ -168,6 +166,19 @@ class Patch(ABC):
 
     def _setup(self):
         """Hook for subclass attribute initialisation. Called at end of ``__init__``."""
+
+    def __getstate__(self):
+        """Pickle without the block reference and the views of the block.
+
+        A weak reference cannot be pickled, and a pickled view would be a copy
+        of the face rather than a window onto the block. All three are rebuilt
+        by :meth:`attach_to_block`, which unpickling a
+        :class:`~ember.block.Block` calls for each of its patches.
+        """
+        state = self.__dict__.copy()
+        for key in ("_block_ref", "_block_view", "_block_view_offset_1"):
+            state[key] = None
+        return state
 
     def __setstate__(self, state):
         """Restore pickled state, defaulting any attributes added since the pickle was made.
@@ -304,7 +315,9 @@ class Patch(ABC):
     def _check_attached(self):
         """Raise ValueError if this patch is not attached to a block."""
         if self._block_ref is None:
-            raise ValueError(_NOT_ATTACHED)
+            raise ValueError(
+                "Patch is not attached to any block. Call attach_to_block() first."
+            )
 
     def _check_match_nodes(self, other, rtol, xr_only=False):
         """Transform carrying ``other`` onto this patch node for node, or None.
@@ -339,10 +352,13 @@ class Patch(ABC):
                 return transform
         return None
 
-    def _validate_and_resolve_limits(self):
-        """Validate patch limits and return absolute indices."""
+    def _validate_and_resolve_limits(self, block_shape):
+        """Validate patch limits against a block shape and return absolute indices.
 
-        if self._block_ref is None:
+        ``block_shape`` is None for a patch not attached to a block, whose
+        limits can then be neither resolved from the end nor bounds-checked.
+        """
+        if block_shape is None:
             # Do not need block if all indices are positive
             # But cannot validate in bounds
             if (self._ijk_lim >= 0).all():
@@ -351,9 +367,8 @@ class Patch(ABC):
                 raise ValueError(
                     "Patch limits contain negative indices but patch is not attached to a block. Call attach_to_block() first."
                 )
-            block_shape = None
         else:
-            block_shape = np.array(self.block.shape).reshape((3, 1))
+            block_shape = np.array(block_shape).reshape((3, 1))
             # Convert negative indices to positive using block shape
             ijk_lim_abs = np.where(
                 self._ijk_lim < 0, block_shape + self._ijk_lim, self._ijk_lim
@@ -524,20 +539,17 @@ class Patch(ABC):
         if block is None:
             raise ValueError("Cannot attach patch to None block")
 
-        block_shape = np.array(block.shape)
-        self._block_ref = weakref.ref(block)
-
-        # Check that block is 3D
-        if block_shape.size != 3:
+        # Check before touching the patch, so a refused block leaves it
+        # attached wherever it was
+        if len(block.shape) != 3:
             raise ValueError(
-                f"Patches require 3D blocks (ndim=3), but block has {block_shape.size} dimensions. "
-                f"Got block shape={tuple(block_shape.flatten())}."
+                f"Patches require 3D blocks (ndim=3), but block has {len(block.shape)} dimensions. "
+                f"Got block shape={tuple(block.shape)}."
             )
+        self._validate_and_resolve_limits(block.shape)
 
-        # Validate patch limits against block shape
-        self._validate_and_resolve_limits()
-
-        # Cache the views, now that validation has resolved the limits
+        # The reference and both views are set together, and only here
+        self._block_ref = weakref.ref(block)
         self._block_view = block[self.slice]
         self._block_view_offset_1 = block[self._get_offset_slice(1)]
 
@@ -636,11 +648,7 @@ class Patch(ABC):
         Equivalent to ``block[patch.slice]``. Cached at :meth:`attach_to_block`
         to avoid repeated sliced Block creation overhead.
         """
-        # Checked on the cache itself rather than through _check_attached: the
-        # block reference is set before validation can fail, and dropped while
-        # a grid is pickled, so the two are not always in step.
-        if self._block_view is None:
-            raise ValueError(_NOT_ATTACHED)
+        self._check_attached()
         return self._block_view
 
     @property
@@ -653,8 +661,7 @@ class Patch(ABC):
         Cached at :meth:`attach_to_block` to avoid repeated sliced Block
         creation overhead.
         """
-        if self._block_view_offset_1 is None:
-            raise ValueError(_NOT_ATTACHED)
+        self._check_attached()
         return self._block_view_offset_1
 
     @property
@@ -679,7 +686,7 @@ class Patch(ABC):
         shape = None if self._block_ref is None else self.block.shape
         key = (self._ijk_lim.tobytes(), shape)
         if self._lim_abs_memo is None or self._lim_abs_memo[0] != key:
-            self._lim_abs_memo = (key, self._validate_and_resolve_limits())
+            self._lim_abs_memo = (key, self._validate_and_resolve_limits(shape))
         return self._lim_abs_memo[1].copy()
 
     @property

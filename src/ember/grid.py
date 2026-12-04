@@ -436,12 +436,6 @@ class Grid(_LabelledList):
         except gzip.BadGzipFile:
             with open(filename, "rb") as f:
                 grid = pickle.load(f)
-
-        # Re-establish weak block references in all patches
-        for block in grid:
-            for patch in block.patches:
-                patch.attach_to_block(block)
-
         return grid
 
     @classmethod
@@ -1843,21 +1837,9 @@ class Grid(_LabelledList):
         if len(self) == 0:
             raise ValueError("Cannot write EMB file: grid contains no blocks")
 
-        # Clear weak block references in all patches before pickling
-        # They will be re-established after unpickling
-        for block in self:
-            for patch in block.patches:
-                patch._block_ref = None
-
-        try:
-            opener = gzip.open if compress else open
-            with opener(filename, "wb") as f:
-                pickle.dump(self, f, protocol=pickle.HIGHEST_PROTOCOL)
-        finally:
-            # Restore weak references after pickling
-            for block in self:
-                for patch in block.patches:
-                    patch.attach_to_block(block)
+        opener = gzip.open if compress else open
+        with opener(filename, "wb") as f:
+            pickle.dump(self, f, protocol=pickle.HIGHEST_PROTOCOL)
 
     def write_fvbnd(self, filename, region_id=0):
         """Write boundary conditions in FieldView boundary (.fvbnd) format.

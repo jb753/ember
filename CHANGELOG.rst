@@ -34,6 +34,10 @@ public API without a deprecation period.
 * Fix ``NonMatchPatch`` not pairing between blocks whose axes are rotated
   relative to one another, which failed with Unmatched for two of the six
   orientations
+* Fix ``Grid.write_emb`` re-attaching every patch of the grid being written,
+  which reset mixing planes' settled frame direction. Blocks and grids now
+  pickle and deep-copy with their patches attached, and EMB files no longer
+  store a copy of each patch face
 
 .. _v0.6.0:
 
