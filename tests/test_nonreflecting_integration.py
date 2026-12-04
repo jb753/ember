@@ -195,8 +195,10 @@ def test_duct_converges_to_the_prescribed_state(chi, bow):
     run.
     """
     grid = make_duct(chi, bow)
+    # 50 steps settles every orientation two decades under the residual bound,
+    # and the exit pressure and mass flow well inside theirs.
     history = ember.solver.Solver(
-        n_step=200, n_step_avg=1, n_step_log=10, n_stage=4, n_levels=0
+        n_step=50, n_step_avg=1, n_step_log=10, n_stage=4, n_levels=0
     ).run(grid)
     assert not history.diverged
     assert_physical(grid)
@@ -247,8 +249,10 @@ def test_mixing_plane_conserves_mass(chi, bow):
     case that exercises the settle rather than merely tolerating it.
     """
     grid = make_stage(chi, bow)
+    # The mass flow spread across the plane is still transient at 50 steps on
+    # the radial cases; by 100 it is at the level it holds at 200.
     ember.solver.Solver(
-        n_step=200, n_step_avg=1, n_step_log=20, n_stage=4, n_levels=0
+        n_step=100, n_step_avg=1, n_step_log=20, n_stage=4, n_levels=0
     ).run(grid)
     assert_physical(grid)
 

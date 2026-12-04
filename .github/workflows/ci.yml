@@ -52,7 +52,11 @@ jobs:
         run: uv pip install --no-deps dist/*.whl
 
       - name: Test
-        run: uv run --no-sync pytest tests
+        # Serial BLAS: the suite's arrays are too small for threaded BLAS to
+        # help, and its idle threads spin against the xdist workers.
+        env:
+          OMP_NUM_THREADS: "1"
+        run: uv run --no-sync pytest tests -n auto --dist worksteal
 
       - name: Pre-commit hooks
         # Every hook, as a local commit runs them, bar the two this workflow
