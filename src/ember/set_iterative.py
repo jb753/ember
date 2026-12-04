@@ -79,218 +79,95 @@ _TINY = f32(1e-30)
 _G_FLOOR = f32(4.0) * np.finfo(f32).eps
 
 
-def _iterate_ho_s_rho(
+def _iterate_rho(
     block,
-    ho_nd,
+    H_nd,
     s_nd,
     Alpha,
     Beta,
-    velocity_constraint_func,
-    max_iter=200,
-    tol=1e-6,
-    relative_frame=False,
+    speed,
+    max_iter,
+    tol,
+    U_nd=0.0,
+    rothalpy=False,
 ):
-    """Iterator for stagnation enthalpy constraints (nondimensional internals).
+    r"""Solve for density along an isentrope and store the converged flow.
 
-    Solves: ho = h_static + 0.5*V^2, s = constant
+    The speed :math:`V` returned by ``speed(rho, u)`` is in the frame turning
+    at blade speed ``U_nd``, zero for the absolute frame, and is split there by
+    ``Alpha`` and ``Beta``. The static enthalpy then closes the energy equation
+    with the absolute velocity, :math:`V_\theta = V_{\theta,\mathrm{rel}} + U`,
 
-    Parameters
-    ----------
-    block : Block
-        The block object to modify.
-    ho_nd : Array
-        Nondimensional stagnation enthalpy [--].
-    s_nd : Array
-        Nondimensional entropy [--].
-    Alpha : Array
-        Yaw angle [deg]. Absolute by default, relative if relative_frame=True.
-    Beta : Array
-        Pitch angle [deg].
-    velocity_constraint_func : Callable
-        Function that takes (rho_nd, u_nd) and returns nondimensional velocity magnitude.
-    max_iter : int, default=200
-        Maximum number of iterations.
-    tol : float, default=1e-6
-        Convergence tolerance.
-    relative_frame : bool, default=False
-        If True, Alpha is relative yaw angle and velocity constraint is relative.
-        Energy equation uses absolute velocity for stagnation enthalpy.
+    .. math::
+        h = H - \tfrac12 V_\mathrm{abs}^2 + W V_\theta ,
 
-    Returns
-    -------
-    Block
-        The modified block object.
+    where :math:`H` is the stagnation enthalpy and :math:`W = 0`, or with
+    ``rothalpy`` the rothalpy and :math:`W = U`. Density and internal energy
+    are under-relaxed by a half, which holds the map contracting at Mach
+    numbers where the bare map would diverge, and the first guess is that same
+    half step from the stagnation state.
+
+    All inputs are nondimensional except the angles [deg]. Returns ``block``.
     """
-    # Convert inputs to arrays
-    ho_nd = np.asarray(ho_nd, dtype=f32)
+    fluid = block.fluid
+    H_nd = np.asarray(H_nd, dtype=f32)
     s_nd = np.asarray(s_nd, dtype=f32)
     Alpha = np.asarray(Alpha, dtype=f32)
     Beta = np.asarray(Beta, dtype=f32)
+    W_nd = U_nd if rothalpy else f32(0.0)
+    half = f32(0.5)
 
-    # Initial guess: ho - 0.25*V^2 (conservative energy estimate)
-    # Note: Using full kinetic energy (ho - 0.5*V^2) underestimates h_static at high Mach
-    # due to compressibility effects, so we use 0.25 factor for better initial guess
-    # V represents relative velocity (equals absolute velocity when Omega=0)
-    rho_stag, u_stag = block.fluid.set_h_s(ho_nd, s_nd)
-    V_est = velocity_constraint_func(rho_stag, u_stag)
-    h_static_est = ho_nd - f32(0.25) * V_est**2
+    def static_enthalpy(rho, u):
+        V = speed(rho, u)
+        Vx, Vr, Vt_rel = angles_to_components(V, Alpha, Beta)
+        Vt = Vt_rel + U_nd
+        h = H_nd - half * (Vx**2 + Vr**2 + Vt**2) + W_nd * Vt
+        return h, (Vx, Vr, Vt)
 
-    rho, u = block.fluid.set_h_s(h_static_est, s_nd)
+    rho, u = fluid.set_h_s(H_nd, s_nd)
+    h, _ = static_enthalpy(rho, u)
+    rho, u = fluid.set_h_s(half * (H_nd + h), s_nd)
 
-    # Iterative solution with under-relaxation
     for _ in range(max_iter):
-        rho_old = rho.copy()
-
-        # Get velocity magnitude from constraint (relative velocity)
-        V_rel = velocity_constraint_func(rho, u)
-
-        # Decompose relative velocity using flow angles
-        # (Alpha is relative angle when relative_frame=True, absolute when relative_frame=False)
-        Vx, Vr, Vt_rel = angles_to_components(V_rel, Alpha, Beta)
-
-        # Energy balance calculation
-        # We always solve: ho = h_static + 0.5*V_absolute^2 (absolute frame stagnation enthalpy)
-        # where ho is the absolute stagnation enthalpy and V_absolute is the absolute velocity
-
-        if relative_frame:
-            # Rotating frame: Convert relative tangential velocity to absolute
-            # Velocity triangle: Vt_absolute = Vt_relative + U (blade speed)
-            U_nd = block.r_nd * block.Omega_nd  # Nondimensional blade speed
-            Vt_abs = Vt_rel + U_nd
-
-            # Absolute velocity magnitude squared
-            # V_absolute^2 = Vx^2 + Vr^2 + Vt_absolute^2
-            V_abs_sq = Vx**2 + Vr**2 + Vt_abs**2
-
-            # Solve for static enthalpy from absolute stagnation enthalpy
-            # ho = h_static + 0.5*V_absolute^2  =>  h_static = ho - 0.5*V_absolute^2
-            h_static = ho_nd - f32(0.5) * V_abs_sq
-            Vt = Vt_abs  # Store absolute tangential velocity for final state
-        else:
-            # Stationary frame (Omega=0): relative velocity equals absolute velocity
-            # V_absolute = V_relative since U = 0
-            Vt = Vt_rel
-            V_sq = Vx**2 + Vr**2 + Vt**2
-
-            # Energy balance: ho = h_static + 0.5*V_absolute^2
-            h_static = ho_nd - f32(0.5) * V_sq
-
-        # Update thermodynamic state
-        rho_new, u_new = block.fluid.set_h_s(h_static, s_nd)
-
-        # Under-relaxation for stability and convergence
-        rho = f32(0.5) * rho_new + f32(0.5) * rho
-        u = f32(0.5) * u_new + f32(0.5) * u
-
-        # Check convergence
-        residual_rho = np.abs(rho_new - rho_old)
-        relative_rho = np.maximum(residual_rho / rho_new, residual_rho / rho_old)
-        if np.all(relative_rho < tol):
-            # Use final non-relaxed values for output
+        h, V = static_enthalpy(rho, u)
+        rho_new, u_new = fluid.set_h_s(h, s_nd)
+        change = np.abs(rho_new - rho)
+        if np.all(change < tol * np.minimum(rho_new, rho)):
             rho, u = rho_new, u_new
             break
+        rho = half * (rho_new + rho)
+        u = half * (u_new + u)
     else:
         raise RuntimeError(
-            f"_iterate_ho_s_rho did not converge after {max_iter} iterations"
+            f"Iterative setter did not converge after {max_iter} iterations"
         )
 
-    # Set final state: store nondim rho/u directly, redimensionalise velocities
-    V_ref = block.fluid.V_ref
+    V_ref = fluid.V_ref
     block._set_rho_u_nd(rho, u)
-    block.set_Vx(Vx * V_ref)
-    block.set_Vr(Vr * V_ref)
-    block.set_Vt(Vt * V_ref)
-
+    block.set_Vx(V[0] * V_ref)
+    block.set_Vr(V[1] * V_ref)
+    block.set_Vt(V[2] * V_ref)
     return block
 
 
-def _iterate_I_s_rho(
-    block,
-    I_nd,
-    s_nd,
-    Alpha_rel,
-    Beta,
-    velocity_constraint_func,
-    max_iter=200,
-    tol=1e-6,
-):
-    """Iterator for rothalpy constraints (rotating frame, nondimensional internals).
+def _speed_at_mach(fluid, Ma):
+    """The speed constraint of a Mach number: ``Ma`` times the speed of sound."""
 
-    Solves: I = h_static + 0.5*V_abs^2 - U*Vt_abs, s = constant
+    def speed(rho, u):
+        return Ma * fluid.get_a(rho, u)
 
-    Parameters
-    ----------
-    block : Block
-        The block object to modify.
-    I_nd : Array
-        Nondimensional rothalpy [--].
-    s_nd : Array
-        Nondimensional entropy [--].
-    Alpha_rel : Array
-        Relative yaw angle [deg].
-    Beta : Array
-        Pitch angle [deg].
-    velocity_constraint_func : Callable
-        Function that takes (rho_nd, u_nd) and returns nondimensional relative velocity magnitude.
-    max_iter : int, default=200
-        Maximum number of iterations.
-    tol : float, default=1e-6
-        Convergence tolerance.
+    return speed
 
-    Returns
-    -------
-    Block
-        The modified block object.
-    """
-    # Convert inputs to arrays
-    I_nd = np.asarray(I_nd, dtype=f32)  # noqa: E741
-    s_nd = np.asarray(s_nd, dtype=f32)
-    Alpha_rel = np.asarray(Alpha_rel, dtype=f32)
-    Beta = np.asarray(Beta, dtype=f32)
 
-    # Get nondimensional circumferential velocity (blade speed U* = r* Omega*)
-    U_nd = block.r_nd * block.Omega_nd
-
-    # Initial guess from rothalpy conditions
-    rho, u = block.fluid.set_h_s(I_nd, s_nd)
-
-    # Iterative solution
-    for _ in range(max_iter):
-        rho_old = rho.copy()
-
-        # Get relative velocity magnitude from constraint
-        V_rel = velocity_constraint_func(rho, u)
-
-        # Decompose relative velocity using relative flow angles
-        Vx, Vr, Vt_rel = angles_to_components(V_rel, Alpha_rel, Beta)
-
-        # Convert to absolute tangential velocity
-        Vt_abs = Vt_rel + U_nd
-
-        # Calculate static enthalpy using rothalpy relation
-        # I = h_static + 0.5*V_abs^2 - U*Vt_abs
-        V_abs_sq = Vx**2 + Vr**2 + Vt_abs**2
-        h_static = I_nd - f32(0.5) * V_abs_sq + U_nd * Vt_abs
-
-        # Update thermodynamic state
-        rho, u = block.fluid.set_h_s(h_static, s_nd)
-
-        # Check convergence
-        if np.allclose(rho, rho_old, rtol=tol):
-            break
-    else:
-        raise RuntimeError(
-            f"_iterate_I_s_rho did not converge after {max_iter} iterations"
+def _blade_speed(block):
+    r"""Nondimensional blade speed :math:`r\,\Omega` [--], once the radius is set."""
+    if not block._versions.get("r", False):
+        raise ValueError(
+            "Radial coordinates (r) must be initialized before using relative "
+            "frame quantities. Use block.set_x() / block.set_r() to set "
+            "coordinates first."
         )
-
-    # Set final state: store nondim rho/u directly, redimensionalise velocities
-    V_ref = block.fluid.V_ref
-    block._set_rho_u_nd(rho, u)
-    block.set_Vx(Vx * V_ref)
-    block.set_Vr(Vr * V_ref)
-    block.set_Vt(Vt_abs * V_ref)
-
-    return block
+    return block.r_nd * block.Omega_nd
 
 
 def set_ho_s_Ma_Alpha_Beta(
@@ -328,27 +205,16 @@ def set_ho_s_Ma_Alpha_Beta(
     tol : float, default 1e-6
         Relative convergence tolerance on density.
     """
-
-    # Nondimensionalise inputs
     fluid = block.fluid
-    ho_nd = ho / fluid.u_ref
-    s_nd = s / fluid.Rgas_ref
-
-    def velocity_constraint_func(rho, u):
-        """Calculate nondimensional absolute velocity magnitude from Mach constraint."""
-        a = block.fluid.get_a(rho, u)
-        return Ma * a
-
-    return _iterate_ho_s_rho(
+    return _iterate_rho(
         block,
-        ho_nd,
-        s_nd,
+        ho / fluid.u_ref,
+        s / fluid.Rgas_ref,
         Alpha,
         Beta,
-        velocity_constraint_func,
+        _speed_at_mach(fluid, Ma),
         max_iter,
         tol,
-        relative_frame=False,
     )
 
 
@@ -388,27 +254,21 @@ def set_ho_s_rhoVm_Alpha_Beta(
     tol : float, default 1e-6
         Relative convergence tolerance on density.
     """
-
-    # Nondimensionalise inputs
     fluid = block.fluid
-    ho_nd = ho / fluid.u_ref
-    s_nd = s / fluid.Rgas_ref
-    rhoVm_nd = rhoVm / fluid.rhoV_ref
+    rhoV_nd = rhoVm / fluid.rhoV_ref / np.cos(np.radians(Alpha))
 
-    def velocity_constraint_func(rho, u):
-        """Calculate nondimensional absolute velocity magnitude from momentum density constraint."""
-        return rhoVm_nd / rho / np.cos(np.radians(Alpha))
+    def speed(rho, u):
+        return rhoV_nd / rho
 
-    return _iterate_ho_s_rho(
+    return _iterate_rho(
         block,
-        ho_nd,
-        s_nd,
+        ho / fluid.u_ref,
+        s / fluid.Rgas_ref,
         Alpha,
         Beta,
-        velocity_constraint_func,
+        speed,
         max_iter,
         tol,
-        relative_frame=False,
     )
 
 
@@ -668,20 +528,25 @@ def set_I_s_Ma_rel_Alpha_rel_Beta(
         Maximum number of iterations before a :class:`RuntimeError` is raised.
     tol : float, default 1e-6
         Relative convergence tolerance on density.
+
+    Raises
+    ------
+    ValueError
+        If the block radius has not been set.
     """
-
-    # Nondimensionalise inputs
+    U_nd = _blade_speed(block)
     fluid = block.fluid
-    I_nd = I / fluid.u_ref
-    s_nd = s / fluid.Rgas_ref
-
-    def velocity_constraint_func(rho, u):
-        """Calculate nondimensional relative velocity magnitude from relative Mach constraint."""
-        a = block.fluid.get_a(rho, u)
-        return Ma_rel * a
-
-    return _iterate_I_s_rho(
-        block, I_nd, s_nd, Alpha_rel, Beta, velocity_constraint_func, max_iter, tol
+    return _iterate_rho(
+        block,
+        I / fluid.u_ref,
+        s / fluid.Rgas_ref,
+        Alpha_rel,
+        Beta,
+        _speed_at_mach(fluid, Ma_rel),
+        max_iter,
+        tol,
+        U_nd=U_nd,
+        rothalpy=True,
     )
 
 
@@ -728,37 +593,25 @@ def set_Po_To_Ma_rel_Alpha_rel_Beta(
     Raises
     ------
     ValueError
-        If the block radius has not been set.
+        If the block radius has not been set, or ``Po`` or ``To`` is not
+        positive and finite.
     """
-    # Check if coordinates are initialized (required for relative frame)
-    if not block._versions.get("r", False):
-        raise ValueError(
-            "Radial coordinates (r) must be initialized before using relative frame quantities. "
-            "Use block.set_x() / block.set_r() to set coordinates first."
-        )
+    for name, value in (("Po", Po), ("To", To)):
+        value = np.asarray(value)
+        if not (np.isfinite(value) & (value > 0.0)).all():
+            raise ValueError(f"{name} must be positive and finite.")
+    U_nd = _blade_speed(block)
 
-    # Nondimensionalise and compute stagnation properties
     fluid = block.fluid
-    Po_nd = Po / fluid.P_ref
-    To_nd = To / fluid.T_ref
-    rho_stag, u_stag = fluid.set_P_T(Po_nd, To_nd)
-    ho_nd = fluid.get_h(rho_stag, u_stag)  # Nondimensional stagnation enthalpy
-    s_nd = fluid.get_s(rho_stag, u_stag)  # Nondimensional stagnation entropy
-
-    def velocity_constraint_func(rho, u):
-        """Calculate nondimensional relative velocity magnitude from relative Mach constraint."""
-        a = block.fluid.get_a(rho, u)
-        return Ma_rel * a
-
-    # Use stagnation enthalpy iterator in relative frame mode
-    return _iterate_ho_s_rho(
+    rhoo_nd, uo_nd = fluid.set_P_T(Po / fluid.P_ref, To / fluid.T_ref)
+    return _iterate_rho(
         block,
-        ho_nd,
-        s_nd,
+        fluid.get_h(rhoo_nd, uo_nd),
+        fluid.get_s(rhoo_nd, uo_nd),
         Alpha_rel,
         Beta,
-        velocity_constraint_func,
+        _speed_at_mach(fluid, Ma_rel),
         max_iter,
         tol,
-        relative_frame=True,
+        U_nd=U_nd,
     )
