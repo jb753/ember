@@ -59,6 +59,10 @@ public API without a deprecation period.
   now copies patches the same way rather than by deep copy, so a copy carries
   the boundary conditions but not the solver's memory of earlier steps, bar
   an outlet throttle's controller
+* Fix ``block_util.concatenate`` moving the first block's patches onto the
+  result rather than copying them, dropping the boundary conditions of the
+  other blocks' patches, and stretching a patch whose limit along the joining
+  axis was given as a negative index over the blocks that followed it
 
 .. _v0.6.0:
 
