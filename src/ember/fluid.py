@@ -716,9 +716,6 @@ class PerfectFluid(Fluid):
         if P_dtm <= 0.0:
             raise ValueError(f"P_dtm={P_dtm} must be positive.")
 
-        # Derived dimensional
-        self._cv = self._cp / self._gamma
-
         # Nondim stored properties
         self._cp_nd = self._cp / self.Rgas_ref
         self._cv_nd = self._cp_nd / self._gamma

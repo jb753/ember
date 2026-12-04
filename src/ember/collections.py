@@ -45,26 +45,15 @@ class _LabelledList:
 
     """
 
-    def __init__(self, items=None, item_class=None):
+    def __init__(self, items=None):
         """Initialize with optional list of items.
 
         Parameters
         ----------
         items : list, optional
             Initial list of items to add to the collection.
-        item_class : class, optional
-            Class type for items in the collection.
-            If not provided and items exist, will be inferred from first item.
         """
         self._items = items or []
-
-        # Save the item class type
-        if item_class is not None:
-            self._item_class = item_class
-        elif self._items:
-            self._item_class = type(self._items[0])
-        else:
-            self._item_class = None
 
         # If items were provided, validate labels for uniqueness
         if items:
@@ -517,11 +506,7 @@ class BlockPatchCollection(_PatchTypeViews, _LabelledList):
         block : :py:class:`~ember.block.Block`
             The block whose boundary conditions this collection manages.
         """
-        # patch.py imports this module back, so this import must stay lazy
-        # to avoid a circular import.
-        from ember.patch import Patch  # noqa: PLC0415
-
-        super().__init__(item_class=Patch)
+        super().__init__()
         self._block = block
 
     def _with_items(self, items):

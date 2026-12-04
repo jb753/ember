@@ -20,7 +20,6 @@ Test cases:
 - test_error_handling_out_of_bounds: Error handling for out-of-bounds indices
 - test_error_handling_invalid_label: Error handling for non-existent labels
 - test_empty_grid_slicing: Slicing operations on empty grid
-- test_slice_preserves_item_class: Sliced collections preserve item_class
 - test_comprehensive_slice_scenarios: Comprehensive slice scenarios
 - TestPatchRelaxationFactor: Inlet/mixing patches carry their own rf attribute
 - TestApplyBconds: Grid.apply_bconds applies all BCs using patch rf
@@ -240,14 +239,6 @@ class TestLabelledListSlicing:
         # Out of bounds should still raise errors
         with pytest.raises(IndexError):
             _ = empty_grid[0]
-
-    def test_slice_preserves_item_class(self, sample_grid):
-        """Test that sliced collections preserve item_class through Grid constructor."""
-        subset = sample_grid[1:3]
-
-        # The item class should be preserved (Grid sets it to Block in constructor)
-        # Both original and subset should have the same item class
-        assert subset._item_class is sample_grid._item_class
 
     def test_comprehensive_slice_scenarios(self, sample_grid):
         """Test comprehensive slice scenarios to ensure robustness."""

@@ -253,7 +253,7 @@ class Grid(_LabelledList):
         blocks : list, optional
             Initial list of blocks to add to the grid.
         """
-        super().__init__(blocks, item_class=ember.block.Block)
+        super().__init__(blocks)
 
         self.config = None
         self._connectivity = None
