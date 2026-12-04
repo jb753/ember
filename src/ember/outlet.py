@@ -480,9 +480,6 @@ class OutletPatch(NonReflectingPatch):
         """
         super().attach_to_block(block)
 
-        if self._block_ref is None:
-            return
-
         self._target[..., 2] = 0.0
         self._target_set[2] = True
 

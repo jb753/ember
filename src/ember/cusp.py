@@ -7,8 +7,6 @@ See Also
 ember.patch.Patch : Base class for all patches
 """
 
-import itertools
-
 import numpy as np
 
 from ember.basepatch import Patch
@@ -34,36 +32,6 @@ class CuspPatch(Patch):
     Every CuspPatch on a block must cover the SAME i and j range; see
     :py:meth:`attach_to_block`.
     """
-
-    def _get_viable_transforms(self, other_shape):
-        """Get viable permutation/flip combinations based on patch shapes.
-
-        Parameters
-        ----------
-        other_shape : tuple
-            Shape of the other patch to match
-
-        Returns
-        -------
-        list
-            List of (perm, flip) tuples that could map self.shape to other_shape
-        """
-        self_shape = np.array(self.shape)
-        other_shape = np.array(other_shape)
-
-        transforms = []
-
-        # Generate all permutations
-        for perm in itertools.permutations([0, 1, 2]):
-            for r in range(4):
-                for flip in itertools.combinations([0, 1, 2], r=r):
-                    # Must map other shape onto this shape
-                    if tuple(self_shape) == tuple(other_shape[list(perm)]):
-                        # Must not flip any unit dimensions
-                        if not any(self_shape[i] == 1 for i in flip):
-                            transforms.append((perm, flip))
-
-        return transforms
 
     def attach_to_block(self, block):
         """Attach to block and validate cusp patch constraints.
@@ -133,22 +101,4 @@ class CuspPatch(Patch):
         """
         if not isinstance(other, CuspPatch) or other.block is not self.block:
             return None
-
-        if self.size != other.size:
-            return None
-
-        if self.block.Nb != other.block.Nb:
-            return None
-
-        transforms = self._get_viable_transforms(other.shape)
-        for transform in transforms:
-            if not self._compare_coords(
-                other, transform, corners_only=True, xr_only=True, rtol=rtol
-            ):
-                continue
-            if self._compare_coords(
-                other, transform, corners_only=False, xr_only=True, rtol=rtol
-            ):
-                return transform
-
-        return None
+        return self._check_match_nodes(other, rtol, xr_only=True)

@@ -31,6 +31,9 @@ public API without a deprecation period.
 * Fix cusp patches to pair only with the opposite k face of their own
   block, and raise for a block with a cusp on one k face only, which the
   solver previously corrected across the wrong faces
+* Fix ``NonMatchPatch`` not pairing between blocks whose axes are rotated
+  relative to one another, which failed with Unmatched for two of the six
+  orientations
 
 .. _v0.6.0:
 

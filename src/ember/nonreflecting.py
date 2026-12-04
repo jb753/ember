@@ -1562,9 +1562,6 @@ class NonReflectingPatch(RevolutionPatch):
         """
         super().attach_to_block(block)
 
-        if self._block_ref is None:
-            return
-
         self._check_face()
         self._split_entering = self._calc_split(True)
         self._split_leaving = self._calc_split(False)

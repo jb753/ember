@@ -496,9 +496,6 @@ class MixingPatch(NonReflectingPatch):
         self._sign_settled = False
         super().attach_to_block(block)
 
-        if self._block_ref is None:
-            return
-
         nspan = self._block_view.shape[self.span_dim]
         self._flux_avg = util.zeros((nspan, 5))
 
