@@ -63,6 +63,9 @@ public API without a deprecation period.
   result rather than copying them, dropping the boundary conditions of the
   other blocks' patches, and stretching a patch whose limit along the joining
   axis was given as a negative index over the blocks that followed it
+* Fix assigning a patch into ``Block.patches`` by index or existing label,
+  which neither attached it to the block nor checked it for overlaps as
+  ``append`` does
 
 .. _v0.6.0:
 

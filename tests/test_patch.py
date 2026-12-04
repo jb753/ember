@@ -1449,6 +1449,27 @@ class TestPatchOverlapDetection:
         assert len(self.block.patches) == 3
         assert all(isinstance(p, PeriodicPatch) for p in self.block.patches)
 
+    @pytest.mark.parametrize("key", [1, -1, "b"])
+    def test_setitem_attaches_and_checks_overlaps(self, key):
+        """Assigning a patch attaches it and checks overlaps as append does.
+
+        The patch it replaces is not counted, so a patch may grow into its own
+        old footprint but not into another's.
+        """
+        patch1 = PeriodicPatch(i=0, j=(0, 5), k=(0, 10), label="a")
+        patch2 = PeriodicPatch(i=0, j=(6, 10), k=(0, 10), label="b")
+        self.block.patches.extend([patch1, patch2])
+
+        wider = PeriodicPatch(i=0, j=(6, 12), k=(0, 10))
+        self.block.patches[key] = wider
+        assert list(self.block.patches) == [patch1, wider]
+        assert wider.block is self.block
+
+        overlapping = PeriodicPatch(i=0, j=(0, 12), k=(0, 10))
+        with pytest.raises(ValueError, match="overlaps with existing patch"):
+            self.block.patches[key] = overlapping
+        assert list(self.block.patches) == [patch1, wider]
+
     def test_different_types_no_overlap_check(self):
         """Test that different patch types don't trigger overlap detection."""
         # Create patches of different types that would overlap if they were the same type

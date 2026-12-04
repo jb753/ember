@@ -592,52 +592,57 @@ class BlockPatchCollection(_PatchTypeViews, _LabelledList):
         logger.debug("Patches overlap.")
         return True
 
-    def append(self, patch):
-        """Attach patch to the block, validate limits and overlaps, then add."""
+    def _attach_checked(self, patch, others):
+        """Attach ``patch`` to the block and raise if it overlaps any of ``others``."""
         patch.attach_to_block(self._block)
-
-        for existing_patch in self._items:
-            if self._patches_overlap(patch, existing_patch):
+        for existing in others:
+            if self._patches_overlap(patch, existing):
                 raise ValueError(
-                    f"Patch of type {type(patch).__name__} overlaps with existing patch "
-                    f"(new: {patch._ijk_lim.flatten()}, existing: {existing_patch._ijk_lim.flatten()})"
+                    f"Patch of type {type(patch).__name__} overlaps with existing "
+                    f"patch (new: {patch._ijk_lim.flatten()}, "
+                    f"existing: {existing._ijk_lim.flatten()})"
                 )
 
+    def __setitem__(self, index, patch):
+        """Attach patch to the block, validate limits and overlaps, then replace.
+
+        The patch being replaced is not counted as an overlap. A label that no
+        patch holds yet appends, through :meth:`append`.
+        """
+        if isinstance(index, str):
+            pos = next((i for i, p in enumerate(self._items) if p.label == index), None)
+        elif _is_index(index) and -len(self) <= index < len(self):
+            pos = index % len(self)
+        else:
+            pos = None
+        if pos is not None:
+            self._attach_checked(
+                patch, (p for i, p in enumerate(self._items) if i != pos)
+            )
+        super().__setitem__(index, patch)
+
+    def append(self, patch):
+        """Attach patch to the block, validate limits and overlaps, then add."""
+        self._attach_checked(patch, self._items)
         super().append(patch)
 
     def extend(self, patches):
         """Attach each patch to the block, validate limits and overlaps, then add all."""
-        for patch in patches:
-            patch.attach_to_block(self._block)
-
         for i, patch in enumerate(patches):
-            for existing_patch in self._items:
-                if self._patches_overlap(patch, existing_patch):
-                    raise ValueError(
-                        f"Patch of type {type(patch).__name__} overlaps with existing patch "
-                        f"(new: {patch._ijk_lim.flatten()}, existing: {existing_patch._ijk_lim.flatten()})"
-                    )
-
+            self._attach_checked(patch, self._items)
             for j in range(i):
                 if self._patches_overlap(patch, patches[j]):
                     raise ValueError(
-                        f"Patch of type {type(patch).__name__} overlaps with another patch in the same batch "
-                        f"(patch {i}: {patch._ijk_lim.flatten()}, patch {j}: {patches[j]._ijk_lim.flatten()})"
+                        f"Patch of type {type(patch).__name__} overlaps with another "
+                        f"patch in the same batch (patch {i}: "
+                        f"{patch._ijk_lim.flatten()}, patch {j}: "
+                        f"{patches[j]._ijk_lim.flatten()})"
                     )
-
         super().extend(patches)
 
     def insert(self, index, patch):
         """Attach patch to the block, validate limits and overlaps, then insert at index."""
-        patch.attach_to_block(self._block)
-
-        for existing_patch in self._items:
-            if self._patches_overlap(patch, existing_patch):
-                raise ValueError(
-                    f"Patch of type {type(patch).__name__} overlaps with existing patch "
-                    f"(new: {patch._ijk_lim.flatten()}, existing: {existing_patch._ijk_lim.flatten()})"
-                )
-
+        self._attach_checked(patch, self._items)
         super().insert(index, patch)
 
 
