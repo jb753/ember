@@ -26,6 +26,8 @@ public API without a deprecation period.
   edge of a real fluid's fit box may now raise rather than converge
 * Fix fluid constructors to reject a non-positive ``Rgas_ref`` like
   ``rho_ref`` and ``V_ref``
+* Include cusp pairs in ``grid.connectivity.pair()``, which returned every
+  other kind of patch pair but not cusps
 
 .. _v0.6.0:
 

@@ -46,9 +46,9 @@ regridded onto a new node count.
 A grid can also be read from and written to two file formats. The reading
 methods are constructors, returning a new :class:`Grid`.
 
-* EMB -- :meth:`Grid.read_emb`, :meth:`Grid.write_emb`. Our native format: a pickle of the grid with its blocks, patches, and  labels, optionally gzip-compressed. Being a pickle of the objects themselves, it is the format   that preserves a grid most completely.
+* EMB -- :meth:`Grid.read_emb`, :meth:`Grid.write_emb`. Our native format: a pickle of the grid with its blocks, patches, and labels, optionally gzip-compressed. Being a pickle of the objects themselves, it is the format that preserves a grid most completely.
 
-* Plot3D -- :meth:`Grid.read_plot3d`, :meth:`Grid.write_plot3d`. The standard multi-block structured interchange format, carrying coordinates only. Boundary patches are stored alongside it in a separate FieldView  boundary file, which may be read and written with the Plot3D file  or on its own via :meth:`Grid.write_fvbnd`.
+* Plot3D -- :meth:`Grid.read_plot3d`, :meth:`Grid.write_plot3d`. The standard multi-block structured interchange format, carrying coordinates only. Boundary patches are stored alongside it in a separate FieldView boundary file, which may be read and written with the Plot3D file or on its own via :meth:`Grid.write_fvbnd`.
 
 .. autosummary::
 
@@ -79,7 +79,7 @@ itself, are described in :doc:`communicators`.
 
 Changing grid topology -- adding or removing a block or a patch -- may break the
 indexing describing pairing, and unfortunately the cache does not detect this.
-In these situations, the cache must be flushed by hand and the next communicator exchange will then pair the new topology from scratch.::
+In these situations, the cache must be flushed by hand and the next communicator exchange will then pair the new topology from scratch::
 
     grid.apply_bconds()  # pairs the periodic patches
     # ...
@@ -211,6 +211,15 @@ _KB_SLAB = 8
 # zero-size array keeps the (cell-sized) filter buffer unallocated.
 _NO_FILT = np.zeros((0, 0, 0, 5), dtype=np.float32, order="F")
 
+# The communicator that exchanges data across each kind of paired patch. Cusp
+# patches pair but have none: the kernels couple a block's two cusp faces
+# themselves.
+_COMMUNICATORS = {
+    PeriodicPatch: ember.periodic_communicator.PeriodicCommunicator,
+    MixingPatch: ember.mixing_communicator.MixingCommunicator,
+    NonMatchPatch: ember.nonmatch_communicator.NonMatchCommunicator,
+}
+
 
 @contextmanager
 def _unlocked(*arrays):
@@ -267,8 +276,7 @@ class Grid(_LabelledList):
 
     def __repr__(self):
         """String representation of the grid."""
-        labels = self.labels
-        return f"Grid(blocks={len(self)}, labels={labels})"
+        return f"Grid(blocks={len(self)}, labels={self.labels})"
 
     def _find_periodic_connected_components(self):
         """Find connected components of blocks linked within a row.
@@ -437,9 +445,7 @@ class Grid(_LabelledList):
         return grid
 
     @classmethod
-    def read_plot3d(
-        cls, p3d_file: str, fvbnd_file: str = None, flip_k: bool = True
-    ) -> "Grid":
+    def read_plot3d(cls, p3d_file, fvbnd_file=None, flip_k=True):
         """Read grid from Plot3D format file with optional boundary patches.
 
         Parameters
@@ -1039,7 +1045,8 @@ class Grid(_LabelledList):
             block.set_mu_turb(np.full(block.shape, mu_turb))
 
     def calculate_wdist(self, limit_pitch=np.inf, ignore_inviscid=False):
-        """
+        """Calculate each node's distance to the nearest wall, row by row.
+
         This method creates a pitchwise-repeated grid to include neighboring passages,
         extracts all wall nodes from the repeated blocks, builds a KDTree for efficient
         nearest neighbor search, and calculates the distance from each node to the
@@ -1876,13 +1883,7 @@ class Grid(_LabelledList):
 
         write_fvbnd(self, filename, iregion=region_id)
 
-    def write_plot3d(
-        self,
-        p3d_filename: str,
-        fvbnd_filename: str = None,
-        flip_k: bool = True,
-        iregion: int = 0,
-    ) -> None:
+    def write_plot3d(self, p3d_filename, fvbnd_filename=None, flip_k=True, iregion=0):
         """Write grid to Plot3D format with optional FVBND boundary file.
 
         Parameters
@@ -1976,8 +1977,6 @@ class Grid(_LabelledList):
             Consumed by :meth:`get_convergence` and
             :meth:`ember.convergence_history.ConvergenceHistory.from_grid`.
         """
-        inflow_types = (InletPatch,)
-        outflow_types = (OutletPatch,)
         rows = self.rows
         n_row = len(rows)
         result = []
@@ -1996,9 +1995,9 @@ class Grid(_LabelledList):
                             up_idx.append((bid, pid))
                         else:
                             dn_idx.append((bid, pid))
-                    elif i == 0 and isinstance(p, inflow_types):
+                    elif i == 0 and isinstance(p, InletPatch):
                         up_idx.append((bid, pid))
-                    elif i == n_row - 1 and isinstance(p, outflow_types):
+                    elif i == n_row - 1 and isinstance(p, OutletPatch):
                         dn_idx.append((bid, pid))
             result.append((up_idx, dn_idx))
         return result
@@ -2091,8 +2090,7 @@ class GridConnectivity:
         """
         self.grid = grid
         self.patch_class = patch_class
-        self._pairs = {}
-        self._pairs_computed = False
+        self._pairs = None
         self._communicator = None
 
     def _compute_pairs(self, rtol=1e-5, strict=True):
@@ -2129,66 +2127,48 @@ class GridConnectivity:
             if idx_self in paired:
                 continue
 
-            # Query all patches (we'll skip self in the loop)
-            dist, indices = tree.query(
+            # Candidates within atol in (x, r); pykdtree reports a missing
+            # neighbour, beyond distance_upper_bound, as index len(patches)
+            _, indices = tree.query(
                 xr_coords[idx_self : idx_self + 1],
                 k=len(patches),
                 distance_upper_bound=atol,
             )
-            dist = dist[0]
-            indices = indices[0]
-            imax = len(indices)
-
-            # Loop over all matches (apart from self) and check for pairing
-            found_match = False
-            for _, idx_other in zip(dist, indices):
-                # Skip self and already paired patches
-                if idx_other == idx_self or idx_other in paired:
+            for idx_other in indices[0]:
+                if (
+                    idx_other == idx_self
+                    or idx_other in paired
+                    or idx_other >= len(patches)
+                ):
                     continue
 
-                # Skip infinite distances (above distance_upper_bound)
-                if idx_other >= imax:
-                    continue
-
-                # Get the other patch and block
+                # check_match needs both patches attached to their blocks
                 patch_other = patches[idx_other]
-                block_self = blocks[idx_self]
-                block_other = blocks[idx_other]
-
-                # Use the patch's check_match method to determine if they should be paired
-                # Patches must be attached to blocks for check_match to work
-                patch.attach_to_block(block_self)
-                patch_other.attach_to_block(block_other)
+                patch.attach_to_block(blocks[idx_self])
+                patch_other.attach_to_block(blocks[idx_other])
 
                 transform = patch.check_match(patch_other, rtol)
                 if transform is not None:
-                    # Get reverse transform
-                    reverse_transform = patch_other.check_match(patch, rtol)
-
-                    # Store both directions in the dictionary
+                    # Store both directions, each with its own transform
                     matches[patch_indices[idx_self]] = (
                         patch_indices[idx_other],
                         transform,
                     )
                     matches[patch_indices[idx_other]] = (
                         patch_indices[idx_self],
-                        reverse_transform,
+                        patch_other.check_match(patch, rtol),
                     )
-
-                    # Mark both patches as paired and break
-                    paired.add(idx_self)
-                    paired.add(idx_other)
-                    found_match = True
+                    paired.update((idx_self, idx_other))
                     break
-
-            if not found_match and strict:
-                raise ValueError(
-                    f"Unmatched: {patch} bid, pid={patch_indices[idx_self]})\n"
-                    "Check:\n"
-                    "- Are coordinates intialised?\n"
-                    "- Is Nb set?\n"
-                    "- Are the patch indices correct?"
-                )
+            else:
+                if strict:
+                    raise ValueError(
+                        f"Unmatched: {patch} (bid, pid={patch_indices[idx_self]})\n"
+                        "Check:\n"
+                        "- Are coordinates initialised?\n"
+                        "- Is Nb set?\n"
+                        "- Are the patch indices correct?"
+                    )
 
         return matches
 
@@ -2209,22 +2189,12 @@ class GridConnectivity:
             If no communicator is defined for ``self.patch_class``.
         """
         if self._communicator is None:
-            if self.patch_class is PeriodicPatch:
-                self._communicator = ember.periodic_communicator.PeriodicCommunicator(
-                    self.grid, self.pair()
-                )
-            elif self.patch_class is MixingPatch:
-                self._communicator = ember.mixing_communicator.MixingCommunicator(
-                    self.grid, self.pair()
-                )
-            elif self.patch_class is NonMatchPatch:
-                self._communicator = ember.nonmatch_communicator.NonMatchCommunicator(
-                    self.grid, self.pair()
-                )
-            else:
+            if self.patch_class not in _COMMUNICATORS:
                 raise TypeError(
                     f"No communicator defined for patch class {self.patch_class!r}"
                 )
+            communicator_class = _COMMUNICATORS[self.patch_class]
+            self._communicator = communicator_class(self.grid, self.pair())
         return self._communicator
 
     def apply(self):
@@ -2233,8 +2203,7 @@ class GridConnectivity:
 
     def clear(self):
         """Drop cached pairings and communicator so they rebuild on next use."""
-        self._pairs = {}
-        self._pairs_computed = False
+        self._pairs = None
         self._communicator = None
 
     def exchange(self):
@@ -2270,9 +2239,8 @@ class GridConnectivity:
         ValueError
             If any patch does not have a matching pair
         """
-        if not self._pairs_computed:
+        if self._pairs is None:
             self._pairs = self._compute_pairs(rtol)
-            self._pairs_computed = True
         return self._pairs
 
 
@@ -2469,11 +2437,9 @@ class GridConnectivityManager:
 
     def _connectivity(self, patch_class):
         """Return the cached GridConnectivity for ``patch_class``, building once."""
-        conn = self._by_class.get(patch_class)
-        if conn is None:
-            conn = GridConnectivity(self._grid, patch_class)
-            self._by_class[patch_class] = conn
-        return conn
+        if patch_class not in self._by_class:
+            self._by_class[patch_class] = GridConnectivity(self._grid, patch_class)
+        return self._by_class[patch_class]
 
     def clear(self):
         """Drop all cached pairings and communicators across every patch type."""
@@ -2493,11 +2459,9 @@ class GridConnectivityManager:
             Combined dictionary where keys are (bid, pid) tuples and values are
             ((matching_bid, matching_pid), transform) tuples for all patch types.
         """
-        # Combine connectivity for all supported patch types
         all_matches = {}
-        all_matches.update(self.periodic.pair(rtol))
-        all_matches.update(self.mixing.pair(rtol))
-        all_matches.update(self.nonmatch.pair(rtol))
+        for conn in (self.periodic, self.cusp, self.mixing, self.nonmatch):
+            all_matches.update(conn.pair(rtol))
         return all_matches
 
     @property
@@ -2505,28 +2469,20 @@ class GridConnectivityManager:
         """Get connectivity manager for cusp patches."""
         return self._connectivity(CuspPatch)
 
-    # end cusp
-
     @property
     def mixing(self):
         """Get connectivity manager for mixing patches."""
         return self._connectivity(MixingPatch)
-
-    # end mixing
 
     @property
     def nonmatch(self):
         """Get connectivity manager for non-matching patches."""
         return self._connectivity(NonMatchPatch)
 
-    # end nonmatch
-
     @property
     def periodic(self):
         """Get connectivity manager for periodic patches."""
         return self._connectivity(PeriodicPatch)
-
-    # end periodic
 
 
 # eq=False: the array fields would make a generated __eq__ return an array,
@@ -2603,18 +2559,11 @@ def _where(block, mask):
         f"k[{kk.min()}:{kk.max()}]/{nk - 1}"
     )
     faces = []
-    if ii.min() == 0:
-        faces.append("i-lo")
-    if ii.max() == ni - 1:
-        faces.append("i-hi")
-    if jj.min() == 0:
-        faces.append("j-lo")
-    if jj.max() == nj - 1:
-        faces.append("j-hi")
-    if kk.min() == 0:
-        faces.append("k-lo")
-    if kk.max() == nk - 1:
-        faces.append("k-hi")
+    for name, idx, n in (("i", ii, ni), ("j", jj, nj), ("k", kk, nk)):
+        if idx.min() == 0:
+            faces.append(f"{name}-lo")
+        if idx.max() == n - 1:
+            faces.append(f"{name}-hi")
     touch = ", ".join(faces) if faces else "interior only"
     return f"{mask.sum()} node(s), bbox {box}, touches [{touch}]"
 

@@ -532,3 +532,40 @@ class TestGridMixingConnectivity:
         # Combined should have all pairs
         all_pairs = self.grid.connectivity.pair()
         assert len(all_pairs) == 4  # Both mixing and periodic pairs
+
+
+def _cusp_block(Nb=40):
+    """One passage, its k faces a pitch apart, joined periodically up to the
+    trailing edge at i = 2 and by a cusp from there to the outlet."""
+    from ember.patch import CuspPatch
+    from ember import util
+
+    shape = (5, 4, 5)
+    pitch = 2 * np.pi / Nb
+    xrt = util.linmesh3([0.0, 0.1], [1.0, 1.1], [-pitch / 2, pitch / 2], shape)
+    block = ember.block.Block(shape=shape)
+    block.set_x(xrt[..., 0])
+    block.set_r(xrt[..., 1])
+    block.set_t(xrt[..., 2])
+    block.set_Nb(Nb)
+    block.patches.extend(
+        [
+            PeriodicPatch(k=0, i=(0, 2)),
+            PeriodicPatch(k=-1, i=(0, 2)),
+            CuspPatch(k=0, i=(2, -1)),
+            CuspPatch(k=-1, i=(2, -1)),
+        ]
+    )
+    return block
+
+
+def test_manager_pair_includes_every_kind():
+    """grid.connectivity.pair() is the union of every kind, cusps included."""
+    grid = Grid([_cusp_block()])
+    conn = grid.connectivity
+    cusp = conn.cusp.pair()
+    periodic = conn.periodic.pair()
+    assert len(cusp) == 2 and len(periodic) == 2
+
+    combined = conn.pair()
+    assert combined == {**periodic, **cusp}
