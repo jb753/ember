@@ -24,6 +24,8 @@ public API without a deprecation period.
   percent of sonic where it previously failed. Results change at float32
   round-off, and a supersonic state within a few percent of the low-density
   edge of a real fluid's fit box may now raise rather than converge
+* Fix fluid constructors to reject a non-positive ``Rgas_ref`` like
+  ``rho_ref`` and ``V_ref``
 
 .. _v0.6.0:
 

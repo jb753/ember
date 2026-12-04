@@ -638,6 +638,16 @@ def test_change_visc(case):
             fluid.change_visc(bad)
 
 
+@pytest.mark.parametrize("name", ["rho_ref", "V_ref", "Rgas_ref"])
+@pytest.mark.parametrize("bad", [0.0, -1.0])
+def test_reference_scales_must_be_positive(name, bad):
+    """Every reference scale is a divisor somewhere, so none may be non-positive."""
+    with pytest.raises(ValueError, match=f"{name} must be positive"):
+        ember.fluid.PerfectFluid(
+            cp=1005.0, gamma=1.4, mu=1.8e-5, Pr=0.72, **{name: bad}
+        )
+
+
 def test_change_visc_nondim():
     """Test change_visc with non-unity reference values."""
 
