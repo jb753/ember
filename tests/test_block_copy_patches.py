@@ -1,6 +1,6 @@
 """Tests for Block.copy() patch independence.
 
-This module tests that Block.copy() creates independent deep copies of patches,
+This module tests that Block.copy() creates independent copies of patches,
 ensuring that modifications to patches in the copied block do not affect the
 original block.
 """

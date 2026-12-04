@@ -1147,7 +1147,10 @@ class NonReflectingPatch(RevolutionPatch):
     def _copy(self, c):
         c._target = None if self._target is None else np.copy(self._target)
         c._target_set = self._target_set.copy()
-        c._prescribed = dict(self._prescribed)
+        c._prescribed = {
+            key: tuple(np.copy(value) for value in values)
+            for key, values in self._prescribed.items()
+        }
         c.sigma = self.sigma
         # _hilbert, _ref, _sign_interior and the two splits all derive from the
         # block geometry or solution, so they are rebuilt on the new block
@@ -1590,14 +1593,13 @@ class NonReflectingPatch(RevolutionPatch):
 
         Safe to call repeatedly; a target of the right shape survives
         re-attachment, and one of the wrong shape is rebuilt at the new shape
-        rather than silently misread -- every prescribed row by re-running the
-        setter that filled it, the rest by re-seeding. Replay is at the
-        original arguments, so a prescribed spanwise profile reaches the setter
-        at the length it was set on and is refused if the span station count
-        has moved. Going onto a coarser grid, as the multigrid hierarchy and
-        :func:`~ember.block_util.resample` do it, therefore goes through
-        :meth:`attach_to_block_resampled`, which interpolates those profiles
-        onto the new stations first.
+        rather than silently misread, converted again from what the setters
+        kept. That is kept as the caller gave it, so a prescribed spanwise
+        profile is still at the length it was set on and is refused if the
+        span station count has moved. Going onto a coarser grid, as the
+        multigrid hierarchy and :func:`~ember.block_util.resample` do it,
+        therefore goes through :meth:`attach_to_block_resampled`, which
+        interpolates those profiles onto the new stations first.
         """
         super().attach_to_block(block)
 

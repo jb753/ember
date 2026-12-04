@@ -2385,14 +2385,15 @@ class Block(ember._struct.StructuredData):
 
         All data arrays, metadata, and derived-property caches are copied so
         that modifications to the returned block do not affect the original.
-        Patches are deep-copied by default so each block owns its own patch
-        objects; pass ``keep_patches=False`` to get a copy with an empty patch
-        collection instead.
+        Patches are copied by default with :meth:`~ember.patch.Patch.copy`, so
+        each block owns its own patch objects carrying the same boundary
+        conditions; pass ``keep_patches=False`` to get a copy with an empty
+        patch collection instead.
 
         Parameters
         ----------
         keep_patches : bool, optional
-            If True (default), all patches are deep-copied onto the new block.
+            If True (default), all patches are copied onto the new block.
             If False, the returned block has no patches attached.
 
         Returns
@@ -2401,8 +2402,6 @@ class Block(ember._struct.StructuredData):
             An independent copy of this block.
 
         """
-        import copy as copy_module  # noqa: PLC0415 - only needed on this path
-
         out = super().copy()
 
         if not keep_patches:
@@ -2411,14 +2410,9 @@ class Block(ember._struct.StructuredData):
             )
             return out
 
-        # Deep copy all patches to ensure independence between blocks
-        copied_patches = [copy_module.deepcopy(patch) for patch in self.patches]
-
-        patch_collection = ember.collections.BlockPatchCollection(out)
-        patch_collection.extend(copied_patches)
-
-        # Set the new patch collection on the copied block
-        out._set_metadata_by_key("patches", patch_collection)
+        patches = ember.collections.BlockPatchCollection(out)
+        patches.extend([patch.copy() for patch in self.patches])
+        out._set_metadata_by_key("patches", patches)
 
         return out
 

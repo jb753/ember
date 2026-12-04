@@ -15,6 +15,19 @@ from ember.basepatch import Patch
 class CoolingPatch(Patch):
     """Cooling flow through a boundary."""
 
+    def _copy(self, c):
+        for name in (
+            "type",
+            "mass",
+            "pstag",
+            "tstag",
+            "sangle",
+            "xangle",
+            "mach",
+            "angle_def",
+        ):
+            setattr(c, name, getattr(self, name))
+
     def _setup(self):
         self.type = np.nan
         self.mass = np.nan

@@ -593,8 +593,9 @@ class Patch(ABC):
         ``block.patches.append(copy)`` before using geometry-dependent properties.
 
         Boundary condition parameters (e.g. stagnation conditions on an inlet,
-        static pressure on an outlet) are copied; any cached solver state that
-        depends on block geometry is not.
+        static pressure on an outlet) are copied; state derived from the block
+        geometry is rebuilt on attach instead, and the solver's memory of
+        earlier steps is not carried, bar an outlet throttle's controller.
         """
         c = self.__class__(
             i=self._ijk_lim[0],

@@ -54,6 +54,11 @@ public API without a deprecation period.
   picked items 0 and 1, and accept numpy integers, which were refused
 * Add the ``cusp``, ``inviscid``, ``notwall``, ``permeable`` and ``slip``
   patch lists to ``Grid.patches``, as ``Block.patches`` has them
+* Fix ``Patch.copy`` dropping the settings of a ``CoolingPatch``, which
+  ``block_util.resample`` and so the full-multigrid levels lost. ``Block.copy``
+  now copies patches the same way rather than by deep copy, so a copy carries
+  the boundary conditions but not the solver's memory of earlier steps, bar
+  an outlet throttle's controller
 
 .. _v0.6.0:
 
