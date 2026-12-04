@@ -379,7 +379,7 @@ def test_copy_carries_the_adjustment_and_drops_its_caches():
     patch.update_target()
     clone = patch.copy()
     assert clone._adjustment == patch._adjustment
-    np.testing.assert_array_equal(clone._P_raw, patch._P_raw)
+    assert clone._prescribed == patch._prescribed
     np.testing.assert_array_equal(clone._P_level_nd, patch._P_level_nd)
     assert clone._P_last_nd is None
 

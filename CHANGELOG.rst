@@ -40,6 +40,15 @@ public API without a deprecation period.
   store a copy of each patch face
 * ``OutletPatch.calc_radial_equilibrium`` returns float32, the precision of
   the flow it is computed from, rather than float64
+* ``InletPatch.set_ho_s`` and ``OutletPatch.set_backflow_ho_s`` now hold the
+  stagnation state they imply across a change of fluid, as ``set_Po_To``
+  always has, rather than the enthalpy and entropy numbers, which a change of
+  datum moved to a different state
+* Fix boundary-condition setters keeping a reference to the caller's array, so
+  that changing the array afterwards changed what a later change of fluid
+  converted
+* Fix ``InletPatch.set_Beta`` rejecting a bare one-dimensional spanwise profile,
+  which the other setters accept, on a patch whose span is not its last axis
 
 .. _v0.6.0:
 

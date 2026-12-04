@@ -50,7 +50,7 @@ ember.perturbation.chic_to_mix : Jacobian the mean-mode solves are built on
 import numpy as np
 
 from ember import average, util
-from ember.nonreflecting import NonReflectingPatch, replayable
+from ember.nonreflecting import NonReflectingPatch
 
 
 class OutletPatch(NonReflectingPatch):
@@ -126,9 +126,16 @@ class OutletPatch(NonReflectingPatch):
         self._eps_int = 0.0
         self._mdot = 0.0
 
+    def _convert_targets(self):
+        super()._convert_targets()
+        prescribed = self._prescribed
+        if "P" in prescribed:
+            self._write_P(*prescribed["P"])
+        if "backflow_Vt" in prescribed:
+            self._write_backflow_Vt(*prescribed["backflow_Vt"])
+
     def _copy(self, c):
         super()._copy(c)
-        c._P_raw = None if self._P_raw is None else np.copy(self._P_raw)
         c._P_level_nd = None if self._P_level_nd is None else np.copy(self._P_level_nd)
         c._adjustment = self._adjustment.copy()
         c._mdot_target = self._mdot_target
@@ -142,11 +149,25 @@ class OutletPatch(NonReflectingPatch):
         # _P_last_nd is derived from the solution, so it is rebuilt by
         # update_target on the new block rather than copied, as _ref is.
 
+    def _write_backflow_Vt(self, Vt):
+        """Write the backflow swirl row from ``Vt`` [m/s]."""
+        self._set_target_row(3, "Vt", np.asarray(Vt) / self.block.fluid.V_ref)
+
+    def _write_P(self, P):
+        """Write the pressure row, and the level it starts from, from ``P`` [Pa]."""
+        arr = np.asarray(P)
+        if not np.isfinite(arr).all():
+            raise ValueError("P must be finite")
+        if not (arr > 0.0).all():
+            raise ValueError("P must be positive")
+        # The level is the whole target until update_target folds in the
+        # spanwise adjustment, so a patch driven directly rather than by the
+        # solver loop still has the prescribed pressure imposed.
+        self._set_target_row(4, "P", arr / self.block.fluid.P_ref)
+        self._P_level_nd = np.copy(self._target[..., 4])
+
     def _setup(self):
         super()._setup()
-        # The prescribed pressure as passed, kept so set_adjustment can tell
-        # whether it varies along the span.
-        self._P_raw = None
         # The prescribed pressure level, nondimensional and pitch-averaged.
         # Held apart from the target row it feeds, which update_target
         # overwrites with the level plus the spanwise adjustment.
@@ -190,7 +211,7 @@ class OutletPatch(NonReflectingPatch):
         rf : float, optional
             Relaxation factor applied to the profile each step. Default 0.1.
         """
-        if self._P_raw is not None and self._P_raw.size > 1:
+        if "P" in self._prescribed and self._prescribed["P"][0].size > 1:
             raise ValueError("Adjustment is incompatible with non-scalar P")
         self._adjustment = {
             "radial_equilibrium": bool(radial_equilibrium),
@@ -198,7 +219,6 @@ class OutletPatch(NonReflectingPatch):
         }
         self._P_last_nd = None
 
-    @replayable
     def set_backflow_ho_s(self, ho, s):
         r"""Prescribe the stagnation enthalpy and entropy imposed where the exit flow reverses.
 
@@ -214,10 +234,8 @@ class OutletPatch(NonReflectingPatch):
         boundary wants moving downstream.
 
         A **node** whose interior neighbour pushes flow inward, at a station
-        whose mean is still forward, is left to the interior march: the split
-        belongs to the station's mean. The base class's node-level limiter is
-        disabled here, having fed the Mach number it drove back into its own
-        correction rate -- a closed positive feedback with nothing damping it.
+        whose mean is still forward, is left to the interior march; see the
+        module docstring.
 
         The rows are set independently, by this method or
         :meth:`set_backflow_Po_To` for the thermodynamic pair and by
@@ -230,7 +248,9 @@ class OutletPatch(NonReflectingPatch):
         :math:`u = s = 0` at :math:`(p_\mathrm{dtm}, T_\mathrm{dtm})`, as for
         :py:attr:`~ember.block.Block.ho` and :py:attr:`~ember.block.Block.s`.
         Calling any of the four is optional: left alone, a row is seeded from
-        the pitchwise mean of the exit plane at the first timestep.
+        the pitchwise mean of the exit plane at the first timestep. A later
+        change of fluid holds the stagnation state these mean when this is
+        called, as :meth:`ember.patch.InletPatch.set_ho_s` does.
 
         Parameters
         ----------
@@ -245,11 +265,8 @@ class OutletPatch(NonReflectingPatch):
         ember.patch.InletPatch.set_backflow_P : The mirror of this, prescribing
             the pressure an inflow face falls back on
         """
-        fluid = self.block.fluid
-        self._set_target_row(0, "ho", np.asarray(ho) / fluid.u_ref)
-        self._set_target_row(1, "s", np.asarray(s) / fluid.Rgas_ref)
+        self._prescribe_ho_s(ho, s)
 
-    @replayable
     def set_backflow_Po_To(self, Po, To):
         r"""Prescribe the backflow stagnation state as pressure and temperature.
 
@@ -270,24 +287,9 @@ class OutletPatch(NonReflectingPatch):
         To : float or array
             Stagnation temperature :math:`T_0` [K]; must be positive and finite.
         """
-        fluid = self.block.fluid
+        self._write_stagnation(Po, To)
+        self._prescribe("stagnation", Po, To)
 
-        for name, val in (("Po", Po), ("To", To)):
-            arr = np.asarray(val)
-            if not np.isfinite(arr).all():
-                raise ValueError(f"{name} must be finite")
-            if not (arr > 0.0).all():
-                raise ValueError(f"{name} must be positive")
-
-        # get_h and get_s return nondimensional values already, so the targets
-        # are formed without a round trip through dimensional ho and s.
-        rhoo_nd, uo_nd = fluid.set_P_T(
-            np.asarray(Po) / fluid.P_ref, np.asarray(To) / fluid.T_ref
-        )
-        self._set_target_row(0, "Po and To", fluid.get_h(rhoo_nd, uo_nd))
-        self._set_target_row(1, "Po and To", fluid.get_s(rhoo_nd, uo_nd))
-
-    @replayable
     def set_backflow_Vt(self, Vt):
         r"""Prescribe the tangential velocity imposed where the exit flow reverses.
 
@@ -300,9 +302,9 @@ class OutletPatch(NonReflectingPatch):
             profile, of which only the pitchwise mean at each span station is
             imposed.
         """
-        self._set_target_row(3, "Vt", np.asarray(Vt) / self.block.fluid.V_ref)
+        self._write_backflow_Vt(Vt)
+        self._prescribe("backflow_Vt", Vt)
 
-    @replayable
     def set_P(self, P):
         r"""Prescribe the outlet static pressure.
 
@@ -320,20 +322,12 @@ class OutletPatch(NonReflectingPatch):
             :attr:`~ember.patch.Patch.shape`.
         """
         arr = np.asarray(P)
-        if not np.isfinite(arr).all():
-            raise ValueError("P must be finite")
-        if not (arr > 0.0).all():
-            raise ValueError("P must be positive")
         if self._adjustment and arr.size > 1:
             raise ValueError("Non-scalar P is incompatible with the adjustment")
         if self._mdot_target is not None and arr.size > 1:
             raise ValueError("Non-scalar P is incompatible with the throttle")
-        self._P_raw = arr
-        # The level is the whole target until update_target folds in the
-        # spanwise adjustment, so a patch driven directly rather than by the
-        # solver loop still has the prescribed pressure imposed.
-        self._set_target_row(4, "P", arr / self.block.fluid.P_ref)
-        self._P_level_nd = np.copy(self._target[..., 4])
+        self._write_P(P)
+        self._prescribe("P", P)
 
     def set_throttle(self, mdot_target, Kp=0.5, Ki=0.002):
         r"""Throttle the outlet to a target mass flow.
@@ -413,7 +407,7 @@ class OutletPatch(NonReflectingPatch):
             raise TypeError("mdot_target must be a scalar")
         if not (np.isfinite(mdot_target) and mdot_target > 0.0):
             raise ValueError("mdot_target must be positive and finite")
-        if self._P_raw is not None and self._P_raw.size > 1:
+        if "P" in self._prescribed and self._prescribed["P"][0].size > 1:
             raise ValueError("Non-scalar P is incompatible with the throttle")
 
         self._mdot_target = float(mdot_target)
@@ -533,8 +527,8 @@ class OutletPatch(NonReflectingPatch):
     def update_ref_scales(self):
         r"""Re-derive the prescribed pressure and drop the spanwise adjustment.
 
-        The base class replays :meth:`set_P`, which rebuilds both the level and
-        the target row it feeds. What is left is the adjustment relaxation
+        The base class converts the prescribed pressure again, which rebuilds
+        both the level and the target row it feeds. What is left is the adjustment relaxation
         state, an integral over a solution and a geometry expressed in the old
         scales: it is dropped, and the next :meth:`update_target` re-derives the
         profile from the rescaled solution.
@@ -688,10 +682,10 @@ class OutletPatch(NonReflectingPatch):
         ember.patch.OutletPatch.get_throttle_stats : The correction alone, with
             the rest of the controller state
         """
-        if self._P_raw is None:
+        if "P" not in self._prescribed:
             raise ValueError(
                 f"No pressure has been prescribed on this {self._desc}; call "
                 "set_P before reading P_throttle."
             )
 
-        return self._P_raw + self.get_throttle_stats()["dP_throttle"]
+        return self._prescribed["P"][0] + self.get_throttle_stats()["dP_throttle"]

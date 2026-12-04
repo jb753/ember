@@ -35,7 +35,7 @@ ember.perturbation.chic_to_bcond : Jacobian this patch's mean-mode solve is buil
 import numpy as np
 
 from ember import perturbation
-from ember.nonreflecting import NonReflectingPatch, replayable
+from ember.nonreflecting import NonReflectingPatch
 
 
 class InletPatch(NonReflectingPatch):
@@ -116,6 +116,63 @@ class InletPatch(NonReflectingPatch):
         Vm = np.sqrt(Vn**2 + Vs**2)
         return ho_nd, s_nd, Vt / Vm, Vs / Vm, prim[..., 4]
 
+    def _convert_targets(self):
+        super()._convert_targets()
+        prescribed = self._prescribed
+        if "Alpha" in prescribed:
+            self._write_Alpha(*prescribed["Alpha"])
+        if "Beta" in prescribed:
+            self._write_Beta(*prescribed["Beta"])
+        if "backflow_P" in prescribed:
+            self._write_backflow_P(*prescribed["backflow_P"])
+
+    def _write_Alpha(self, Alpha):
+        """Write the yaw angle row from ``Alpha`` [deg]."""
+        if not (np.abs(np.asarray(Alpha)) < 90.0).all():
+            raise ValueError("Alpha must be within +/-90 degrees exclusive")
+        self._set_target_row(
+            2, "Alpha", np.tan(np.radians(np.asarray(Alpha, dtype=np.float32)))
+        )
+
+    def _write_backflow_P(self, P):
+        """Write the backflow pressure row from ``P`` [Pa]."""
+        arr = np.asarray(P)
+        if not np.isfinite(arr).all():
+            raise ValueError("P must be finite")
+        if not (arr > 0.0).all():
+            raise ValueError("P must be positive")
+        self._set_target_row(4, "P", arr / self.block.fluid.P_ref)
+
+    def _write_Beta(self, Beta):
+        """Write the pitch angle row from ``Beta`` [deg], against the face as it is now.
+
+        The row holds the sine of the angle from the frame axis, so it depends
+        on the face angle :attr:`~ember.patch.RevolutionPatch.chi_node` as well
+        as on ``Beta``, and is written again whenever the face changes.
+        """
+        Beta = np.asarray(Beta, dtype=np.float32)
+        if Beta.shape == (self.shape[self.span_dim],):
+            # Onto the span axis before meeting chi_node, which is on the
+            # patch's axes and would otherwise cross a bare profile into a square
+            Beta = self._span_bcast(Beta)
+        Beta_face = np.radians(Beta) - self.chi_node
+        # Onto (-180, 180] before testing, so an angle that reaches the face
+        # the long way round is judged on where it points and not on how it was
+        # spelled. The sine stored below is periodic and does not care.
+        Beta_face = np.arctan2(np.sin(Beta_face), np.cos(Beta_face))
+        # The stored sine cannot tell an inflow from an outflow, so a pitch
+        # angle that leaves no velocity along the frame axis to come in on is
+        # refused here rather than silently read back as its reflection.
+        if not (np.abs(Beta_face) <= 0.5 * np.pi + 1e-5).all():
+            worst = float(np.degrees(Beta_face).flat[np.argmax(np.abs(Beta_face))])
+            raise ValueError(
+                "Beta must be within +/-90 degrees of the face normal, which "
+                f"lies at {float(np.degrees(self.chi_node).mean()):.4g} degrees "
+                f"to the axis; the prescribed angle is {worst:.4g} degrees from "
+                "it, so no flow would enter through the face."
+            )
+        self._set_target_row(3, "Beta", np.sin(Beta_face))
+
     def _stagnation_state(self):
         """Nondimensional stagnation density and internal energy of the prescribed inflow.
 
@@ -126,7 +183,6 @@ class InletPatch(NonReflectingPatch):
         fluid = self.block.fluid
         return fluid.set_h_s(self.ho_nd, self.s_nd)
 
-    @replayable
     def set_Alpha(self, Alpha):
         r"""Prescribe the inflow yaw angle.
 
@@ -138,13 +194,9 @@ class InletPatch(NonReflectingPatch):
             array that broadcasts to :attr:`~ember.patch.Patch.shape`, of
             which only the pitchwise mean at each span station is imposed.
         """
-        if not (np.abs(np.asarray(Alpha)) < 90.0).all():
-            raise ValueError("Alpha must be within +/-90 degrees exclusive")
-        self._set_target_row(
-            2, "Alpha", np.tan(np.radians(np.asarray(Alpha, dtype=np.float32)))
-        )
+        self._write_Alpha(Alpha)
+        self._prescribe("Alpha", Alpha)
 
-    @replayable
     def set_backflow_P(self, P):
         r"""Prescribe the static pressure imposed where the inflow reverses.
 
@@ -173,14 +225,9 @@ class InletPatch(NonReflectingPatch):
         ember.patch.OutletPatch.set_backflow_ho_s : The mirror of this,
             prescribing the inflow state an outflow face falls back on
         """
-        arr = np.asarray(P)
-        if not np.isfinite(arr).all():
-            raise ValueError("P must be finite")
-        if not (arr > 0.0).all():
-            raise ValueError("P must be positive")
-        self._set_target_row(4, "P", arr / self.block.fluid.P_ref)
+        self._write_backflow_P(P)
+        self._prescribe("backflow_P", P)
 
-    @replayable
     def set_Beta(self, Beta):
         r"""Prescribe the inflow pitch angle.
 
@@ -208,25 +255,9 @@ class InletPatch(NonReflectingPatch):
             :attr:`~ember.patch.Patch.shape`, of which only the pitchwise mean
             at each span station is imposed.
         """
-        Beta_face = np.radians(np.asarray(Beta, dtype=np.float32)) - self.chi_node
-        # Onto (-180, 180] before testing, so an angle that reaches the face
-        # the long way round is judged on where it points and not on how it was
-        # spelled. The sine stored below is periodic and does not care.
-        Beta_face = np.arctan2(np.sin(Beta_face), np.cos(Beta_face))
-        # The stored sine cannot tell an inflow from an outflow, so a pitch
-        # angle that leaves no velocity along the frame axis to come in on is
-        # refused here rather than silently read back as its reflection.
-        if not (np.abs(Beta_face) <= 0.5 * np.pi + 1e-5).all():
-            worst = float(np.degrees(Beta_face).flat[np.argmax(np.abs(Beta_face))])
-            raise ValueError(
-                "Beta must be within +/-90 degrees of the face normal, which "
-                f"lies at {float(np.degrees(self.chi_node).mean()):.4g} degrees "
-                f"to the axis; the prescribed angle is {worst:.4g} degrees from "
-                "it, so no flow would enter through the face."
-            )
-        self._set_target_row(3, "Beta", np.sin(Beta_face))
+        self._write_Beta(Beta)
+        self._prescribe("Beta", Beta)
 
-    @replayable
     def set_ho_s(self, ho, s):
         r"""Prescribe the inflow stagnation enthalpy and entropy.
 
@@ -237,6 +268,11 @@ class InletPatch(NonReflectingPatch):
         :math:`c_p T_0` and :math:`c_p \log(\ldots)`. Use :meth:`set_Po_To` to
         prescribe a stagnation state instead.
 
+        What is kept is the stagnation state these mean under the fluid in
+        force when this is called, so a later change of fluid holds that state,
+        as :meth:`set_Po_To` does, rather than these two numbers, which a change
+        of datum would carry to a different state.
+
         Parameters
         ----------
         ho : float or array
@@ -246,11 +282,8 @@ class InletPatch(NonReflectingPatch):
         s : float or array
             Prescribed entropy :math:`s` [J/kg/K].
         """
-        fluid = self.block.fluid
-        self._set_target_row(0, "ho", np.asarray(ho) / fluid.u_ref)
-        self._set_target_row(1, "s", np.asarray(s) / fluid.Rgas_ref)
+        self._prescribe_ho_s(ho, s)
 
-    @replayable
     def set_Po_To(self, Po, To):
         r"""Prescribe the inflow stagnation pressure and temperature.
 
@@ -271,22 +304,8 @@ class InletPatch(NonReflectingPatch):
         To : float or array
             Prescribed stagnation temperature :math:`T_0` [K]; must be positive.
         """
-        fluid = self.block.fluid
-
-        for name, val in (("Po", Po), ("To", To)):
-            arr = np.asarray(val)
-            if not np.isfinite(arr).all():
-                raise ValueError(f"{name} must be finite")
-            if not (arr > 0.0).all():
-                raise ValueError(f"{name} must be positive")
-
-        # get_h and get_s return nondimensional values already, so the targets
-        # are formed without a round trip through dimensional ho and s.
-        rhoo_nd, uo_nd = fluid.set_P_T(
-            np.asarray(Po) / fluid.P_ref, np.asarray(To) / fluid.T_ref
-        )
-        self._set_target_row(0, "Po and To", fluid.get_h(rhoo_nd, uo_nd))
-        self._set_target_row(1, "Po and To", fluid.get_s(rhoo_nd, uo_nd))
+        self._write_stagnation(Po, To)
+        self._prescribe("stagnation", Po, To)
 
     @property
     def Alpha(self):
