@@ -28,6 +28,9 @@ public API without a deprecation period.
   ``rho_ref`` and ``V_ref``
 * Include cusp pairs in ``grid.connectivity.pair()``, which returned every
   other kind of patch pair but not cusps
+* Fix cusp patches to pair only with the opposite k face of their own
+  block, and raise for a block with a cusp on one k face only, which the
+  solver previously corrected across the wrong faces
 
 .. _v0.6.0:
 

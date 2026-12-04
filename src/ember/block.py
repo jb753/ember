@@ -1312,6 +1312,29 @@ class Block(ember._struct.StructuredData):
             out.flags.writeable = True
         return util.allocate_or_reuse(out, shape)
 
+    def _cusp_lim(self):
+        """Absolute limits of this block's cusp, or None if it has none.
+
+        The seam correction in the kernels couples this block's own ``k=0``
+        and ``k=nk-1`` faces, so a cusp is only meaningful as a pair of
+        CuspPatches on exactly those two faces. A cusp whose other side is on
+        another block would have the kernels correct the block against itself
+        across the wrong faces, so it is refused here, where every step reads
+        it, rather than left to pairing, which a single-row grid never does.
+        """
+        cusps = list(self.patches.cusp)
+        if not cusps:
+            return None
+        k_faces = sorted(int(p.ijk_lim_abs[2, 0]) for p in cusps)
+        if k_faces != [0, self.nk - 1]:
+            raise ValueError(
+                f"Block {self.label!r} has CuspPatches on k faces {k_faces}, but "
+                f"a cusp joins a block's own k=0 and k={self.nk - 1} faces: both "
+                "sides of the trailing edge must be on the same block, with a "
+                "CuspPatch on each."
+            )
+        return cusps[0].ijk_lim_abs
+
     def _get_face_wall_arrays(self, non_wall_patches=None):
         """Get face wall indicator arrays (iwall, jwall, kwall).
 
@@ -3033,12 +3056,17 @@ class Block(ember._struct.StructuredData):
         The first cusp patch found is the whole story:
         :py:meth:`ember.patch.CuspPatch.attach_to_block` requires every cusp
         patch on a block to cover the same i and j range.
+
+        Raises
+        ------
+        ValueError
+            If the block's cusp patches are not a pair on its own ``k=0`` and
+            ``k=nk-1`` faces.
         """
-        for patch in self.patches.cusp:
-            lim = patch.ijk_lim_abs
-            ist, ien = int(lim[0, 0]), int(lim[0, 1])
-            return (ist + 1, ien + 1)
-        return (0, 0)
+        lim = self._cusp_lim()
+        if lim is None:
+            return (0, 0)
+        return (int(lim[0, 0]) + 1, int(lim[0, 1]) + 1)
 
     @cached_object
     def i_perk(self):
@@ -3104,13 +3132,13 @@ class Block(ember._struct.StructuredData):
         The spanwise companion to :attr:`i_cusp`, and (0, 0) on the same
         condition: a blade that does not run the full span leaves a hub or tip
         gap carrying no cusp, and the seam correction must skip it. Together
-        the two give the kernels the (i, j) rectangle of the seam.
+        the two give the kernels the (i, j) rectangle of the seam. Raises as
+        :attr:`i_cusp` does.
         """
-        for patch in self.patches.cusp:
-            lim = patch.ijk_lim_abs
-            jst, jen = int(lim[1, 0]), int(lim[1, 1])
-            return (jst + 1, jen + 1)
-        return (0, 0)
+        lim = self._cusp_lim()
+        if lim is None:
+            return (0, 0)
+        return (int(lim[1, 0]) + 1, int(lim[1, 1]) + 1)
 
     @derived_array
     def kappa_nd(self):

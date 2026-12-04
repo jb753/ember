@@ -348,7 +348,7 @@ def test_cusp_partial_j_is_allowed(block):
     A blade stopping short of the hub or casing leaves a gap with no trailing
     edge to cut; the cusp covers only the bladed part of the span.
     """
-    block.patches.append(CuspPatch(k=0, j=(1, 2)))
+    block.patches.extend([CuspPatch(k=0, j=(1, 2)), CuspPatch(k=-1, j=(1, 2))])
     assert block.j_cusp == (2, 3)
     assert block.i_cusp == (1, block.shape[0])
 

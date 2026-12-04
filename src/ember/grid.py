@@ -2167,7 +2167,8 @@ class GridConnectivity:
                         "Check:\n"
                         "- Are coordinates initialised?\n"
                         "- Is Nb set?\n"
-                        "- Are the patch indices correct?"
+                        "- Are the patch indices correct?\n"
+                        "- Is each cusp's other side on its own block?"
                     )
 
         return matches

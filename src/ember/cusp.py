@@ -27,7 +27,9 @@ class CuspPatch(Patch):
     is no trailing edge to cut, and the k face there carries a different patch
     (a periodic seam, whose two sides are nodally coincident and so need no
     correction at all). Paired with the corresponding face on the other side of
-    the trailing edge via :py:meth:`~ember.patch.Patch.check_match`.
+    the trailing edge via :py:meth:`~ember.patch.Patch.check_match`, which must
+    be the opposite k face of the same block: the kernels couple a block's own
+    ``k=1`` and ``k=nk`` faces, so a cusp cannot join two blocks.
 
     Every CuspPatch on a block must cover the SAME i and j range; see
     :py:meth:`attach_to_block`.
@@ -111,8 +113,11 @@ class CuspPatch(Patch):
     def check_match(self, other, rtol=1e-6):
         """Check if this CuspPatch matches another for pairing purposes.
 
-        CuspPatch matching requires x and r coordinates to match within
-        tolerance, but allows theta to differ.
+        CuspPatch matching requires the other patch to be on the same block,
+        and x and r coordinates to match within tolerance, but allows theta to
+        differ. A cusp on another block never matches, however its coordinates
+        agree: the kernels could not couple the two, and since theta is ignored
+        the faces of a passage split pitchwise would otherwise all coincide.
 
         Parameters
         ----------
@@ -126,7 +131,7 @@ class CuspPatch(Patch):
         Optional[Tuple[tuple, tuple]]
             (perm, flip) if patches match, None otherwise
         """
-        if not isinstance(other, CuspPatch):
+        if not isinstance(other, CuspPatch) or other.block is not self.block:
             return None
 
         if self.size != other.size:
