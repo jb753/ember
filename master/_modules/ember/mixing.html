@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.mixing &#8212; ember 0.6.1.dev11+g6e2a362a2 documentation</title>
+    <title>ember.mixing &#8212; ember 0.6.1.dev26+ge0a080a11 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -12,7 +12,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=4cb0fc71"></script>
+    <script src="../../_static/documentation_options.js?v=c6a7f847"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +34,7 @@
 
 
 
-<p class="blurb">Version 0.6.1.dev11+g6e2a362a2</p>
+<p class="blurb">Version 0.6.1.dev26+ge0a080a11</p>
 
 
 
@@ -183,10 +183,9 @@
 <span class="sd">pairing across the plane, flux averaging, and acceptance of the exchanged</span>
 <span class="sd">target.</span>
 
-<span class="sd">One class serves both sides. Which side a patch is on is the inward face normal</span>
-<span class="sd">the inward face normal, which is not taken from</span>
-<span class="sd">the class -- both sides are this class -- but settled by the patch itself, so</span>
-<span class="sd">there is nothing for the caller to get right. The upstream side then prescribes</span>
+<span class="sd">One class serves both sides. Which side a patch is on is the inward face</span>
+<span class="sd">normal, which is not taken from the class -- both sides are this class -- but</span>
+<span class="sd">settled by the patch itself, so there is nothing for the caller to get right. The upstream side then prescribes</span>
 <span class="sd">static pressure and the downstream side the four inflow quantities -- not</span>
 <span class="sd">because they are different classes, but because that is what their splits work</span>
 <span class="sd">out to.</span>
@@ -388,10 +387,15 @@
         <span class="c1"># _sign_settled is deliberately not carried: the copy re-settles</span>
         <span class="c1"># against its own block&#39;s flow, as _ref and the splits are rebuilt.</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_endwall_distance</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Span fraction to the nearer endwall at each station, shape ``(nspan,)``.&quot;&quot;&quot;</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_endwall_ramp</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Fraction of the way across the endwall band, shape ``(nspan,)``.</span>
+
+<span class="sd">        Zero at a wall, rising linearly with span fraction to one at</span>
+<span class="sd">        :attr:`endwall_span` in from it and staying there. Only meaningful</span>
+<span class="sd">        while the band is on.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
         <span class="n">spf</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">spf</span>
-        <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">minimum</span><span class="p">(</span><span class="n">spf</span><span class="p">,</span> <span class="mf">1.0</span> <span class="o">-</span> <span class="n">spf</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">minimum</span><span class="p">(</span><span class="n">spf</span><span class="p">,</span> <span class="mf">1.0</span> <span class="o">-</span> <span class="n">spf</span><span class="p">)</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">endwall_span</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_endwall_weight</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Factor on :attr:`rf_exchange` at each span station, shape ``(nspan,)``.</span>
@@ -403,8 +407,7 @@
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">endwall_span</span> <span class="o">&lt;=</span> <span class="mf">0.0</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">ones_like</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">spf</span><span class="p">)</span>
-        <span class="n">ramp</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_endwall_distance</span><span class="p">()</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">endwall_span</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">endwall_rf</span> <span class="o">+</span> <span class="p">(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">endwall_rf</span><span class="p">)</span> <span class="o">*</span> <span class="n">ramp</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">endwall_rf</span> <span class="o">+</span> <span class="p">(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">endwall_rf</span><span class="p">)</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_endwall_ramp</span><span class="p">()</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_calc_dchic</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dchic</span><span class="p">,</span> <span class="n">prim</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Change in the incoming characteristics, harmonics ramped out near the endwalls.</span>
@@ -423,7 +426,7 @@
         <span class="n">dchic_new</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">_calc_dchic</span><span class="p">(</span><span class="n">dchic</span><span class="p">,</span> <span class="n">prim</span><span class="p">)</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">endwall_span</span> <span class="o">&lt;=</span> <span class="mf">0.0</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">dchic_new</span>
-        <span class="n">weight</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_endwall_distance</span><span class="p">()</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">endwall_span</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span>
+        <span class="n">weight</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_endwall_ramp</span><span class="p">()</span>
         <span class="n">band</span> <span class="o">=</span> <span class="n">weight</span> <span class="o">&lt;</span> <span class="mf">1.0</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">band</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
             <span class="k">return</span> <span class="n">dchic_new</span>
@@ -680,9 +683,6 @@
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_sign_settled</span> <span class="o">=</span> <span class="kc">False</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">attach_to_block</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>
-
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_block_ref</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">return</span>
 
         <span class="n">nspan</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_block_view</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">span_dim</span><span class="p">]</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_flux_avg</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="n">nspan</span><span class="p">,</span> <span class="mi">5</span><span class="p">))</span>

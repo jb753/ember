@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Version history &#8212; ember 0.6.1.dev11+g6e2a362a2 documentation</title>
+    <title>Version history &#8212; ember 0.6.1.dev26+ge0a080a11 documentation</title>
     <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="_static/documentation_options.js?v=4cb0fc71"></script>
+    <script src="_static/documentation_options.js?v=c6a7f847"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/sg-tags.js?v=d80f6fa4"></script>
@@ -36,7 +36,7 @@
 
 
 
-<p class="blurb">Version 0.6.1.dev11+g6e2a362a2</p>
+<p class="blurb">Version 0.6.1.dev26+ge0a080a11</p>
 
 
 
@@ -193,6 +193,37 @@ column) and <code class="docutils literal notranslate"><span class="pre">.cnv</s
 <code class="docutils literal notranslate"><span class="pre">set_r</span></code> to reject negative and non-finite radii as documented. <code class="docutils literal notranslate"><span class="pre">Vt_rel</span></code>
 now raises on unset velocity like <code class="docutils literal notranslate"><span class="pre">Vt</span></code>, and the Mach number properties
 are read-only like other derived quantities</p></li>
+<li><p>Speed up <code class="docutils literal notranslate"><span class="pre">set_iterative.set_ho_s_rhoVm_Vt_Beta</span></code>, and so
+<code class="docutils literal notranslate"><span class="pre">average.mix_out</span></code> with <code class="docutils literal notranslate"><span class="pre">AR</span> <span class="pre">!=</span> <span class="pre">1</span></code>, with a safeguarded Newton solve on
+density: several times faster for real fluids, and converging within a few
+percent of sonic where it previously failed. Results change at float32
+round-off, and a supersonic state within a few percent of the low-density
+edge of a real fluid’s fit box may now raise rather than converge</p></li>
+<li><p>Fix fluid constructors to reject a non-positive <code class="docutils literal notranslate"><span class="pre">Rgas_ref</span></code> like
+<code class="docutils literal notranslate"><span class="pre">rho_ref</span></code> and <code class="docutils literal notranslate"><span class="pre">V_ref</span></code></p></li>
+<li><p>Include cusp pairs in <code class="docutils literal notranslate"><span class="pre">grid.connectivity.pair()</span></code>, which returned every
+other kind of patch pair but not cusps</p></li>
+<li><p>Fix cusp patches to pair only with the opposite k face of their own
+block, and raise for a block with a cusp on one k face only, which the
+solver previously corrected across the wrong faces</p></li>
+<li><p>Fix <code class="docutils literal notranslate"><span class="pre">NonMatchPatch</span></code> not pairing between blocks whose axes are rotated
+relative to one another, which failed with Unmatched for two of the six
+orientations</p></li>
+<li><p>Fix <code class="docutils literal notranslate"><span class="pre">Grid.write_emb</span></code> re-attaching every patch of the grid being written,
+which reset mixing planes’ settled frame direction. Blocks and grids now
+pickle and deep-copy with their patches attached, and EMB files no longer
+store a copy of each patch face</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">OutletPatch.calc_radial_equilibrium</span></code> returns float32, the precision of
+the flow it is computed from, rather than float64</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">InletPatch.set_ho_s</span></code> and <code class="docutils literal notranslate"><span class="pre">OutletPatch.set_backflow_ho_s</span></code> now hold the
+stagnation state they imply across a change of fluid, as <code class="docutils literal notranslate"><span class="pre">set_Po_To</span></code>
+always has, rather than the enthalpy and entropy numbers, which a change of
+datum moved to a different state</p></li>
+<li><p>Fix boundary-condition setters keeping a reference to the caller’s array, so
+that changing the array afterwards changed what a later change of fluid
+converted</p></li>
+<li><p>Fix <code class="docutils literal notranslate"><span class="pre">InletPatch.set_Beta</span></code> rejecting a bare one-dimensional spanwise profile,
+which the other setters accept, on a patch whose span is not its last axis</p></li>
 </ul>
 </section>
 <section id="v0-6-0">

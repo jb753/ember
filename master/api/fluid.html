@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Fluid &#8212; ember 0.6.1.dev11+g6e2a362a2 documentation</title>
+    <title>Fluid &#8212; ember 0.6.1.dev26+ge0a080a11 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=4cb0fc71"></script>
+    <script src="../_static/documentation_options.js?v=c6a7f847"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -38,7 +38,7 @@
 
 
 
-<p class="blurb">Version 0.6.1.dev11+g6e2a362a2</p>
+<p class="blurb">Version 0.6.1.dev26+ge0a080a11</p>
 
 
 
@@ -139,8 +139,6 @@
 <li class="toctree-l3"><a class="reference internal" href="#ember.fluid.PerfectFluid.get_Rgas"><code class="docutils literal notranslate"><span class="pre">get_Rgas()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.fluid.PerfectFluid.get_s"><code class="docutils literal notranslate"><span class="pre">get_s()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.fluid.PerfectFluid.get_T"><code class="docutils literal notranslate"><span class="pre">get_T()</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="#ember.fluid.PerfectFluid.change_datum"><code class="docutils literal notranslate"><span class="pre">change_datum()</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="#ember.fluid.PerfectFluid.change_ref"><code class="docutils literal notranslate"><span class="pre">change_ref()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.fluid.PerfectFluid.change_visc"><code class="docutils literal notranslate"><span class="pre">change_visc()</span></code></a></li>
 </ul>
 </li>
@@ -172,8 +170,6 @@
 <li class="toctree-l3"><a class="reference internal" href="#ember.fluid.RealFluid.get_Rgas"><code class="docutils literal notranslate"><span class="pre">get_Rgas()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.fluid.RealFluid.get_s"><code class="docutils literal notranslate"><span class="pre">get_s()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.fluid.RealFluid.get_T"><code class="docutils literal notranslate"><span class="pre">get_T()</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="#ember.fluid.RealFluid.change_datum"><code class="docutils literal notranslate"><span class="pre">change_datum()</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="#ember.fluid.RealFluid.change_ref"><code class="docutils literal notranslate"><span class="pre">change_ref()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.fluid.RealFluid.change_visc"><code class="docutils literal notranslate"><span class="pre">change_visc()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.fluid.RealFluid.rho_lim_nd"><code class="docutils literal notranslate"><span class="pre">rho_lim_nd</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.fluid.RealFluid.u_lim_nd"><code class="docutils literal notranslate"><span class="pre">u_lim_nd</span></code></a></li>
@@ -292,7 +288,7 @@ real gas built from a fitted entropy surface. Coefficients for the latter are
 produced offline by <a class="reference internal" href="realgas_fit.html#module-ember.realgas_fit" title="ember.realgas_fit"><code class="xref py py-mod docutils literal notranslate"><span class="pre">ember.realgas_fit</span></code></a>.</p>
 <p>A fluid instance is immutable and only stores intrinsic fluid properties that never change, such
 as specific heats for a perfect gas, or the fluid species for a real
-fluid. These must passed into the constructor on initialisation. Storage of the actual flow solution is the responsibility of a <a class="reference internal" href="block.html#ember.block.Block" title="ember.block.Block"><code class="xref py py-class docutils literal notranslate"><span class="pre">Block</span></code></a>.</p>
+fluid. These must be passed into the constructor on initialisation. Storage of the actual flow solution is the responsibility of a <a class="reference internal" href="block.html#ember.block.Block" title="ember.block.Block"><code class="xref py py-class docutils literal notranslate"><span class="pre">Block</span></code></a>.</p>
 <section id="get-and-set-methods">
 <h2>Get and set methods<a class="headerlink" href="#get-and-set-methods" title="Link to this heading">¶</a></h2>
 <p>The basic state variables are density and internal energy, <span class="math notranslate nohighlight">\((\rho, u)\)</span>, because these are the most natural in a conservative computational fluid dynamics solver. An equation of state must provide two types of methods: <cite>get_?</cite> and <cite>set_?_?</cite>.</p>
@@ -697,7 +693,7 @@ to. <a class="reference internal" href="#ember.fluid.PerfectFluid" title="ember.
 
 <dl class="py method">
 <dt class="sig sig-object py" id="ember.fluid.Fluid.change_datum">
-<span class="property"><span class="k"><span class="pre">abstractmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">change_datum</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">P_dtm</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">T_dtm</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/fluid.html#Fluid.change_datum"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.fluid.Fluid.change_datum" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">change_datum</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">P_dtm</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">T_dtm</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/fluid.html#Fluid.change_datum"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.fluid.Fluid.change_datum" title="Link to this definition">¶</a></dt>
 <dd><p>Return a new instance with datum shifted to (P_dtm, T_dtm).</p>
 <p>A pure factory: the returned fluid carries the same properties on the
 new datum, and no field values are transformed. To move a <em>stored</em> flow
@@ -711,7 +707,7 @@ the old fluid and re-expresses it through the new one.</p>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="ember.fluid.Fluid.change_ref">
-<span class="property"><span class="k"><span class="pre">abstractmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">change_ref</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">rho_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">V_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">Rgas_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/fluid.html#Fluid.change_ref"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.fluid.Fluid.change_ref" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">change_ref</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">rho_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">V_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">Rgas_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/fluid.html#Fluid.change_ref"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.fluid.Fluid.change_ref" title="Link to this definition">¶</a></dt>
 <dd><p>Return a new instance with different reference scales.</p>
 <p>A pure factory, like <a class="reference internal" href="#ember.fluid.Fluid.change_datum" title="ember.fluid.Fluid.change_datum"><code class="xref py py-meth docutils literal notranslate"><span class="pre">change_datum()</span></code></a>: the fitted or stored
 properties are untouched, only the scales the non-dimensionalisation
@@ -962,12 +958,6 @@ another run therefore arrives with the scales of the run that wrote it;
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="#ember.fluid.PerfectFluid.get_T" title="ember.fluid.PerfectFluid.get_T"><code class="xref py py-obj docutils literal notranslate"><span class="pre">get_T</span></code></a>(rho, u[, out])</p></td>
 <td><p>Temperature from density and internal energy.</p></td>
-</tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#ember.fluid.PerfectFluid.change_datum" title="ember.fluid.PerfectFluid.change_datum"><code class="xref py py-obj docutils literal notranslate"><span class="pre">change_datum</span></code></a>(P_dtm, T_dtm)</p></td>
-<td><p>Return a new instance with datum shifted to (P_dtm, T_dtm).</p></td>
-</tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="#ember.fluid.PerfectFluid.change_ref" title="ember.fluid.PerfectFluid.change_ref"><code class="xref py py-obj docutils literal notranslate"><span class="pre">change_ref</span></code></a>([rho_ref, V_ref, Rgas_ref])</p></td>
-<td><p>Return a new instance with different reference scales.</p></td>
 </tr>
 <tr class="row-even"><td><p><a class="reference internal" href="#ember.fluid.PerfectFluid.change_visc" title="ember.fluid.PerfectFluid.change_visc"><code class="xref py py-obj docutils literal notranslate"><span class="pre">change_visc</span></code></a>(scale_visc)</p></td>
 <td><p>Scale the stored constant <code class="docutils literal notranslate"><span class="pre">mu</span></code> (and <code class="docutils literal notranslate"><span class="pre">kappa</span></code> with it).</p></td>
@@ -1478,7 +1468,7 @@ quasi-dimensional conductivity in units of [m] — see
 <dt class="sig sig-object py" id="ember.fluid.PerfectFluid.get_mu">
 <span class="sig-name descname"><span class="pre">get_mu</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">rho</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">u</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/fluid.html#PerfectFluid.get_mu"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.fluid.PerfectFluid.get_mu" title="Link to this definition">¶</a></dt>
 <dd><p>Dynamic viscosity (constant for a perfect gas).</p>
-<p>If reference scales are set, then this method returns a quasi-dimensional viscosity in units of [m] — see <a class="reference internal" href="#id2">Reference Scales</a> for details.</p>
+<p>If reference scales are set, then this method returns a quasi-dimensional viscosity in units of [m] — see <a class="reference internal" href="#reference-scales"><span class="std std-ref">Reference scales</span></a> for details.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -1525,8 +1515,12 @@ quasi-dimensional conductivity in units of [m] — see
 <dt class="sig sig-object py" id="ember.fluid.PerfectFluid.get_P_h_T">
 <span class="sig-name descname"><span class="pre">get_P_h_T</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">rho</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">u</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out_P</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out_h</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">out_T</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/fluid.html#PerfectFluid.get_P_h_T"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.fluid.PerfectFluid.get_P_h_T" title="Link to this definition">¶</a></dt>
 <dd><p>Batched evaluation of pressure, enthalpy and temperature.</p>
-<p>The base class calls <a class="reference internal" href="#ember.fluid.PerfectFluid.get_P" title="ember.fluid.PerfectFluid.get_P"><code class="xref py py-meth docutils literal notranslate"><span class="pre">get_P()</span></code></a>, <a class="reference internal" href="#ember.fluid.PerfectFluid.get_h" title="ember.fluid.PerfectFluid.get_h"><code class="xref py py-meth docutils literal notranslate"><span class="pre">get_h()</span></code></a> and <a class="reference internal" href="#ember.fluid.PerfectFluid.get_T" title="ember.fluid.PerfectFluid.get_T"><code class="xref py py-meth docutils literal notranslate"><span class="pre">get_T()</span></code></a> in sequence, so this method is an optional override for subclasses that can compute all three in a single pass over the state. The CFD solver calls
-this method once per Runge-Kutta stage, so a fused evaluation can save time.</p>
+<p>A float32 call with all three outputs supplied and laid out like the
+inputs – which is what the solver makes, once per Runge-Kutta stage –
+goes to a fused Fortran kernel that reads <code class="docutils literal notranslate"><span class="pre">rho</span></code> and <code class="docutils literal notranslate"><span class="pre">u</span></code> once. Any
+other call falls back to the three single-property methods of
+<a class="reference internal" href="#ember.fluid.Fluid.get_P_h_T" title="ember.fluid.Fluid.get_P_h_T"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Fluid.get_P_h_T()</span></code></a>, which for a perfect gas are each a couple of
+array operations.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -1646,48 +1640,6 @@ changes in <span class="math notranslate nohighlight">\(s\)</span> are physicall
 </dd></dl>
 
 <dl class="py method">
-<dt class="sig sig-object py" id="ember.fluid.PerfectFluid.change_datum">
-<span class="sig-name descname"><span class="pre">change_datum</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">P_dtm</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">T_dtm</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/fluid.html#PerfectFluid.change_datum"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.fluid.PerfectFluid.change_datum" title="Link to this definition">¶</a></dt>
-<dd><p>Return a new instance with datum shifted to (P_dtm, T_dtm).</p>
-<p>A pure factory: the returned fluid carries the same properties on the
-new datum, and no field values are transformed. To move a <em>stored</em> flow
-field onto another datum, pass the new fluid to
-<a class="reference internal" href="block.html#ember.block.Block.set_fluid" title="ember.block.Block.set_fluid"><code class="xref py py-meth docutils literal notranslate"><span class="pre">ember.block.Block.set_fluid()</span></code></a>, which reads the state out through
-the old fluid and re-expresses it through the new one.</p>
-<p>Note that <code class="docutils literal notranslate"><span class="pre">T_dtm</span> <span class="pre">=</span> <span class="pre">0</span></code> is not representable: the datum sets
-<code class="docutils literal notranslate"><span class="pre">u</span> <span class="pre">=</span> <span class="pre">s</span> <span class="pre">=</span> <span class="pre">0</span></code> simultaneously, and entropy carries a
-<span class="math notranslate nohighlight">\(\ln(T/T_\mathrm{dtm})\)</span> term that is singular there.</p>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="ember.fluid.PerfectFluid.change_ref">
-<span class="sig-name descname"><span class="pre">change_ref</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">rho_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">V_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">Rgas_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/fluid.html#PerfectFluid.change_ref"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.fluid.PerfectFluid.change_ref" title="Link to this definition">¶</a></dt>
-<dd><p>Return a new instance with different reference scales.</p>
-<p>A pure factory, like <a class="reference internal" href="#ember.fluid.PerfectFluid.change_datum" title="ember.fluid.PerfectFluid.change_datum"><code class="xref py py-meth docutils literal notranslate"><span class="pre">change_datum()</span></code></a>: the fitted or stored
-properties are untouched, only the scales the non-dimensionalisation
-uses. An omitted scale keeps this instance’s value, so a call need name
-only the scales that change. See <a class="reference internal" href="#reference-scales"><span class="std std-ref">Reference scales</span></a>.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>rho_ref</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – New reference density, velocity and gas constant. Any left out keep
-their current value.</p></li>
-<li><p><strong>V_ref</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – New reference density, velocity and gas constant. Any left out keep
-their current value.</p></li>
-<li><p><strong>Rgas_ref</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – New reference density, velocity and gas constant. Any left out keep
-their current value.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p><strong>fluid_new</strong> – New fluid instance with the same properties on the new scales.</p>
-</dd>
-<dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p><a class="reference internal" href="#ember.fluid.Fluid" title="ember.fluid.Fluid">Fluid</a></p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
 <dt class="sig sig-object py" id="ember.fluid.PerfectFluid.change_visc">
 <span class="sig-name descname"><span class="pre">change_visc</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">scale_visc</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/fluid.html#PerfectFluid.change_visc"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.fluid.PerfectFluid.change_visc" title="Link to this definition">¶</a></dt>
 <dd><p>Scale the stored constant <code class="docutils literal notranslate"><span class="pre">mu</span></code> (and <code class="docutils literal notranslate"><span class="pre">kappa</span></code> with it).</p>
@@ -1723,6 +1675,9 @@ combined first and second law <span class="math notranslate nohighlight">\(\math
 p = -\rho^2 T \left(\frac{\partial s}{\partial \rho}\right)_u\]</div>
 <p>The inverse <code class="docutils literal notranslate"><span class="pre">set_*</span></code> methods have no closed form and are solved by Newton
 iteration; see <a class="reference internal" href="#ember.fluid.RealFluid.set_P_rho" title="ember.fluid.RealFluid.set_P_rho"><code class="xref py py-meth docutils literal notranslate"><span class="pre">set_P_rho()</span></code></a> and <a class="reference internal" href="#ember.fluid.RealFluid.set_P_T" title="ember.fluid.RealFluid.set_P_T"><code class="xref py py-meth docutils literal notranslate"><span class="pre">set_P_T()</span></code></a>.</p>
+<p>The datum and reference scales enter only through affine constants composed
+at construction, so <a class="reference internal" href="#ember.fluid.Fluid.change_datum" title="ember.fluid.Fluid.change_datum"><code class="xref py py-meth docutils literal notranslate"><span class="pre">change_datum()</span></code></a> and <a class="reference internal" href="#ember.fluid.Fluid.change_ref" title="ember.fluid.Fluid.change_ref"><code class="xref py py-meth docutils literal notranslate"><span class="pre">change_ref()</span></code></a>
+leave the fitted coefficients untouched and need no refit.</p>
 </section>
 <section id="domain-of-validity">
 <h2>Domain of validity<a class="headerlink" href="#domain-of-validity" title="Link to this heading">¶</a></h2>
@@ -1983,12 +1938,6 @@ its own, the other still defaulting.</p>
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="#ember.fluid.RealFluid.get_T" title="ember.fluid.RealFluid.get_T"><code class="xref py py-obj docutils literal notranslate"><span class="pre">get_T</span></code></a>(rho, u[, out])</p></td>
 <td><p>Temperature from density and internal energy.</p></td>
-</tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#ember.fluid.RealFluid.change_datum" title="ember.fluid.RealFluid.change_datum"><code class="xref py py-obj docutils literal notranslate"><span class="pre">change_datum</span></code></a>(P_dtm, T_dtm)</p></td>
-<td><p>Shift the datum.</p></td>
-</tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="#ember.fluid.RealFluid.change_ref" title="ember.fluid.RealFluid.change_ref"><code class="xref py py-obj docutils literal notranslate"><span class="pre">change_ref</span></code></a>([rho_ref, V_ref, Rgas_ref])</p></td>
-<td><p>Rescale.</p></td>
 </tr>
 <tr class="row-even"><td><p><a class="reference internal" href="#ember.fluid.RealFluid.change_visc" title="ember.fluid.RealFluid.change_visc"><code class="xref py py-obj docutils literal notranslate"><span class="pre">change_visc</span></code></a>(scale_visc)</p></td>
 <td><p>Scale the two fitted transport surfaces together --- there is no stored viscosity, only a polynomial in <span class="math notranslate nohighlight">\((\rho, u)\)</span>.</p></td>
@@ -2689,21 +2638,6 @@ See <a class="reference internal" href="#datum-state"><span class="std std-ref">
 <dd class="field-odd"><p>ndarray</p>
 </dd>
 </dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="ember.fluid.RealFluid.change_datum">
-<span class="sig-name descname"><span class="pre">change_datum</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">P_dtm</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">T_dtm</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/fluid.html#RealFluid.change_datum"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.fluid.RealFluid.change_datum" title="Link to this definition">¶</a></dt>
-<dd><p>Shift the datum. The fitted coefficients are untouched — the datum
-enters only through the affine constants composed at construction, so
-there is no refit. See <a class="reference internal" href="#ember.fluid.Fluid.change_datum" title="ember.fluid.Fluid.change_datum"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Fluid.change_datum()</span></code></a>.</p>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="ember.fluid.RealFluid.change_ref">
-<span class="sig-name descname"><span class="pre">change_ref</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">rho_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">V_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">Rgas_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/fluid.html#RealFluid.change_ref"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.fluid.RealFluid.change_ref" title="Link to this definition">¶</a></dt>
-<dd><p>Rescale. No refit, as for <a class="reference internal" href="#ember.fluid.RealFluid.change_datum" title="ember.fluid.RealFluid.change_datum"><code class="xref py py-meth docutils literal notranslate"><span class="pre">change_datum()</span></code></a>; see
-<a class="reference internal" href="#ember.fluid.Fluid.change_ref" title="ember.fluid.Fluid.change_ref"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Fluid.change_ref()</span></code></a>.</p>
 </dd></dl>
 
 <dl class="py method">

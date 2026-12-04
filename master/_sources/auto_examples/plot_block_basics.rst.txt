@@ -210,7 +210,7 @@ Shifting the thermodynamic datum
 --------------------------------
 
 The datum (where enthalpy and entropy are zero) can be moved by attaching a
-fluid from :meth:`~ember.fluid.PerfectFluid.change_datum`. Pressure and
+fluid from :meth:`~ember.fluid.Fluid.change_datum`. Pressure and
 temperature are unaffected; only enthalpy and entropy shift.
 
 .. GENERATED FROM PYTHON SOURCE LINES 118-136
@@ -300,8 +300,8 @@ which keeps the backing array well-conditioned, while the dimensional values are
       conserved    = [1.1608626e+00 1.7412938e+02 0.0000000e+00 6.9651756e+01 1.5149257e+04]
       conserved_nd = [1.1608626e+00 1.7412938e+02 0.0000000e+00 6.9651756e+01 1.5149257e+04]
     With matched reference scales:
-      conserved    = [1.1608622e+00 1.7412933e+02 0.0000000e+00 6.9651733e+01 1.5149269e+04]
-      conserved_nd = [0.9999997  0.49999985 0.         0.19999996 0.14500012]
+      conserved    = [1.1608622e+00 1.7412933e+02 0.0000000e+00 6.9651733e+01 1.5149253e+04]
+      conserved_nd = [0.9999997  0.49999985 0.         0.19999996 0.14499997]
 
 
 
@@ -547,7 +547,7 @@ speed, and :attr:`~ember.block.Block.Vt_rel` subtracts the local blade speed
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.194 seconds)
+   **Total running time of the script:** (0 minutes 0.136 seconds)
 
 
 .. _sphx_glr_download_auto_examples_plot_block_basics.py:

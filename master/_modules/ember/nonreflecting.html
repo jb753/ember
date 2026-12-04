@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.nonreflecting &#8212; ember 0.6.1.dev11+g6e2a362a2 documentation</title>
+    <title>ember.nonreflecting &#8212; ember 0.6.1.dev26+ge0a080a11 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -12,7 +12,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=4cb0fc71"></script>
+    <script src="../../_static/documentation_options.js?v=c6a7f847"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +34,7 @@
 
 
 
-<p class="blurb">Version 0.6.1.dev11+g6e2a362a2</p>
+<p class="blurb">Version 0.6.1.dev26+ge0a080a11</p>
 
 
 
@@ -284,8 +284,6 @@
 <span class="sd">ember.perturbation.chic_to_mix : Jacobian the characteristic solves are built on</span>
 <span class="sd">&quot;&quot;&quot;</span>
 
-<span class="kn">import</span><span class="w"> </span><span class="nn">contextlib</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">functools</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
@@ -296,10 +294,8 @@
 
 
 <span class="c1"># Numpy error state for a mean state already reported outside the implemented</span>
-<span class="c1"># envelope, and the do-nothing stand-in for the ordinary path; see</span>
-<span class="c1"># NonReflectingPatch._calc_reference.</span>
+<span class="c1"># envelope; see NonReflectingPatch._calc_reference.</span>
 <span class="n">_INVALID_IGNORED</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;invalid&quot;</span><span class="p">:</span> <span class="s2">&quot;ignore&quot;</span><span class="p">,</span> <span class="s2">&quot;divide&quot;</span><span class="p">:</span> <span class="s2">&quot;ignore&quot;</span><span class="p">,</span> <span class="s2">&quot;over&quot;</span><span class="p">:</span> <span class="s2">&quot;ignore&quot;</span><span class="p">}</span>
-<span class="n">_NULL_CONTEXT</span> <span class="o">=</span> <span class="n">contextlib</span><span class="o">.</span><span class="n">nullcontext</span><span class="p">()</span>
 
 
 <span class="k">class</span><span class="w"> </span><span class="nc">UnsupportedMeanStateWarning</span><span class="p">(</span><span class="ne">UserWarning</span><span class="p">):</span>
@@ -375,34 +371,11 @@
     <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">minimum</span><span class="p">(</span><span class="n">rho_new_nd</span><span class="p">,</span> <span class="mf">0.9999</span> <span class="o">*</span> <span class="n">rho_cap_nd</span><span class="p">)</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">replayable</span><span class="p">(</span><span class="n">setter</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Record a target setter&#39;s raw arguments so it can be replayed.</span>
-
-<span class="sd">    Decorates the public setters that convert a dimensional quantity into a</span>
-<span class="sd">    target row. The arguments are kept exactly as the caller passed them --</span>
-<span class="sd">    physical units, unconverted -- so that</span>
-<span class="sd">    :meth:`NonReflectingPatch.update_ref_scales` can re-run the setter against a</span>
-<span class="sd">    new fluid and get the target the caller asked for, rather than the old</span>
-<span class="sd">    number rescaled. Only reconversion is correct in general: a change of datum</span>
-<span class="sd">    shifts enthalpy and entropy affinely, which no scale factor can express.</span>
-
-<span class="sd">    Recording the call rather than the value keeps every conversion written once</span>
-<span class="sd">    in its own setter, including the coupled two-step one of</span>
-<span class="sd">    :meth:`~ember.patch.InletPatch.set_Po_To`, whose</span>
-<span class="sd">    two rows do not decompose into independent per-row conversions.</span>
-
-<span class="sd">    The record is taken only once the setter returns, so a rejected value leaves</span>
-<span class="sd">    nothing to replay, and re-recording moves a setter to the end of the replay</span>
-<span class="sd">    order, so replay reproduces the order the caller actually set things in.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-
-    <span class="nd">@functools</span><span class="o">.</span><span class="n">wraps</span><span class="p">(</span><span class="n">setter</span><span class="p">)</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">wrapper</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
-        <span class="n">setter</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_target_calls</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="n">setter</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_target_calls</span><span class="p">[</span><span class="n">setter</span><span class="o">.</span><span class="vm">__name__</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">args</span><span class="p">,</span> <span class="n">kwargs</span><span class="p">)</span>
-
-    <span class="k">return</span> <span class="n">wrapper</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_sized</span><span class="p">(</span><span class="n">buf</span><span class="p">,</span> <span class="n">shape</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;``buf`` if it already has ``shape``, else a fresh zeroed float32 array.&quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">buf</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">buf</span><span class="o">.</span><span class="n">shape</span> <span class="o">!=</span> <span class="n">shape</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">util</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">shape</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">buf</span>
 
 
 <span class="k">class</span><span class="w"> </span><span class="nc">_TargetRow</span><span class="p">:</span>
@@ -1067,7 +1040,7 @@
         <span class="c1"># and a diverging march would emit them every step from deep inside the</span>
         <span class="c1"># linear algebra. Suppressed only on the branch that has already warned,</span>
         <span class="c1"># so the ordinary path still surfaces an unexpected invalid value.</span>
-        <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="o">**</span><span class="n">_INVALID_IGNORED</span><span class="p">)</span> <span class="k">if</span> <span class="n">unsupported</span> <span class="k">else</span> <span class="n">_NULL_CONTEXT</span><span class="p">:</span>
+        <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="o">**</span><span class="p">(</span><span class="n">_INVALID_IGNORED</span> <span class="k">if</span> <span class="n">unsupported</span> <span class="k">else</span> <span class="p">{})):</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_calc_reference_tail</span><span class="p">(</span><span class="n">avg</span><span class="p">,</span> <span class="n">Mn</span><span class="p">,</span> <span class="n">Mt</span><span class="p">,</span> <span class="n">Msq</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_calc_reference_tail</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">avg</span><span class="p">,</span> <span class="n">Mn</span><span class="p">,</span> <span class="n">Mt</span><span class="p">,</span> <span class="n">Msq</span><span class="p">):</span>
@@ -1082,11 +1055,7 @@
         <span class="c1"># of allocating prim/p2c/c2p fresh every timestep; _span_bcast&#39;s</span>
         <span class="c1"># reshape is a view of the same buffer, not a copy, so this remains</span>
         <span class="c1"># zero-allocation on repeat calls.</span>
-        <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">(</span>
-            <span class="p">(</span><span class="n">avg</span><span class="o">.</span><span class="n">rho_nd</span><span class="p">,</span> <span class="n">avg</span><span class="o">.</span><span class="n">Vx_nd</span><span class="p">,</span> <span class="n">avg</span><span class="o">.</span><span class="n">Vr_nd</span><span class="p">,</span> <span class="n">avg</span><span class="o">.</span><span class="n">Vt_nd</span><span class="p">,</span> <span class="n">avg</span><span class="o">.</span><span class="n">P_nd</span><span class="p">),</span>
-            <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">,</span>
-            <span class="n">out</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_ref_prim_buf</span><span class="p">,</span>
-        <span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_prim</span><span class="p">(</span><span class="n">avg</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_ref_prim_buf</span><span class="p">)</span>
         <span class="n">perturbation</span><span class="o">.</span><span class="n">primitive_to_chic</span><span class="p">(</span><span class="n">avg</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_ref_p2c_buf</span><span class="p">)</span>
         <span class="n">perturbation</span><span class="o">.</span><span class="n">chic_to_primitive</span><span class="p">(</span><span class="n">avg</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_ref_c2p_buf</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_ref</span> <span class="o">=</span> <span class="p">{</span>
@@ -1263,16 +1232,99 @@
             <span class="k">return</span> <span class="mi">1</span> <span class="k">if</span> <span class="n">n_x</span> <span class="o">&gt;</span> <span class="mf">0.0</span> <span class="k">else</span> <span class="o">-</span><span class="mi">1</span>
         <span class="k">return</span> <span class="mi">1</span> <span class="k">if</span> <span class="nb">float</span><span class="p">(</span><span class="n">normal</span><span class="p">[:,</span> <span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span> <span class="o">&gt;</span> <span class="mf">0.0</span> <span class="k">else</span> <span class="o">-</span><span class="mi">1</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">__setstate__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">state</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Restore pickled state, keeping the setter calls of an older file.</span>
+
+<span class="sd">        A patch pickled before the prescription was stored held the setter</span>
+<span class="sd">        calls that filled its target instead, keyed by setter name. They are</span>
+<span class="sd">        run once at the next attach, which is when the setters can reach a</span>
+<span class="sd">        fluid, and fill the prescription as a call made today would.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="c1"># Deprecated, for EMB files written before 0.6.1 only: remove this and</span>
+        <span class="c1"># the migration in attach_to_block once those need no longer load</span>
+        <span class="n">state</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">state</span><span class="p">)</span>
+        <span class="n">calls</span> <span class="o">=</span> <span class="n">state</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">&quot;_target_calls&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">__setstate__</span><span class="p">(</span><span class="n">state</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_calls_to_migrate</span> <span class="o">=</span> <span class="n">calls</span> <span class="ow">or</span> <span class="kc">None</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_convert_targets</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Write every prescribed row from the prescription.</span>
+
+<span class="sd">        Against the fluid and the face as they are now, so this is what keeps a</span>
+<span class="sd">        prescription meaning what the caller gave after either changes.</span>
+<span class="sd">        Subclasses extend it with the quantities they prescribe; the stagnation</span>
+<span class="sd">        state is here because both an inflow and an outflow&#39;s backflow take it.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="s2">&quot;stagnation&quot;</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_prescribed</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_write_stagnation</span><span class="p">(</span><span class="o">*</span><span class="bp">self</span><span class="o">.</span><span class="n">_prescribed</span><span class="p">[</span><span class="s2">&quot;stagnation&quot;</span><span class="p">])</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_prescribe</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="o">*</span><span class="n">values</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Keep a prescription in the caller&#39;s units, copied as given.</span>
+
+<span class="sd">        Called by a setter once its conversion has succeeded, so a rejected</span>
+<span class="sd">        value leaves the previous prescription in place. Two setters keeping</span>
+<span class="sd">        the same ``key`` fill the same rows, and the later call simply replaces</span>
+<span class="sd">        the earlier.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_prescribed</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">values</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_prescribe_ho_s</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ho</span><span class="p">,</span> <span class="n">s</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Prescribe a stagnation state given as enthalpy and entropy.</span>
+
+<span class="sd">        The rows are written from ``ho`` and ``s`` as given, but what is kept is</span>
+<span class="sd">        the stagnation pressure and temperature they mean under the fluid in</span>
+<span class="sd">        force now, so a later change of fluid holds the physical state rather</span>
+<span class="sd">        than the two numbers, which a change of datum would move.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="p">((</span><span class="s2">&quot;ho&quot;</span><span class="p">,</span> <span class="n">ho</span><span class="p">),</span> <span class="p">(</span><span class="s2">&quot;s&quot;</span><span class="p">,</span> <span class="n">s</span><span class="p">)):</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must be finite&quot;</span><span class="p">)</span>
+        <span class="n">fluid</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block</span><span class="o">.</span><span class="n">fluid</span>
+        <span class="n">ho_nd</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">ho</span><span class="p">)</span> <span class="o">/</span> <span class="n">fluid</span><span class="o">.</span><span class="n">u_ref</span>
+        <span class="n">s_nd</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">s</span><span class="p">)</span> <span class="o">/</span> <span class="n">fluid</span><span class="o">.</span><span class="n">Rgas_ref</span>
+        <span class="n">rhoo_nd</span><span class="p">,</span> <span class="n">uo_nd</span> <span class="o">=</span> <span class="n">fluid</span><span class="o">.</span><span class="n">set_h_s</span><span class="p">(</span><span class="n">ho_nd</span><span class="p">,</span> <span class="n">s_nd</span><span class="p">)</span>
+        <span class="n">Po</span> <span class="o">=</span> <span class="n">fluid</span><span class="o">.</span><span class="n">get_P</span><span class="p">(</span><span class="n">rhoo_nd</span><span class="p">,</span> <span class="n">uo_nd</span><span class="p">)</span> <span class="o">*</span> <span class="n">fluid</span><span class="o">.</span><span class="n">P_ref</span>
+        <span class="n">To</span> <span class="o">=</span> <span class="n">fluid</span><span class="o">.</span><span class="n">get_T</span><span class="p">(</span><span class="n">rhoo_nd</span><span class="p">,</span> <span class="n">uo_nd</span><span class="p">)</span> <span class="o">*</span> <span class="n">fluid</span><span class="o">.</span><span class="n">T_ref</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="s2">&quot;ho&quot;</span><span class="p">,</span> <span class="n">ho_nd</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="s2">&quot;s&quot;</span><span class="p">,</span> <span class="n">s_nd</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_prescribe</span><span class="p">(</span><span class="s2">&quot;stagnation&quot;</span><span class="p">,</span> <span class="n">Po</span><span class="p">,</span> <span class="n">To</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_write_stagnation</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">Po</span><span class="p">,</span> <span class="n">To</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Write the stagnation enthalpy and entropy rows from ``Po`` and ``To``.&quot;&quot;&quot;</span>
+        <span class="n">fluid</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block</span><span class="o">.</span><span class="n">fluid</span>
+        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">val</span> <span class="ow">in</span> <span class="p">((</span><span class="s2">&quot;Po&quot;</span><span class="p">,</span> <span class="n">Po</span><span class="p">),</span> <span class="p">(</span><span class="s2">&quot;To&quot;</span><span class="p">,</span> <span class="n">To</span><span class="p">)):</span>
+            <span class="n">arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">val</span><span class="p">)</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">arr</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must be finite&quot;</span><span class="p">)</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">arr</span> <span class="o">&gt;</span> <span class="mf">0.0</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must be positive&quot;</span><span class="p">)</span>
+        <span class="c1"># get_h and get_s return nondimensional values already, so the targets</span>
+        <span class="c1"># are formed without a round trip through dimensional ho and s.</span>
+        <span class="n">rhoo_nd</span><span class="p">,</span> <span class="n">uo_nd</span> <span class="o">=</span> <span class="n">fluid</span><span class="o">.</span><span class="n">set_P_T</span><span class="p">(</span>
+            <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">Po</span><span class="p">)</span> <span class="o">/</span> <span class="n">fluid</span><span class="o">.</span><span class="n">P_ref</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">To</span><span class="p">)</span> <span class="o">/</span> <span class="n">fluid</span><span class="o">.</span><span class="n">T_ref</span>
+        <span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="s2">&quot;Po and To&quot;</span><span class="p">,</span> <span class="n">fluid</span><span class="o">.</span><span class="n">get_h</span><span class="p">(</span><span class="n">rhoo_nd</span><span class="p">,</span> <span class="n">uo_nd</span><span class="p">))</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="s2">&quot;Po and To&quot;</span><span class="p">,</span> <span class="n">fluid</span><span class="o">.</span><span class="n">get_s</span><span class="p">(</span><span class="n">rhoo_nd</span><span class="p">,</span> <span class="n">uo_nd</span><span class="p">))</span>
+
     <span class="k">def</span><span class="w"> </span><span class="nf">_copy</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">c</span><span class="p">):</span>
         <span class="n">c</span><span class="o">.</span><span class="n">_target</span> <span class="o">=</span> <span class="kc">None</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">copy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_target</span><span class="p">)</span>
         <span class="n">c</span><span class="o">.</span><span class="n">_target_set</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target_set</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
-        <span class="n">c</span><span class="o">.</span><span class="n">_target_calls</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_target_calls</span><span class="p">)</span>
+        <span class="n">c</span><span class="o">.</span><span class="n">_prescribed</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_prescribed</span><span class="p">)</span>
         <span class="n">c</span><span class="o">.</span><span class="n">sigma</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">sigma</span>
         <span class="c1"># _hilbert, _ref, _sign_interior and the two splits all derive from the</span>
         <span class="c1"># block geometry or solution, so they are rebuilt on the new block</span>
         <span class="c1"># rather than copied. The target is copied nondimensionalised, so the</span>
         <span class="c1"># new block must share the reference scales of the old one; every block</span>
         <span class="c1"># of a grid does.</span>
+
+    <span class="nd">@staticmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_prim</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Nondimensional primitives ``[rho, Vx, Vr, Vt, P]`` of a block, stacked last.&quot;&quot;&quot;</span>
+        <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">(</span>
+            <span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">rho_nd</span><span class="p">,</span> <span class="n">block</span><span class="o">.</span><span class="n">Vx_nd</span><span class="p">,</span> <span class="n">block</span><span class="o">.</span><span class="n">Vr_nd</span><span class="p">,</span> <span class="n">block</span><span class="o">.</span><span class="n">Vt_nd</span><span class="p">,</span> <span class="n">block</span><span class="o">.</span><span class="n">P_nd</span><span class="p">),</span>
+            <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">,</span>
+            <span class="n">out</span><span class="o">=</span><span class="n">out</span><span class="p">,</span>
+        <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_ho_s_from_prim</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">prim</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Stagnation enthalpy and entropy of a primitive state.</span>
@@ -1326,7 +1378,7 @@
         <span class="k">return</span> <span class="n">mask</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_interp_profile</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">src</span><span class="p">,</span> <span class="n">spf_src</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Re-express one recorded setter argument on this patch&#39;s span stations.</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Re-express one prescribed value on this patch&#39;s span stations.</span>
 
 <span class="sd">        Returns ``value`` unchanged unless it is a spanwise profile on ``src``:</span>
 <span class="sd">        either bare, of shape ``(nspan_src,)``, or on ``src``&#39;s own patch axes</span>
@@ -1372,16 +1424,6 @@
             <span class="sa">f</span><span class="s2">&quot;call </span><span class="si">{</span><span class="s1">&#39;, &#39;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">unset</span><span class="o">.</span><span class="n">values</span><span class="p">()))</span><span class="si">}</span><span class="s2"> first.&quot;</span>
         <span class="p">)</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_replay_target_calls</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Re-run every recorded :func:`replayable` setter, in call order.</span>
-
-<span class="sd">        The record is rebuilt as the setters re-record themselves, so the</span>
-<span class="sd">        replay order survives any number of replays.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">calls</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target_calls</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target_calls</span><span class="p">,</span> <span class="p">{}</span>
-        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="p">(</span><span class="n">args</span><span class="p">,</span> <span class="n">kwargs</span><span class="p">)</span> <span class="ow">in</span> <span class="n">calls</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-            <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">)(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
-
     <span class="k">def</span><span class="w"> </span><span class="nf">_seed_target</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Fill any seeded target row nothing has prescribed, once.</span>
 
@@ -1411,10 +1453,7 @@
         <span class="k">if</span> <span class="ow">not</span> <span class="n">rows</span><span class="p">:</span>
             <span class="k">return</span>
         <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resolved</span><span class="p">():</span>
-            <span class="n">b</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block_view</span>
-            <span class="n">target</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target_from_prim</span><span class="p">(</span>
-                <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">((</span><span class="n">b</span><span class="o">.</span><span class="n">rho_nd</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">Vx_nd</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">Vr_nd</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">Vt_nd</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">P_nd</span><span class="p">),</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>
-            <span class="p">)</span>
+            <span class="n">target</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target_from_prim</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_prim</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">block_view</span><span class="p">))</span>
             <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">:</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_target</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">row</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pitch_mean</span><span class="p">(</span><span class="n">target</span><span class="p">[</span><span class="n">row</span><span class="p">])</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_target_set</span><span class="p">[</span><span class="n">row</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
@@ -1488,11 +1527,13 @@
         <span class="c1"># and which of its rows have been filled.</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_target</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_target_set</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
-        <span class="c1"># The @replayable setter calls that filled those rows, keyed by setter</span>
-        <span class="c1"># name and held in the order they were made, with the arguments as the</span>
-        <span class="c1"># caller gave them: dimensional, unconverted. Replayed by</span>
-        <span class="c1"># update_ref_scales when the reference scales move under them.</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_target_calls</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="c1"># What the caller prescribed, in the caller&#39;s own units and copied as</span>
+        <span class="c1"># given, keyed by quantity; see _prescribe. Converted into the target</span>
+        <span class="c1"># again by _convert_targets whenever the fluid or the face changes.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_prescribed</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="c1"># Setter calls held by a patch pickled before _prescribed existed, run</span>
+        <span class="c1"># once at the next attach to fill it; see __setstate__.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_calls_to_migrate</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_hilbert</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_ref</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="c1"># The two splits, settled at attach time from the inward normal, and</span>
@@ -1616,9 +1657,7 @@
         <span class="n">ref</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ref</span>
 
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_prim_prev</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_prim_prev</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">(</span>
-                <span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">rho_nd</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">Vx_nd</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">Vr_nd</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">Vt_nd</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">P_nd</span><span class="p">),</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span>
-            <span class="p">)</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_prim_prev</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_prim</span><span class="p">(</span><span class="n">b</span><span class="p">)</span>
 
         <span class="c1"># Resolved by span_dim on every call rather than cached on attach: a</span>
         <span class="c1"># cached bound reference to an f2py-wrapped subroutine isn&#39;t</span>
@@ -1732,9 +1771,6 @@
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">attach_to_block</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>
 
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_block_ref</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">return</span>
-
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_face</span><span class="p">()</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_split_entering</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_calc_split</span><span class="p">(</span><span class="kc">True</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_split_leaving</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_calc_split</span><span class="p">(</span><span class="kc">False</span><span class="p">)</span>
@@ -1744,24 +1780,23 @@
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target</span><span class="o">.</span><span class="n">shape</span> <span class="o">!=</span> <span class="n">shape</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_target</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">shape</span><span class="p">)</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_target_set</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_replay_target_calls</span><span class="p">()</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_convert_targets</span><span class="p">()</span>
 
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_mask_out_bcast</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">_mask_out_bcast</span><span class="o">.</span><span class="n">shape</span> <span class="o">!=</span> <span class="n">shape</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_mask_out_bcast</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">shape</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_calls_to_migrate</span><span class="p">:</span>
+            <span class="c1"># Deprecated with __setstate__&#39;s hook for pre-0.6.1 EMB files.</span>
+            <span class="c1"># Through the setters, which check, convert and store as now</span>
+            <span class="n">calls</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_calls_to_migrate</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_calls_to_migrate</span><span class="p">,</span> <span class="kc">None</span>
+            <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="p">(</span><span class="n">args</span><span class="p">,</span> <span class="n">kwargs</span><span class="p">)</span> <span class="ow">in</span> <span class="n">calls</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+                <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">)(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
 
         <span class="n">nspan</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_block_view</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">span_dim</span><span class="p">]</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ref_prim_buf</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ref_prim_buf</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">!=</span> <span class="n">nspan</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_ref_prim_buf</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="n">nspan</span><span class="p">,</span> <span class="mi">5</span><span class="p">))</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_ref_p2c_buf</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="n">nspan</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">5</span><span class="p">))</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_ref_c2p_buf</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">zeros</span><span class="p">((</span><span class="n">nspan</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">5</span><span class="p">))</span>
-
-        <span class="n">recombine_shape</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_block_view</span><span class="o">.</span><span class="n">shape</span> <span class="o">+</span> <span class="p">(</span><span class="mi">5</span><span class="p">,)</span>
-        <span class="k">if</span> <span class="p">(</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_recombine_dchic</span> <span class="ow">is</span> <span class="kc">None</span>
-            <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">_recombine_dchic</span><span class="o">.</span><span class="n">shape</span> <span class="o">!=</span> <span class="n">recombine_shape</span>
-        <span class="p">):</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_recombine_dchic</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">recombine_shape</span><span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_recombine_prim</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">recombine_shape</span><span class="p">)</span></div>
+        <span class="n">face</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_block_view</span><span class="o">.</span><span class="n">shape</span> <span class="o">+</span> <span class="p">(</span><span class="mi">5</span><span class="p">,)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_mask_out_bcast</span> <span class="o">=</span> <span class="n">_sized</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_mask_out_bcast</span><span class="p">,</span> <span class="n">shape</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_ref_prim_buf</span> <span class="o">=</span> <span class="n">_sized</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_ref_prim_buf</span><span class="p">,</span> <span class="p">(</span><span class="n">nspan</span><span class="p">,</span> <span class="mi">5</span><span class="p">))</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_ref_p2c_buf</span> <span class="o">=</span> <span class="n">_sized</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_ref_p2c_buf</span><span class="p">,</span> <span class="p">(</span><span class="n">nspan</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">5</span><span class="p">))</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_ref_c2p_buf</span> <span class="o">=</span> <span class="n">_sized</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_ref_c2p_buf</span><span class="p">,</span> <span class="p">(</span><span class="n">nspan</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">5</span><span class="p">))</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_recombine_dchic</span> <span class="o">=</span> <span class="n">_sized</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_recombine_dchic</span><span class="p">,</span> <span class="n">face</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_recombine_prim</span> <span class="o">=</span> <span class="n">_sized</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_recombine_prim</span><span class="p">,</span> <span class="n">face</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="NonReflectingPatch.attach_to_block_resampled">
@@ -1769,36 +1804,31 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">attach_to_block_resampled</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">block</span><span class="p">,</span> <span class="n">src</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Attach to a resampled ``block``, interpolating prescribed profiles.</span>
 
-<span class="sd">        A prescribed row is recorded as the setter call that filled it (see</span>
-<span class="sd">        :func:`replayable`), arguments as the caller gave them -- which for a</span>
-<span class="sd">        spanwise profile is one number per span station of the grid the patch</span>
-<span class="sd">        was configured on. Replaying that call against a block with a different</span>
-<span class="sd">        number of stations, as :meth:`attach_to_block` does on its own, hands</span>
-<span class="sd">        the setter a profile of the wrong length and it refuses it. So the</span>
-<span class="sd">        replay is deferred and every profile argument re-expressed on this</span>
-<span class="sd">        patch&#39;s own stations first, interpolated against span fraction</span>
+<span class="sd">        The prescription is kept as the caller gave it to the setters, which</span>
+<span class="sd">        for a spanwise profile is one number per span station of the grid</span>
+<span class="sd">        the patch was configured on. Converting that against a block with a</span>
+<span class="sd">        different number of stations, as :meth:`attach_to_block` does on its</span>
+<span class="sd">        own, would hand the target a profile of the wrong length. So the</span>
+<span class="sd">        conversion waits until every profile has been re-expressed on this</span>
+<span class="sd">        patch&#39;s own stations, interpolated against span fraction</span>
 <span class="sd">        (:attr:`~ember.patch.RevolutionPatch.spf`, meridional arc-length)</span>
 <span class="sd">        rather than node index, so a prescription follows the geometry it was</span>
 <span class="sd">        written against and not the mesh spacing.</span>
 
-<span class="sd">        Scalar arguments pass through untouched, which is what makes this</span>
-<span class="sd">        agree with plain re-attachment wherever plain re-attachment worked.</span>
+<span class="sd">        Scalars pass through untouched, which is what makes this agree with</span>
+<span class="sd">        plain re-attachment wherever plain re-attachment worked.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="c1"># Cleared before attaching so the replay inside attach_to_block finds</span>
-        <span class="c1"># nothing to do; the interpolated calls below refill both the target</span>
-        <span class="c1"># rows and the record, in the order the caller originally set them.</span>
-        <span class="n">calls</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target_calls</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target_calls</span><span class="p">,</span> <span class="p">{}</span>
+        <span class="c1"># Set aside while attaching, so attach_to_block has nothing to convert</span>
+        <span class="n">prescribed</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_prescribed</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_prescribed</span><span class="p">,</span> <span class="p">{}</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">attach_to_block</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">calls</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">prescribed</span><span class="p">:</span>
             <span class="k">return</span>
         <span class="n">spf_src</span> <span class="o">=</span> <span class="n">src</span><span class="o">.</span><span class="n">spf</span>
-        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="p">(</span><span class="n">args</span><span class="p">,</span> <span class="n">kwargs</span><span class="p">)</span> <span class="ow">in</span> <span class="n">calls</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-            <span class="n">args</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_interp_profile</span><span class="p">(</span><span class="n">arg</span><span class="p">,</span> <span class="n">src</span><span class="p">,</span> <span class="n">spf_src</span><span class="p">)</span> <span class="k">for</span> <span class="n">arg</span> <span class="ow">in</span> <span class="n">args</span><span class="p">)</span>
-            <span class="n">kwargs</span> <span class="o">=</span> <span class="p">{</span>
-                <span class="n">key</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_interp_profile</span><span class="p">(</span><span class="n">arg</span><span class="p">,</span> <span class="n">src</span><span class="p">,</span> <span class="n">spf_src</span><span class="p">)</span>
-                <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">arg</span> <span class="ow">in</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
-            <span class="p">}</span>
-            <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">)(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_prescribed</span> <span class="o">=</span> <span class="p">{</span>
+            <span class="n">key</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_interp_profile</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">src</span><span class="p">,</span> <span class="n">spf_src</span><span class="p">)</span> <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">values</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">values</span> <span class="ow">in</span> <span class="n">prescribed</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+        <span class="p">}</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_convert_targets</span><span class="p">()</span></div>
 
 
 <div class="viewcode-block" id="NonReflectingPatch.update_ref_scales">
@@ -1806,19 +1836,19 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">update_ref_scales</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Re-derive the prescribed target against the block&#39;s current fluid.</span>
 
-<span class="sd">        Every :func:`replayable` setter that filled a row is re-run with the</span>
-<span class="sd">        dimensional arguments it was given, in the order it was given them, so a</span>
-<span class="sd">        prescribed condition keeps meaning what it says: ``set_Po_To(4e5, 300)``</span>
-<span class="sd">        is four bar and three hundred kelvin whatever reference scales and datum</span>
-<span class="sd">        come to be in force. That makes</span>
+<span class="sd">        Every prescription is converted again from what the caller gave, in the</span>
+<span class="sd">        caller&#39;s units, so a prescribed condition keeps meaning what it says:</span>
+<span class="sd">        ``set_Po_To(4e5, 300)`` is four bar and three hundred kelvin whatever</span>
+<span class="sd">        reference scales and datum come to be in force, and so is the stagnation</span>
+<span class="sd">        state a ``set_ho_s`` implied when it was called. That makes</span>
 <span class="sd">        :meth:`~ember.grid.Grid.set_fluid` safe to call at any point, rather</span>
 <span class="sd">        than only before the patches are configured.</span>
 
 <span class="sd">        Rows nothing prescribed are cleared instead, to be taken afresh from the</span>
 <span class="sd">        rescaled face -- they are a frozen picture of the flow, and the only</span>
 <span class="sd">        honest way to re-express one is to look again. They are cleared before</span>
-<span class="sd">        the replay so that a row which *is* prescribed, and merely happens to</span>
-<span class="sd">        be seedable, is refilled by its own setter.</span>
+<span class="sd">        the conversion so that a row which *is* prescribed, and merely happens</span>
+<span class="sd">        to be seedable, is refilled from its prescription.</span>
 
 <span class="sd">        The characteristic state is nondimensional with no dimensional</span>
 <span class="sd">        original to return to, so it is dropped and rebuilt from the face. A</span>
@@ -1836,10 +1866,9 @@
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span>
 
-        <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target_seeded</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_target_set</span><span class="p">[</span><span class="n">row</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_target_set</span><span class="p">[</span><span class="nb">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_target_seeded</span><span class="p">)]</span> <span class="o">=</span> <span class="kc">False</span>
 
-        <span class="bp">self</span><span class="o">.</span><span class="n">_replay_target_calls</span><span class="p">()</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_convert_targets</span><span class="p">()</span></div>
 
 
 <div class="viewcode-block" id="NonReflectingPatch.update_soln">

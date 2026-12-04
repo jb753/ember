@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Grid &#8212; ember 0.6.1.dev11+g6e2a362a2 documentation</title>
+    <title>Grid &#8212; ember 0.6.1.dev26+ge0a080a11 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=4cb0fc71"></script>
+    <script src="../_static/documentation_options.js?v=c6a7f847"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -38,7 +38,7 @@
 
 
 
-<p class="blurb">Version 0.6.1.dev11+g6e2a362a2</p>
+<p class="blurb">Version 0.6.1.dev26+ge0a080a11</p>
 
 
 
@@ -301,8 +301,8 @@ regridded onto a new node count.</p>
 <p>A grid can also be read from and written to two file formats. The reading
 methods are constructors, returning a new <a class="reference internal" href="#ember.grid.Grid" title="ember.grid.Grid"><code class="xref py py-class docutils literal notranslate"><span class="pre">Grid</span></code></a>.</p>
 <ul class="simple">
-<li><p>EMB – <a class="reference internal" href="#ember.grid.Grid.read_emb" title="ember.grid.Grid.read_emb"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Grid.read_emb()</span></code></a>, <a class="reference internal" href="#ember.grid.Grid.write_emb" title="ember.grid.Grid.write_emb"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Grid.write_emb()</span></code></a>. Our native format: a pickle of the grid with its blocks, patches, and  labels, optionally gzip-compressed. Being a pickle of the objects themselves, it is the format   that preserves a grid most completely.</p></li>
-<li><p>Plot3D – <a class="reference internal" href="#ember.grid.Grid.read_plot3d" title="ember.grid.Grid.read_plot3d"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Grid.read_plot3d()</span></code></a>, <a class="reference internal" href="#ember.grid.Grid.write_plot3d" title="ember.grid.Grid.write_plot3d"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Grid.write_plot3d()</span></code></a>. The standard multi-block structured interchange format, carrying coordinates only. Boundary patches are stored alongside it in a separate FieldView  boundary file, which may be read and written with the Plot3D file  or on its own via <a class="reference internal" href="#ember.grid.Grid.write_fvbnd" title="ember.grid.Grid.write_fvbnd"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Grid.write_fvbnd()</span></code></a>.</p></li>
+<li><p>EMB – <a class="reference internal" href="#ember.grid.Grid.read_emb" title="ember.grid.Grid.read_emb"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Grid.read_emb()</span></code></a>, <a class="reference internal" href="#ember.grid.Grid.write_emb" title="ember.grid.Grid.write_emb"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Grid.write_emb()</span></code></a>. Our native format: a pickle of the grid with its blocks, patches, and labels, optionally gzip-compressed. Being a pickle of the objects themselves, it is the format that preserves a grid most completely.</p></li>
+<li><p>Plot3D – <a class="reference internal" href="#ember.grid.Grid.read_plot3d" title="ember.grid.Grid.read_plot3d"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Grid.read_plot3d()</span></code></a>, <a class="reference internal" href="#ember.grid.Grid.write_plot3d" title="ember.grid.Grid.write_plot3d"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Grid.write_plot3d()</span></code></a>. The standard multi-block structured interchange format, carrying coordinates only. Boundary patches are stored alongside it in a separate FieldView boundary file, which may be read and written with the Plot3D file or on its own via <a class="reference internal" href="#ember.grid.Grid.write_fvbnd" title="ember.grid.Grid.write_fvbnd"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Grid.write_fvbnd()</span></code></a>.</p></li>
 </ul>
 <table class="autosummary longtable docutils align-default">
 <tbody>
@@ -339,7 +339,7 @@ Pairing each patch to its partner on a neighbouring block, and the exchange
 itself, are described in <a class="reference internal" href="communicators.html"><span class="doc">Communicators</span></a>.</p>
 <p>Changing grid topology – adding or removing a block or a patch – may break the
 indexing describing pairing, and unfortunately the cache does not detect this.
-In these situations, the cache must be flushed by hand and the next communicator exchange will then pair the new topology from scratch.:</p>
+In these situations, the cache must be flushed by hand and the next communicator exchange will then pair the new topology from scratch:</p>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">grid</span><span class="o">.</span><span class="n">apply_bconds</span><span class="p">()</span>  <span class="c1"># pairs the periodic patches</span>
 <span class="c1"># ...</span>
 <span class="n">grid</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">another_block</span><span class="p">)</span>
@@ -435,7 +435,7 @@ has blown up.</p>
 <td><p>Apply all boundary conditions across the grid once.</p></td>
 </tr>
 <tr class="row-even"><td><p><a class="reference internal" href="#ember.grid.Grid.calculate_wdist" title="ember.grid.Grid.calculate_wdist"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.calculate_wdist</span></code></a>([limit_pitch, ...])</p></td>
-<td><p>This method creates a pitchwise-repeated grid to include neighboring passages, extracts all wall nodes from the repeated blocks, builds a KDTree for efficient nearest neighbor search, and calculates the distance from each node to the nearest wall surface.</p></td>
+<td><p>Calculate each node's distance to the nearest wall, row by row.</p></td>
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="#ember.grid.Grid.check_nan" title="ember.grid.Grid.check_nan"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.check_nan</span></code></a>()</p></td>
 <td><p>Scan every block for NaN density or non-positive pressure; report the first bad block.</p></td>
@@ -523,16 +523,16 @@ working fluid, reference length, and total node count.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>p3d_file</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code></a></span>) – Input Plot3D grid file to read</p></li>
-<li><p><strong>fvbnd_file</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code></a></span>) – Input FVBND boundary file to read patches from</p></li>
-<li><p><strong>flip_k</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">bool</span></code></a></span>) – Whether to flip the k-axis to match write_plot3d behavior (default True)</p></li>
+<li><p><strong>p3d_file</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – Input Plot3D grid file to read</p></li>
+<li><p><strong>fvbnd_file</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>, </em><em>optional</em>) – Input FVBND boundary file to read patches from</p></li>
+<li><p><strong>flip_k</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a><em>, </em><em>optional</em>) – Whether to flip the k-axis to match write_plot3d behavior (default True)</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
 <dd class="field-even"><p>New grid containing blocks with coordinates and optional patches from files</p>
 </dd>
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p><span class="sphinx_autodoc_typehints-type"><a class="reference internal" href="#ember.grid.Grid" title="ember.grid.Grid"><code class="xref py py-class docutils literal notranslate"><span class="pre">Grid</span></code></a></span></p>
+<dd class="field-odd"><p><a class="reference internal" href="#ember.grid.Grid" title="ember.grid.Grid">Grid</a></p>
 </dd>
 </dl>
 </dd></dl>
@@ -661,8 +661,7 @@ grid’s own topology.</p>
 <a class="reference internal" href="block.html#ember.block.Block.conserved_avg_nd" title="ember.block.Block.conserved_avg_nd"><code class="xref py py-attr docutils literal notranslate"><span class="pre">conserved_avg_nd</span></code></a> buffer via the Fortran kernel. Called
 once per step over the final <code class="docutils literal notranslate"><span class="pre">n_step_avg</span></code> steps of a march, this
 builds the mean of the converged limit cycle. The buffer is a read-only
-cached array, so its <code class="docutils literal notranslate"><span class="pre">flags.writeable</span></code> is toggled around the in-place
-kernel write (mirrors <a class="reference internal" href="#ember.grid.Grid.update_sources" title="ember.grid.Grid.update_sources"><code class="xref py py-meth docutils literal notranslate"><span class="pre">update_sources()</span></code></a>).</p>
+cached array, so it is unlocked around the in-place kernel write.</p>
 </dd></dl>
 
 <dl class="py method">
@@ -785,7 +784,8 @@ radial.</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="ember.grid.Grid.calculate_wdist">
 <span class="sig-name descname"><span class="pre">calculate_wdist</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">limit_pitch</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">inf</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ignore_inviscid</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/grid.html#Grid.calculate_wdist"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.grid.Grid.calculate_wdist" title="Link to this definition">¶</a></dt>
-<dd><p>This method creates a pitchwise-repeated grid to include neighboring passages,
+<dd><p>Calculate each node’s distance to the nearest wall, row by row.</p>
+<p>This method creates a pitchwise-repeated grid to include neighboring passages,
 extracts all wall nodes from the repeated blocks, builds a KDTree for efficient
 nearest neighbor search, and calculates the distance from each node to the
 nearest wall surface.</p>
@@ -1122,8 +1122,8 @@ has just rebuilt the viscous part; otherwise <code class="docutils literal notra
 source cadence; the force reads the filter before the update.</p></li>
 </ul>
 <p>This is the lone writer of <code class="docutils literal notranslate"><span class="pre">dt_vol_nd</span></code>, of <code class="docutils literal notranslate"><span class="pre">F_body_nd</span></code>’s cell
-sources and of <code class="docutils literal notranslate"><span class="pre">conserved_filt_nd</span></code>, so it owns their
-<code class="docutils literal notranslate"><span class="pre">flags.writeable</span></code> toggles. At zero gain the filter is never touched,
+sources and of <code class="docutils literal notranslate"><span class="pre">conserved_filt_nd</span></code>, so it is the one that unlocks
+them. At zero gain the filter is never touched,
 and so never allocated.</p>
 </dd></dl>
 
@@ -1170,17 +1170,14 @@ visualization purposes. See FieldView Reference Manual page 520.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
-<li><p><strong>p3d_filename</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code></a></span>) – Output filename for Plot3D grid file</p></li>
-<li><p><strong>fvbnd_filename</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">str</span></code></a></span>) – Output filename for FVBND boundary file. If None, no boundary file is written</p></li>
-<li><p><strong>flip_k</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">bool</span></code></a></span>) – Whether to flip the k-axis for proper volume orientation in Pointwise (default True)</p></li>
-<li><p><strong>iregion</strong> (<span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">int</span></code></a></span>) – Region number for labeling in FVBND file (default 0)</p></li>
+<li><p><strong>p3d_filename</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – Output filename for Plot3D grid file</p></li>
+<li><p><strong>fvbnd_filename</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>, </em><em>optional</em>) – Output filename for FVBND boundary file. If None, no boundary file is written</p></li>
+<li><p><strong>flip_k</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a><em>, </em><em>optional</em>) – Whether to flip the k-axis for proper volume orientation in Pointwise (default True)</p></li>
+<li><p><strong>iregion</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em>, </em><em>optional</em>) – Region number for labeling in FVBND file (default 0)</p></li>
 </ul>
 </dd>
 <dt class="field-even">Raises<span class="colon">:</span></dt>
 <dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><strong>ValueError</strong></a> – If grid is empty (contains no blocks)</p>
-</dd>
-<dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p><span class="sphinx_autodoc_typehints-type"><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">None</span></code></a></span></p>
 </dd>
 </dl>
 </dd></dl>

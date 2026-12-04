@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.cusp &#8212; ember 0.6.1.dev11+g6e2a362a2 documentation</title>
+    <title>ember.cusp &#8212; ember 0.6.1.dev26+ge0a080a11 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -12,7 +12,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=4cb0fc71"></script>
+    <script src="../../_static/documentation_options.js?v=c6a7f847"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +34,7 @@
 
 
 
-<p class="blurb">Version 0.6.1.dev11+g6e2a362a2</p>
+<p class="blurb">Version 0.6.1.dev26+ge0a080a11</p>
 
 
 
@@ -167,8 +167,6 @@
 <span class="sd">ember.patch.Patch : Base class for all patches</span>
 <span class="sd">&quot;&quot;&quot;</span>
 
-<span class="kn">import</span><span class="w"> </span><span class="nn">itertools</span>
-
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">ember.basepatch</span><span class="w"> </span><span class="kn">import</span> <span class="n">Patch</span>
@@ -189,41 +187,13 @@
 <span class="sd">    is no trailing edge to cut, and the k face there carries a different patch</span>
 <span class="sd">    (a periodic seam, whose two sides are nodally coincident and so need no</span>
 <span class="sd">    correction at all). Paired with the corresponding face on the other side of</span>
-<span class="sd">    the trailing edge via :py:meth:`~ember.patch.Patch.check_match`.</span>
+<span class="sd">    the trailing edge via :py:meth:`~ember.patch.Patch.check_match`, which must</span>
+<span class="sd">    be the opposite k face of the same block: the kernels couple a block&#39;s own</span>
+<span class="sd">    ``k=1`` and ``k=nk`` faces, so a cusp cannot join two blocks.</span>
 
 <span class="sd">    Every CuspPatch on a block must cover the SAME i and j range; see</span>
 <span class="sd">    :py:meth:`attach_to_block`.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
-
-    <span class="k">def</span><span class="w"> </span><span class="nf">_get_viable_transforms</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other_shape</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Get viable permutation/flip combinations based on patch shapes.</span>
-
-<span class="sd">        Parameters</span>
-<span class="sd">        ----------</span>
-<span class="sd">        other_shape : tuple</span>
-<span class="sd">            Shape of the other patch to match</span>
-
-<span class="sd">        Returns</span>
-<span class="sd">        -------</span>
-<span class="sd">        list</span>
-<span class="sd">            List of (perm, flip) tuples that could map self.shape to other_shape</span>
-<span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">self_shape</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
-        <span class="n">other_shape</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">other_shape</span><span class="p">)</span>
-
-        <span class="n">transforms</span> <span class="o">=</span> <span class="p">[]</span>
-
-        <span class="c1"># Generate all permutations</span>
-        <span class="k">for</span> <span class="n">perm</span> <span class="ow">in</span> <span class="n">itertools</span><span class="o">.</span><span class="n">permutations</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">]):</span>
-            <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">4</span><span class="p">):</span>
-                <span class="k">for</span> <span class="n">flip</span> <span class="ow">in</span> <span class="n">itertools</span><span class="o">.</span><span class="n">combinations</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="n">r</span><span class="o">=</span><span class="n">r</span><span class="p">):</span>
-                    <span class="c1"># Must map other shape onto this shape</span>
-                    <span class="k">if</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">self_shape</span><span class="p">)</span> <span class="o">==</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">other_shape</span><span class="p">[</span><span class="nb">list</span><span class="p">(</span><span class="n">perm</span><span class="p">)]):</span>
-                        <span class="c1"># Must not flip any unit dimensions</span>
-                        <span class="k">if</span> <span class="ow">not</span> <span class="nb">any</span><span class="p">(</span><span class="n">self_shape</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">==</span> <span class="mi">1</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">flip</span><span class="p">):</span>
-                            <span class="n">transforms</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">perm</span><span class="p">,</span> <span class="n">flip</span><span class="p">))</span>
-
-        <span class="k">return</span> <span class="n">transforms</span>
 
 <div class="viewcode-block" id="CuspPatch.attach_to_block">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.CuspPatch.attach_to_block">[docs]</a>
@@ -278,8 +248,11 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">check_match</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">,</span> <span class="n">rtol</span><span class="o">=</span><span class="mf">1e-6</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Check if this CuspPatch matches another for pairing purposes.</span>
 
-<span class="sd">        CuspPatch matching requires x and r coordinates to match within</span>
-<span class="sd">        tolerance, but allows theta to differ.</span>
+<span class="sd">        CuspPatch matching requires the other patch to be on the same block,</span>
+<span class="sd">        and x and r coordinates to match within tolerance, but allows theta to</span>
+<span class="sd">        differ. A cusp on another block never matches, however its coordinates</span>
+<span class="sd">        agree: the kernels could not couple the two, and since theta is ignored</span>
+<span class="sd">        the faces of a passage split pitchwise would otherwise all coincide.</span>
 
 <span class="sd">        Parameters</span>
 <span class="sd">        ----------</span>
@@ -293,27 +266,9 @@
 <span class="sd">        Optional[Tuple[tuple, tuple]]</span>
 <span class="sd">            (perm, flip) if patches match, None otherwise</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">CuspPatch</span><span class="p">):</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">CuspPatch</span><span class="p">)</span> <span class="ow">or</span> <span class="n">other</span><span class="o">.</span><span class="n">block</span> <span class="ow">is</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">block</span><span class="p">:</span>
             <span class="k">return</span> <span class="kc">None</span>
-
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">size</span> <span class="o">!=</span> <span class="n">other</span><span class="o">.</span><span class="n">size</span><span class="p">:</span>
-            <span class="k">return</span> <span class="kc">None</span>
-
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">block</span><span class="o">.</span><span class="n">Nb</span> <span class="o">!=</span> <span class="n">other</span><span class="o">.</span><span class="n">block</span><span class="o">.</span><span class="n">Nb</span><span class="p">:</span>
-            <span class="k">return</span> <span class="kc">None</span>
-
-        <span class="n">transforms</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_viable_transforms</span><span class="p">(</span><span class="n">other</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
-        <span class="k">for</span> <span class="n">transform</span> <span class="ow">in</span> <span class="n">transforms</span><span class="p">:</span>
-            <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_compare_coords</span><span class="p">(</span>
-                <span class="n">other</span><span class="p">,</span> <span class="n">transform</span><span class="p">,</span> <span class="n">corners_only</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">xr_only</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">rtol</span><span class="o">=</span><span class="n">rtol</span>
-            <span class="p">):</span>
-                <span class="k">continue</span>
-            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_compare_coords</span><span class="p">(</span>
-                <span class="n">other</span><span class="p">,</span> <span class="n">transform</span><span class="p">,</span> <span class="n">corners_only</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">xr_only</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">rtol</span><span class="o">=</span><span class="n">rtol</span>
-            <span class="p">):</span>
-                <span class="k">return</span> <span class="n">transform</span>
-
-        <span class="k">return</span> <span class="kc">None</span></div>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_check_match_nodes</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">rtol</span><span class="p">,</span> <span class="n">xr_only</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span></div>
 </div>
 
 </pre></div>

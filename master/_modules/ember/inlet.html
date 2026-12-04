@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.inlet &#8212; ember 0.6.1.dev11+g6e2a362a2 documentation</title>
+    <title>ember.inlet &#8212; ember 0.6.1.dev26+ge0a080a11 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -12,7 +12,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=4cb0fc71"></script>
+    <script src="../../_static/documentation_options.js?v=c6a7f847"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +34,7 @@
 
 
 
-<p class="blurb">Version 0.6.1.dev11+g6e2a362a2</p>
+<p class="blurb">Version 0.6.1.dev26+ge0a080a11</p>
 
 
 
@@ -195,7 +195,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">ember</span><span class="w"> </span><span class="kn">import</span> <span class="n">perturbation</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">ember.nonreflecting</span><span class="w"> </span><span class="kn">import</span> <span class="n">NonReflectingPatch</span><span class="p">,</span> <span class="n">replayable</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">ember.nonreflecting</span><span class="w"> </span><span class="kn">import</span> <span class="n">NonReflectingPatch</span>
 
 
 <div class="viewcode-block" id="InletPatch">
@@ -278,6 +278,63 @@
         <span class="n">Vm</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">Vn</span><span class="o">**</span><span class="mi">2</span> <span class="o">+</span> <span class="n">Vs</span><span class="o">**</span><span class="mi">2</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">ho_nd</span><span class="p">,</span> <span class="n">s_nd</span><span class="p">,</span> <span class="n">Vt</span> <span class="o">/</span> <span class="n">Vm</span><span class="p">,</span> <span class="n">Vs</span> <span class="o">/</span> <span class="n">Vm</span><span class="p">,</span> <span class="n">prim</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">4</span><span class="p">]</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_convert_targets</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">_convert_targets</span><span class="p">()</span>
+        <span class="n">prescribed</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_prescribed</span>
+        <span class="k">if</span> <span class="s2">&quot;Alpha&quot;</span> <span class="ow">in</span> <span class="n">prescribed</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_write_Alpha</span><span class="p">(</span><span class="o">*</span><span class="n">prescribed</span><span class="p">[</span><span class="s2">&quot;Alpha&quot;</span><span class="p">])</span>
+        <span class="k">if</span> <span class="s2">&quot;Beta&quot;</span> <span class="ow">in</span> <span class="n">prescribed</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_write_Beta</span><span class="p">(</span><span class="o">*</span><span class="n">prescribed</span><span class="p">[</span><span class="s2">&quot;Beta&quot;</span><span class="p">])</span>
+        <span class="k">if</span> <span class="s2">&quot;backflow_P&quot;</span> <span class="ow">in</span> <span class="n">prescribed</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_write_backflow_P</span><span class="p">(</span><span class="o">*</span><span class="n">prescribed</span><span class="p">[</span><span class="s2">&quot;backflow_P&quot;</span><span class="p">])</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_write_Alpha</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">Alpha</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Write the yaw angle row from ``Alpha`` [deg].&quot;&quot;&quot;</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">Alpha</span><span class="p">))</span> <span class="o">&lt;</span> <span class="mf">90.0</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Alpha must be within +/-90 degrees exclusive&quot;</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span>
+            <span class="mi">2</span><span class="p">,</span> <span class="s2">&quot;Alpha&quot;</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">tan</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">radians</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">Alpha</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)))</span>
+        <span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_write_backflow_P</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">P</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Write the backflow pressure row from ``P`` [Pa].&quot;&quot;&quot;</span>
+        <span class="n">arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">P</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">arr</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;P must be finite&quot;</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">arr</span> <span class="o">&gt;</span> <span class="mf">0.0</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;P must be positive&quot;</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="s2">&quot;P&quot;</span><span class="p">,</span> <span class="n">arr</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">block</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">P_ref</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_write_Beta</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">Beta</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">&quot;&quot;&quot;Write the pitch angle row from ``Beta`` [deg], against the face as it is now.</span>
+
+<span class="sd">        The row holds the sine of the angle from the frame axis, so it depends</span>
+<span class="sd">        on the face angle :attr:`~ember.patch.RevolutionPatch.chi_node` as well</span>
+<span class="sd">        as on ``Beta``, and is written again whenever the face changes.</span>
+<span class="sd">        &quot;&quot;&quot;</span>
+        <span class="n">Beta</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">Beta</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">Beta</span><span class="o">.</span><span class="n">shape</span> <span class="o">==</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">span_dim</span><span class="p">],):</span>
+            <span class="c1"># Onto the span axis before meeting chi_node, which is on the</span>
+            <span class="c1"># patch&#39;s axes and would otherwise cross a bare profile into a square</span>
+            <span class="n">Beta</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="n">Beta</span><span class="p">)</span>
+        <span class="n">Beta_face</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">radians</span><span class="p">(</span><span class="n">Beta</span><span class="p">)</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">chi_node</span>
+        <span class="c1"># Onto (-180, 180] before testing, so an angle that reaches the face</span>
+        <span class="c1"># the long way round is judged on where it points and not on how it was</span>
+        <span class="c1"># spelled. The sine stored below is periodic and does not care.</span>
+        <span class="n">Beta_face</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arctan2</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">Beta_face</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">Beta_face</span><span class="p">))</span>
+        <span class="c1"># The stored sine cannot tell an inflow from an outflow, so a pitch</span>
+        <span class="c1"># angle that leaves no velocity along the frame axis to come in on is</span>
+        <span class="c1"># refused here rather than silently read back as its reflection.</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">Beta_face</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mf">0.5</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">pi</span> <span class="o">+</span> <span class="mf">1e-5</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
+            <span class="n">worst</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">degrees</span><span class="p">(</span><span class="n">Beta_face</span><span class="p">)</span><span class="o">.</span><span class="n">flat</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">argmax</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">Beta_face</span><span class="p">))])</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="s2">&quot;Beta must be within +/-90 degrees of the face normal, which &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;lies at </span><span class="si">{</span><span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">degrees</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">chi_node</span><span class="p">)</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span><span class="si">:</span><span class="s2">.4g</span><span class="si">}</span><span class="s2"> degrees &quot;</span>
+                <span class="sa">f</span><span class="s2">&quot;to the axis; the prescribed angle is </span><span class="si">{</span><span class="n">worst</span><span class="si">:</span><span class="s2">.4g</span><span class="si">}</span><span class="s2"> degrees from &quot;</span>
+                <span class="s2">&quot;it, so no flow would enter through the face.&quot;</span>
+            <span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="s2">&quot;Beta&quot;</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">Beta_face</span><span class="p">))</span>
+
     <span class="k">def</span><span class="w"> </span><span class="nf">_stagnation_state</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Nondimensional stagnation density and internal energy of the prescribed inflow.</span>
 
@@ -290,7 +347,6 @@
 
 <div class="viewcode-block" id="InletPatch.set_Alpha">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.InletPatch.set_Alpha">[docs]</a>
-    <span class="nd">@replayable</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">set_Alpha</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">Alpha</span><span class="p">):</span>
 <span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Prescribe the inflow yaw angle.</span>
 
@@ -302,16 +358,12 @@
 <span class="sd">            array that broadcasts to :attr:`~ember.patch.Patch.shape`, of</span>
 <span class="sd">            which only the pitchwise mean at each span station is imposed.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">Alpha</span><span class="p">))</span> <span class="o">&lt;</span> <span class="mf">90.0</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Alpha must be within +/-90 degrees exclusive&quot;</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span>
-            <span class="mi">2</span><span class="p">,</span> <span class="s2">&quot;Alpha&quot;</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">tan</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">radians</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">Alpha</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)))</span>
-        <span class="p">)</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_write_Alpha</span><span class="p">(</span><span class="n">Alpha</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_prescribe</span><span class="p">(</span><span class="s2">&quot;Alpha&quot;</span><span class="p">,</span> <span class="n">Alpha</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="InletPatch.set_backflow_P">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.InletPatch.set_backflow_P">[docs]</a>
-    <span class="nd">@replayable</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">set_backflow_P</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">P</span><span class="p">):</span>
 <span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Prescribe the static pressure imposed where the inflow reverses.</span>
 
@@ -340,17 +392,12 @@
 <span class="sd">        ember.patch.OutletPatch.set_backflow_ho_s : The mirror of this,</span>
 <span class="sd">            prescribing the inflow state an outflow face falls back on</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">P</span><span class="p">)</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">arr</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;P must be finite&quot;</span><span class="p">)</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">arr</span> <span class="o">&gt;</span> <span class="mf">0.0</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;P must be positive&quot;</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span><span class="mi">4</span><span class="p">,</span> <span class="s2">&quot;P&quot;</span><span class="p">,</span> <span class="n">arr</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">block</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">P_ref</span><span class="p">)</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_write_backflow_P</span><span class="p">(</span><span class="n">P</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_prescribe</span><span class="p">(</span><span class="s2">&quot;backflow_P&quot;</span><span class="p">,</span> <span class="n">P</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="InletPatch.set_Beta">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.InletPatch.set_Beta">[docs]</a>
-    <span class="nd">@replayable</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">set_Beta</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">Beta</span><span class="p">):</span>
 <span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Prescribe the inflow pitch angle.</span>
 
@@ -378,28 +425,12 @@
 <span class="sd">            :attr:`~ember.patch.Patch.shape`, of which only the pitchwise mean</span>
 <span class="sd">            at each span station is imposed.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">Beta_face</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">radians</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">Beta</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">))</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">chi_node</span>
-        <span class="c1"># Onto (-180, 180] before testing, so an angle that reaches the face</span>
-        <span class="c1"># the long way round is judged on where it points and not on how it was</span>
-        <span class="c1"># spelled. The sine stored below is periodic and does not care.</span>
-        <span class="n">Beta_face</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arctan2</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">Beta_face</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">Beta_face</span><span class="p">))</span>
-        <span class="c1"># The stored sine cannot tell an inflow from an outflow, so a pitch</span>
-        <span class="c1"># angle that leaves no velocity along the frame axis to come in on is</span>
-        <span class="c1"># refused here rather than silently read back as its reflection.</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">Beta_face</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mf">0.5</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">pi</span> <span class="o">+</span> <span class="mf">1e-5</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
-            <span class="n">worst</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">degrees</span><span class="p">(</span><span class="n">Beta_face</span><span class="p">)</span><span class="o">.</span><span class="n">flat</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">argmax</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">Beta_face</span><span class="p">))])</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="s2">&quot;Beta must be within +/-90 degrees of the face normal, which &quot;</span>
-                <span class="sa">f</span><span class="s2">&quot;lies at </span><span class="si">{</span><span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">degrees</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">chi_node</span><span class="p">)</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span><span class="si">:</span><span class="s2">.4g</span><span class="si">}</span><span class="s2"> degrees &quot;</span>
-                <span class="sa">f</span><span class="s2">&quot;to the axis; the prescribed angle is </span><span class="si">{</span><span class="n">worst</span><span class="si">:</span><span class="s2">.4g</span><span class="si">}</span><span class="s2"> degrees from &quot;</span>
-                <span class="s2">&quot;it, so no flow would enter through the face.&quot;</span>
-            <span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span><span class="mi">3</span><span class="p">,</span> <span class="s2">&quot;Beta&quot;</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">Beta_face</span><span class="p">))</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_write_Beta</span><span class="p">(</span><span class="n">Beta</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_prescribe</span><span class="p">(</span><span class="s2">&quot;Beta&quot;</span><span class="p">,</span> <span class="n">Beta</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="InletPatch.set_ho_s">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.InletPatch.set_ho_s">[docs]</a>
-    <span class="nd">@replayable</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">set_ho_s</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ho</span><span class="p">,</span> <span class="n">s</span><span class="p">):</span>
 <span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Prescribe the inflow stagnation enthalpy and entropy.</span>
 
@@ -410,6 +441,11 @@
 <span class="sd">        :math:`c_p T_0` and :math:`c_p \log(\ldots)`. Use :meth:`set_Po_To` to</span>
 <span class="sd">        prescribe a stagnation state instead.</span>
 
+<span class="sd">        What is kept is the stagnation state these mean under the fluid in</span>
+<span class="sd">        force when this is called, so a later change of fluid holds that state,</span>
+<span class="sd">        as :meth:`set_Po_To` does, rather than these two numbers, which a change</span>
+<span class="sd">        of datum would carry to a different state.</span>
+
 <span class="sd">        Parameters</span>
 <span class="sd">        ----------</span>
 <span class="sd">        ho : float or array</span>
@@ -419,14 +455,11 @@
 <span class="sd">        s : float or array</span>
 <span class="sd">            Prescribed entropy :math:`s` [J/kg/K].</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">fluid</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block</span><span class="o">.</span><span class="n">fluid</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="s2">&quot;ho&quot;</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">ho</span><span class="p">)</span> <span class="o">/</span> <span class="n">fluid</span><span class="o">.</span><span class="n">u_ref</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="s2">&quot;s&quot;</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">s</span><span class="p">)</span> <span class="o">/</span> <span class="n">fluid</span><span class="o">.</span><span class="n">Rgas_ref</span><span class="p">)</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_prescribe_ho_s</span><span class="p">(</span><span class="n">ho</span><span class="p">,</span> <span class="n">s</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="InletPatch.set_Po_To">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.InletPatch.set_Po_To">[docs]</a>
-    <span class="nd">@replayable</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">set_Po_To</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">Po</span><span class="p">,</span> <span class="n">To</span><span class="p">):</span>
 <span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Prescribe the inflow stagnation pressure and temperature.</span>
 
@@ -447,22 +480,8 @@
 <span class="sd">        To : float or array</span>
 <span class="sd">            Prescribed stagnation temperature :math:`T_0` [K]; must be positive.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
-        <span class="n">fluid</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block</span><span class="o">.</span><span class="n">fluid</span>
-
-        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">val</span> <span class="ow">in</span> <span class="p">((</span><span class="s2">&quot;Po&quot;</span><span class="p">,</span> <span class="n">Po</span><span class="p">),</span> <span class="p">(</span><span class="s2">&quot;To&quot;</span><span class="p">,</span> <span class="n">To</span><span class="p">)):</span>
-            <span class="n">arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">val</span><span class="p">)</span>
-            <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">arr</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
-                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must be finite&quot;</span><span class="p">)</span>
-            <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">arr</span> <span class="o">&gt;</span> <span class="mf">0.0</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
-                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must be positive&quot;</span><span class="p">)</span>
-
-        <span class="c1"># get_h and get_s return nondimensional values already, so the targets</span>
-        <span class="c1"># are formed without a round trip through dimensional ho and s.</span>
-        <span class="n">rhoo_nd</span><span class="p">,</span> <span class="n">uo_nd</span> <span class="o">=</span> <span class="n">fluid</span><span class="o">.</span><span class="n">set_P_T</span><span class="p">(</span>
-            <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">Po</span><span class="p">)</span> <span class="o">/</span> <span class="n">fluid</span><span class="o">.</span><span class="n">P_ref</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">To</span><span class="p">)</span> <span class="o">/</span> <span class="n">fluid</span><span class="o">.</span><span class="n">T_ref</span>
-        <span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="s2">&quot;Po and To&quot;</span><span class="p">,</span> <span class="n">fluid</span><span class="o">.</span><span class="n">get_h</span><span class="p">(</span><span class="n">rhoo_nd</span><span class="p">,</span> <span class="n">uo_nd</span><span class="p">))</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="s2">&quot;Po and To&quot;</span><span class="p">,</span> <span class="n">fluid</span><span class="o">.</span><span class="n">get_s</span><span class="p">(</span><span class="n">rhoo_nd</span><span class="p">,</span> <span class="n">uo_nd</span><span class="p">))</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_write_stagnation</span><span class="p">(</span><span class="n">Po</span><span class="p">,</span> <span class="n">To</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_prescribe</span><span class="p">(</span><span class="s2">&quot;stagnation&quot;</span><span class="p">,</span> <span class="n">Po</span><span class="p">,</span> <span class="n">To</span><span class="p">)</span></div>
 
 
     <span class="nd">@property</span>
