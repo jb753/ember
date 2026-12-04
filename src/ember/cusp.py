@@ -7,8 +7,6 @@ See Also
 ember.patch.Patch : Base class for all patches
 """
 
-import itertools
-
 import numpy as np
 
 from ember.basepatch import Patch
@@ -27,41 +25,13 @@ class CuspPatch(Patch):
     is no trailing edge to cut, and the k face there carries a different patch
     (a periodic seam, whose two sides are nodally coincident and so need no
     correction at all). Paired with the corresponding face on the other side of
-    the trailing edge via :py:meth:`~ember.patch.Patch.check_match`.
+    the trailing edge via :py:meth:`~ember.patch.Patch.check_match`, which must
+    be the opposite k face of the same block: the kernels couple a block's own
+    ``k=1`` and ``k=nk`` faces, so a cusp cannot join two blocks.
 
     Every CuspPatch on a block must cover the SAME i and j range; see
     :py:meth:`attach_to_block`.
     """
-
-    def _get_viable_transforms(self, other_shape):
-        """Get viable permutation/flip combinations based on patch shapes.
-
-        Parameters
-        ----------
-        other_shape : tuple
-            Shape of the other patch to match
-
-        Returns
-        -------
-        list
-            List of (perm, flip) tuples that could map self.shape to other_shape
-        """
-        self_shape = np.array(self.shape)
-        other_shape = np.array(other_shape)
-
-        transforms = []
-
-        # Generate all permutations
-        for perm in itertools.permutations([0, 1, 2]):
-            for r in range(4):
-                for flip in itertools.combinations([0, 1, 2], r=r):
-                    # Must map other shape onto this shape
-                    if tuple(self_shape) == tuple(other_shape[list(perm)]):
-                        # Must not flip any unit dimensions
-                        if not any(self_shape[i] == 1 for i in flip):
-                            transforms.append((perm, flip))
-
-        return transforms
 
     def attach_to_block(self, block):
         """Attach to block and validate cusp patch constraints.
@@ -111,8 +81,11 @@ class CuspPatch(Patch):
     def check_match(self, other, rtol=1e-6):
         """Check if this CuspPatch matches another for pairing purposes.
 
-        CuspPatch matching requires x and r coordinates to match within
-        tolerance, but allows theta to differ.
+        CuspPatch matching requires the other patch to be on the same block,
+        and x and r coordinates to match within tolerance, but allows theta to
+        differ. A cusp on another block never matches, however its coordinates
+        agree: the kernels could not couple the two, and since theta is ignored
+        the faces of a passage split pitchwise would otherwise all coincide.
 
         Parameters
         ----------
@@ -126,24 +99,6 @@ class CuspPatch(Patch):
         Optional[Tuple[tuple, tuple]]
             (perm, flip) if patches match, None otherwise
         """
-        if not isinstance(other, CuspPatch):
+        if not isinstance(other, CuspPatch) or other.block is not self.block:
             return None
-
-        if self.size != other.size:
-            return None
-
-        if self.block.Nb != other.block.Nb:
-            return None
-
-        transforms = self._get_viable_transforms(other.shape)
-        for transform in transforms:
-            if not self._compare_coords(
-                other, transform, corners_only=True, xr_only=True, rtol=rtol
-            ):
-                continue
-            if self._compare_coords(
-                other, transform, corners_only=False, xr_only=True, rtol=rtol
-            ):
-                return transform
-
-        return None
+        return self._check_match_nodes(other, rtol, xr_only=True)

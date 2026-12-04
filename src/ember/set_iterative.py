@@ -70,6 +70,13 @@ f32 = np.float32
 # Default convergence parameters for iterative setters
 _DEFAULT_MAX_ITER = 200
 _DEFAULT_TOL = 1e-6
+# set_ho_s_rhoVm_Vt_Beta: most fixed-point steps a Newton step may take
+# before its root is bracketed, a floor on the squared velocity that keeps
+# the log finite, and the mass flux residual at float32 round-off, before
+# the cancellation in ho_m - h that scales it up
+_NEWTON_STEP_CAP = f32(4.0)
+_TINY = f32(1e-30)
+_G_FLOOR = f32(4.0) * np.finfo(f32).eps
 
 
 def _iterate_ho_s_rho(
@@ -507,48 +514,104 @@ def set_ho_s_rhoVm_Vt_Beta(
             f"rhoVm_max={rhoVm_max * fluid.rhoV_ref} [kg/m^2/s])."
         )
 
-    # Two fixed-point maps on density solve the mass flux and energy with
-    # fixed swirl, each the inverse of the other. Along the isentrope dh =
-    # a^2 drho / rho, so the subsonic map -- velocity from the mass flux, then
-    # density from the energy -- has slope Ma^2, and the supersonic map --
-    # velocity from the energy, then density from the mass flux -- slope
-    # 1/Ma^2. Each is a contraction on its own branch, and both are monotone,
-    # so seeded on a branch neither crosses sonic. The subsonic map is seeded
-    # from the stagnation state, the supersonic from the sonic state.
-    rho = np.where(sup, rho_sonic, rho_stag).astype(f32)
-    u = np.where(sup, u_sonic, u_stag).astype(f32)
+    # Newton on x = ln(rho) for G(x) = ln(rho Vm) - ln(rhoVm), with Vm from the
+    # energy, sqrt(2 (ho_m - h)). Along the isentrope dG/dx = 1 - 1/Ma_m^2, and
+    # G is concave for any classical gas, so seeded on the stagnation side of a
+    # subsonic root Newton converges without crossing it, and seeded on the
+    # sonic side of a supersonic root it overshoots, then converges from below.
 
+    # No meridional flow is the stagnation state on the subsonic branch, where
+    # G is singular, and no state at all on the supersonic one.
+    still = rhoVm_nd <= 0.0
+    if np.any(still & sup):
+        raise RuntimeError(
+            "No supersonic state carries zero meridional mass flux "
+            f"(rhoVm={rhoVm_nd[still & sup] * fluid.rhoV_ref} [kg/m^2/s])."
+        )
+    lnm = np.log(np.where(still, f32(1.0), rhoVm_nd))
+    x_sonic = np.log(rho_sonic)
+    x = np.empty_like(lnm)
+    if sub.any():
+        # One step of the subsonic fixed-point map from stagnation, velocity
+        # from the mass flux then density from the energy: it lands between the
+        # root and stagnation, and away from Vm = 0, where G is singular.
+        Vm = rhoVm_nd[sub] / rho_stag[sub]
+        rho_sub, _ = fluid.set_h_s(ho_m_nd[sub] - f32(0.5) * Vm**2, s_nd[sub])
+        x[sub] = np.log(rho_sub)
+    if sup.any():
+        # One step of the supersonic fixed-point map from sonic, which lands
+        # between the root and sonic.
+        x[sup] = lnm[sup] - np.log(Vm_sonic[sup])
+    x_lo = np.where(sup, -np.inf, x_sonic).astype(f32)
+    x_hi = np.where(sup, x_sonic, np.log(rho_stag)).astype(f32)
+    slope_sign = np.where(sup, f32(1.0), f32(-1.0))
+
+    rho = np.empty_like(lnm)
+    u = np.empty_like(lnm)
+    G_last = np.zeros_like(lnm)
+    dG_last = np.ones_like(lnm)
+    G_tol_last = np.full_like(lnm, _G_FLOOR)
+    rho[still], u[still] = rho_stag[still], u_stag[still]
+    active = ~still
     for _ in range(max_iter):
-        rho_old = rho.copy()
-        rho_new = np.empty_like(rho)
-        u_new = np.empty_like(u)
-
-        if sub.any():
-            # Velocity from the mass flux, then density from the energy balance
-            Vm = rhoVm_nd[sub] / rho[sub]
-            h_static = ho_m_nd[sub] - f32(0.5) * Vm**2
-            rho_new[sub], u_new[sub] = fluid.set_h_s(h_static, s_nd[sub])
-        if sup.any():
-            # Velocity from the energy balance at this density, then the
-            # density that carries the mass flux at that velocity. Density
-            # stays at or below sonic, so the static enthalpy stays below the
-            # meridional stagnation enthalpy and the root is real.
-            h_static = fluid.get_h(*fluid.set_rho_s(rho[sup], s_nd[sup]))
-            Vm = np.sqrt(np.maximum(f32(2.0) * (ho_m_nd[sup] - h_static), f32(0.0)))
-            rho_new[sup], u_new[sup] = fluid.set_rho_s(rhoVm_nd[sup] / Vm, s_nd[sup])
-
-        # Under-relaxation for stability
-        rho = f32(0.5) * rho_new + f32(0.5) * rho
-        u = f32(0.5) * u_new + f32(0.5) * u
-
-        residual_rho = np.abs(rho_new - rho_old)
-        relative_rho = np.maximum(residual_rho / rho_new, residual_rho / rho_old)
-        if np.all(relative_rho < tol):
-            rho, u = rho_new, u_new
+        i = np.flatnonzero(active)
+        if not i.size:
             break
+        rho_i = np.exp(x[i])
+        _, u_i = fluid.set_rho_s(rho_i, s_nd[i])
+        rho[i], u[i] = rho_i, u_i
+        h_i = fluid.get_h(rho_i, u_i)
+        a_i = fluid.get_a(rho_i, u_i)
+        Vm2 = np.maximum(f32(2.0) * (ho_m_nd[i] - h_i), _TINY)
+        G = f32(0.5) * np.log(Vm2) + x[i] - lnm[i]
+        dG = f32(1.0) - a_i**2 / Vm2
+        # Round-off in G, from the cancellation in ho_m - h, which grows as the
+        # kinetic energy becomes small against the enthalpy
+        G_tol = _G_FLOOR * (f32(1.0) + (np.abs(ho_m_nd[i]) + np.abs(h_i)) / Vm2)
+        G_last[i], dG_last[i], G_tol_last[i] = G, dG, G_tol
+
+        # Narrow the bracket on the side this point turned out to be
+        below = slope_sign[i] * G > 0.0
+        x_hi[i] = np.where(below, x[i], x_hi[i])
+        x_lo[i] = np.where(below, x_lo[i], x[i])
+
+        # A step leaving the bracket bisects instead. Until a supersonic state
+        # has a point below its root, a step is capped at _NEWTON_STEP_CAP
+        # fixed-point steps, the fixed-point step being G itself, so overshoot
+        # is at most (_NEWTON_STEP_CAP - 1) times the distance to the root.
+        # Near the low-density edge of a real fluid's fit box that can still
+        # leave the box, and the fluid raises.
+        with np.errstate(divide="ignore", invalid="ignore"):
+            step = G / dG
+        capped = ~np.isfinite(x_lo[i]) & ~(np.abs(step) <= _NEWTON_STEP_CAP * np.abs(G))
+        step = np.where(capped, _NEWTON_STEP_CAP * G, step)
+        x_new = x[i] - step
+        outside = ~((x_new > x_lo[i]) & (x_new < x_hi[i]))
+        bisect = outside & np.isfinite(x_lo[i])
+        x_new = np.where(bisect, f32(0.5) * (x_lo[i] + x_hi[i]), x_new)
+
+        # Done on a step below the tolerance, or on a mass flux matched to
+        # round-off: near sonic, where dG/dx vanishes, the density is
+        # ill-conditioned in the mass flux and no step test can be met. Either
+        # way the state kept is the one just evaluated.
+        done = (np.abs(x_new - x[i]) < tol) | (np.abs(G) < G_tol)
+        x[i] = np.where(done, x[i], x_new)
+        active[i] = ~done
     else:
         raise RuntimeError(
             f"set_ho_s_rhoVm_Vt_Beta did not converge after {max_iter} iterations"
+        )
+
+    # A step can fall below the tolerance without the mass flux being matched,
+    # on a bracket that missed its root because the sonic state bounding it is
+    # a little out: raise rather than hand that state back.
+    missed = np.abs(G_last) > np.maximum(G_tol_last, f32(2.0) * tol * np.abs(dG_last))
+    if np.any(missed):
+        idx = np.flatnonzero(missed)
+        raise RuntimeError(
+            f"set_ho_s_rhoVm_Vt_Beta matched no state to the mass flux at "
+            f"{idx.size} of {missed.size} points, worst relative mass flux "
+            f"residual {float(np.max(np.abs(np.expm1(G_last[idx])))):.3e}."
         )
 
     # Back to the broadcast shape. Decompose the converged meridional velocity

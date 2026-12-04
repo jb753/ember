@@ -124,8 +124,6 @@ ember.patch.MixingPatch : Either side of an interface
 ember.perturbation.chic_to_mix : Jacobian the characteristic solves are built on
 """
 
-import contextlib
-import functools
 import warnings
 
 import numpy as np
@@ -136,10 +134,8 @@ from ember.basepatch import RevolutionPatch
 
 
 # Numpy error state for a mean state already reported outside the implemented
-# envelope, and the do-nothing stand-in for the ordinary path; see
-# NonReflectingPatch._calc_reference.
+# envelope; see NonReflectingPatch._calc_reference.
 _INVALID_IGNORED = {"invalid": "ignore", "divide": "ignore", "over": "ignore"}
-_NULL_CONTEXT = contextlib.nullcontext()
 
 
 class UnsupportedMeanStateWarning(UserWarning):
@@ -215,34 +211,11 @@ def calc_backflow_rho(fluid, snapshot, rho_soln_nd, rho_nd, Max, rf):
     return np.minimum(rho_new_nd, 0.9999 * rho_cap_nd)
 
 
-def replayable(setter):
-    """Record a target setter's raw arguments so it can be replayed.
-
-    Decorates the public setters that convert a dimensional quantity into a
-    target row. The arguments are kept exactly as the caller passed them --
-    physical units, unconverted -- so that
-    :meth:`NonReflectingPatch.update_ref_scales` can re-run the setter against a
-    new fluid and get the target the caller asked for, rather than the old
-    number rescaled. Only reconversion is correct in general: a change of datum
-    shifts enthalpy and entropy affinely, which no scale factor can express.
-
-    Recording the call rather than the value keeps every conversion written once
-    in its own setter, including the coupled two-step one of
-    :meth:`~ember.patch.InletPatch.set_Po_To`, whose
-    two rows do not decompose into independent per-row conversions.
-
-    The record is taken only once the setter returns, so a rejected value leaves
-    nothing to replay, and re-recording moves a setter to the end of the replay
-    order, so replay reproduces the order the caller actually set things in.
-    """
-
-    @functools.wraps(setter)
-    def wrapper(self, *args, **kwargs):
-        setter(self, *args, **kwargs)
-        self._target_calls.pop(setter.__name__, None)
-        self._target_calls[setter.__name__] = (args, kwargs)
-
-    return wrapper
+def _sized(buf, shape):
+    """``buf`` if it already has ``shape``, else a fresh zeroed float32 array."""
+    if buf is None or buf.shape != shape:
+        return util.zeros(shape)
+    return buf
 
 
 class _TargetRow:
@@ -905,7 +878,7 @@ class NonReflectingPatch(RevolutionPatch):
         # and a diverging march would emit them every step from deep inside the
         # linear algebra. Suppressed only on the branch that has already warned,
         # so the ordinary path still surfaces an unexpected invalid value.
-        with np.errstate(**_INVALID_IGNORED) if unsupported else _NULL_CONTEXT:
+        with np.errstate(**(_INVALID_IGNORED if unsupported else {})):
             self._calc_reference_tail(avg, Mn, Mt, Msq)
 
     def _calc_reference_tail(self, avg, Mn, Mt, Msq):
@@ -920,11 +893,7 @@ class NonReflectingPatch(RevolutionPatch):
         # of allocating prim/p2c/c2p fresh every timestep; _span_bcast's
         # reshape is a view of the same buffer, not a copy, so this remains
         # zero-allocation on repeat calls.
-        np.stack(
-            (avg.rho_nd, avg.Vx_nd, avg.Vr_nd, avg.Vt_nd, avg.P_nd),
-            axis=-1,
-            out=self._ref_prim_buf,
-        )
+        self._prim(avg, out=self._ref_prim_buf)
         perturbation.primitive_to_chic(avg, out=self._ref_p2c_buf)
         perturbation.chic_to_primitive(avg, out=self._ref_c2p_buf)
         self._ref = {
@@ -1101,16 +1070,99 @@ class NonReflectingPatch(RevolutionPatch):
             return 1 if n_x > 0.0 else -1
         return 1 if float(normal[:, 1].mean()) > 0.0 else -1
 
+    def __setstate__(self, state):
+        """Restore pickled state, keeping the setter calls of an older file.
+
+        A patch pickled before the prescription was stored held the setter
+        calls that filled its target instead, keyed by setter name. They are
+        run once at the next attach, which is when the setters can reach a
+        fluid, and fill the prescription as a call made today would.
+        """
+        # Deprecated, for EMB files written before 0.6.1 only: remove this and
+        # the migration in attach_to_block once those need no longer load
+        state = dict(state)
+        calls = state.pop("_target_calls", None)
+        super().__setstate__(state)
+        self._calls_to_migrate = calls or None
+
+    def _convert_targets(self):
+        """Write every prescribed row from the prescription.
+
+        Against the fluid and the face as they are now, so this is what keeps a
+        prescription meaning what the caller gave after either changes.
+        Subclasses extend it with the quantities they prescribe; the stagnation
+        state is here because both an inflow and an outflow's backflow take it.
+        """
+        if "stagnation" in self._prescribed:
+            self._write_stagnation(*self._prescribed["stagnation"])
+
+    def _prescribe(self, key, *values):
+        """Keep a prescription in the caller's units, copied as given.
+
+        Called by a setter once its conversion has succeeded, so a rejected
+        value leaves the previous prescription in place. Two setters keeping
+        the same ``key`` fill the same rows, and the later call simply replaces
+        the earlier.
+        """
+        self._prescribed[key] = tuple(np.array(value) for value in values)
+
+    def _prescribe_ho_s(self, ho, s):
+        """Prescribe a stagnation state given as enthalpy and entropy.
+
+        The rows are written from ``ho`` and ``s`` as given, but what is kept is
+        the stagnation pressure and temperature they mean under the fluid in
+        force now, so a later change of fluid holds the physical state rather
+        than the two numbers, which a change of datum would move.
+        """
+        for name, value in (("ho", ho), ("s", s)):
+            if not np.isfinite(value).all():
+                raise ValueError(f"{name} must be finite")
+        fluid = self.block.fluid
+        ho_nd = np.asarray(ho) / fluid.u_ref
+        s_nd = np.asarray(s) / fluid.Rgas_ref
+        rhoo_nd, uo_nd = fluid.set_h_s(ho_nd, s_nd)
+        Po = fluid.get_P(rhoo_nd, uo_nd) * fluid.P_ref
+        To = fluid.get_T(rhoo_nd, uo_nd) * fluid.T_ref
+        self._set_target_row(0, "ho", ho_nd)
+        self._set_target_row(1, "s", s_nd)
+        self._prescribe("stagnation", Po, To)
+
+    def _write_stagnation(self, Po, To):
+        """Write the stagnation enthalpy and entropy rows from ``Po`` and ``To``."""
+        fluid = self.block.fluid
+        for name, val in (("Po", Po), ("To", To)):
+            arr = np.asarray(val)
+            if not np.isfinite(arr).all():
+                raise ValueError(f"{name} must be finite")
+            if not (arr > 0.0).all():
+                raise ValueError(f"{name} must be positive")
+        # get_h and get_s return nondimensional values already, so the targets
+        # are formed without a round trip through dimensional ho and s.
+        rhoo_nd, uo_nd = fluid.set_P_T(
+            np.asarray(Po) / fluid.P_ref, np.asarray(To) / fluid.T_ref
+        )
+        self._set_target_row(0, "Po and To", fluid.get_h(rhoo_nd, uo_nd))
+        self._set_target_row(1, "Po and To", fluid.get_s(rhoo_nd, uo_nd))
+
     def _copy(self, c):
         c._target = None if self._target is None else np.copy(self._target)
         c._target_set = self._target_set.copy()
-        c._target_calls = dict(self._target_calls)
+        c._prescribed = dict(self._prescribed)
         c.sigma = self.sigma
         # _hilbert, _ref, _sign_interior and the two splits all derive from the
         # block geometry or solution, so they are rebuilt on the new block
         # rather than copied. The target is copied nondimensionalised, so the
         # new block must share the reference scales of the old one; every block
         # of a grid does.
+
+    @staticmethod
+    def _prim(block, out=None):
+        """Nondimensional primitives ``[rho, Vx, Vr, Vt, P]`` of a block, stacked last."""
+        return np.stack(
+            (block.rho_nd, block.Vx_nd, block.Vr_nd, block.Vt_nd, block.P_nd),
+            axis=-1,
+            out=out,
+        )
 
     def _ho_s_from_prim(self, prim):
         """Stagnation enthalpy and entropy of a primitive state.
@@ -1164,7 +1216,7 @@ class NonReflectingPatch(RevolutionPatch):
         return mask
 
     def _interp_profile(self, value, src, spf_src):
-        """Re-express one recorded setter argument on this patch's span stations.
+        """Re-express one prescribed value on this patch's span stations.
 
         Returns ``value`` unchanged unless it is a spanwise profile on ``src``:
         either bare, of shape ``(nspan_src,)``, or on ``src``'s own patch axes
@@ -1210,16 +1262,6 @@ class NonReflectingPatch(RevolutionPatch):
             f"call {', '.join(dict.fromkeys(unset.values()))} first."
         )
 
-    def _replay_target_calls(self):
-        """Re-run every recorded :func:`replayable` setter, in call order.
-
-        The record is rebuilt as the setters re-record themselves, so the
-        replay order survives any number of replays.
-        """
-        calls, self._target_calls = self._target_calls, {}
-        for name, (args, kwargs) in calls.items():
-            getattr(self, name)(*args, **kwargs)
-
     def _seed_target(self):
         """Fill any seeded target row nothing has prescribed, once.
 
@@ -1249,10 +1291,7 @@ class NonReflectingPatch(RevolutionPatch):
         if not rows:
             return
         with self._resolved():
-            b = self.block_view
-            target = self._target_from_prim(
-                np.stack((b.rho_nd, b.Vx_nd, b.Vr_nd, b.Vt_nd, b.P_nd), axis=-1)
-            )
+            target = self._target_from_prim(self._prim(self.block_view))
             for row in rows:
                 self._target[..., row] = self._pitch_mean(target[row])
                 self._target_set[row] = True
@@ -1326,11 +1365,13 @@ class NonReflectingPatch(RevolutionPatch):
         # and which of its rows have been filled.
         self._target = None
         self._target_set = np.zeros(5, dtype=bool)
-        # The @replayable setter calls that filled those rows, keyed by setter
-        # name and held in the order they were made, with the arguments as the
-        # caller gave them: dimensional, unconverted. Replayed by
-        # update_ref_scales when the reference scales move under them.
-        self._target_calls = {}
+        # What the caller prescribed, in the caller's own units and copied as
+        # given, keyed by quantity; see _prescribe. Converted into the target
+        # again by _convert_targets whenever the fluid or the face changes.
+        self._prescribed = {}
+        # Setter calls held by a patch pickled before _prescribed existed, run
+        # once at the next attach to fill it; see __setstate__.
+        self._calls_to_migrate = None
         self._hilbert = None
         self._ref = None
         # The two splits, settled at attach time from the inward normal, and
@@ -1454,9 +1495,7 @@ class NonReflectingPatch(RevolutionPatch):
         ref = self._ref
 
         if self._prim_prev is None:
-            self._prim_prev = np.stack(
-                (b.rho_nd, b.Vx_nd, b.Vr_nd, b.Vt_nd, b.P_nd), axis=-1
-            ).copy()
+            self._prim_prev = self._prim(b)
 
         # Resolved by span_dim on every call rather than cached on attach: a
         # cached bound reference to an f2py-wrapped subroutine isn't
@@ -1562,9 +1601,6 @@ class NonReflectingPatch(RevolutionPatch):
         """
         super().attach_to_block(block)
 
-        if self._block_ref is None:
-            return
-
         self._check_face()
         self._split_entering = self._calc_split(True)
         self._split_leaving = self._calc_split(False)
@@ -1574,75 +1610,69 @@ class NonReflectingPatch(RevolutionPatch):
         if self._target is None or self._target.shape != shape:
             self._target = util.zeros(shape)
             self._target_set = np.zeros(5, dtype=bool)
-            self._replay_target_calls()
+            self._convert_targets()
 
-        if self._mask_out_bcast is None or self._mask_out_bcast.shape != shape:
-            self._mask_out_bcast = util.zeros(shape)
+        if self._calls_to_migrate:
+            # Deprecated with __setstate__'s hook for pre-0.6.1 EMB files.
+            # Through the setters, which check, convert and store as now
+            calls, self._calls_to_migrate = self._calls_to_migrate, None
+            for name, (args, kwargs) in calls.items():
+                getattr(self, name)(*args, **kwargs)
 
         nspan = self._block_view.shape[self.span_dim]
-        if self._ref_prim_buf is None or self._ref_prim_buf.shape[0] != nspan:
-            self._ref_prim_buf = util.zeros((nspan, 5))
-            self._ref_p2c_buf = util.zeros((nspan, 5, 5))
-            self._ref_c2p_buf = util.zeros((nspan, 5, 5))
-
-        recombine_shape = self._block_view.shape + (5,)
-        if (
-            self._recombine_dchic is None
-            or self._recombine_dchic.shape != recombine_shape
-        ):
-            self._recombine_dchic = util.zeros(recombine_shape)
-            self._recombine_prim = util.zeros(recombine_shape)
+        face = self._block_view.shape + (5,)
+        self._mask_out_bcast = _sized(self._mask_out_bcast, shape)
+        self._ref_prim_buf = _sized(self._ref_prim_buf, (nspan, 5))
+        self._ref_p2c_buf = _sized(self._ref_p2c_buf, (nspan, 5, 5))
+        self._ref_c2p_buf = _sized(self._ref_c2p_buf, (nspan, 5, 5))
+        self._recombine_dchic = _sized(self._recombine_dchic, face)
+        self._recombine_prim = _sized(self._recombine_prim, face)
 
     def attach_to_block_resampled(self, block, src):
         """Attach to a resampled ``block``, interpolating prescribed profiles.
 
-        A prescribed row is recorded as the setter call that filled it (see
-        :func:`replayable`), arguments as the caller gave them -- which for a
-        spanwise profile is one number per span station of the grid the patch
-        was configured on. Replaying that call against a block with a different
-        number of stations, as :meth:`attach_to_block` does on its own, hands
-        the setter a profile of the wrong length and it refuses it. So the
-        replay is deferred and every profile argument re-expressed on this
-        patch's own stations first, interpolated against span fraction
+        The prescription is kept as the caller gave it to the setters, which
+        for a spanwise profile is one number per span station of the grid
+        the patch was configured on. Converting that against a block with a
+        different number of stations, as :meth:`attach_to_block` does on its
+        own, would hand the target a profile of the wrong length. So the
+        conversion waits until every profile has been re-expressed on this
+        patch's own stations, interpolated against span fraction
         (:attr:`~ember.patch.RevolutionPatch.spf`, meridional arc-length)
         rather than node index, so a prescription follows the geometry it was
         written against and not the mesh spacing.
 
-        Scalar arguments pass through untouched, which is what makes this
-        agree with plain re-attachment wherever plain re-attachment worked.
+        Scalars pass through untouched, which is what makes this agree with
+        plain re-attachment wherever plain re-attachment worked.
         """
-        # Cleared before attaching so the replay inside attach_to_block finds
-        # nothing to do; the interpolated calls below refill both the target
-        # rows and the record, in the order the caller originally set them.
-        calls, self._target_calls = self._target_calls, {}
+        # Set aside while attaching, so attach_to_block has nothing to convert
+        prescribed, self._prescribed = self._prescribed, {}
         self.attach_to_block(block)
-        if not calls:
+        if not prescribed:
             return
         spf_src = src.spf
-        for name, (args, kwargs) in calls.items():
-            args = tuple(self._interp_profile(arg, src, spf_src) for arg in args)
-            kwargs = {
-                key: self._interp_profile(arg, src, spf_src)
-                for key, arg in kwargs.items()
-            }
-            getattr(self, name)(*args, **kwargs)
+        self._prescribed = {
+            key: tuple(self._interp_profile(value, src, spf_src) for value in values)
+            for key, values in prescribed.items()
+        }
+        self._convert_targets()
 
     def update_ref_scales(self):
         """Re-derive the prescribed target against the block's current fluid.
 
-        Every :func:`replayable` setter that filled a row is re-run with the
-        dimensional arguments it was given, in the order it was given them, so a
-        prescribed condition keeps meaning what it says: ``set_Po_To(4e5, 300)``
-        is four bar and three hundred kelvin whatever reference scales and datum
-        come to be in force. That makes
+        Every prescription is converted again from what the caller gave, in the
+        caller's units, so a prescribed condition keeps meaning what it says:
+        ``set_Po_To(4e5, 300)`` is four bar and three hundred kelvin whatever
+        reference scales and datum come to be in force, and so is the stagnation
+        state a ``set_ho_s`` implied when it was called. That makes
         :meth:`~ember.grid.Grid.set_fluid` safe to call at any point, rather
         than only before the patches are configured.
 
         Rows nothing prescribed are cleared instead, to be taken afresh from the
         rescaled face -- they are a frozen picture of the flow, and the only
         honest way to re-express one is to look again. They are cleared before
-        the replay so that a row which *is* prescribed, and merely happens to
-        be seedable, is refilled by its own setter.
+        the conversion so that a row which *is* prescribed, and merely happens
+        to be seedable, is refilled from its prescription.
 
         The characteristic state is nondimensional with no dimensional
         original to return to, so it is dropped and rebuilt from the face. A
@@ -1660,10 +1690,9 @@ class NonReflectingPatch(RevolutionPatch):
         if self._target is None:
             return
 
-        for row in self._target_seeded:
-            self._target_set[row] = False
+        self._target_set[list(self._target_seeded)] = False
 
-        self._replay_target_calls()
+        self._convert_targets()
 
     def update_soln(self):
         """Refresh the frozen reference state; call once per timestep.

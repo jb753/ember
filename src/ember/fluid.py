@@ -13,7 +13,7 @@ produced offline by :mod:`ember.realgas_fit`.
 
 A fluid instance is immutable and only stores intrinsic fluid properties that never change, such
 as specific heats for a perfect gas, or the fluid species for a real
-fluid. These must passed into the constructor on initialisation. Storage of the actual flow solution is the responsibility of a :class:`~ember.block.Block`.
+fluid. These must be passed into the constructor on initialisation. Storage of the actual flow solution is the responsibility of a :class:`~ember.block.Block`.
 
 Get and set methods
 ===================
@@ -119,6 +119,28 @@ def _last_nonzero_rows(coef):
     nrow = nz.shape[0]
     counts = np.where(nz.any(axis=0), nrow - np.argmax(nz[::-1], axis=0), 0)
     return np.asfortranarray(counts.astype(np.int32))
+
+
+def _kernel_ready(*arrs):
+    """Whether arrays can go to a Fortran kernel as flat views of one another.
+
+    Each must be a float32 ndarray of the first one's shape, contiguous, and in
+    the same memory order. Flattening without copying is not enough: they must
+    flatten in the same order. The kernels pair the arrays element by element,
+    so a C-ordered output against an F-ordered input would take each answer to
+    the wrong node -- silently, and only in two dimensions or more, where the
+    two traversals differ. A block's fields are Fortran contiguous and hit
+    exactly that.
+    """
+    first = arrs[0]
+    return all(
+        isinstance(a, np.ndarray)
+        and a.dtype == np.float32
+        and a.shape == first.shape
+        and (a.flags.f_contiguous or a.flags.c_contiguous)
+        and np.isfortran(a) == np.isfortran(first)
+        for a in arrs
+    )
 
 
 def _plain(value):
@@ -230,6 +252,8 @@ class Fluid(ABC):
             raise ValueError(f"rho_ref must be positive, got {rho_ref}")
         if V_ref <= 0:
             raise ValueError(f"V_ref must be positive, got {V_ref}")
+        if Rgas_ref <= 0:
+            raise ValueError(f"Rgas_ref must be positive, got {Rgas_ref}")
 
         self._rho_ref = np.float32(rho_ref)
         self._V_ref = np.float32(V_ref)
@@ -253,7 +277,10 @@ class Fluid(ABC):
         kwargs : dict
             Keyword arguments reproducing this instance.
         """
-        raise NotImplementedError()
+
+    def _rebuild(self, **over):
+        """New instance with the same properties and selected overrides."""
+        return type(self)(**{**self._kwargs(), **over})
 
     @staticmethod
     def _const_nd(rho_nd, u_nd, value, out):
@@ -318,97 +345,78 @@ class Fluid(ABC):
     @abstractmethod
     def set_h_s(self, h, s):
         """Density and internal energy from specific enthalpy and entropy."""
-        raise NotImplementedError()
 
     @abstractmethod
     def set_P_h(self, P, h):
         """Density and internal energy from pressure and specific enthalpy."""
-        raise NotImplementedError()
 
     @abstractmethod
     def set_P_rho(self, P, rho):
         """Density and internal energy from pressure and density."""
-        raise NotImplementedError()
 
     @abstractmethod
     def set_P_s(self, P, s):
         """Density and internal energy from pressure and specific entropy."""
-        raise NotImplementedError()
 
     @abstractmethod
     def set_P_T(self, P, T):
         """Density and internal energy from pressure and temperature."""
-        raise NotImplementedError()
 
     @abstractmethod
     def set_rho_s(self, rho, s):
         """Density and internal energy from density and specific entropy."""
-        raise NotImplementedError()
 
     @abstractmethod
     def set_T_rho(self, T, rho):
         """Density and internal energy from temperature and density."""
-        raise NotImplementedError()
 
     @abstractmethod
     def set_T_s(self, T, s):
         """Density and internal energy from temperature and specific entropy."""
-        raise NotImplementedError()
 
     @abstractmethod
     def get_a(self, rho, u, out=None):
         """Speed of sound."""
-        raise NotImplementedError()
 
     @abstractmethod
     def get_cp(self, rho, u, out=None):
         """Specific heat at constant pressure."""
-        raise NotImplementedError()
 
     @abstractmethod
     def get_cv(self, rho, u, out=None):
         """Specific heat at constant volume."""
-        raise NotImplementedError()
 
     @abstractmethod
     def get_dhdP_rho(self, rho, u, out=None):
         """Derivative of enthalpy with respect to pressure at constant density."""
-        raise NotImplementedError()
 
     @abstractmethod
     def get_dhdrho_P(self, rho, u, out=None):
         """Derivative of enthalpy with respect to density at constant pressure."""
-        raise NotImplementedError()
 
     @abstractmethod
     def get_dsdP_rho(self, rho, u, out=None):
         """Derivative of entropy with respect to pressure at constant density."""
-        raise NotImplementedError()
 
     @abstractmethod
     def get_dsdrho_P(self, rho, u, out=None):
         """Derivative of entropy with respect to density at constant pressure."""
-        raise NotImplementedError()
 
     @abstractmethod
     def get_dudP_rho(self, rho, u, out=None):
         """Derivative of internal energy with respect to pressure at constant density."""
-        raise NotImplementedError()
 
     @abstractmethod
     def get_dudrho_P(self, rho, u, out=None):
         """Derivative of internal energy with respect to density at constant pressure."""
-        raise NotImplementedError()
 
     @abstractmethod
     def get_gamma(self, rho, u, out=None):
         r"""Ratio of specific heats, :math:`c_p / c_v`."""
-        raise NotImplementedError()
 
     @abstractmethod
     def get_h(self, rho, u, out=None):
         """Specific enthalpy, relative to the datum (see :ref:`datum-state`)."""
-        raise NotImplementedError()
 
     @abstractmethod
     def get_kappa(self, rho, u, out=None):
@@ -418,17 +426,14 @@ class Fluid(ABC):
         of state owns; the Prandtl number relating them is a derived quantity
         whichever of the three a given fluid happens to store.
         """
-        raise NotImplementedError()
 
     @abstractmethod
     def get_mu(self, rho, u, out=None):
         """Quasi-dimensional dynamic viscosity, mu / (rho_ref * V_ref) [m]."""
-        raise NotImplementedError()
 
     @abstractmethod
     def get_P(self, rho, u, out=None):
         """Static pressure."""
-        raise NotImplementedError()
 
     def get_P_h_T(self, rho, u, out_P=None, out_h=None, out_T=None):
         """Pressure, enthalpy and temperature together, from density and energy.
@@ -469,26 +474,21 @@ class Fluid(ABC):
     @abstractmethod
     def get_Pr(self, rho, u, out=None):
         r"""Prandtl number, :math:`\mu c_p / \kappa`."""
-        raise NotImplementedError()
 
     @abstractmethod
     def get_Rgas(self, rho, u, out=None):
         """Specific gas constant."""
-        raise NotImplementedError()
 
     @abstractmethod
     def get_s(self, rho, u, out=None):
         """Specific entropy, relative to the datum (see :ref:`datum-state`)."""
-        raise NotImplementedError()
 
     @abstractmethod
     def get_T(self, rho, u, out=None):
         """Static temperature."""
-        raise NotImplementedError()
 
-    @abstractmethod
     def change_datum(self, P_dtm, T_dtm):
-        """Return a new instance with datum shifted to (P_dtm, T_dtm).
+        r"""Return a new instance with datum shifted to (P_dtm, T_dtm).
 
         A pure factory: the returned fluid carries the same properties on the
         new datum, and no field values are transformed. To move a *stored* flow
@@ -498,11 +498,10 @@ class Fluid(ABC):
 
         Note that ``T_dtm = 0`` is not representable: the datum sets
         ``u = s = 0`` simultaneously, and entropy carries a
-        :math:`\\ln(T/T_\\mathrm{dtm})` term that is singular there.
+        :math:`\ln(T/T_\mathrm{dtm})` term that is singular there.
         """
-        raise NotImplementedError()
+        return self._rebuild(P_dtm=P_dtm, T_dtm=T_dtm)
 
-    @abstractmethod
     def change_ref(self, rho_ref=None, V_ref=None, Rgas_ref=None):
         """Return a new instance with different reference scales.
 
@@ -522,7 +521,8 @@ class Fluid(ABC):
         fluid_new : Fluid
             New fluid instance with the same properties on the new scales.
         """
-        raise NotImplementedError()
+        over = {"rho_ref": rho_ref, "V_ref": V_ref, "Rgas_ref": Rgas_ref}
+        return self._rebuild(**{k: v for k, v in over.items() if v is not None})
 
     @abstractmethod
     def change_visc(self, scale_visc):
@@ -550,7 +550,6 @@ class Fluid(ABC):
         fluid_new : Fluid
             New fluid instance with scaled viscosity.
         """
-        raise NotImplementedError()
 
     def to_dict(self):
         """Return a portable record of this fluid, ready for :meth:`from_dict`.
@@ -698,7 +697,7 @@ class PerfectFluid(Fluid):
         self._cp = np.float32(cp)
         self._gamma = np.float32(gamma)
         self._mu = np.float32(mu)
-        self._mu_nd = np.float32(mu / (rho_ref * V_ref))
+        self._mu_nd = self._mu / self.rhoV_ref
         self._Pr = np.float32(Pr)
         self._P_dtm = np.float32(P_dtm)
         self._T_dtm = np.float32(T_dtm)
@@ -721,11 +720,11 @@ class PerfectFluid(Fluid):
         self._cv = self._cp / self._gamma
 
         # Nondim stored properties
-        self._cp_nd = np.float32(cp / Rgas_ref)
+        self._cp_nd = self._cp / self.Rgas_ref
         self._cv_nd = self._cp_nd / self._gamma
         self._Rgas_nd = self._cp_nd - self._cv_nd
-        self._T_dtm_nd = np.float32(T_dtm * Rgas_ref / V_ref**2)
-        self._P_dtm_nd = np.float32(P_dtm / (rho_ref * V_ref**2))
+        self._T_dtm_nd = self._T_dtm / self.T_ref
+        self._P_dtm_nd = self._P_dtm / self.P_ref
         self._rho_dtm_nd = self._P_dtm_nd / (self._Rgas_nd * self._T_dtm_nd)
 
         self._gamma_m1 = self._gamma - np.float32(1.0)
@@ -749,10 +748,6 @@ class PerfectFluid(Fluid):
             "V_ref": float(self.V_ref),
             "Rgas_ref": float(self.Rgas_ref),
         }
-
-    def _rebuild(self, **over):
-        """New instance with the same properties and selected overrides."""
-        return self.__class__(**{**self._kwargs(), **over})
 
     def set_h_s(self, h, s):
         r"""Density and internal energy from specific enthalpy and entropy.
@@ -780,11 +775,7 @@ class PerfectFluid(Fluid):
         u : ndarray
             Specific internal energy [J/kg].
         """
-        T = h / self._cp_nd + self._T_dtm_nd / self._gamma
-        P = self._P_dtm_nd * np.exp(
-            (self._cp_nd * np.log(T / self._T_dtm_nd) - s) / self._Rgas_nd
-        )
-        return self.set_P_T(P, T)
+        return self.set_T_s(h / self._cp_nd + self._T_dtm_nd / self._gamma, s)
 
     def set_P_h(self, P, h):
         r"""Density and internal energy from pressure and specific enthalpy.
@@ -837,6 +828,10 @@ class PerfectFluid(Fluid):
         u : ndarray
             Specific internal energy [J/kg].
         """
+        # One expression rather than set_T_rho(P / (R * rho), rho): the
+        # temperature stays an unnamed temporary, which numpy reuses in place
+        # on large arrays. Passing it on as an argument forces a fresh
+        # allocation and costs ~20% on this per-step nonreflecting path.
         u = self._cv_nd * (P / (self._Rgas_nd * rho) - self._T_dtm_nd)
         return rho, u
 
@@ -942,8 +937,7 @@ class PerfectFluid(Fluid):
         T = self._T_dtm_nd * np.exp(
             s / self._cv_nd + self._gamma_m1 * np.log(rho / self._rho_dtm_nd)
         )
-        u = self._cv_nd * (T - self._T_dtm_nd)
-        return rho, u
+        return self.set_T_rho(T, rho)
 
     def set_T_rho(self, T, rho):
         r"""Density and internal energy from temperature and density.
@@ -1239,8 +1233,8 @@ class PerfectFluid(Fluid):
         if not isinstance(out, np.ndarray):
             # Scalar/0-d setup path (cold): in-place ufuncs with out= reject
             # numpy scalars, so fall back to the plain expression.
-            return -out / (rho**2 * (self._gamma - 1.0))
-        out /= rho**2 * (self._gamma - 1.0)
+            return -out / (rho**2 * self._gamma_m1)
+        out /= rho**2 * self._gamma_m1
         np.negative(out, out=out)
         return out
 
@@ -1323,7 +1317,7 @@ class PerfectFluid(Fluid):
     def get_mu(self, rho, u, out=None):
         r"""Dynamic viscosity (constant for a perfect gas).
 
-        If reference scales are set, then this method returns a quasi-dimensional viscosity in units of [m] --- see `Reference Scales`_ for details.
+        If reference scales are set, then this method returns a quasi-dimensional viscosity in units of [m] --- see :ref:`reference-scales` for details.
 
         Parameters
         ----------
@@ -1372,8 +1366,12 @@ class PerfectFluid(Fluid):
     def get_P_h_T(self, rho, u, out_P=None, out_h=None, out_T=None):
         """Batched evaluation of pressure, enthalpy and temperature.
 
-        The base class calls :meth:`get_P`, :meth:`get_h` and :meth:`get_T` in sequence, so this method is an optional override for subclasses that can compute all three in a single pass over the state. The CFD solver calls
-        this method once per Runge-Kutta stage, so a fused evaluation can save time.
+        A float32 call with all three outputs supplied and laid out like the
+        inputs -- which is what the solver makes, once per Runge-Kutta stage --
+        goes to a fused Fortran kernel that reads ``rho`` and ``u`` once. Any
+        other call falls back to the three single-property methods of
+        :meth:`Fluid.get_P_h_T`, which for a perfect gas are each a couple of
+        array operations.
 
         Parameters
         ----------
@@ -1390,21 +1388,7 @@ class PerfectFluid(Fluid):
             ``(P, h, T)``.
         """
         outs = (out_P, out_h, out_T)
-        arrs = (rho, u) + outs
-        usable = (
-            all(o is not None for o in outs)
-            and all(isinstance(a, np.ndarray) for a in arrs)
-            and all(a.dtype == np.float32 for a in arrs)
-            and all(a.shape == np.shape(rho) for a in arrs)
-            and all(a.flags["F_CONTIGUOUS"] or a.flags["C_CONTIGUOUS"] for a in arrs)
-            # Flattening without copying is not enough: they must flatten in
-            # the same order. This kernel pairs the arrays element by element,
-            # so a C-ordered output against an F-ordered input would take each
-            # answer to the wrong node -- silently, and only in two dimensions
-            # or more, where the two traversals differ.
-            and all(np.isfortran(a) == np.isfortran(rho) for a in arrs)
-        )
-        if not usable:
+        if any(o is None for o in outs) or not _kernel_ready(rho, u, *outs):
             return super().get_P_h_T(rho, u, out_P, out_h, out_T)
 
         # order="A" ravels without copying for either contiguity, so these stay
@@ -1546,16 +1530,6 @@ class PerfectFluid(Fluid):
         out += self._T_dtm_nd
         return out
 
-    def change_datum(self, P_dtm, T_dtm):
-        return self._rebuild(P_dtm=P_dtm, T_dtm=T_dtm)
-
-    def change_ref(self, rho_ref=None, V_ref=None, Rgas_ref=None):
-        return self._rebuild(
-            rho_ref=rho_ref if rho_ref is not None else self.rho_ref,
-            V_ref=V_ref if V_ref is not None else self.V_ref,
-            Rgas_ref=Rgas_ref if Rgas_ref is not None else self.Rgas_ref,
-        )
-
     def change_visc(self, scale_visc):
         """Scale the stored constant ``mu`` (and ``kappa`` with it).
 
@@ -1596,6 +1570,10 @@ class RealFluid(Fluid):
 
     The inverse ``set_*`` methods have no closed form and are solved by Newton
     iteration; see :meth:`set_P_rho` and :meth:`set_P_T`.
+
+    The datum and reference scales enter only through affine constants composed
+    at construction, so :meth:`~Fluid.change_datum` and :meth:`~Fluid.change_ref`
+    leave the fitted coefficients untouched and need no refit.
 
     Domain of validity
     ------------------
@@ -1780,12 +1758,10 @@ class RealFluid(Fluid):
         # which this no longer has; the first pass above configures the surface
         # on a zero datum precisely so get_P and get_T are evaluable here.
         if P_dtm is None or T_dtm is None:
-            rho_mid = 0.5 * (self._rho_lim[0] + self._rho_lim[1])
-            u_mid = 0.5 * (self._u_lim[0] + self._u_lim[1])
             if P_dtm is None:
-                P_dtm = float(self.get_P(rho_mid, u_mid))
+                P_dtm = float(self.get_P(self._rho_mid_nd, self._u_mid_nd))
             if T_dtm is None:
-                T_dtm = float(self.get_T(rho_mid, u_mid))
+                T_dtm = float(self.get_T(self._rho_mid_nd, self._u_mid_nd))
 
         if T_dtm <= 0.0:
             raise ValueError(f"T_dtm={T_dtm} must be positive.")
@@ -1812,8 +1788,7 @@ class RealFluid(Fluid):
         within a few tens of percent even at a compressibility factor well away
         from one, which Newton clears in a handful of iterations.
         """
-        rho_c = 0.5 * (self._rho_box_nd[0] + self._rho_box_nd[1])
-        u_c = 0.5 * (self._u_box_nd[0] + self._u_box_nd[1])
+        rho_c, u_c = self._rho_mid_nd, self._u_mid_nd
         gamma = float(self.get_gamma(rho_c, u_c))
         cp = float(self.get_cp(rho_c, u_c)) * float(self.Rgas_ref)
         return PerfectFluid(
@@ -1863,6 +1838,8 @@ class RealFluid(Fluid):
             dtype((self._u_lim[0] - u_dtm_abs) / u_ref),
             dtype((self._u_lim[1] - u_dtm_abs) / u_ref),
         )
+        self._rho_mid_nd = dtype(rho_m / rho_ref)
+        self._u_mid_nd = dtype((u_m - u_dtm_abs) / u_ref)
 
         # Transport surfaces. The scale each was normalised by, the
         # non-dimensionalisation and the viscosity scaling are all constants, so
@@ -1881,7 +1858,7 @@ class RealFluid(Fluid):
 
         # Characteristic magnitudes, used to scale convergence tests where a
         # target may legitimately pass through zero at the datum.
-        self._u_scale = dtype(0.5 * (self._u_lim[1] - self._u_lim[0]) / u_ref)
+        self._u_scale = dtype(u_f / u_ref)
         self._s_scale = dtype(float(self._Rgas) / Rgas_ref)
 
         # Density integral of the compressibility surface, in closed form, from
@@ -1957,9 +1934,9 @@ class RealFluid(Fluid):
         # temperature and four for pressure and enthalpy; the rest would be
         # evaluated and discarded. Order matches set_f_fu_real's expectations.
         self._solve_plan = {
-            "s": (np.asfortranarray(np.array([1, 3], np.int32)), 1),
-            "T": (np.asfortranarray(np.array([3, 6], np.int32)), 2),
-            "P": (np.asfortranarray(np.array([2, 3, 5, 6], np.int32)), 3),
+            "s": (np.array([1, 3], np.int32), 1),
+            "T": (np.array([3, 6], np.int32), 2),
+            "P": (np.array([2, 3, 5, 6], np.int32), 3),
         }
 
     def _entropy(self, rho, u):
@@ -1975,19 +1952,14 @@ class RealFluid(Fluid):
         and pass through zero there, so they need a characteristic scale of
         their own or the relative test becomes meaningless.
         """
-        if prop == "s":
-            return self._s_scale
-        if prop == "h":
-            return self._u_scale
-        return 0.0
+        return {"s": self._s_scale, "h": self._u_scale}.get(prop, 0.0)
 
     def _guess_2d(self, method, a, b):
         """Seed a two-dimensional solve with (rho, u) from the companion gas."""
         if self._companion is None:
             # Only during construction, before the companion can be built.
-            rho0 = 0.5 * (self._rho_box_nd[0] + self._rho_box_nd[1])
-            u0 = 0.5 * (self._u_box_nd[0] + self._u_box_nd[1])
-            return np.broadcast_to(rho0, np.broadcast(a, b).shape), u0
+            shape = np.broadcast(a, b).shape
+            return np.broadcast_to(self._rho_mid_nd, shape), self._u_mid_nd
         # The companion is a perfect gas, so a target this fit cannot reach may
         # be one the companion cannot reach either -- a negative temperature
         # under a logarithm, say. A guess is only a starting point and an
@@ -2000,7 +1972,7 @@ class RealFluid(Fluid):
     def _guess_u(self, method, *args):
         """Seed a scalar solve with an internal energy from the companion gas."""
         if self._companion is None:
-            return 0.5 * (self._u_box_nd[0] + self._u_box_nd[1])
+            return self._u_mid_nd
         with np.errstate(invalid="ignore", divide="ignore"):
             u0 = getattr(self._companion, method)(*args)[1]
         return np.clip(u0, *self._u_box_nd)
@@ -2021,21 +1993,8 @@ class RealFluid(Fluid):
         division apiece. Three from the kernel is still two orders cheaper than
         one from numpy.
         """
-        arrs = (rho, u) + tuple(o for o in outs if o is not None)
-        usable = (
-            self._kernel_fits()
-            and all(isinstance(a, np.ndarray) for a in arrs)
-            and all(a.dtype == np.float32 for a in arrs)
-            and all(a.shape == np.shape(rho) for a in arrs)
-            and all(a.flags["F_CONTIGUOUS"] or a.flags["C_CONTIGUOUS"] for a in arrs)
-            # Every array must flatten in the same order, not merely flatten
-            # without copying. The kernel pairs them up element by element, so
-            # a C-ordered output against an F-ordered input would take each
-            # answer to the wrong node -- quietly, and only in two dimensions
-            # or more, where the two traversals differ.
-            and all(np.isfortran(a) == np.isfortran(rho) for a in arrs)
-        )
-        if not usable:
+        given = (o for o in outs if o is not None)
+        if not (self._kernel_fits() and _kernel_ready(rho, u, *given)):
             return None
         # empty_like, so anything allocated here inherits the input's dtype and
         # memory order and satisfies the check above by construction.
@@ -2081,10 +2040,18 @@ class RealFluid(Fluid):
         return max(na, nb) <= _REAL_KERNEL_MAXORD + 1
 
     @staticmethod
-    def _isentropic_exponent(st, rho):
+    def _dPdrho_s(st):
+        """Isentropic density derivative of pressure from a state dict."""
+        return st["P_r"] - st["P_u"] * st["s_r"] / st["s_u"]
+
+    @staticmethod
+    def _dudrho_P(st):
+        """Isobaric density derivative of internal energy from a state dict."""
+        return -st["P_r"] / st["P_u"]
+
+    def _isentropic_exponent(self, st, rho):
         """Isentropic exponent from a state dict, k = (dP/drho)_s * rho/P."""
-        dPdrho_s = st["P_r"] - st["P_u"] * st["s_r"] / st["s_u"]
-        return dPdrho_s * rho / st["P"]
+        return self._dPdrho_s(st) * rho / st["P"]
 
     def _hats(self, rho, u):
         """Normalised coordinates from a non-dimensional state.
@@ -2129,23 +2096,7 @@ class RealFluid(Fluid):
         allocating. They face the same checks below as the inputs do.
         """
         rho_b, u_b = np.broadcast_arrays(rho, u)
-        arrs = (rho_b, u_b) + (() if outs is None else tuple(outs))
-        if (
-            self._kernel_fits()
-            and all(isinstance(a, np.ndarray) for a in arrs)
-            and all(a.dtype == np.float32 for a in arrs)
-            and all(a.shape == rho_b.shape for a in arrs)
-            # All eight arrays have to flatten in the same order. The kernel
-            # pairs rho against u element by element and the six results are
-            # laid back out the same way, so a pair walked in Fortran order
-            # against results written in C order takes every answer to the
-            # wrong node -- quietly, and only in two dimensions or more, where
-            # the two traversals differ. A block's fields are Fortran
-            # contiguous and hit exactly that. :meth:`_kernel_P_h_T` makes the
-            # same check for the same reason.
-            and all(np.isfortran(a) == np.isfortran(rho_b) for a in arrs)
-            and all(a.flags["C_CONTIGUOUS"] or a.flags["F_CONTIGUOUS"] for a in arrs)
-        ):
+        if self._kernel_fits() and _kernel_ready(rho_b, u_b, *(outs or ())):
             # empty_like, so each result inherits the input's memory order and
             # ravels below to a view the kernel can write straight through.
             if outs is None:
@@ -2316,10 +2267,6 @@ class RealFluid(Fluid):
             "Rgas_ref": float(self.Rgas_ref),
         }
 
-    def _rebuild(self, **over):
-        """New instance with the same fitted surface and selected overrides."""
-        return self.__class__(**{**self._kwargs(), **over})
-
     @staticmethod
     def _as_scalar(val):
         """Give back a numpy scalar where a 0-d array would otherwise escape.
@@ -2343,6 +2290,22 @@ class RealFluid(Fluid):
         out[...] = val
         return out
 
+    def _converged(self, step, step_prev):
+        """Whether a Newton loop should stop before applying ``step``.
+
+        Either the step is below tolerance, or Newton has settled and the step
+        has stopped shrinking; see :attr:`_NEWTON_STALL`. The loops break
+        before applying their last correction rather than after, so the state
+        handed back is the one the acceptance test looked at and no evaluation
+        is spent re-measuring a state that has just moved: a step small enough
+        to end the loop is a step at the arithmetic's floor, and taking it would
+        change the answer by an ulp while costing a full walk of every surface
+        -- one iteration in five, on top of the four that did the work.
+        """
+        return step < self._NEWTON_RTOL or (
+            self._NEWTON_STALL * step_prev < step < self._NEWTON_SETTLED
+        )
+
     def _solve_2d(self, prop1, val1, prop2, val2, method):
         """Newton solve for (rho, u) matching two properties.
 
@@ -2352,13 +2315,6 @@ class RealFluid(Fluid):
         converged tightly for the outer derivative to mean anything, while
         arriving at the same Jacobian algebra regardless.
 
-        The state handed back is the one the acceptance test looked at. The
-        loop breaks before applying its last correction rather than after, so
-        no evaluation is spent re-measuring a state that has just moved: a step
-        small enough to end the loop is a step at the arithmetic's floor, and
-        taking it would change the answer by an ulp while costing a full walk
-        of every surface -- one iteration in five, on top of the four that did
-        the work.
         """
         val1 = np.asarray(val1)
         val2 = np.asarray(val2)
@@ -2434,9 +2390,7 @@ class RealFluid(Fluid):
             np.divide(w, self._u_scale, out=w)
             np.add(det, w, out=det)
             step = np.max(det)
-            if step < self._NEWTON_RTOL or (
-                step < self._NEWTON_SETTLED and step > self._NEWTON_STALL * step_prev
-            ):
+            if self._converged(step, step_prev):
                 break
             rho, rho_new = rho_new, rho
             u, u_new = u_new, u
@@ -2454,13 +2408,6 @@ class RealFluid(Fluid):
         pressure because heating at constant volume raises it -- so the
         iteration cannot walk off in the wrong direction.
 
-        The state handed back is the one the acceptance test looked at. The
-        loop breaks before applying its last correction rather than after, so
-        no evaluation is spent re-measuring a state that has just moved: a step
-        small enough to end the loop is a step at the arithmetic's floor, and
-        taking it would change the answer by an ulp while costing a full walk
-        of every surface -- one iteration in five, on top of the four that did
-        the work.
         """
         # Before the guess, which would otherwise take the log of a density
         # that should never have got this far.
@@ -2532,9 +2479,7 @@ class RealFluid(Fluid):
             np.subtract(u_new, u, out=work)
             np.abs(work, out=work)
             step = np.max(work) / self._u_scale
-            if step < self._NEWTON_RTOL or (
-                step < self._NEWTON_SETTLED and step > self._NEWTON_STALL * step_prev
-            ):
+            if self._converged(step, step_prev):
                 break
             u, u_buf = u_new, u
             step_prev = step
@@ -2840,9 +2785,8 @@ class RealFluid(Fluid):
         """
         st = self._state(rho, u)
         cv = 1.0 / st["T_u"]
-        dPdrho_s = st["P_r"] - st["P_u"] * st["s_r"] / st["s_u"]
         dPdrho_T = st["P_r"] - st["P_u"] * st["T_r"] / st["T_u"]
-        return self._write(cv * dPdrho_s / dPdrho_T, out)
+        return self._write(cv * self._dPdrho_s(st) / dPdrho_T, out)
 
     def get_cv(self, rho, u, out=None):
         r"""Specific heat at constant volume from density and internal energy.
@@ -2918,8 +2862,7 @@ class RealFluid(Fluid):
             Derivative :math:`(\partial h/\partial \rho)_p` [J·m³/kg²].
         """
         st = self._state(rho, u)
-        dudrho_P = -st["P_r"] / st["P_u"]
-        return self._write(dudrho_P - st["P"] / rho**2, out)
+        return self._write(self._dudrho_P(st) - st["P"] / rho**2, out)
 
     def get_dsdP_rho(self, rho, u, out=None):
         r"""Derivative of specific entropy with respect to pressure at constant density.
@@ -2973,8 +2916,7 @@ class RealFluid(Fluid):
             Derivative :math:`(\partial s/\partial \rho)_p` [J·m³/kg²/K].
         """
         st = self._state(rho, u)
-        dudrho_P = -st["P_r"] / st["P_u"]
-        return self._write(st["s_r"] + st["s_u"] * dudrho_P, out)
+        return self._write(st["s_r"] + st["s_u"] * self._dudrho_P(st), out)
 
     def get_dudP_rho(self, rho, u, out=None):
         r"""Derivative of specific internal energy with respect to pressure at constant density.
@@ -3027,7 +2969,7 @@ class RealFluid(Fluid):
             Derivative :math:`(\partial u/\partial \rho)_p` [J·m³/kg²].
         """
         st = self._state(rho, u)
-        return self._write(-st["P_r"] / st["P_u"], out)
+        return self._write(self._dudrho_P(st), out)
 
     def get_gamma(self, rho, u, out=None):
         r"""Isentropic exponent from density and internal energy.
@@ -3309,23 +3251,6 @@ class RealFluid(Fluid):
 
         _, s_u = self._partials1(rho, u)
         return self._write(1.0 / s_u, out)
-
-    def change_datum(self, P_dtm, T_dtm):
-        """Shift the datum. The fitted coefficients are untouched --- the datum
-        enters only through the affine constants composed at construction, so
-        there is no refit. See :meth:`Fluid.change_datum`.
-        """
-        return self._rebuild(P_dtm=P_dtm, T_dtm=T_dtm)
-
-    def change_ref(self, rho_ref=None, V_ref=None, Rgas_ref=None):
-        """Rescale. No refit, as for :meth:`change_datum`; see
-        :meth:`Fluid.change_ref`.
-        """
-        return self._rebuild(
-            rho_ref=rho_ref if rho_ref is not None else self.rho_ref,
-            V_ref=V_ref if V_ref is not None else self.V_ref,
-            Rgas_ref=Rgas_ref if Rgas_ref is not None else self.Rgas_ref,
-        )
 
     def change_visc(self, scale_visc):
         r"""Scale the two fitted transport surfaces together --- there is no

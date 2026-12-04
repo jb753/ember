@@ -51,10 +51,9 @@ in each of three coordinates, measured missing by four on a rotor slab."""
 def _corners(x, axis_exclude=None):
     """Extract corner elements from an ND numpy array.
 
-    This function extracts all corner elements from an N-dimensional array
-    by taking the first and last indices (0, -1) along each dimension,
-    except for dimensions specified in axis_exclude. The corners are
-    stacked along axis 0 in the returned array.
+    Takes the first and last index (0, -1) along each dimension except those
+    in ``axis_exclude``, which are kept whole, and stacks the corners along a
+    new axis 0 in the order of :func:`itertools.product` over the dimensions.
 
     Parameters
     ----------
@@ -73,51 +72,23 @@ def _corners(x, axis_exclude=None):
 
     Examples
     --------
-    >>> # 2D array corners
     >>> x = np.arange(20).reshape(4, 5)
-    >>> _corners(x).shape
-    (4, ...)
-    >>> # Returns x[0,0], x[0,-1], x[-1,0], x[-1,-1] stacked along axis 0
-
-    >>> # 3D array with last axis excluded
+    >>> _corners(x)  # x[0, 0], x[0, -1], x[-1, 0], x[-1, -1]
+    array([ 0,  4, 15, 19])
     >>> x = np.arange(60).reshape(3, 4, 5)
-    >>> _corners(x, axis_exclude=-1).shape
+    >>> _corners(x, axis_exclude=-1).shape  # x[0, 0, :], x[0, -1, :], ...
     (4, 5)
-    >>> # Returns x[0,0,:], x[0,-1,:], x[-1,0,:], x[-1,-1,:] stacked along axis 0
-
-    >>> # 3D array, all corners
     >>> _corners(x).shape
-    (8, ...)
-    >>> # Returns all 8 corners: x[0,0,0], x[0,0,-1], x[0,-1,0], etc.
+    (8,)
     """
     x = np.asarray(x)
-
-    # Handle axis_exclude parameter
     if axis_exclude is None:
-        exclude_set = set()
+        axis_exclude = ()
     elif isinstance(axis_exclude, int):
-        exclude_set = {axis_exclude % x.ndim}
-    else:
-        exclude_set = {ax % x.ndim for ax in axis_exclude}
-
-    # Build corner indices for each dimension
-    corner_indices = []
-    for dim in range(x.ndim):
-        if dim in exclude_set:
-            corner_indices.append([slice(None)])
-        else:
-            corner_indices.append([0, -1])
-
-    # Generate all combinations of corner indices
-    index_combinations = list(itertools.product(*corner_indices))
-
-    # Extract each corner and collect results
-    corner_arrays = []
-    for indices in index_combinations:
-        corner_arrays.append(x[indices])
-
-    # Stack all corners along axis 0
-    return np.stack(corner_arrays, axis=0)
+        axis_exclude = (axis_exclude,)
+    exclude = {ax % x.ndim for ax in axis_exclude}
+    picks = [[slice(None)] if d in exclude else [0, -1] for d in range(x.ndim)]
+    return np.stack([x[index] for index in itertools.product(*picks)])
 
 
 class Patch(ABC):
@@ -127,20 +98,18 @@ class Patch(ABC):
     _allow_overlap = False  # allow coinciding with another patch
 
     @staticmethod
-    def _cast_lim(i):
-        """Cast a limit to a tuple of two integers."""
-        if isinstance(i, int):
-            return (i, i)
-        elif isinstance(i, (tuple, np.ndarray)) and len(i) == 2:
-            if not all(isinstance(x, (int, np.integer)) for x in i):
-                raise ValueError(
-                    f"i must be an int, a tuple of two ints, or a length-2 numpy array, got {type(i)} with non-integer elements"
-                )
-            return tuple(int(x) for x in i)
-        else:
-            raise ValueError(
-                f"i must be an int, a tuple of two ints, or a length-2 numpy array, got {type(i)}"
-            )
+    def _cast_lim(value, axis="i"):
+        """Cast the limit on ``axis`` to a tuple of two integers."""
+        expected = (
+            f"{axis} must be an int, a tuple of two ints, or a length-2 numpy array"
+        )
+        if isinstance(value, int):
+            return (value, value)
+        if not (isinstance(value, (tuple, np.ndarray)) and len(value) == 2):
+            raise ValueError(f"{expected}, got {type(value)}")
+        if not all(isinstance(x, (int, np.integer)) for x in value):
+            raise ValueError(f"{expected}, got {type(value)} with non-integer elements")
+        return tuple(int(x) for x in value)
 
     def __init__(
         self,
@@ -198,6 +167,19 @@ class Patch(ABC):
     def _setup(self):
         """Hook for subclass attribute initialisation. Called at end of ``__init__``."""
 
+    def __getstate__(self):
+        """Pickle without the block reference and the views of the block.
+
+        A weak reference cannot be pickled, and a pickled view would be a copy
+        of the face rather than a window onto the block. All three are rebuilt
+        by :meth:`attach_to_block`, which unpickling a
+        :class:`~ember.block.Block` calls for each of its patches.
+        """
+        state = self.__dict__.copy()
+        for key in ("_block_ref", "_block_view", "_block_view_offset_1"):
+            state[key] = None
+        return state
+
     def __setstate__(self, state):
         """Restore pickled state, defaulting any attributes added since the pickle was made.
 
@@ -214,7 +196,7 @@ class Patch(ABC):
 
     def _set_lim(self, dim, value):
         """Set limits for specified dimension."""
-        self._ijk_lim[dim] = self._cast_lim(value)
+        self._ijk_lim[dim] = self._cast_lim(value, "ijk"[dim])
 
     def _compare_coords(
         self, other, transform, corners_only=False, xr_only=False, rtol=1e-6
@@ -247,8 +229,8 @@ class Patch(ABC):
         """
         perm, flip = transform
 
-        xrt_self = self.block[self.slice].xrt.copy()
-        xrt_other = other.block[other.slice].xrt.copy()
+        xrt_self = self.block_view.xrt.copy()
+        xrt_other = other.block_view.xrt.copy()
 
         atol = rtol * max(np.ptp(xrt_self[..., 0]), np.ptp(xrt_self[..., 1]))
 
@@ -275,7 +257,7 @@ class Patch(ABC):
             # the wrap cut --- which float32 coordinates put about 1e-7 of a
             # pitch apart --- land at opposite ends of the pitch and look a
             # whole pitch adrift, so the cut decides the answer.
-            pitch = self.block[self.slice].pitch
+            pitch = self.block_view.pitch
             dt = xrt_other_t[..., 2] - xrt_self[..., 2]
             xrt_other_t[..., 2] -= pitch * np.round(dt / pitch)
             a = pol_to_pseudocart(xrt_self)
@@ -285,10 +267,98 @@ class Patch(ABC):
 
         return np.all(distances <= atol)
 
-    def _validate_and_resolve_limits(self):
-        """Validate patch limits and return absolute indices."""
+    def _viable_transforms(self, other_shape, same_size=True):
+        """Permutations and flips that could carry another patch onto this one.
 
+        A ``(perm, flip)`` is applied to the other patch's arrays by
+        :func:`ember.util.apply_perm_flip`, so axis ``d`` of the result is the
+        other's axis ``perm[d]``. With ``same_size`` the transformed shape must
+        equal this patch's, node for node; without it, as across a
+        non-matching interface, only the constant dimensions have to line up.
+
+        Flips are every subset of this patch's non-unit axes, smallest first,
+        so the order transforms are tried in, and so which of several valid
+        ones a match reports, is fixed.
+
+        Parameters
+        ----------
+        other_shape : tuple
+            Shape of the other patch.
+        same_size : bool, optional
+            Require the node counts to agree as well as the constant dimension.
+
+        Returns
+        -------
+        list
+            ``(perm, flip)`` tuples, in the order to try them.
+        """
+        shape = np.array(self.shape)
+        other_shape = np.array(other_shape)
+        flip_dims = [d for d in range(3) if shape[d] > 1]
+        flips = [
+            flip
+            for n in range(len(flip_dims) + 1)
+            for flip in itertools.combinations(flip_dims, n)
+        ]
+        const = np.flatnonzero(shape == 1)
+
+        transforms = []
+        for perm in itertools.permutations(range(3)):
+            if same_size:
+                viable = tuple(shape) == tuple(other_shape[list(perm)])
+            else:
+                viable = len(const) == 1 and other_shape[perm[const[0]]] == 1
+            if viable:
+                transforms.extend((perm, flip) for flip in flips)
+        return transforms
+
+    def _check_attached(self):
+        """Raise ValueError if this patch is not attached to a block."""
         if self._block_ref is None:
+            raise ValueError(
+                "Patch is not attached to any block. Call attach_to_block() first."
+            )
+
+    def _check_match_nodes(self, other, rtol, xr_only=False):
+        """Transform carrying ``other`` onto this patch node for node, or None.
+
+        The shared test for patches whose two sides are the same nodes: equal
+        size and blade count, then each viable transform tried against the
+        corners alone and confirmed on every node. Callers check first that
+        ``other`` is a patch they may pair with at all.
+
+        Parameters
+        ----------
+        other : Patch
+            The other patch to compare with.
+        rtol : float
+            Relative tolerance for matching.
+        xr_only : bool, optional
+            Compare x and r alone, ignoring theta.
+
+        Returns
+        -------
+        tuple or None
+            ``(perm, flip)`` of the first transform that matches.
+        """
+        if self.size != other.size or self.block.Nb != other.block.Nb:
+            return None
+        for transform in self._viable_transforms(other.shape):
+            if self._compare_coords(
+                other, transform, corners_only=True, xr_only=xr_only, rtol=rtol
+            ) and self._compare_coords(
+                other, transform, corners_only=False, xr_only=xr_only, rtol=rtol
+            ):
+                return transform
+        return None
+
+    def _validate_and_resolve_limits(self, block_shape):
+        """Validate patch limits against a block shape and return absolute indices.
+
+        ``block_shape`` is None for a patch not attached to a block, whose
+        limits can then be neither resolved from the end nor bounds-checked.
+        """
+        if block_shape is None:
             # Do not need block if all indices are positive
             # But cannot validate in bounds
             if (self._ijk_lim >= 0).all():
@@ -297,9 +367,8 @@ class Patch(ABC):
                 raise ValueError(
                     "Patch limits contain negative indices but patch is not attached to a block. Call attach_to_block() first."
                 )
-            block_shape = None
         else:
-            block_shape = np.array(self.block.shape).reshape((3, 1))
+            block_shape = np.array(block_shape).reshape((3, 1))
             # Convert negative indices to positive using block shape
             ijk_lim_abs = np.where(
                 self._ijk_lim < 0, block_shape + self._ijk_lim, self._ijk_lim
@@ -429,26 +498,12 @@ class Patch(ABC):
             Dimensions to flip in the output. Default is () which means no flipping.
         """
 
-        ijk_node = self.get_ijk_node().copy()
-
-        # We need to exclude indices j==jmax and k==kmax if on const i face, etc
-        match self.const_dim:
-            case 0:
-                # Constant i face, exclude jmax and kmax
-                ijk_face = ijk_node[:, :-1, :-1, :]
-            case 1:
-                # Constant j face, exclude imax and kmax
-                ijk_face = ijk_node[:-1, :, :-1, :]
-            case 2:
-                # Constant k face, exclude imax and jmax
-                ijk_face = ijk_node[:-1, :-1, :, :]
-            case _:
-                raise ValueError("Invalid constant dimension")
-
-        # Apply permutation and flipping
-        ijk_face = util.apply_perm_flip(ijk_face, perm, flip)
-
-        return ijk_face
+        # A face is indexed by its lower node, so drop the last node along
+        # each direction the patch spans
+        cut = tuple(
+            slice(None) if d == self.const_dim else slice(None, -1) for d in range(3)
+        )
+        return util.apply_perm_flip(self.get_ijk_node()[cut], perm, flip)
 
     def get_ijk_node(self, perm=(0, 1, 2), flip=()):
         """Block indices for nodes on the patch.
@@ -463,23 +518,10 @@ class Patch(ABC):
             Dimensions to flip in the output. Default is () which means no flipping.
         """
 
-        # Get limits for each dimension compatible with range
-        ijk_lim = self.ijk_lim_abs.copy()
-        ijk_lim[:, 1] += 1
-
-        # Generate the ijk vectors (these can have different lengths)
-        i_vec = np.arange(ijk_lim[0, 0], ijk_lim[0, 1])
-        j_vec = np.arange(ijk_lim[1, 0], ijk_lim[1, 1])
-        k_vec = np.arange(ijk_lim[2, 0], ijk_lim[2, 1])
-
-        # Meshgrid to get nodal indices
-        ijk_node = np.stack(np.meshgrid(i_vec, j_vec, k_vec, indexing="ij"), axis=-1)
-
-        # Permutation and flipping
-        # Apply permutation to spatial dimensions, keep coordinate index (last dim)
-        ijk_node = util.apply_perm_flip(ijk_node, perm, flip)
-
-        return ijk_node
+        # Limits are inclusive, so each range runs one past its end index
+        ranges = (np.arange(start, end + 1) for start, end in self.ijk_lim_abs)
+        ijk_node = np.stack(np.meshgrid(*ranges, indexing="ij"), axis=-1)
+        return util.apply_perm_flip(ijk_node, perm, flip)
 
     def attach_to_block(self, block):
         """Attach this patch to a block and validate limits against block shape.
@@ -497,23 +539,19 @@ class Patch(ABC):
         if block is None:
             raise ValueError("Cannot attach patch to None block")
 
-        block_shape = np.array(block.shape)
-        self._block_ref = weakref.ref(block)
-
-        # Check that block is 3D
-        if block_shape.size != 3:
+        # Check before touching the patch, so a refused block leaves it
+        # attached wherever it was
+        if len(block.shape) != 3:
             raise ValueError(
-                f"Patches require 3D blocks (ndim=3), but block has {block_shape.size} dimensions. "
-                f"Got block shape={tuple(block_shape.flatten())}."
+                f"Patches require 3D blocks (ndim=3), but block has {len(block.shape)} dimensions. "
+                f"Got block shape={tuple(block.shape)}."
             )
+        self._validate_and_resolve_limits(block.shape)
 
-        # Validate patch limits against block shape
-        self._validate_and_resolve_limits()
-
-        # Cache block_view for real Block objects (after validation resolves limits)
-        if self._block_ref is not None:
-            self._block_view = block[self.slice]
-            self._block_view_offset_1 = block[self._get_offset_slice(1)]
+        # The reference and both views are set together, and only here
+        self._block_ref = weakref.ref(block)
+        self._block_view = block[self.slice]
+        self._block_view_offset_1 = block[self._get_offset_slice(1)]
 
     def attach_to_block_resampled(self, block, src):
         """Attach to a resampled ``block``, carrying ``src``'s span-varying state.
@@ -595,10 +633,7 @@ class Patch(ABC):
     @property
     def block(self):
         """Access the parent block this patch is attached to."""
-        if self._block_ref is None:
-            raise ValueError(
-                "Patch is not attached to any block. Call attach_to_block() first."
-            )
+        self._check_attached()
 
         block = self._block_ref()
         if block is None:
@@ -613,10 +648,7 @@ class Patch(ABC):
         Equivalent to ``block[patch.slice]``. Cached at :meth:`attach_to_block`
         to avoid repeated sliced Block creation overhead.
         """
-        if not self._block_view:
-            raise ValueError(
-                "Patch is not attached to any block. Call attach_to_block() first."
-            )
+        self._check_attached()
         return self._block_view
 
     @property
@@ -629,10 +661,7 @@ class Patch(ABC):
         Cached at :meth:`attach_to_block` to avoid repeated sliced Block
         creation overhead.
         """
-        if not self._block_view_offset_1:
-            raise ValueError(
-                "Patch is not attached to any block. Call attach_to_block() first."
-            )
+        self._check_attached()
         return self._block_view_offset_1
 
     @property
@@ -640,7 +669,7 @@ class Patch(ABC):
         """Axis of the constant dimension; ``int`` in ``{0, 1, 2}``."""
         cdim = np.where(np.diff(self._ijk_lim, axis=1) == 0)[0]
         if cdim.size > 1:
-            raise ValueError("Patch has ambigous constant dimension")
+            raise ValueError("Patch has ambiguous constant dimension")
         return cdim[0]
 
     @property
@@ -657,7 +686,7 @@ class Patch(ABC):
         shape = None if self._block_ref is None else self.block.shape
         key = (self._ijk_lim.tobytes(), shape)
         if self._lim_abs_memo is None or self._lim_abs_memo[0] != key:
-            self._lim_abs_memo = (key, self._validate_and_resolve_limits())
+            self._lim_abs_memo = (key, self._validate_and_resolve_limits(shape))
         return self._lim_abs_memo[1].copy()
 
     @property
@@ -708,12 +737,9 @@ class Patch(ABC):
     @property
     def xrt_centre(self):
         """Centre coordinates of the patch as ``(x, r, t)``; ``ndarray`` of shape ``(3,)``."""
-        block = self.block  # Will raise if not attached
-        xrt_corner = _corners(block[self.slice].xrt, axis_exclude=-1)
+        # block_view raises if the patch is not attached
+        xrt_corner = _corners(self.block_view.xrt, axis_exclude=-1)
         return np.mean(xrt_corner, axis=0)
-
-    # begin property
-    # end property
 
 
 class RevolutionPatch(Patch):
@@ -773,19 +799,6 @@ class RevolutionPatch(Patch):
         self._weight_pitch_face = None
         self._same_pitch = None
         self._dA_node = None
-
-    def _check_attached(self):
-        """Raise ValueError if this patch is not attached to a block."""
-        if self._block_ref is None:
-            raise ValueError("Patch is not attached to a block.")
-        if self._block_avg is not None:
-            try:
-                self._block_avg.fluid
-            except ValueError:
-                try:
-                    self._block_avg.set_fluid(self.block.fluid)
-                except ValueError:
-                    pass
 
     def _check_match_xr(self, other, rtol=1e-5):
         """Match another patch on meridional geometry alone, ignoring theta.
@@ -992,6 +1005,20 @@ class RevolutionPatch(Patch):
         a subclass settling its frame from the flow needs. Does nothing here.
         """
 
+    def _rotate(self, rot):
+        """Rotate the (x, r) momentum of ``block_view`` in place by ``rot``.
+
+        Shared by :meth:`resolve_to_interface` and
+        :meth:`resolve_from_interface`, which pass the matrix for their
+        direction. A no-op on a face already aligned with :math:`x`.
+        """
+        if self._rot_identity:
+            return
+        cons = self.block_view.conserved_nd
+        util.matvec(rot, cons[..., 1:3], out=self._rot_buf)
+        cons[..., 1:3] = self._rot_buf
+        self.block_view.update_cached_conserved()
+
     def set_block_avg(self):
         """Compute pitch-averaged conserved variables and store in block_avg.
 
@@ -1019,9 +1046,6 @@ class RevolutionPatch(Patch):
         is not a surface of revolution.
         """
         super().attach_to_block(block)
-
-        if self._block_ref is None:
-            return
 
         # Determine if we are a surface of revolution
         # and set span and pitch dimensions accordingly
@@ -1088,9 +1112,8 @@ class RevolutionPatch(Patch):
         # If we found a span direction, set span fraction vector
         xm = x.mean(axis=self.pitch_dim).squeeze()
         rm = r.mean(axis=self.pitch_dim).squeeze()
-        ds = np.sqrt(np.diff(xm) ** 2 + np.diff(rm) ** 2)
-        spf_raw = np.cumsum(np.concatenate(([0.0], ds)))
-        self._spf = spf_raw / spf_raw[-1]
+        spf = util.cum_arc_length(np.stack((xm, rm), axis=-1))
+        self._spf = spf / spf[-1]
 
         # Compute pitch-normalised face area fractions
         # Note: use if/elif rather than tuple indexing to avoid eagerly evaluating
@@ -1129,7 +1152,6 @@ class RevolutionPatch(Patch):
         self._block_avg.set_x(x_avg)
         self._block_avg.set_r(r_avg)
         self._block_avg.set_t(t_avg)
-        # self._block_avg.set_conserved(util.zeros((nspan, 5)))
 
         # Scratch buffer for 2x2 rotation matvec output
         self._rot_buf = util.empty(self._block_view.shape + (2,))
@@ -1145,12 +1167,7 @@ class RevolutionPatch(Patch):
         A no-op on a face whose frame axis already is :math:`x`; see
         :attr:`chi_node`.
         """
-        if self._rot_identity:
-            return
-        cons = self.block_view.conserved_nd
-        util.matvec(self._rot_from, cons[..., 1:3], out=self._rot_buf)
-        cons[..., 1:3] = self._rot_buf
-        self.block_view.update_cached_conserved()
+        self._rotate(self._rot_from)
 
     def resolve_to_interface(self):
         """Rotate block_view momentum in-place from (x, r) to (norm, span) coordinates.
@@ -1165,12 +1182,7 @@ class RevolutionPatch(Patch):
         ``span_dim`` to match the full block shape. A no-op on a face whose
         frame axis already is :math:`x`; see :attr:`chi_node`.
         """
-        if self._rot_identity:
-            return
-        cons = self.block_view.conserved_nd
-        util.matvec(self._rot_to, cons[..., 1:3], out=self._rot_buf)
-        cons[..., 1:3] = self._rot_buf
-        self.block_view.update_cached_conserved()
+        self._rotate(self._rot_to)
 
     def update_ref_scales(self):
         """Re-sync the pitch-averaged block to the parent's reference scales.
@@ -1292,6 +1304,3 @@ class RevolutionPatch(Patch):
         """
         self._check_attached()
         return self._weight_pitch
-
-    # begin property
-    # end property

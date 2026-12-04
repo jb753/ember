@@ -6,7 +6,7 @@ MAKEFLAGS += --no-builtin-rules
 SHELL := /bin/bash
 
 test ::
-	uv run pytest tests
+	OMP_NUM_THREADS=1 uv run pytest tests -n 8 --dist worksteal
 
 
 venv ::

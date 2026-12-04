@@ -23,10 +23,9 @@ harmonic relations themselves. This class adds no numerics at all; it adds
 pairing across the plane, flux averaging, and acceptance of the exchanged
 target.
 
-One class serves both sides. Which side a patch is on is the inward face normal
-the inward face normal, which is not taken from
-the class -- both sides are this class -- but settled by the patch itself, so
-there is nothing for the caller to get right. The upstream side then prescribes
+One class serves both sides. Which side a patch is on is the inward face
+normal, which is not taken from the class -- both sides are this class -- but
+settled by the patch itself, so there is nothing for the caller to get right. The upstream side then prescribes
 static pressure and the downstream side the four inflow quantities -- not
 because they are different classes, but because that is what their splits work
 out to.
@@ -226,10 +225,15 @@ class MixingPatch(NonReflectingPatch):
         # _sign_settled is deliberately not carried: the copy re-settles
         # against its own block's flow, as _ref and the splits are rebuilt.
 
-    def _endwall_distance(self):
-        """Span fraction to the nearer endwall at each station, shape ``(nspan,)``."""
+    def _endwall_ramp(self):
+        """Fraction of the way across the endwall band, shape ``(nspan,)``.
+
+        Zero at a wall, rising linearly with span fraction to one at
+        :attr:`endwall_span` in from it and staying there. Only meaningful
+        while the band is on.
+        """
         spf = self.spf
-        return np.minimum(spf, 1.0 - spf)
+        return np.clip(np.minimum(spf, 1.0 - spf) / self.endwall_span, 0.0, 1.0)
 
     def _endwall_weight(self):
         """Factor on :attr:`rf_exchange` at each span station, shape ``(nspan,)``.
@@ -241,8 +245,7 @@ class MixingPatch(NonReflectingPatch):
         """
         if self.endwall_span <= 0.0:
             return np.ones_like(self.spf)
-        ramp = np.clip(self._endwall_distance() / self.endwall_span, 0.0, 1.0)
-        return self.endwall_rf + (1.0 - self.endwall_rf) * ramp
+        return self.endwall_rf + (1.0 - self.endwall_rf) * self._endwall_ramp()
 
     def _calc_dchic(self, dchic, prim):
         """Change in the incoming characteristics, harmonics ramped out near the endwalls.
@@ -261,7 +264,7 @@ class MixingPatch(NonReflectingPatch):
         dchic_new = super()._calc_dchic(dchic, prim)
         if self.endwall_span <= 0.0:
             return dchic_new
-        weight = np.clip(self._endwall_distance() / self.endwall_span, 0.0, 1.0)
+        weight = self._endwall_ramp()
         band = weight < 1.0
         if not band.any():
             return dchic_new
@@ -495,9 +498,6 @@ class MixingPatch(NonReflectingPatch):
         """
         self._sign_settled = False
         super().attach_to_block(block)
-
-        if self._block_ref is None:
-            return
 
         nspan = self._block_view.shape[self.span_dim]
         self._flux_avg = util.zeros((nspan, 5))

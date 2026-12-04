@@ -310,7 +310,7 @@ class TestNonMatchPatchCheckMatch:
 
 
 class TestNonMatchPatchTransformGeneration:
-    """Test the _get_viable_transforms_nonmatch method."""
+    """Test Patch._viable_transforms with same_size=False, as NonMatchPatch uses it."""
 
     def test_transform_generation_different_sizes(self):
         """Test transform generation with different node counts."""
@@ -321,7 +321,7 @@ class TestNonMatchPatchTransformGeneration:
         # Other patch also i-constant but different sizes: shape (1, 15, 25)
         other_shape = (1, 15, 25)
 
-        transforms = patch1._get_viable_transforms_nonmatch(other_shape)
+        transforms = patch1._viable_transforms(other_shape, same_size=False)
 
         # Should generate transforms since both have i-constant
         assert len(transforms) > 0
@@ -339,12 +339,13 @@ class TestNonMatchPatchTransformGeneration:
         # This won't match because constant dims don't align
         other_shape = (10, 1, 20)  # j-constant instead
 
-        transforms = patch1._get_viable_transforms_nonmatch(other_shape)
+        transforms = patch1._viable_transforms(other_shape, same_size=False)
 
-        # Should generate some transforms but they need constant dims to align
-        # The permutation (1, 0, 2) would swap i and j
-        valid_transforms = [t for t in transforms if other_shape[t[0].index(0)] == 1]
-        assert len(valid_transforms) > 0
+        # Every transform carries the other's constant axis onto this one's:
+        # apply_perm_flip makes axis d of the result the other's axis perm[d]
+        assert transforms
+        assert all(other_shape[perm[0]] == 1 for perm, _ in transforms)
+        assert ((1, 0, 2), ()) in transforms
 
     def test_transform_allows_arbitrary_size_mismatch(self):
         """Test that transforms allow arbitrary size mismatches in varying dimensions."""
@@ -355,7 +356,7 @@ class TestNonMatchPatchTransformGeneration:
         # Other: shape (1, 100, 200) - very different sizes
         other_shape = (1, 100, 200)
 
-        transforms = patch1._get_viable_transforms_nonmatch(other_shape)
+        transforms = patch1._viable_transforms(other_shape, same_size=False)
 
         # Should still generate transforms since constant dim matches
         assert len(transforms) > 0

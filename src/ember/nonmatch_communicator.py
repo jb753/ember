@@ -134,37 +134,16 @@ class NonMatchCommunicator:
 
     def __init__(self, grid, nonmatch_pairs):
         self._grid = grid
-        self.pairs = {}
+        # The grid reports each pair from both sides; exchange each once, from
+        # the side with the lower (bid, pid)
+        self.pairs = {
+            key: value for key, value in nonmatch_pairs.items() if key < value[0]
+        }
         self.uv_coords = {}
 
         self._tmp = {}
 
-        self._prune_pairs(nonmatch_pairs)
         self._setup_parametric_coords()
-
-    def _prune_pairs(self, nonmatch_pairs):
-        """Prune bidirectional pairs to create unidirectional mapping.
-
-        Keeps only one direction for each patch pair by lexicographic ordering.
-        Identical to PeriodicCommunicator pruning logic.
-        """
-        seen_pairs = set()
-
-        for (bid, pid), ((nxbid, nxpid), transform) in nonmatch_pairs.items():
-            # Create canonical pair ordering
-            pair_key = tuple(sorted([(bid, pid), (nxbid, nxpid)]))
-
-            if pair_key not in seen_pairs:
-                # Keep the lexicographically smaller key as the source
-                if (bid, pid) < (nxbid, nxpid):
-                    self.pairs[(bid, pid)] = ((nxbid, nxpid), transform)
-                else:
-                    # Get the reverse transform from the other direction
-                    reverse_transform = nonmatch_pairs.get((nxbid, nxpid))
-                    if reverse_transform is not None:
-                        self.pairs[(nxbid, nxpid)] = reverse_transform
-
-                seen_pairs.add(pair_key)
 
     def _setup_parametric_coords(self):
         """Compute and cache parametric coordinates for all patches.

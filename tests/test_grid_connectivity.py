@@ -532,3 +532,99 @@ class TestGridMixingConnectivity:
         # Combined should have all pairs
         all_pairs = self.grid.connectivity.pair()
         assert len(all_pairs) == 4  # Both mixing and periodic pairs
+
+
+def _cusp_block(Nb=40):
+    """One passage, its k faces a pitch apart, joined periodically up to the
+    trailing edge at i = 2 and by a cusp from there to the outlet."""
+    from ember.patch import CuspPatch
+    from ember import util
+
+    shape = (5, 4, 5)
+    pitch = 2 * np.pi / Nb
+    xrt = util.linmesh3([0.0, 0.1], [1.0, 1.1], [-pitch / 2, pitch / 2], shape)
+    block = ember.block.Block(shape=shape)
+    block.set_x(xrt[..., 0])
+    block.set_r(xrt[..., 1])
+    block.set_t(xrt[..., 2])
+    block.set_Nb(Nb)
+    block.patches.extend(
+        [
+            PeriodicPatch(k=0, i=(0, 2)),
+            PeriodicPatch(k=-1, i=(0, 2)),
+            CuspPatch(k=0, i=(2, -1)),
+            CuspPatch(k=-1, i=(2, -1)),
+        ]
+    )
+    return block
+
+
+def test_manager_pair_includes_every_kind():
+    """grid.connectivity.pair() is the union of every kind, cusps included."""
+    grid = Grid([_cusp_block()])
+    conn = grid.connectivity
+    cusp = conn.cusp.pair()
+    periodic = conn.periodic.pair()
+    assert len(cusp) == 2 and len(periodic) == 2
+
+    combined = conn.pair()
+    assert combined == {**periodic, **cusp}
+
+
+def _cusp_only_block(t0, t1, k_faces=(0, -1), Nb=40):
+    """Block spanning theta t0..t1, with cusps on the given k faces."""
+    from ember.patch import CuspPatch
+    from ember import util
+
+    shape = (5, 4, 5)
+    xrt = util.linmesh3([0.0, 0.1], [1.0, 1.1], [t0, t1], shape)
+    block = ember.block.Block(shape=shape)
+    block.set_x(xrt[..., 0])
+    block.set_r(xrt[..., 1])
+    block.set_t(xrt[..., 2])
+    block.set_Nb(Nb)
+    block.patches.extend([CuspPatch(k=k, i=(2, -1)) for k in k_faces])
+    return block
+
+
+class TestCuspSameBlock:
+    """A cusp joins a block's own two k faces, never two blocks."""
+
+    pitch = 2 * np.pi / 40
+
+    def test_cusps_on_two_blocks_do_not_pair(self):
+        # Coincident in (x, r), which is all cusp matching compares
+        grid = Grid(
+            [
+                _cusp_only_block(-self.pitch / 2, 0.0, k_faces=(-1,)),
+                _cusp_only_block(0.0, self.pitch / 2, k_faces=(0,)),
+            ]
+        )
+        with pytest.raises(ValueError, match="Unmatched"):
+            grid.connectivity.cusp.pair()
+
+    def test_split_passage_pairs_within_each_block(self):
+        # Every cusp face coincides in (x, r) with every other one here
+        grid = Grid(
+            [
+                _cusp_only_block(-self.pitch / 2, 0.0),
+                _cusp_only_block(0.0, self.pitch / 2),
+            ]
+        )
+        pairs = grid.connectivity.cusp.pair()
+        assert len(pairs) == 4
+        for (bid, _), ((other_bid, _), _) in pairs.items():
+            assert other_bid == bid
+
+    @pytest.mark.parametrize("k_faces", [(0,), (-1,)])
+    def test_one_sided_cusp_refused_by_kernel_limits(self, k_faces):
+        block = _cusp_only_block(0.0, self.pitch, k_faces=k_faces)
+        with pytest.raises(ValueError, match="same block"):
+            block.i_cusp
+        with pytest.raises(ValueError, match="same block"):
+            block.j_cusp
+
+    def test_cusp_pair_gives_kernel_limits(self):
+        block = _cusp_only_block(0.0, self.pitch)
+        assert block.i_cusp == (3, 5)
+        assert block.j_cusp == (1, 4)

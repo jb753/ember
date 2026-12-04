@@ -1,10 +1,10 @@
-"""Mixing plane boundary condition communication.
+r"""Mixing plane boundary condition communication.
 
 :class:`MixingCommunicator` pairs the two sides of the mixing plane of
 :class:`~ember.mixing.MixingPatch`, holds the relaxation factor and the per-pair diagnostics,
 and carries out the exchange itself: it takes the cross-plane *flux* mismatch,
 splits it by direction of propagation after :cite:t:`Saxer1993`, and writes the
-result in the mix variables :math:`[h_0, s, V_r, V_\\theta, p]` its patches
+result in the mix variables :math:`[h_0, s, V_r, V_\theta, p]` its patches
 take their pitchwise-mean residuals against.
 
 A run with :attr:`~ember.solver.Solver.mix_reflective` set bypasses all of
@@ -108,11 +108,7 @@ class MixingCommunicator:
     brings it back.
     """
 
-    def __init__(
-        self,
-        grid,
-        mixing_pairs,
-    ):
+    def __init__(self, grid, mixing_pairs):
         """Initialize with grid and mixing patch pairs.
 
         Parameters
@@ -128,14 +124,20 @@ class MixingCommunicator:
             If the two sides of a plane disagree on ``rf_exchange``.
         """
         self._grid = grid
-        self.pairs = {}
-        self._prune_pairs(mixing_pairs)
+        # The grid reports each pair from both sides; exchange each once, from
+        # the side with the lower (bid, pid)
+        self.pairs = {
+            key: value for key, value in mixing_pairs.items() if key < value[0]
+        }
         self._check_rf_exchange()
 
         # Scratch buffers, lazily allocated on first exchange
         self._vec1 = None
         self._vec2 = None
         self._jac_buf = None
+        # The live symmetrised interface state in target space, measured by
+        # each _prepare_pair for the exchange that follows it
+        self._baseline = None
 
         # Previous entering flag per (bid, pid, side), the hysteresis state for
         # _calc_shared_entering. Keyed per side because the two patches of a
@@ -167,23 +169,6 @@ class MixingCommunicator:
                         f"{patch2.label!r} has {value2}"
                     )
 
-    def _prune_pairs(self, mixing_pairs):
-        """Prune bidirectional pairs to unidirectional mapping."""
-        seen_pairs = set()
-
-        for (bid, pid), ((nxbid, nxpid), transform) in mixing_pairs.items():
-            pair_key = tuple(sorted([(bid, pid), (nxbid, nxpid)]))
-
-            if pair_key not in seen_pairs:
-                if (bid, pid) < (nxbid, nxpid):
-                    self.pairs[(bid, pid)] = ((nxbid, nxpid), transform)
-                else:
-                    reverse_transform = mixing_pairs.get((nxbid, nxpid))
-                    if reverse_transform is not None:
-                        self.pairs[(nxbid, nxpid)] = reverse_transform
-
-                seen_pairs.add(pair_key)
-
     def _get_pair(self, bid, pid):
         """Return the two patch objects either side of one mixing plane."""
         patch1 = self._grid[bid].patches[pid]
@@ -197,6 +182,17 @@ class MixingCommunicator:
             self._vec1 = util.empty((nspan, 5))
             self._vec2 = util.empty((nspan, 5))
             self._jac_buf = util.empty((nspan, 5, 5))
+
+    @staticmethod
+    def _symmetrise(side1, side2, flip, out):
+        """Write the mean of the two sides' span profiles into ``out``.
+
+        ``side2`` is taken in ``side1``'s span order, reversed first if the
+        pair is flipped. Both are ``(nspan, ...)`` arrays.
+        """
+        out[:] = side1
+        out += side2[::-1] if flip else side2
+        out *= 0.5
 
     @profile
     def _exchange_pair(self, bid, pid, flip):
@@ -239,18 +235,11 @@ class MixingCommunicator:
         """
         patch1.set_block_avg()
         patch2.set_block_avg()
-
         cons1 = patch1.block_avg.conserved_nd
-        cons2 = patch2.block_avg.conserved_nd
-        if flip:
-            cons2 = cons2[::-1]
-
         nspan = cons1.shape[0]
         self._ensure_buffers(nspan)
         mean = self._vec1[:nspan]
-        mean[:] = cons1
-        mean += cons2
-        mean *= 0.5
+        self._symmetrise(cons1, patch2.block_avg.conserved_nd, flip, mean)
 
         patch1.set_uniform(mean)
         patch2.set_uniform(mean[::-1] if flip else mean)
@@ -287,23 +276,15 @@ class MixingCommunicator:
         flux1 = patch1.flux_avg_nd
         flux2 = patch2.flux_avg_nd
 
-        if flip:
-            cons2 = cons2[::-1]
-            flux2 = flux2[::-1]
-
-        # Ensure scratch buffers are allocated
-        # One shared for all patches which may have different size
-        # so we have to slice to nspan
+        # The scratch buffers are shared by every plane, which may differ in
+        # span count, so are sliced to this one's
         nspan = cons1.shape[0]
         self._ensure_buffers(nspan)
         v1 = self._vec1[:nspan]
         v2 = self._vec2[:nspan]
         J = self._jac_buf[:nspan]
 
-        # Take arithmetic average of conserved variables
-        v2[:] = cons1
-        v2 += cons2
-        v2 *= 0.5  # v2 = cons_avg
+        self._symmetrise(cons1, cons2, flip, v2)  # v2 = cons_avg
 
         # Put back into block_avg for use in perturbation Jacobians
         patch1.block_avg.conserved_nd[...] = v2
@@ -317,13 +298,13 @@ class MixingCommunicator:
         # to move the axial momentum, and a baseline is wanted for the state the
         # two sides actually share rather than for the one the Jacobians are
         # evaluated on.
-        b = patch1.block_avg
+        b_avg = patch1.block_avg
         self._baseline = np.stack(
-            [b.ho_nd, b.s_nd, b.Vr_nd, b.Vt_nd, b.P_nd], axis=-1
+            [b_avg.ho_nd, b_avg.s_nd, b_avg.Vr_nd, b_avg.Vt_nd, b_avg.P_nd], axis=-1
         ).reshape(nspan, 5)
 
         # Store the flux difference in v1
-        v1[:] = flux2
+        v1[:] = flux2[::-1] if flip else flux2
         v1 -= flux1
 
         # Clip b_avg axial Mach into [Ma_clip, Ma_clip_max] before evaluating
@@ -332,7 +313,6 @@ class MixingCommunicator:
         # momentum -- the one value the clip exists to keep out of
         # flux_to_primitive, which divides by it two lines below. A station with
         # no direction of its own takes the downstream one.
-        b_avg = patch1.block_avg
         Max = b_avg.Max
         Max_abs = np.abs(Max)
         outside = (Max_abs < self.Ma_clip) | (Max_abs > self.Ma_clip_max)
@@ -469,13 +449,7 @@ class MixingCommunicator:
         # The previous target is symmetrised across the two sides, since
         # before the first exchange each side has only seeded itself from its
         # own interior.
-        target1 = patch1.get_target()
-        target2 = patch2.get_target()
-        if flip:
-            target2 = target2[::-1]
-        v2[:] = target1
-        v2 += target2
-        v2 *= 0.5  # v2 = target_{n-1}
+        self._symmetrise(patch1.get_target(), patch2.get_target(), flip, v2)
 
         if self.leak:
             # Bleed the accumulated target back toward the live baseline, so
@@ -563,6 +537,5 @@ class MixingCommunicator:
         Under :attr:`~ember.solver.Solver.mix_reflective` a pair is instead
         given the plain average of the two circumferential means.
         """
-        for bid, pid in self.pairs.keys():
-            _, flip = self.pairs[(bid, pid)]
+        for (bid, pid), (_, flip) in self.pairs.items():
             self._exchange_pair(bid, pid, flip)

@@ -113,6 +113,26 @@ def test_set_targets_accept_a_bare_1d_span_profile(span_dim):
     assert patch.tanAlpha.shape[patch.pitch_dim] == 1
 
 
+@pytest.mark.parametrize("span_dim", [1, 2])
+def test_set_Beta_accepts_a_bare_1d_span_profile(span_dim):
+    """A bare profile means the same as one on the patch's own axes.
+
+    The face angle it is measured against is held on the patch's axes, so a
+    bare profile has to be laid onto the span before the two meet; left to
+    broadcasting it would cross them into a square array.
+    """
+    block = make_block(span_dim=span_dim, nspan=6, npitch=13)
+    patch = InletPatch(i=0)
+    block.patches.append(patch)
+    Beta = np.linspace(-10.0, 10.0, patch.shape[patch.span_dim])
+
+    patch.set_Beta(Beta)
+    bare = patch.sinBeta.copy()
+    patch.set_Beta(patch._span_bcast(Beta))
+
+    np.testing.assert_array_equal(bare, patch.sinBeta)
+
+
 def test_set_targets_are_independent():
     """Each setter leaves the targets owned by the others alone."""
     block = make_block()

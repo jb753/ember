@@ -18,6 +18,37 @@ public API without a deprecation period.
   ``set_r`` to reject negative and non-finite radii as documented. ``Vt_rel``
   now raises on unset velocity like ``Vt``, and the Mach number properties
   are read-only like other derived quantities
+* Speed up ``set_iterative.set_ho_s_rhoVm_Vt_Beta``, and so
+  ``average.mix_out`` with ``AR != 1``, with a safeguarded Newton solve on
+  density: several times faster for real fluids, and converging within a few
+  percent of sonic where it previously failed. Results change at float32
+  round-off, and a supersonic state within a few percent of the low-density
+  edge of a real fluid's fit box may now raise rather than converge
+* Fix fluid constructors to reject a non-positive ``Rgas_ref`` like
+  ``rho_ref`` and ``V_ref``
+* Include cusp pairs in ``grid.connectivity.pair()``, which returned every
+  other kind of patch pair but not cusps
+* Fix cusp patches to pair only with the opposite k face of their own
+  block, and raise for a block with a cusp on one k face only, which the
+  solver previously corrected across the wrong faces
+* Fix ``NonMatchPatch`` not pairing between blocks whose axes are rotated
+  relative to one another, which failed with Unmatched for two of the six
+  orientations
+* Fix ``Grid.write_emb`` re-attaching every patch of the grid being written,
+  which reset mixing planes' settled frame direction. Blocks and grids now
+  pickle and deep-copy with their patches attached, and EMB files no longer
+  store a copy of each patch face
+* ``OutletPatch.calc_radial_equilibrium`` returns float32, the precision of
+  the flow it is computed from, rather than float64
+* ``InletPatch.set_ho_s`` and ``OutletPatch.set_backflow_ho_s`` now hold the
+  stagnation state they imply across a change of fluid, as ``set_Po_To``
+  always has, rather than the enthalpy and entropy numbers, which a change of
+  datum moved to a different state
+* Fix boundary-condition setters keeping a reference to the caller's array, so
+  that changing the array afterwards changed what a later change of fluid
+  converted
+* Fix ``InletPatch.set_Beta`` rejecting a bare one-dimensional spanwise profile,
+  which the other setters accept, on a patch whose span is not its last axis
 
 .. _v0.6.0:
 

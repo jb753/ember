@@ -241,6 +241,10 @@ CASES = [
 
 CASE_IDS = [case.name for case in CASES]
 
+# The cases for which perfect-gas identities hold, for the tests that assert one
+PERFECT_CASES = [c for c in CASES if isinstance(c.fluid, ember.fluid.PerfectFluid)]
+PERFECT_CASE_IDS = [case.name for case in PERFECT_CASES]
+
 rho_test = [
     1.0,
     5.0,
@@ -363,7 +367,7 @@ def test_universal_relations_numerical(case):
         assert np.allclose(dPdrho[1:-1], a_vec[1:-1] ** 2, rtol=rtol)
 
 
-@pytest.mark.parametrize("case", CASES, ids=CASE_IDS)
+@pytest.mark.parametrize("case", PERFECT_CASES, ids=PERFECT_CASE_IDS)
 def test_perfect_gamma_is_cp_over_cv(case):
     """For a perfect gas only, the isentropic exponent equals cp/cv.
 
@@ -373,8 +377,6 @@ def test_perfect_gamma_is_cp_over_cv(case):
     """
 
     fluid = case.fluid
-    if not isinstance(fluid, ember.fluid.PerfectFluid):
-        pytest.skip("cp/cv equals the isentropic exponent only for a perfect gas")
 
     for rho, u in zip(case.rho, case.u):
         gamma = fluid.get_gamma(rho, u)
@@ -638,6 +640,16 @@ def test_change_visc(case):
             fluid.change_visc(bad)
 
 
+@pytest.mark.parametrize("name", ["rho_ref", "V_ref", "Rgas_ref"])
+@pytest.mark.parametrize("bad", [0.0, -1.0])
+def test_reference_scales_must_be_positive(name, bad):
+    """Every reference scale is a divisor somewhere, so none may be non-positive."""
+    with pytest.raises(ValueError, match=f"{name} must be positive"):
+        ember.fluid.PerfectFluid(
+            cp=1005.0, gamma=1.4, mu=1.8e-5, Pr=0.72, **{name: bad}
+        )
+
+
 def test_change_visc_nondim():
     """Test change_visc with non-unity reference values."""
 
@@ -807,7 +819,7 @@ def test_set_P_rho_accuracy(case):
     assert max_pressure_error < 1e-4, f"Pressure error too large: {max_pressure_error}"
 
 
-@pytest.mark.parametrize("case", CASES, ids=CASE_IDS)
+@pytest.mark.parametrize("case", PERFECT_CASES, ids=PERFECT_CASE_IDS)
 def test_perfect_set_P_rho_ideal_gas_law(case):
     """For a perfect gas only, set_P_rho lands on the ideal gas temperature.
 
@@ -817,8 +829,6 @@ def test_perfect_set_P_rho_ideal_gas_law(case):
     """
 
     fluid = case.fluid
-    if not isinstance(fluid, ember.fluid.PerfectFluid):
-        pytest.skip("p = rho R T holds only for a perfect gas")
 
     max_temp_error = 0.0
     for P in np.array(case.P_acc):

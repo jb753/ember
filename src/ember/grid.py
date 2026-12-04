@@ -46,9 +46,9 @@ regridded onto a new node count.
 A grid can also be read from and written to two file formats. The reading
 methods are constructors, returning a new :class:`Grid`.
 
-* EMB -- :meth:`Grid.read_emb`, :meth:`Grid.write_emb`. Our native format: a pickle of the grid with its blocks, patches, and  labels, optionally gzip-compressed. Being a pickle of the objects themselves, it is the format   that preserves a grid most completely.
+* EMB -- :meth:`Grid.read_emb`, :meth:`Grid.write_emb`. Our native format: a pickle of the grid with its blocks, patches, and labels, optionally gzip-compressed. Being a pickle of the objects themselves, it is the format that preserves a grid most completely.
 
-* Plot3D -- :meth:`Grid.read_plot3d`, :meth:`Grid.write_plot3d`. The standard multi-block structured interchange format, carrying coordinates only. Boundary patches are stored alongside it in a separate FieldView  boundary file, which may be read and written with the Plot3D file  or on its own via :meth:`Grid.write_fvbnd`.
+* Plot3D -- :meth:`Grid.read_plot3d`, :meth:`Grid.write_plot3d`. The standard multi-block structured interchange format, carrying coordinates only. Boundary patches are stored alongside it in a separate FieldView boundary file, which may be read and written with the Plot3D file or on its own via :meth:`Grid.write_fvbnd`.
 
 .. autosummary::
 
@@ -79,7 +79,7 @@ itself, are described in :doc:`communicators`.
 
 Changing grid topology -- adding or removing a block or a patch -- may break the
 indexing describing pairing, and unfortunately the cache does not detect this.
-In these situations, the cache must be flushed by hand and the next communicator exchange will then pair the new topology from scratch.::
+In these situations, the cache must be flushed by hand and the next communicator exchange will then pair the new topology from scratch::
 
     grid.apply_bconds()  # pairs the periodic patches
     # ...
@@ -176,8 +176,10 @@ import ember.block_util
 import ember.fortran
 import numpy as np
 import itertools
+from collections import deque
 import pickle
 import gzip
+from contextlib import contextmanager
 from dataclasses import dataclass
 from ember import util
 import ember.average
@@ -208,6 +210,32 @@ _KB_SLAB = 8
 # filter state with its own extents and never touches it at zero gain, so a
 # zero-size array keeps the (cell-sized) filter buffer unallocated.
 _NO_FILT = np.zeros((0, 0, 0, 5), dtype=np.float32, order="F")
+
+# The communicator that exchanges data across each kind of paired patch. Cusp
+# patches pair but have none: the kernels couple a block's two cusp faces
+# themselves.
+_COMMUNICATORS = {
+    PeriodicPatch: ember.periodic_communicator.PeriodicCommunicator,
+    MixingPatch: ember.mixing_communicator.MixingCommunicator,
+    NonMatchPatch: ember.nonmatch_communicator.NonMatchCommunicator,
+}
+
+
+@contextmanager
+def _unlocked(*arrays):
+    """Make read-only cached arrays writeable for the duration of a block.
+
+    A block serves its cached buffers read-only so that nothing writes them by
+    accident; the kernels that produce them unlock them around the call. The
+    lock is restored on the way out even if the kernel raises.
+    """
+    for a in arrays:
+        a.flags.writeable = True
+    try:
+        yield
+    finally:
+        for a in arrays:
+            a.flags.writeable = False
 
 
 class Grid(_LabelledList):
@@ -248,8 +276,7 @@ class Grid(_LabelledList):
 
     def __repr__(self):
         """String representation of the grid."""
-        labels = self.labels
-        return f"Grid(blocks={len(self)}, labels={labels})"
+        return f"Grid(blocks={len(self)}, labels={self.labels})"
 
     def _find_periodic_connected_components(self):
         """Find connected components of blocks linked within a row.
@@ -267,9 +294,6 @@ class Grid(_LabelledList):
             Blocks within a group are connected by periodic, cusp or
             non-matching patches.
         """
-        if len(self) == 0:
-            return []
-
         # Get the connectivity within rows
         row_conn = {}
         for conn in (
@@ -281,35 +305,16 @@ class Grid(_LabelledList):
 
         # Build adjacency list for block-to-block connections within a row
         adjacency = {bid: set() for bid in range(len(self))}
-        for (bid, pid), ((match_bid, _), transform) in row_conn.items():
+        for (bid, _), ((match_bid, _), _) in row_conn.items():
             adjacency[bid].add(match_bid)
             adjacency[match_bid].add(bid)
 
-        # Find connected components using BFS
+        # Each block not yet reached starts a new component
         visited = set()
         components = []
-
-        for start_bid in range(len(self)):
-            if start_bid in visited:
-                continue
-
-            # BFS to find all blocks in this component
-            component = []
-            queue = [start_bid]
-            visited.add(start_bid)
-
-            while queue:
-                bid = queue.pop(0)
-                component.append(bid)
-
-                # Add neighbors
-                for neighbor_bid in adjacency[bid]:
-                    if neighbor_bid not in visited:
-                        visited.add(neighbor_bid)
-                        queue.append(neighbor_bid)
-
-            components.append(component)
-
+        for bid in range(len(self)):
+            if bid not in visited:
+                components.append(_bfs(adjacency, bid, visited))
         return components
 
     def _order_row_groups(self, row_groups):
@@ -332,64 +337,42 @@ class Grid(_LabelledList):
         # join row groups.
         mixing_conn = self.connectivity.mixing.pair()
 
-        # Build mapping from block ID to row group index
-        bid_to_group = {}
-        for group_idx, group in enumerate(row_groups):
-            for bid in group:
-                bid_to_group[bid] = group_idx
+        bid_to_group = {
+            bid: group_idx
+            for group_idx, group in enumerate(row_groups)
+            for bid in group
+        }
 
         # Build adjacency for row groups (which groups are connected by mixing patches)
         group_adjacency = {i: set() for i in range(len(row_groups))}
-        for (bid, pid), ((match_bid, _), transform) in mixing_conn.items():
+        for (bid, _), ((match_bid, _), _) in mixing_conn.items():
             group1 = bid_to_group[bid]
             group2 = bid_to_group[match_bid]
             if group1 != group2:
                 group_adjacency[group1].add(group2)
                 group_adjacency[group2].add(group1)
 
-        # Find inlet row (contains inlet patches)
-        inlet_row_idx = None
-        for group_idx, group in enumerate(row_groups):
-            for bid in group:
-                patches = self[bid].patches
-                if len(patches.inlet) > 0:
-                    inlet_row_idx = group_idx
-                    break
-            if inlet_row_idx is not None:
-                break
-
-        # Find outlet row (contains outlet patches)
-        outlet_row_idx = None
-        for group_idx, group in enumerate(row_groups):
-            for bid in group:
-                patches = self[bid].patches
-                if len(patches.outlet) > 0:
-                    outlet_row_idx = group_idx
-                    break
-            if outlet_row_idx is not None:
-                break
-
-        if inlet_row_idx is None or outlet_row_idx is None:
+        # The inlet row is the one holding the inlet patches
+        inlet_row_idx = next(
+            (
+                group_idx
+                for group_idx, group in enumerate(row_groups)
+                if any(len(self[bid].patches.inlet) for bid in group)
+            ),
+            None,
+        )
+        if inlet_row_idx is None or not self.patches.outlet:
             raise ValueError(
                 "Cannot order the blade rows from inlet to outlet: the grid has "
                 "mixing planes but no inlet or no outlet patch."
             )
 
-        # BFS from inlet to outlet to order rows
-        ordered = []
+        # Walk the mixing planes from the inlet row to order the rest
         visited = set()
-        queue = [inlet_row_idx]
-        visited.add(inlet_row_idx)
-
-        while queue:
-            group_idx = queue.pop(0)
-            ordered.append(row_groups[group_idx])
-
-            # Add neighbors that haven't been visited
-            for neighbor_idx in sorted(group_adjacency[group_idx]):
-                if neighbor_idx not in visited:
-                    visited.add(neighbor_idx)
-                    queue.append(neighbor_idx)
+        ordered = [
+            row_groups[group_idx]
+            for group_idx in _bfs(group_adjacency, inlet_row_idx, visited)
+        ]
 
         # Every group must be reached through the mixing planes: one that is
         # not is a block joined to nothing within its row
@@ -401,112 +384,6 @@ class Grid(_LabelledList):
             )
 
         return ordered
-
-    def _align_cartesian(self, xyz, merged=False):
-        """Align Cartesian coordinates with grid by detecting coordinate transformation.
-
-        Parameters
-        ----------
-        xyz : array_like, shape (N, 3)
-            Cartesian coordinates [x, y, z] where N == Grid.size, or where
-            N <= Grid.size if `merged`
-        merged : bool, optional
-            The cloud holds coincident grid nodes once, so N may be less than
-            Grid.size; every point must then be the match of some grid node.
-
-        Returns
-        -------
-        - perm: coordinate permutation tuple
-        - signs: coordinate signs tuple
-        - block_indices: list of index arrays, one per block with shape block.shape
-        """
-        xyz = np.asarray(xyz)
-        if merged:
-            assert xyz.shape[0] <= self.size, (
-                f"Input has {xyz.shape[0]} points, more than the grid's {self.size}"
-            )
-        else:
-            assert xyz.shape[0] == self.size, (
-                f"Input has {xyz.shape[0]} points, grid has {self.size}"
-            )
-        assert xyz.shape[1] == 3, "xyz must have 3 columns"
-
-        # Phase 1: Coarse alignment using bounding boxes
-        bbox_input = util.bounding_box(xyz)
-        # Reduce each block to its own eight corners before taking the bounding
-        # box of those, rather than materialising every node of the grid at
-        # once: the corners already carry the per-axis extremes, so the box of
-        # the corners is the box of the nodes.
-        bbox_grid = util.bounding_box(
-            np.concatenate(
-                [
-                    util.bounding_box(
-                        np.stack([b.x.ravel(), b.y.ravel(), b.z.ravel()], axis=-1)
-                    )
-                    for b in self
-                ]
-            )
-        )
-
-        # Test all combinations on bounding box vertices
-        transform_errors = []
-        for perm in itertools.permutations([0, 1, 2]):
-            for sign in itertools.product([-1, 1], repeat=3):
-                signs = np.array(sign).reshape(3, 1)
-
-                # Apply transformation to input bbox
-                bbox_transformed = bbox_input[:, perm] * signs.T
-
-                # Calculate total squared distance
-                total_error = sum(
-                    np.min(np.sum((bbox_grid - vertex) ** 2, axis=1))
-                    for vertex in bbox_transformed
-                )
-
-                transform_errors.append((total_error, perm, signs))
-
-        # Sort by total error
-        transform_errors.sort(key=lambda x: x[0])
-
-        # Phase 2: Precise alignment with fallback
-        atol = 1e-6 * np.max(np.ptp(bbox_grid, axis=0))
-
-        for _, perm, signs in transform_errors:
-            # Build KDTree from transformed input coordinates
-            kdtree = KDTree(xyz[:, perm] * signs.T)
-
-            # Try to map all blocks
-            block_indices = []
-            mapping_failed = False
-
-            for block in self:
-                flat = block.flat
-                distances, indices = kdtree.query(
-                    np.stack([flat.x, flat.y, flat.z], axis=-1),
-                    distance_upper_bound=atol,
-                )
-
-                if not (distances <= atol).all():
-                    mapping_failed = True
-                    break
-
-                # flat orders points column-major, so unflatten the same way.
-                block_indices.append(indices.reshape(block.shape, order="F"))
-
-            # Counting points cannot check a merged cloud, so check instead that
-            # none is left over: a point no node lands on is not of this grid.
-            # Unmerged, coincident nodes may all land on one of their copies,
-            # leaving the others unused, so the check only holds when merged.
-            if merged and not mapping_failed:
-                used = np.zeros(xyz.shape[0], dtype=bool)
-                for ind in block_indices:
-                    used[ind.ravel()] = True
-                mapping_failed = not used.all()
-
-            if not mapping_failed:
-                return tuple(perm), tuple(signs.ravel()), block_indices
-
-        raise ValueError("No valid coordinate transformation found within tolerance")
 
     def _station_stats(self, indices):
         """Mass flow and mass-averaged ho/s over one through-flow station.
@@ -559,18 +436,10 @@ class Grid(_LabelledList):
         except gzip.BadGzipFile:
             with open(filename, "rb") as f:
                 grid = pickle.load(f)
-
-        # Re-establish weak block references in all patches
-        for block in grid:
-            for patch in block.patches:
-                patch.attach_to_block(block)
-
         return grid
 
     @classmethod
-    def read_plot3d(
-        cls, p3d_file: str, fvbnd_file: str = None, flip_k: bool = True
-    ) -> "Grid":
+    def read_plot3d(cls, p3d_file, fvbnd_file=None, flip_k=True):
         """Read grid from Plot3D format file with optional boundary patches.
 
         Parameters
@@ -662,49 +531,21 @@ class Grid(_LabelledList):
             The cloud holds coincident grid nodes once; see
             :meth:`align_cart_unstr`.
         """
-        # Validation
-        assert xyz.shape[1] == 3, "xyz must have 3 columns"
-        assert conserved_cart.shape[1] == 5, "Conserved data must have 5 columns"
-        assert conserved_cart.ndim == 2, "Conserved data must be 2D (N, 5)"
-        assert xyz.shape[0] == conserved_cart.shape[0], (
-            "xyz and conserved_cart must have same number of points"
+        _check_cloud(xyz, conserved_cart, "conserved_cart")
+        perm, signs, block_indices = self.align_cart_unstr(xyz, merged)
+
+        # Momentum to velocity, rotated into the polar frame, then back to
+        # momentum: the circumferential component as angular momentum
+        rho = conserved_cart[:, 0]
+        xrt, Vxrt = util.cart_to_pol(
+            xyz, conserved_cart[:, 1:4] / rho[:, None], perm, signs
         )
+        rhoVxrt = rho[:, None] * Vxrt
+        rhoVxrt[:, 2] *= xrt[:, 1]
+        conserved_pol = np.column_stack([rho, rhoVxrt, conserved_cart[:, 4]])
 
-        # Step 1: Detect coordinate transformation and get block indices
-        perm, signs, block_indices = self._align_cartesian(xyz, merged)
-
-        # Step 2: Convert Cartesian conserved variables to polar form
-        rho = conserved_cart[..., 0]
-        rhoVx_cart = conserved_cart[..., 1]
-        rhoVy_cart = conserved_cart[..., 2]
-        rhoVz_cart = conserved_cart[..., 3]
-        rhoe = conserved_cart[..., 4]
-
-        # Convert momentum to velocity, apply transformation, convert back
-        Vxyz_cart = np.stack(
-            [rhoVx_cart / rho, rhoVy_cart / rho, rhoVz_cart / rho], axis=-1
-        )
-        xrt, Vxrt = util.cart_to_pol(xyz, Vxyz_cart, perm, signs)
-
-        # Extract polar components and convert back to momentum
-        r = xrt[..., 1]
-        rhoVx = rho * Vxrt[..., 0]
-        rhoVr = rho * Vxrt[..., 1]
-        rhoVt = rho * Vxrt[..., 2] * r
-
-        # Assemble polar conserved variables
-        conserved_pol = np.stack([rho, rhoVx, rhoVr, rhoVt, rhoe], axis=-1)
-
-        # Step 3: Set conserved variables on blocks using block indices
-        for ib, block in enumerate(self):
-            # Use indices from _align_cartesian
-            ind = block_indices[ib].flatten(order="F")
-
-            # Set conserved variables
-            conserved_block = conserved_pol[ind, :].reshape(
-                block.shape + (5,), order="F"
-            )
-            block.set_conserved(conserved_block)
+        for block, ind in zip(self, block_indices):
+            block.set_conserved(conserved_pol[ind])
 
     def set_fluid(self, fluid_obj):
         """Set equation of state on all blocks, preserving any existing flow field.
@@ -770,49 +611,19 @@ class Grid(_LabelledList):
             The cloud holds coincident grid nodes once; see
             :meth:`align_cart_unstr`.
         """
-        # Validation
-        assert xyz.shape[1] == 3, "xyz must have 3 columns"
-        assert primitive_cart.shape[1] == 5, "Primitive data must have 5 columns"
-        assert primitive_cart.ndim == 2, "Primitive data must be 2D (N, 5)"
-        assert xyz.shape[0] == primitive_cart.shape[0], (
-            "xyz and primitive_cart must have same number of points"
-        )
+        _check_cloud(xyz, primitive_cart, "primitive_cart")
 
-        # Convert to double precision for internal calculations
-        xyz_fp64 = np.asarray(xyz, dtype=np.float64)
-        primitive_cart_fp64 = np.asarray(primitive_cart, dtype=np.float64)
+        # Double precision for the rotation, back to single on the way out
+        xyz = np.asarray(xyz, dtype=np.float64)
+        primitive_cart = np.asarray(primitive_cart, dtype=np.float64)
+        perm, signs, block_indices = self.align_cart_unstr(xyz, merged)
+        _, Vxrt = util.cart_to_pol(xyz, primitive_cart[:, 1:4], perm, signs)
 
-        # Step 1: Detect coordinate transformation and get block indices
-        perm, signs, block_indices = self._align_cartesian(xyz_fp64, merged)
-
-        # Step 2: Convert Cartesian primitive variables to polar form
-        rho = primitive_cart_fp64[..., 0]
-        Vxyz_cart = primitive_cart_fp64[..., 1:4]  # Extract velocity components
-        P = primitive_cart_fp64[..., 4]
-
-        # Convert coordinates and velocities to polar
-        xrt, Vxrt = util.cart_to_pol(xyz_fp64, Vxyz_cart, perm, signs)
-
-        # Assemble polar primitive variables
-        primitive_pol = np.stack(
-            [rho, Vxrt[..., 0], Vxrt[..., 1], Vxrt[..., 2], P], axis=-1
-        )
-
-        # Step 3: Set primitive variables on blocks using block indices
-        for ib, block in enumerate(self):
-            # Use indices from _align_cartesian
-            ind = block_indices[ib].flatten(order="F")
-
-            # Set primitive variables (convert back to float32)
-            primitive_block = (
-                primitive_pol[ind, :]
-                .reshape(block.shape + (5,), order="F")
-                .astype(np.float32)
-            )
-            block.set_P_rho(primitive_block[..., 4], primitive_block[..., 0])
-            block.set_Vx(primitive_block[..., 1])
-            block.set_Vr(primitive_block[..., 2])
-            block.set_Vt(primitive_block[..., 3])
+        primitive_cart = primitive_cart.astype(np.float32)
+        Vxrt = Vxrt.astype(np.float32)
+        for block, ind in zip(self, block_indices):
+            block.set_P_rho(primitive_cart[ind, 4], primitive_cart[ind, 0])
+            block.set_Vxrt(Vxrt[ind])
 
     def get_convergence(self):
         """Grid-representative convergence monitors at one step, non-dimensional.
@@ -867,15 +678,13 @@ class Grid(_LabelledList):
         :attr:`~ember.block.Block.conserved_avg_nd` buffer via the Fortran kernel. Called
         once per step over the final ``n_step_avg`` steps of a march, this
         builds the mean of the converged limit cycle. The buffer is a read-only
-        cached array, so its ``flags.writeable`` is toggled around the in-place
-        kernel write (mirrors :meth:`update_sources`).
+        cached array, so it is unlocked around the in-place kernel write.
 
         """
         for block in self:
             avg = block.conserved_avg_nd
-            avg.flags.writeable = True
-            ember.fortran.accumulate_avg(block.conserved_nd, avg, n_step_avg)
-            avg.flags.writeable = False
+            with _unlocked(avg):
+                ember.fortran.accumulate_avg(block.conserved_nd, avg, n_step_avg)
 
     def add_polar_source(self):
         """Add the polar source onto the body force on every block, alone.
@@ -891,16 +700,15 @@ class Grid(_LabelledList):
             # A no-op if current; see update_timestep.
             block.update_primitive()
             f_body = block.F_body_nd
-            f_body.flags.writeable = True
-            ember.fortran.set_polar_source(
-                cons=block.conserved_nd,
-                r=block.r_nd,
-                p=block.P_nd,
-                p_offset=block.P_offset_nd,
-                vol=block.vol_nd,
-                f_body=f_body,
-            )
-            f_body.flags.writeable = False
+            with _unlocked(f_body):
+                ember.fortran.set_polar_source(
+                    cons=block.conserved_nd,
+                    r=block.r_nd,
+                    p=block.P_nd,
+                    p_offset=block.P_offset_nd,
+                    vol=block.vol_nd,
+                    f_body=f_body,
+                )
 
     def align_cart_unstr(self, xyz, merged=False):
         r"""Map an unstructured Cartesian point cloud onto this grid's nodes.
@@ -952,7 +760,93 @@ class Grid(_LabelledList):
         >>> for block, ind in zip(grid, block_indices):  # doctest: +SKIP
         ...     out[ind.flatten()] = block.wdist.flatten()  # doctest: +SKIP
         """
-        return self._align_cartesian(xyz, merged)
+        xyz = np.asarray(xyz)
+        if merged:
+            assert xyz.shape[0] <= self.size, (
+                f"Input has {xyz.shape[0]} points, more than the grid's {self.size}"
+            )
+        else:
+            assert xyz.shape[0] == self.size, (
+                f"Input has {xyz.shape[0]} points, grid has {self.size}"
+            )
+        assert xyz.shape[1] == 3, "xyz must have 3 columns"
+
+        # Phase 1: Coarse alignment using bounding boxes
+        bbox_input = util.bounding_box(xyz)
+        # Reduce each block to its own eight corners before taking the bounding
+        # box of those, rather than materialising every node of the grid at
+        # once: the corners already carry the per-axis extremes, so the box of
+        # the corners is the box of the nodes.
+        bbox_grid = util.bounding_box(
+            np.concatenate(
+                [
+                    util.bounding_box(
+                        np.stack([b.x.ravel(), b.y.ravel(), b.z.ravel()], axis=-1)
+                    )
+                    for b in self
+                ]
+            )
+        )
+
+        # Test all combinations on bounding box vertices
+        transform_errors = []
+        for perm in itertools.permutations([0, 1, 2]):
+            for sign in itertools.product([-1, 1], repeat=3):
+                signs = np.array(sign).reshape(3, 1)
+
+                # Apply transformation to input bbox
+                bbox_transformed = bbox_input[:, perm] * signs.T
+
+                # Calculate total squared distance
+                total_error = sum(
+                    np.min(np.sum((bbox_grid - vertex) ** 2, axis=1))
+                    for vertex in bbox_transformed
+                )
+
+                transform_errors.append((total_error, perm, signs))
+
+        # Sort by total error
+        transform_errors.sort(key=lambda x: x[0])
+
+        # Phase 2: Precise alignment with fallback
+        atol = 1e-6 * np.max(np.ptp(bbox_grid, axis=0))
+
+        for _, perm, signs in transform_errors:
+            # Build KDTree from transformed input coordinates
+            kdtree = KDTree(xyz[:, perm] * signs.T)
+
+            # Try to map all blocks
+            block_indices = []
+            mapping_failed = False
+
+            for block in self:
+                flat = block.flat
+                distances, indices = kdtree.query(
+                    np.stack([flat.x, flat.y, flat.z], axis=-1),
+                    distance_upper_bound=atol,
+                )
+
+                if not (distances <= atol).all():
+                    mapping_failed = True
+                    break
+
+                # flat orders points column-major, so unflatten the same way.
+                block_indices.append(indices.reshape(block.shape, order="F"))
+
+            # Counting points cannot check a merged cloud, so check instead that
+            # none is left over: a point no node lands on is not of this grid.
+            # Unmerged, coincident nodes may all land on one of their copies,
+            # leaving the others unused, so the check only holds when merged.
+            if merged and not mapping_failed:
+                used = np.zeros(xyz.shape[0], dtype=bool)
+                for ind in block_indices:
+                    used[ind.ravel()] = True
+                mapping_failed = not used.all()
+
+            if not mapping_failed:
+                return tuple(perm), tuple(signs.ravel()), block_indices
+
+        raise ValueError("No valid coordinate transformation found within tolerance")
 
     @util.profile
     def apply_bconds(self):
@@ -1014,115 +908,61 @@ class Grid(_LabelledList):
         ValueError
             If block_guess does not have shape (ni,)
         """
-        # Validate that block_guess is 1D
         if len(block_guess.shape) != 1:
             raise ValueError(
                 f"block_guess must be 1D with shape (ni,), got shape={block_guess.shape}. "
                 f"Use block_guess.squeeze() to remove singleton dimensions."
             )
 
-        # Extract 1D coordinates and conserved variables
         x_guess = block_guess.x
         r_guess = block_guess.r
         conserved_guess = block_guess.conserved  # Shape (ni, 5)
 
-        # Compute curvilinear arc-length coordinate
-        dx = np.diff(x_guess)
-        dr = np.diff(r_guess)
-        ds = np.sqrt(dx**2 + dr**2)
-        s_guess = np.concatenate([[0.0], np.cumsum(ds)])
-
-        # Apply refinement if requested
+        # Refine by linear interpolation along the curvilinear arc length
         if refine_factor > 1:
+            s_guess = util.cum_arc_length(np.stack([x_guess, r_guess], axis=-1))
             s_refined = util.resample_factor(s_guess, refine_factor)
+            x_guess = np.interp(s_refined, s_guess, x_guess)
+            r_guess = np.interp(s_refined, s_guess, r_guess)
+            conserved_guess = np.column_stack(
+                [np.interp(s_refined, s_guess, c) for c in conserved_guess.T]
+            )
 
-            # Linearly interpolate coordinates as functions of s
-            x_refined = np.interp(s_refined, s_guess, x_guess)
-            r_refined = np.interp(s_refined, s_guess, r_guess)
-
-            # Linearly interpolate each conserved variable as function of s
-            conserved_refined = np.stack(
-                [
-                    np.interp(s_refined, s_guess, conserved_guess[:, i])
-                    for i in range(5)
-                ],
-                axis=-1,
-            )  # Shape (ni*refine_factor, 5)
-        else:
-            x_refined = x_guess
-            r_refined = r_guess
-            conserved_refined = conserved_guess
-
-        # Build KDTree from refined meridional coordinates
-        xr_refined = np.stack([x_refined, r_refined], axis=-1)
-        kdtree = KDTree(xr_refined)
-
-        # Scalar mean pressure over the guess, used as normalisation for blade loading check
+        kdtree = KDTree(np.stack([x_guess, r_guess], axis=-1))
         P_guess_mean = np.mean(block_guess.P)
+        mu_turb = np.mean(block_guess.mu)
 
-        # Apply to each block
         for block in self:
-            # Copy metadata
             block.set_fluid(block_guess.fluid)
+            ind = _nearest_xr(kdtree, block.x, block.r)
+            block.set_conserved(conserved_guess[ind].reshape(*block.shape, 5))
 
-            # Find nearest neighbors
-            shape_block = block.shape
-            x_block = block.x.reshape(-1)
-            r_block = block.r.reshape(-1)
-            xr_block = np.stack([x_block, r_block], axis=-1)
-            _, ind_nearest = kdtree.query(xr_block)
-
-            # Interpolate and set conserved variables
-            conserved_interp = conserved_refined[ind_nearest].reshape(*shape_block, 5)
-            block.set_conserved(conserved_interp)
-
-            # Snap velocities to i-direction gridlines in blade passages.
-            # A blade passage is detected pointwise in (i,j) by a pressure
-            # difference across the k-faces exceeding 1e-4 of the guess mean.
-            P_k0 = block.P[:, :, 0]
-            P_km1 = block.P[:, :, -1]
-            loaded = np.abs(P_k0 - P_km1) / P_guess_mean > 1e-4  # (ni, nj) bool
-            loaded &= snap
-
-            if np.any(loaded):
-                # i-direction unit vector in (x, r) space — centred diffs,
-                # one-sided at boundaries.  Shape: (ni, nj, nk).
-                x3 = block.x
-                r3 = block.r
-                dx = np.gradient(x3, axis=0)
-                dr = np.gradient(r3, axis=0)
+            # Snap velocities to the i grid lines in blade passages, keeping
+            # the meridional component along the line, and |Vt| with the sign
+            # of the line's pitchwise direction
+            loaded = _loaded(block, P_guess_mean)
+            if snap and np.any(loaded):
+                mask = loaded[:, :, np.newaxis]
+                dx = np.gradient(block.x, axis=0)
+                dr = np.gradient(block.r, axis=0)
+                drt = np.gradient(block.r * block.t, axis=0)
                 ds = np.sqrt(dx**2 + dr**2)
-                lx = dx / ds  # (ni, nj, nk)
-                lr = dr / ds  # (ni, nj, nk)
-
-                # i-direction unit vector in (x, rt) space
-                rt3 = block.r * block.t
-                drt = np.gradient(rt3, axis=0)
-                ds_xrt = np.sqrt(dx**2 + drt**2)
-                lrt = drt / ds_xrt  # (ni, nj, nk)
-
-                # Broadcast loaded mask over k
-                mask = loaded[
-                    :, :, np.newaxis
-                ]  # (ni, nj, 1) -> broadcasts to (ni, nj, nk)
-
-                # --- Meridional snap: preserve Vm, align (Vx, Vr) with (lx, lr) ---
-                Vx = block.Vx.copy()
-                Vr = block.Vr.copy()
+                lx = dx / ds
+                lr = dr / ds
+                Vx, Vr, Vt = block.Vx, block.Vr, block.Vt
                 Vm = Vx * lx + Vr * lr  # signed projection onto i-gridline
-                Vx_snapped = np.where(mask, Vm * lx, Vx)
-                Vr_snapped = np.where(mask, Vm * lr, Vr)
-                block.set_Vx(Vx_snapped)
-                block.set_Vr(Vr_snapped)
-                block.set_Vt(block.Vt)
+                block.set_Vxrt(
+                    np.stack(
+                        [
+                            np.where(mask, Vm * lx, Vx),
+                            np.where(mask, Vm * lr, Vr),
+                            np.where(mask, np.abs(Vt) * np.sign(drt), Vt),
+                        ],
+                        axis=-1,
+                    )
+                )
 
-                # --- Tangential snap: preserve |Vt|, sign from lrt ---
-                Vt = block.Vt.copy()
-                Vt_snapped = np.where(mask, np.abs(Vt) * np.sign(lrt), Vt)
-                block.set_Vt(Vt_snapped)
-
-            # Set turbulent viscosity to mean value
-            block.set_mu_turb(np.full(shape_block, np.mean(block_guess.mu)))
+            block.set_mu_turb(np.full(block.shape, mu_turb))
 
     def apply_guess_quasi3d(self, block_guess):
         """Apply quasi-3D flow field guess by interpolating between two meridional planes.
@@ -1148,95 +988,59 @@ class Grid(_LabelledList):
                 f"block_guess must have shape (ni, nj, 2), got shape={block_guess.shape}."
             )
 
-        # Build one KDTree per boundary face from flattened (x, r) coordinates
-        def _build_kdtree(face):
-            # face: Block slice of shape (ni, nj)
-            xr = np.stack([face.x.ravel(), face.r.ravel()], axis=-1)
-            return KDTree(xr), face.conserved.reshape(-1, 5)
-
-        kdtree_lo, conserved_lo_pts = _build_kdtree(block_guess[:, :, 0])
-        kdtree_hi, conserved_hi_pts = _build_kdtree(block_guess[:, :, 1])
-
-        mu_mean = 0.5 * (
-            np.mean(block_guess[:, :, 0].mu) + np.mean(block_guess[:, :, 1].mu)
-        )
-        P_guess_mean = 0.5 * (
-            np.mean(block_guess[:, :, 0].P) + np.mean(block_guess[:, :, 1].P)
-        )
+        # One KDTree in (x, r) per guess face, with the face's conserved state
+        faces = [block_guess[:, :, k] for k in (0, 1)]
+        lookups = [
+            (KDTree(np.stack([f.x.ravel(), f.r.ravel()], axis=-1)), f.conserved)
+            for f in faces
+        ]
+        mu_turb = 0.5 * sum(np.mean(f.mu) for f in faces)
+        P_guess_mean = 0.5 * sum(np.mean(f.P) for f in faces)
 
         for block in self:
             block.set_fluid(block_guess.fluid)
+            ni, nj, _ = block.shape
 
-            ni, nj, nk = block.shape
-            t_k0 = block.t[:, :, 0].mean()
-            t_km1 = block.t[:, :, -1].mean()
-
-            if t_k0 <= t_km1:
+            # The low-theta guess face goes on whichever k face is lower in theta
+            if block.t[:, :, 0].mean() <= block.t[:, :, -1].mean():
                 k_lo, k_hi = 0, -1
             else:
                 k_lo, k_hi = -1, 0
 
-            # Interpolate each guess line onto the corresponding k-face using
-            # nearest-neighbour lookup in (x, r), matching apply_guess_meridional.
-            def _interp_face(kdtree, conserved_pts, k_idx):
-                x_face = block.x[:, :, k_idx].reshape(-1)
-                r_face = block.r[:, :, k_idx].reshape(-1)
-                xr_face = np.stack([x_face, r_face], axis=-1)
-                _, ind = kdtree.query(xr_face)
-                return conserved_pts[ind].reshape(ni, nj, 5)
+            # Nearest guess node in (x, r) on each k face, as for
+            # apply_guess_meridional, then linear in theta across k
+            c_lo, c_hi = (
+                cons.reshape(-1, 5)[
+                    _nearest_xr(kdtree, block.x[:, :, k], block.r[:, :, k])
+                ].reshape(ni, nj, 1, 5)
+                for (kdtree, cons), k in zip(lookups, (k_lo, k_hi))
+            )
+            t_lo = block.t[:, :, k_lo, np.newaxis]
+            t_hi = block.t[:, :, k_hi, np.newaxis]
+            w = ((block.t - t_lo) / (t_hi - t_lo))[..., np.newaxis]
+            block.set_conserved((1.0 - w) * c_lo + w * c_hi)
 
-            conserved_face_lo = _interp_face(kdtree_lo, conserved_lo_pts, k_lo)
-            conserved_face_hi = _interp_face(kdtree_hi, conserved_hi_pts, k_hi)
-
-            # Theta at the two k-boundary faces, shape (ni, nj)
-            t_lo = block.t[:, :, k_lo]  # low-theta face
-            t_hi = block.t[:, :, k_hi]  # high-theta face
-
-            # Linearly interpolate across all k at once.
-            # block.t shape: (ni, nj, nk); w shape: (ni, nj, nk)
-            t_all = block.t  # (ni, nj, nk)
-            denom = (t_hi - t_lo)[:, :, np.newaxis]  # (ni, nj, 1)
-            w = (t_all - t_lo[:, :, np.newaxis]) / denom  # (ni, nj, nk)
-
-            # conserved_face_lo/hi: (ni, nj, 5) -> (ni, nj, 1, 5) for broadcast
-            c_lo = conserved_face_lo[:, :, np.newaxis, :]  # (ni, nj, 1, 5)
-            c_hi = conserved_face_hi[:, :, np.newaxis, :]  # (ni, nj, 1, 5)
-            w4 = w[:, :, :, np.newaxis]  # (ni, nj, nk, 1)
-
-            conserved_block = (1.0 - w4) * c_lo + w4 * c_hi  # (ni, nj, nk, 5)
-
-            block.set_conserved(conserved_block)
-
-            P_k0 = block.P[:, :, 0]
-            P_km1 = block.P[:, :, -1]
-            loaded = np.abs(P_k0 - P_km1) / P_guess_mean > 1e-4
-
+            # Snap the velocity onto the 3-D i grid lines in blade passages,
+            # keeping its component along them
+            loaded = _loaded(block, P_guess_mean)
             if np.any(loaded):
-                dx = np.gradient(block.x, axis=0)
-                dr = np.gradient(block.r, axis=0)
-                drt = np.gradient(block.r * block.t, axis=0)
-                ds = np.sqrt(dx**2 + dr**2 + drt**2)
-                lx = dx / ds
-                lr = dr / ds
-                lrt = drt / ds
+                dxrt = np.stack(
+                    [
+                        np.gradient(v, axis=0)
+                        for v in (block.x, block.r, block.r * block.t)
+                    ],
+                    axis=-1,
+                )
+                l_i = dxrt / np.sqrt(np.sum(dxrt**2, axis=-1, keepdims=True))
+                Vxrt = block.Vxrt
+                V_i = np.sum(Vxrt * l_i, axis=-1, keepdims=True)
+                block.set_Vxrt(np.where(loaded[:, :, None, None], V_i * l_i, Vxrt))
 
-                mask = loaded[:, :, np.newaxis]
-
-                Vx = block.Vx.copy()
-                Vr = block.Vr.copy()
-                Vt = block.Vt.copy()
-                V_i = Vx * lx + Vr * lr + Vt * lrt  # speed along i-direction
-                Vx_snapped = np.where(mask, V_i * lx, Vx)
-                Vr_snapped = np.where(mask, V_i * lr, Vr)
-                Vt_snapped = np.where(mask, V_i * lrt, Vt)
-                block.set_Vx(Vx_snapped)
-                block.set_Vr(Vr_snapped)
-                block.set_Vt(Vt_snapped)
-
-            block.set_mu_turb(np.full((ni, nj, nk), mu_mean))
+            block.set_mu_turb(np.full(block.shape, mu_turb))
 
     def calculate_wdist(self, limit_pitch=np.inf, ignore_inviscid=False):
-        """
+        """Calculate each node's distance to the nearest wall, row by row.
+
         This method creates a pitchwise-repeated grid to include neighboring passages,
         extracts all wall nodes from the repeated blocks, builds a KDTree for efficient
         nearest neighbor search, and calculates the distance from each node to the
@@ -1260,9 +1064,6 @@ class Grid(_LabelledList):
         >>> grid = Grid([block1, block2])
         >>> # Wall distances are now available as block.wdist for each block
         """
-        if len(self) == 0:
-            return  # No blocks to process
-
         for row in self.rows:
             _calculate_wdist_row(row, limit_pitch, ignore_inviscid)
 
@@ -1346,9 +1147,8 @@ class Grid(_LabelledList):
             block.conserved_nd[...] = block.conserved_avg_nd
             block.update_cached_conserved()
             avg = block.conserved_avg_nd
-            avg.flags.writeable = True
-            avg.fill(0.0)
-            avg.flags.writeable = False
+            with _unlocked(avg):
+                avg.fill(0.0)
 
     def interp_from_arrays(self, arrays):
         """Interpolate a flow field onto this grid from plain arrays.
@@ -1728,48 +1528,47 @@ class Grid(_LabelledList):
             # which is the point of the arena, and is safe only because the
             # two are never live together.
             planes, rows = util.carve_view(block.scratch, (ni, njp, 5, 2), (ni, 5, 3))
-            block.residual_nd.flags.writeable = True
-            ember.fortran.set_residual(
-                cons=block.conserved_nd,
-                p=block.P_nd,
-                p_offset=block.P_offset_nd,
-                r=block.r_nd,
-                omega=block.Omega_nd,
-                dai=block.dAi_nd,
-                daj=block.dAj_nd,
-                dak=block.dAk_nd,
-                du=block.residual_nd,
-                f_body=block.F_body_nd,
-                planes=planes,
-                rows=rows,
-                **block.ijk_wall_conv,
-                i_cusp_start=i_cusp_start,
-                i_cusp_end=i_cusp_end,
-                j_cusp_start=j_cusp_start,
-                j_cusp_end=j_cusp_end,
-                kb=kb,
-                njp=njp,
-                ni=ni,
-                nj=nj,
-                nk=nk,
-            )
-            if sf > 0.0:
-                # Exact factored-tridiagonal IRS (Jameson ADI): a direct
-                # solve. Scratch is just the Thomas coefficients, 2*(nci+ncj+nck)
-                # floats; carve a 1D leading view of block.scratch (nodal
-                # (ni,nj,nk,5), vastly oversized). Free here: set_residual
-                # does not touch it and the march reuses it only after this
-                # returns.
-                nwork = 2 * ((ni - 1) + (nj - 1) + (nk - 1))
-                ember.fortran.smooth_residual_tri_tiled(
+            with _unlocked(block.residual_nd):
+                ember.fortran.set_residual(
+                    cons=block.conserved_nd,
+                    p=block.P_nd,
+                    p_offset=block.P_offset_nd,
+                    r=block.r_nd,
+                    omega=block.Omega_nd,
+                    dai=block.dAi_nd,
+                    daj=block.dAj_nd,
+                    dak=block.dAk_nd,
                     du=block.residual_nd,
-                    sf=sf,
-                    work=util.carve_view(block.scratch, (nwork,)),
+                    f_body=block.F_body_nd,
+                    planes=planes,
+                    rows=rows,
+                    **block.ijk_wall_conv,
+                    i_cusp_start=i_cusp_start,
+                    i_cusp_end=i_cusp_end,
+                    j_cusp_start=j_cusp_start,
+                    j_cusp_end=j_cusp_end,
+                    kb=kb,
+                    njp=njp,
                     ni=ni,
                     nj=nj,
                     nk=nk,
                 )
-            block.residual_nd.flags.writeable = False
+                if sf > 0.0:
+                    # Exact factored-tridiagonal IRS (Jameson ADI): a direct
+                    # solve. Scratch is just the Thomas coefficients, 2*(nci+ncj+nck)
+                    # floats; carve a 1D leading view of block.scratch (nodal
+                    # (ni,nj,nk,5), vastly oversized). Free here: set_residual
+                    # does not touch it and the march reuses it only after this
+                    # returns.
+                    nwork = 2 * ((ni - 1) + (nj - 1) + (nk - 1))
+                    ember.fortran.smooth_residual_tri_tiled(
+                        du=block.residual_nd,
+                        sf=sf,
+                        work=util.carve_view(block.scratch, (nwork,)),
+                        ni=ni,
+                        nj=nj,
+                        nk=nk,
+                    )
 
     @util.profile
     def update_sources(self, inviscid, wall_law="fit"):
@@ -1806,133 +1605,130 @@ class Grid(_LabelledList):
         # F_body_nd is a read-only cached buffer. Unlock it for the assembly below
         # and re-lock at the end, so consumers (the residual kernels) only ever
         # see an immutable array.
-        for block in self:
-            block.F_body_nd.flags.writeable = True
-            block.F_body_nd.fill(0.0)
-
-        if not inviscid:
-            law = ember.block_util._wall_law_code(wall_law)
-            # The face buffers are pure scratch (always writeable); no locking
-            # needed. First viscous phase: tau/q on the boundary SHELL only
-            # (Pr_turb fixed at 1.0 for the grid march; mixing-length vorticity
-            # always evaluated absolute-frame). Interior tau/q is not computed
-            # here at all -- set_visc_force produces it inside its own k walk,
-            # into a rolling cell-plane pair that never reaches memory -- so
-            # what this phase leaves behind, and all the seam exchange below
-            # has to carry, is O(surface).
+        with _unlocked(*(block.F_body_nd for block in self)):
             for block in self:
-                # See Grid.update_residual: fill the primitive cache eagerly
-                # (T_nd below is otherwise the access that pays for the whole
-                # chain in this method).
-                block.update_primitive()
-                # The transport trio is borrowed from the arena, not cached on
-                # the block: this phase and the face-flux phase below are its
-                # only readers in the step, so keeping three nodal volumes
-                # allocated for the whole run bought nothing. Filled here and
-                # read back there -- across the seam exchange, exactly as the
-                # face buffers are -- from the one carve that owns the viscous
-                # layout (see ember.block._carve_viscous).
-                faces, _, _, _, (mu, kappa, cp) = ember.block._carve_viscous(block)
-                block._fill_transport_nd(mu=mu, kappa=kappa, cp=cp)
-                ember.fortran.set_tau_q_faces(
-                    cons=block.conserved_nd,
-                    t=block.T_nd,
-                    mu=mu,
-                    cp=cp,
-                    kappa=kappa,
-                    pr_turb=1.0,
-                    wdist=block.wdist_nd,
-                    fac_lam=block.fac_lam,
-                    vol=block.vol_nd,
-                    dai=block.dAi_nd,
-                    daj=block.dAj_nd,
-                    dak=block.dAk_nd,
-                    r=block.r_nd,
-                    omega_block=block.Omega_nd,
-                    f_i1=faces[0],
-                    f_ini=faces[1],
-                    f_j1=faces[2],
-                    f_jnj=faces[3],
-                    f_k1=faces[4],
-                    f_knk=faces[5],
-                    **block.ijk_wall_visc,
-                )
+                block.F_body_nd.fill(0.0)
 
-            # One seam exchange after all boundary tau/q are fresh (see method
-            # docstring). It reads each face buffer's layer 0 and writes its
-            # partner's layer 1, so unlike the volume exchange it replaced it
-            # is a plain copy needing no temporary.
-            self.connectivity.periodic.exchange_faces()
+            if not inviscid:
+                law = ember.block_util._wall_law_code(wall_law)
+                # The face buffers are pure scratch (always writeable); no locking
+                # needed. First viscous phase: tau/q on the boundary SHELL only
+                # (Pr_turb fixed at 1.0 for the grid march; mixing-length vorticity
+                # always evaluated absolute-frame). Interior tau/q is not computed
+                # here at all -- set_visc_force produces it inside its own k walk,
+                # into a rolling cell-plane pair that never reaches memory -- so
+                # what this phase leaves behind, and all the seam exchange below
+                # has to carry, is O(surface).
+                for block in self:
+                    # See Grid.update_residual: fill the primitive cache eagerly
+                    # (T_nd below is otherwise the access that pays for the whole
+                    # chain in this method).
+                    block.update_primitive()
+                    # The transport trio is borrowed from the arena, not cached on
+                    # the block: this phase and the face-flux phase below are its
+                    # only readers in the step, so keeping three nodal volumes
+                    # allocated for the whole run bought nothing. Filled here and
+                    # read back there -- across the seam exchange, exactly as the
+                    # face buffers are -- from the one carve that owns the viscous
+                    # layout (see ember.block._carve_viscous).
+                    faces, _, _, _, (mu, kappa, cp) = ember.block._carve_viscous(block)
+                    block._fill_transport_nd(mu=mu, kappa=kappa, cp=cp)
+                    ember.fortran.set_tau_q_faces(
+                        cons=block.conserved_nd,
+                        t=block.T_nd,
+                        mu=mu,
+                        cp=cp,
+                        kappa=kappa,
+                        pr_turb=1.0,
+                        wdist=block.wdist_nd,
+                        fac_lam=block.fac_lam,
+                        vol=block.vol_nd,
+                        dai=block.dAi_nd,
+                        daj=block.dAj_nd,
+                        dak=block.dAk_nd,
+                        r=block.r_nd,
+                        omega_block=block.Omega_nd,
+                        f_i1=faces[0],
+                        f_ini=faces[1],
+                        f_j1=faces[2],
+                        f_jnj=faces[3],
+                        f_k1=faces[4],
+                        f_knk=faces[5],
+                        **block.ijk_wall_visc,
+                    )
 
-            # Second viscous phase: interior tau/q and the face fluxes in one
-            # walk, accumulated into F_body_nd -- see set_visc_force's header
-            # comment. The cusp seam is handled inside the kernel, from the
-            # two k face buffers.
-            for block in self:
-                i_cusp_start, i_cusp_end = block.i_cusp
-                j_cusp_start, j_cusp_end = block.j_cusp
-                # Everything the kernel takes from the arena, from one carve
-                # (ember.block._carve_viscous): the six face buffers it reads
-                # its halo from, the rolling tau/q cell-plane pair it produces
-                # into, and the rolling face-flow planes and rows. All four
-                # reach this one call, so carving them together is what makes
-                # them disjoint.
-                # The transport trio comes back out of the same carve that
-                # the boundary phase filled it through.
-                faces, tq, planes, rows, (mu, kappa, cp) = ember.block._carve_viscous(
-                    block
-                )
-                # mu_turb is a data-row field the public property serves
-                # read-only; grab a writeable view so the kernel can leave the
-                # cell-centred mixing-length viscosity in place. Tolerate an
-                # uninitialised field on entry since this pass is its producer.
-                mu_turb = block._get_data_by_keys(
-                    ("mu_turb",), raise_uninit=False, writeable=True
-                )
-                ember.fortran.set_visc_force(
-                    cons=block.conserved_nd,
-                    vol=block.vol_nd,
-                    dai=block.dAi_nd,
-                    daj=block.dAj_nd,
-                    dak=block.dAk_nd,
-                    omega_block=block.Omega_nd,
-                    r=block.r_nd,
-                    mu=mu,
-                    fvisc=block.F_body_nd[..., 1:],
-                    t=block.T_nd,
-                    cp=cp,
-                    kappa=kappa,
-                    pr_turb=1.0,
-                    wdist=block.wdist_nd,
-                    fac_lam=block.fac_lam,
-                    mu_turb=mu_turb,
-                    f_i1=faces[0],
-                    f_ini=faces[1],
-                    f_j1=faces[2],
-                    f_jnj=faces[3],
-                    f_k1=faces[4],
-                    f_knk=faces[5],
-                    tq=tq,
-                    planes=planes,
-                    rows=rows,
-                    **block.ijk_wall_visc,
-                    **block.Omega_wall_nd,
-                    i_cusp_start=i_cusp_start,
-                    i_cusp_end=i_cusp_end,
-                    j_cusp_start=j_cusp_start,
-                    j_cusp_end=j_cusp_end,
-                    wall_law=law,
-                    # 0: panel width from the kernel's own VISC_JAREA. Nothing
-                    # marches with anything else; the argument exists so the
-                    # tests can sweep it (see test_viscous_phases_golden).
-                    jbw_in=0,
-                )
-                # The kernel has now populated mu_turb; mark it initialised so
-                # later reads through the public property succeed.
-                block._versions["mu_turb"] += 1
+                # One seam exchange after all boundary tau/q are fresh (see method
+                # docstring). It reads each face buffer's layer 0 and writes its
+                # partner's layer 1, so unlike the volume exchange it replaced it
+                # is a plain copy needing no temporary.
+                self.connectivity.periodic.exchange_faces()
 
-        for block in self:
-            block.F_body_nd.flags.writeable = False
+                # Second viscous phase: interior tau/q and the face fluxes in one
+                # walk, accumulated into F_body_nd -- see set_visc_force's header
+                # comment. The cusp seam is handled inside the kernel, from the
+                # two k face buffers.
+                for block in self:
+                    i_cusp_start, i_cusp_end = block.i_cusp
+                    j_cusp_start, j_cusp_end = block.j_cusp
+                    # Everything the kernel takes from the arena, from one carve
+                    # (ember.block._carve_viscous): the six face buffers it reads
+                    # its halo from, the rolling tau/q cell-plane pair it produces
+                    # into, and the rolling face-flow planes and rows. All four
+                    # reach this one call, so carving them together is what makes
+                    # them disjoint.
+                    # The transport trio comes back out of the same carve that
+                    # the boundary phase filled it through.
+                    faces, tq, planes, rows, (mu, kappa, cp) = (
+                        ember.block._carve_viscous(block)
+                    )
+                    # mu_turb is a data-row field the public property serves
+                    # read-only; grab a writeable view so the kernel can leave the
+                    # cell-centred mixing-length viscosity in place. Tolerate an
+                    # uninitialised field on entry since this pass is its producer.
+                    mu_turb = block._get_data_by_keys(
+                        ("mu_turb",), raise_uninit=False, writeable=True
+                    )
+                    ember.fortran.set_visc_force(
+                        cons=block.conserved_nd,
+                        vol=block.vol_nd,
+                        dai=block.dAi_nd,
+                        daj=block.dAj_nd,
+                        dak=block.dAk_nd,
+                        omega_block=block.Omega_nd,
+                        r=block.r_nd,
+                        mu=mu,
+                        fvisc=block.F_body_nd[..., 1:],
+                        t=block.T_nd,
+                        cp=cp,
+                        kappa=kappa,
+                        pr_turb=1.0,
+                        wdist=block.wdist_nd,
+                        fac_lam=block.fac_lam,
+                        mu_turb=mu_turb,
+                        f_i1=faces[0],
+                        f_ini=faces[1],
+                        f_j1=faces[2],
+                        f_jnj=faces[3],
+                        f_k1=faces[4],
+                        f_knk=faces[5],
+                        tq=tq,
+                        planes=planes,
+                        rows=rows,
+                        **block.ijk_wall_visc,
+                        **block.Omega_wall_nd,
+                        i_cusp_start=i_cusp_start,
+                        i_cusp_end=i_cusp_end,
+                        j_cusp_start=j_cusp_start,
+                        j_cusp_end=j_cusp_end,
+                        wall_law=law,
+                        # 0: panel width from the kernel's own VISC_JAREA. Nothing
+                        # marches with anything else; the argument exists so the
+                        # tests can sweep it (see test_viscous_phases_golden).
+                        jbw_in=0,
+                    )
+                    # The kernel has now populated mu_turb; mark it initialised so
+                    # later reads through the public property succeed.
+                    block._versions["mu_turb"] += 1
 
     @util.profile
     def update_timestep(
@@ -1967,8 +1763,8 @@ class Grid(_LabelledList):
           source cadence; the force reads the filter before the update.
 
         This is the lone writer of ``dt_vol_nd``, of ``F_body_nd``'s cell
-        sources and of ``conserved_filt_nd``, so it owns their
-        ``flags.writeable`` toggles. At zero gain the filter is never touched,
+        sources and of ``conserved_filt_nd``, so it is the one that unlocks
+        them. At zero gain the filter is never touched,
         and so never allocated.
 
         """
@@ -1995,38 +1791,33 @@ class Grid(_LabelledList):
             P = block.P_nd
             f_body = block.F_body_nd
             cons_filt = block.conserved_filt_nd if sfd else _NO_FILT
-            block.dt_vol_nd.flags.writeable = True
-            f_body.flags.writeable = True
-            cons_filt.flags.writeable = True
-            ember.fortran.set_timestep_sources(
-                dt_vol=block.dt_vol_nd,
-                a=a,
-                cons=block.conserved_nd,
-                r=block.r_nd,
-                omega=block.Omega_nd,
-                dai=block.dAi_nd,
-                daj=block.dAj_nd,
-                dak=block.dAk_nd,
-                # Produced by the viscous pass (set_tau_q_soa, via
-                # update_sources), so it is still zero on a grid that has not
-                # yet marched -- tolerate it uninitialised. Zero mu_turb makes
-                # lam_diff vanish and dt_vol fall back to the convective limit.
-                mu_turb=block._get_data_by_keys(("mu_turb",), raise_uninit=False),
-                vol=block.vol_nd,
-                rf=rf,
-                fac_visc=fac_visc,
-                p=P,
-                p_offset=block.P_offset_nd,
-                f_body=f_body,
-                cons_filt=cons_filt,
-                add_sources=int(add_sources),
-                gain_filt=gain_filt,
-                cfl=cfl,
-                delta_filt=delta_filt,
-            )
-            block.dt_vol_nd.flags.writeable = False
-            f_body.flags.writeable = False
-            cons_filt.flags.writeable = False
+            with _unlocked(block.dt_vol_nd, f_body, cons_filt):
+                ember.fortran.set_timestep_sources(
+                    dt_vol=block.dt_vol_nd,
+                    a=a,
+                    cons=block.conserved_nd,
+                    r=block.r_nd,
+                    omega=block.Omega_nd,
+                    dai=block.dAi_nd,
+                    daj=block.dAj_nd,
+                    dak=block.dAk_nd,
+                    # Produced by the viscous pass (set_tau_q_soa, via
+                    # update_sources), so it is still zero on a grid that has not
+                    # yet marched -- tolerate it uninitialised. Zero mu_turb makes
+                    # lam_diff vanish and dt_vol fall back to the convective limit.
+                    mu_turb=block._get_data_by_keys(("mu_turb",), raise_uninit=False),
+                    vol=block.vol_nd,
+                    rf=rf,
+                    fac_visc=fac_visc,
+                    p=P,
+                    p_offset=block.P_offset_nd,
+                    f_body=f_body,
+                    cons_filt=cons_filt,
+                    add_sources=int(add_sources),
+                    gain_filt=gain_filt,
+                    cfl=cfl,
+                    delta_filt=delta_filt,
+                )
 
     def write_emb(self, filename, compress=False):
         """Write grid to EMB binary format file.
@@ -2046,21 +1837,9 @@ class Grid(_LabelledList):
         if len(self) == 0:
             raise ValueError("Cannot write EMB file: grid contains no blocks")
 
-        # Clear weak block references in all patches before pickling
-        # They will be re-established after unpickling
-        for block in self:
-            for patch in block.patches:
-                patch._block_ref = None
-
-        try:
-            opener = gzip.open if compress else open
-            with opener(filename, "wb") as f:
-                pickle.dump(self, f, protocol=pickle.HIGHEST_PROTOCOL)
-        finally:
-            # Restore weak references after pickling
-            for block in self:
-                for patch in block.patches:
-                    patch.attach_to_block(block)
+        opener = gzip.open if compress else open
+        with opener(filename, "wb") as f:
+            pickle.dump(self, f, protocol=pickle.HIGHEST_PROTOCOL)
 
     def write_fvbnd(self, filename, region_id=0):
         """Write boundary conditions in FieldView boundary (.fvbnd) format.
@@ -2086,13 +1865,7 @@ class Grid(_LabelledList):
 
         write_fvbnd(self, filename, iregion=region_id)
 
-    def write_plot3d(
-        self,
-        p3d_filename: str,
-        fvbnd_filename: str = None,
-        flip_k: bool = True,
-        iregion: int = 0,
-    ) -> None:
+    def write_plot3d(self, p3d_filename, fvbnd_filename=None, flip_k=True, iregion=0):
         """Write grid to Plot3D format with optional FVBND boundary file.
 
         Parameters
@@ -2186,8 +1959,6 @@ class Grid(_LabelledList):
             Consumed by :meth:`get_convergence` and
             :meth:`ember.convergence_history.ConvergenceHistory.from_grid`.
         """
-        inflow_types = (InletPatch,)
-        outflow_types = (OutletPatch,)
         rows = self.rows
         n_row = len(rows)
         result = []
@@ -2206,9 +1977,9 @@ class Grid(_LabelledList):
                             up_idx.append((bid, pid))
                         else:
                             dn_idx.append((bid, pid))
-                    elif i == 0 and isinstance(p, inflow_types):
+                    elif i == 0 and isinstance(p, InletPatch):
                         up_idx.append((bid, pid))
-                    elif i == n_row - 1 and isinstance(p, outflow_types):
+                    elif i == n_row - 1 and isinstance(p, OutletPatch):
                         dn_idx.append((bid, pid))
             result.append((up_idx, dn_idx))
         return result
@@ -2301,8 +2072,7 @@ class GridConnectivity:
         """
         self.grid = grid
         self.patch_class = patch_class
-        self._pairs = {}
-        self._pairs_computed = False
+        self._pairs = None
         self._communicator = None
 
     def _compute_pairs(self, rtol=1e-5, strict=True):
@@ -2339,66 +2109,49 @@ class GridConnectivity:
             if idx_self in paired:
                 continue
 
-            # Query all patches (we'll skip self in the loop)
-            dist, indices = tree.query(
+            # Candidates within atol in (x, r); pykdtree reports a missing
+            # neighbour, beyond distance_upper_bound, as index len(patches)
+            _, indices = tree.query(
                 xr_coords[idx_self : idx_self + 1],
                 k=len(patches),
                 distance_upper_bound=atol,
             )
-            dist = dist[0]
-            indices = indices[0]
-            imax = len(indices)
-
-            # Loop over all matches (apart from self) and check for pairing
-            found_match = False
-            for _, idx_other in zip(dist, indices):
-                # Skip self and already paired patches
-                if idx_other == idx_self or idx_other in paired:
+            for idx_other in indices[0]:
+                if (
+                    idx_other == idx_self
+                    or idx_other in paired
+                    or idx_other >= len(patches)
+                ):
                     continue
 
-                # Skip infinite distances (above distance_upper_bound)
-                if idx_other >= imax:
-                    continue
-
-                # Get the other patch and block
+                # check_match needs both patches attached to their blocks
                 patch_other = patches[idx_other]
-                block_self = blocks[idx_self]
-                block_other = blocks[idx_other]
-
-                # Use the patch's check_match method to determine if they should be paired
-                # Patches must be attached to blocks for check_match to work
-                patch.attach_to_block(block_self)
-                patch_other.attach_to_block(block_other)
+                patch.attach_to_block(blocks[idx_self])
+                patch_other.attach_to_block(blocks[idx_other])
 
                 transform = patch.check_match(patch_other, rtol)
                 if transform is not None:
-                    # Get reverse transform
-                    reverse_transform = patch_other.check_match(patch, rtol)
-
-                    # Store both directions in the dictionary
+                    # Store both directions, each with its own transform
                     matches[patch_indices[idx_self]] = (
                         patch_indices[idx_other],
                         transform,
                     )
                     matches[patch_indices[idx_other]] = (
                         patch_indices[idx_self],
-                        reverse_transform,
+                        patch_other.check_match(patch, rtol),
                     )
-
-                    # Mark both patches as paired and break
-                    paired.add(idx_self)
-                    paired.add(idx_other)
-                    found_match = True
+                    paired.update((idx_self, idx_other))
                     break
-
-            if not found_match and strict:
-                raise ValueError(
-                    f"Unmatched: {patch} bid, pid={patch_indices[idx_self]})\n"
-                    "Check:\n"
-                    "- Are coordinates intialised?\n"
-                    "- Is Nb set?\n"
-                    "- Are the patch indices correct?"
-                )
+            else:
+                if strict:
+                    raise ValueError(
+                        f"Unmatched: {patch} (bid, pid={patch_indices[idx_self]})\n"
+                        "Check:\n"
+                        "- Are coordinates initialised?\n"
+                        "- Is Nb set?\n"
+                        "- Are the patch indices correct?\n"
+                        "- Is each cusp's other side on its own block?"
+                    )
 
         return matches
 
@@ -2419,22 +2172,12 @@ class GridConnectivity:
             If no communicator is defined for ``self.patch_class``.
         """
         if self._communicator is None:
-            if self.patch_class is PeriodicPatch:
-                self._communicator = ember.periodic_communicator.PeriodicCommunicator(
-                    self.grid, self.pair()
-                )
-            elif self.patch_class is MixingPatch:
-                self._communicator = ember.mixing_communicator.MixingCommunicator(
-                    self.grid, self.pair()
-                )
-            elif self.patch_class is NonMatchPatch:
-                self._communicator = ember.nonmatch_communicator.NonMatchCommunicator(
-                    self.grid, self.pair()
-                )
-            else:
+            if self.patch_class not in _COMMUNICATORS:
                 raise TypeError(
                     f"No communicator defined for patch class {self.patch_class!r}"
                 )
+            communicator_class = _COMMUNICATORS[self.patch_class]
+            self._communicator = communicator_class(self.grid, self.pair())
         return self._communicator
 
     def apply(self):
@@ -2443,8 +2186,7 @@ class GridConnectivity:
 
     def clear(self):
         """Drop cached pairings and communicator so they rebuild on next use."""
-        self._pairs = {}
-        self._pairs_computed = False
+        self._pairs = None
         self._communicator = None
 
     def exchange(self):
@@ -2480,10 +2222,53 @@ class GridConnectivity:
         ValueError
             If any patch does not have a matching pair
         """
-        if not self._pairs_computed:
+        if self._pairs is None:
             self._pairs = self._compute_pairs(rtol)
-            self._pairs_computed = True
         return self._pairs
+
+
+def _loaded(block, P_ref):
+    """(i, j) columns of a blade passage, loaded across its two k faces.
+
+    A guess carries no blade, so a passage shows up as a pressure difference
+    between the k faces: above 1e-4 of the reference pressure.
+    """
+    P = block.P
+    return np.abs(P[:, :, 0] - P[:, :, -1]) / P_ref > 1e-4
+
+
+def _nearest_xr(kdtree, x, r):
+    """Index of the KDTree point nearest each (x, r), flattened in C order."""
+    _, ind = kdtree.query(np.stack([np.ravel(x), np.ravel(r)], axis=-1))
+    return ind
+
+
+def _bfs(adjacency, start, visited):
+    """Nodes reachable from ``start``, breadth first, adding them to ``visited``.
+
+    Neighbours are taken in ascending order, so the result does not depend on
+    set iteration order.
+    """
+    order = []
+    queue = deque([start])
+    visited.add(start)
+    while queue:
+        node = queue.popleft()
+        order.append(node)
+        for neighbour in sorted(adjacency[node]):
+            if neighbour not in visited:
+                visited.add(neighbour)
+                queue.append(neighbour)
+    return order
+
+
+def _check_cloud(xyz, data, name):
+    """Check a Cartesian point cloud and its five-component data agree."""
+    assert xyz.shape[1] == 3, "xyz must have 3 columns"
+    assert data.ndim == 2 and data.shape[1] == 5, f"{name} must be 2D (N, 5)"
+    assert xyz.shape[0] == data.shape[0], (
+        f"xyz and {name} must have same number of points"
+    )
 
 
 def _resample_crit(grid):
@@ -2635,11 +2420,9 @@ class GridConnectivityManager:
 
     def _connectivity(self, patch_class):
         """Return the cached GridConnectivity for ``patch_class``, building once."""
-        conn = self._by_class.get(patch_class)
-        if conn is None:
-            conn = GridConnectivity(self._grid, patch_class)
-            self._by_class[patch_class] = conn
-        return conn
+        if patch_class not in self._by_class:
+            self._by_class[patch_class] = GridConnectivity(self._grid, patch_class)
+        return self._by_class[patch_class]
 
     def clear(self):
         """Drop all cached pairings and communicators across every patch type."""
@@ -2659,11 +2442,9 @@ class GridConnectivityManager:
             Combined dictionary where keys are (bid, pid) tuples and values are
             ((matching_bid, matching_pid), transform) tuples for all patch types.
         """
-        # Combine connectivity for all supported patch types
         all_matches = {}
-        all_matches.update(self.periodic.pair(rtol))
-        all_matches.update(self.mixing.pair(rtol))
-        all_matches.update(self.nonmatch.pair(rtol))
+        for conn in (self.periodic, self.cusp, self.mixing, self.nonmatch):
+            all_matches.update(conn.pair(rtol))
         return all_matches
 
     @property
@@ -2671,28 +2452,20 @@ class GridConnectivityManager:
         """Get connectivity manager for cusp patches."""
         return self._connectivity(CuspPatch)
 
-    # end cusp
-
     @property
     def mixing(self):
         """Get connectivity manager for mixing patches."""
         return self._connectivity(MixingPatch)
-
-    # end mixing
 
     @property
     def nonmatch(self):
         """Get connectivity manager for non-matching patches."""
         return self._connectivity(NonMatchPatch)
 
-    # end nonmatch
-
     @property
     def periodic(self):
         """Get connectivity manager for periodic patches."""
         return self._connectivity(PeriodicPatch)
-
-    # end periodic
 
 
 # eq=False: the array fields would make a generated __eq__ return an array,
@@ -2769,18 +2542,11 @@ def _where(block, mask):
         f"k[{kk.min()}:{kk.max()}]/{nk - 1}"
     )
     faces = []
-    if ii.min() == 0:
-        faces.append("i-lo")
-    if ii.max() == ni - 1:
-        faces.append("i-hi")
-    if jj.min() == 0:
-        faces.append("j-lo")
-    if jj.max() == nj - 1:
-        faces.append("j-hi")
-    if kk.min() == 0:
-        faces.append("k-lo")
-    if kk.max() == nk - 1:
-        faces.append("k-hi")
+    for name, idx, n in (("i", ii, ni), ("j", jj, nj), ("k", kk, nk)):
+        if idx.min() == 0:
+            faces.append(f"{name}-lo")
+        if idx.max() == n - 1:
+            faces.append(f"{name}-hi")
     touch = ", ".join(faces) if faces else "interior only"
     return f"{mask.sum()} node(s), bbox {box}, touches [{touch}]"
 

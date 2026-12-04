@@ -62,6 +62,17 @@ def grid_with_nonmatch_patches():
     return grid
 
 
+def test_nonmatch_communicator_keeps_each_pair_once(grid_with_nonmatch_patches):
+    """The pair is held once, keyed by its lower (bid, pid)."""
+    grid = grid_with_nonmatch_patches
+    both_ways = grid.connectivity.nonmatch.pair()
+    comm = NonMatchCommunicator(grid, both_ways)
+    assert len(both_ways) == 2
+    assert comm.pairs == {
+        key: value for key, value in both_ways.items() if key < value[0]
+    }
+
+
 def test_nonmatch_communicator_init(grid_with_nonmatch_patches):
     """Test NonMatchCommunicator initialization."""
     grid = grid_with_nonmatch_patches

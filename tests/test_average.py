@@ -1416,14 +1416,14 @@ def test_mix_out_realistic_hard(
     assert (Mam > 1.0) == (Ma * np.cos(np.radians(yaw_deg)) > 1.0)
 
 
-def _shear_cut(fluid_name, Ma_fast, Ma_slow):
+def _shear_cut(fluid_name, Ma_fast, Ma_slow, **kwargs):
     """An axial cut carrying two uniform streams side by side over the pitch.
 
     Static state as for :func:`_realistic_cut`, no boundary layers, and no
     yaw, so a strong shear layer whose supersonic mixed-out state can fall
-    below the entropy of the streams.
+    below the entropy of the streams. `kwargs` go to :func:`_realistic_cut`.
     """
-    cut = _realistic_cut(fluid_name, 1.0, 0.0, yaw_deg=0.0, deficit=0.0)
+    cut = _realistic_cut(fluid_name, 1.0, 0.0, yaw_deg=0.0, deficit=0.0, **kwargs)
     pitch = np.linspace(0.0, 1.0, cut.shape[1])[None, :] + 0.0 * cut.x
     Ma = np.where(pitch < 0.5, Ma_fast, Ma_slow)
     cut.set_Vx(Ma * cut.a)
@@ -1744,15 +1744,21 @@ def test_mix_out_accepts_surface_of_revolution(kwargs, triangulated):
     np.testing.assert_allclose(float(mix.r * mix.Vt), rVt, rtol=1e-4)
 
 
-def _half_shear_cut(fluid_name):
+def _half_shear_cut(fluid_name, **kwargs):
     """A shear layer, Ma 2.0 beside 0.2, in the lower half of the span only;
     Ma 2.0 beside 1.8 in the upper half. Mixed over the pitch, the lower
     strips must shock and the upper ones stay supersonic."""
-    cut = _shear_cut(fluid_name, 2.0, 0.2)
+    cut = _shear_cut(fluid_name, 2.0, 0.2, **kwargs)
     span = np.linspace(0.0, 1.0, cut.shape[0])[:, None] + 0.0 * cut.x
     pitch = np.linspace(0.0, 1.0, cut.shape[1])[None, :] + 0.0 * cut.x
     cut.set_Vx(np.where(pitch < 0.5, 2.0, np.where(span < 0.5, 0.2, 1.8)) * cut.a)
     return cut
+
+
+# The reference mixes out every strip alone, one scalar solve each, so the
+# strip tests use a coarser cut than the default. The wake still spans
+# several nodes and the boundary layers still leave subsonic wall strips.
+STRIP_GRID = {"n_span": 17, "n_pitch": 21}
 
 
 def _slices(cut, axes, **kwargs):
@@ -1796,10 +1802,12 @@ def test_mix_out_axes_matches_slices(fluid_name, case, axes):
     face wide: the same states, on the same branches, at the same places.
     One solve serves every strip, each with its own line search and branch."""
     cut = {
-        "subsonic": lambda: _realistic_cut(fluid_name, 0.7, 30.0),
-        "transonic": lambda: _realistic_cut(fluid_name, 1.15, 0.0, yaw_deg=0.0),
-        "radial": lambda: _realistic_cut(fluid_name, 0.7, 90.0),
-        "half_shear": lambda: _half_shear_cut(fluid_name),
+        "subsonic": lambda: _realistic_cut(fluid_name, 0.7, 30.0, **STRIP_GRID),
+        "transonic": lambda: _realistic_cut(
+            fluid_name, 1.15, 0.0, yaw_deg=0.0, **STRIP_GRID
+        ),
+        "radial": lambda: _realistic_cut(fluid_name, 0.7, 90.0, **STRIP_GRID),
+        "half_shear": lambda: _half_shear_cut(fluid_name, **STRIP_GRID),
     }[case]()
     mix = average.mix_out(cut, axes=axes)
     _assert_matches_slices(mix, _slices(cut, axes))
@@ -1812,7 +1820,9 @@ def test_mix_out_axes_matches_slices(fluid_name, case, axes):
 def test_mix_out_axes_area_ratio_matches_slices(fluid_name):
     """The isentropic area change is taken strip by strip, each on its own
     meridional branch, as for each strip mixed out alone."""
-    cut = _realistic_cut(fluid_name, 1.15, 0.0, yaw_deg=0.0, rho_real=25.0)
+    cut = _realistic_cut(
+        fluid_name, 1.15, 0.0, yaw_deg=0.0, rho_real=25.0, **STRIP_GRID
+    )
     mix = average.mix_out(cut, AR=1.05, axes=(1,))
     Mam = mix.Vm / mix.a
     assert np.any(Mam > 1.0) and np.any(Mam < 1.0)

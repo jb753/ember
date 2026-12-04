@@ -131,4 +131,5 @@ dev = [
     "line-profiler>=5.0.0",
     "vulture>=2.14",
     "memray>=1.19.3",
+    "pytest-xdist>=3.8",
 ]
