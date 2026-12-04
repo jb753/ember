@@ -3816,6 +3816,34 @@ class TestPatchSurfaceOfRevolution:
             patch.block_view.conserved_nd[..., 1:3], cons_before, atol=1e-4
         )
 
+    def test_block_avg_takes_a_fluid_set_after_attaching(self):
+        """A fluid set on the block after the patch attached reaches block_avg.
+
+        The averaged block is built at attach without a fluid, since the
+        parent has none, and Block.set_fluid hands the new one on through
+        update_ref_scales, so the pitch average can then be taken.
+        """
+        shape = (3, 5, 8)
+        geometry = self._make_conical_sor_block(shape, slope=0.3, dRi=0.05)
+        block = ember.block.Block(shape=shape)
+        block.set_Nb(geometry.Nb)
+        block.set_x(geometry.x)
+        block.set_r(geometry.r)
+        block.set_t(geometry.t)
+        block.patches.append(_RevolutionVehicle(i=0))
+        patch = block.patches[0]
+        with pytest.raises(ValueError):
+            patch.block_avg.fluid
+
+        fluid = PerfectFluid(gamma=1.4, cp=1004.5, mu=1.8e-5, Pr=0.7)
+        block.set_fluid(fluid)
+        assert patch.block_avg.fluid is fluid
+
+        block.set_P_T(1e5, 300.0)
+        block.set_Vxrt([50.0, 0.0, 0.0])
+        patch.set_block_avg()
+        np.testing.assert_allclose(patch.block_avg.P, 1e5, rtol=1e-5)
+
 
 class TestPatchNonSurfaceOfRevolution:
     """Tests for pitch_dim, span_dim, and spf on non-surface of revolution patches."""

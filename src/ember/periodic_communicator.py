@@ -43,36 +43,16 @@ class PeriodicCommunicator:
 
     def __init__(self, grid, periodic_pairs):
         self._grid = grid
-        self.pairs = {}
+        # The grid reports each pair from both sides; exchange each once, from
+        # the side with the lower (bid, pid)
+        self.pairs = {
+            key: value for key, value in periodic_pairs.items() if key < value[0]
+        }
         self.ijk_node_flat = {}
         self.ij_face_flat = {}  # (npt, 2) face-buffer indices, Fortran 1-based
         self.face_of = {}  # which Block.tau_q_faces entry each patch sits on
 
-        self._prune_pairs(periodic_pairs)
         self._setup_matching_indices()
-
-    def _prune_pairs(self, periodic_pairs):
-        """Prune bidirectional pairs to create unidirectional mapping.
-
-        Keeps only one direction for each patch pair by lexicographic ordering.
-        """
-        seen_pairs = set()
-
-        for (bid, pid), ((nxbid, nxpid), transform) in periodic_pairs.items():
-            # Create canonical pair ordering
-            pair_key = tuple(sorted([(bid, pid), (nxbid, nxpid)]))
-
-            if pair_key not in seen_pairs:
-                # Keep the lexicographically smaller key as the source
-                if (bid, pid) < (nxbid, nxpid):
-                    self.pairs[(bid, pid)] = ((nxbid, nxpid), transform)
-                else:
-                    # Get the reverse transform from the other direction
-                    reverse_transform = periodic_pairs.get((nxbid, nxpid))
-                    if reverse_transform is not None:
-                        self.pairs[(nxbid, nxpid)] = reverse_transform
-
-                seen_pairs.add(pair_key)
 
     @staticmethod
     def _face_to_cell_indices(patch, block, ijk_face_flat):

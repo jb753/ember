@@ -179,6 +179,34 @@ def test_pairs_across_the_plane():
     assert pairs == {(0, 0): ((1, 0), False), (1, 0): ((0, 0), False)}
 
 
+def test_communicators_keep_each_pair_once():
+    """A communicator holds each plane once, keyed by its lower (bid, pid).
+
+    The grid's pairing reports every pair from both sides; the communicators
+    exchange each once, from the side with the lower key, with the transform
+    that side was paired under. Three blocks, so two mixing planes and a
+    periodic pair per block.
+    """
+    from ember.periodic_communicator import PeriodicCommunicator
+
+    chain, _ = make_chain([{}, {}, {}])
+    blocks = list(chain)
+    for block in blocks:
+        block.patches.extend([PeriodicPatch(k=0), PeriodicPatch(k=-1)])
+    grid = Grid(blocks)
+
+    for comm_cls, connectivity, n_pair in (
+        (MixingCommunicator, grid.connectivity.mixing, 2),
+        (PeriodicCommunicator, grid.connectivity.periodic, 3),
+    ):
+        both_ways = connectivity.pair()
+        comm = comm_cls(grid, both_ways)
+        assert len(both_ways) == 2 * n_pair
+        assert comm.pairs == {
+            key: value for key, value in both_ways.items() if key < value[0]
+        }
+
+
 def test_side_is_read_off_the_geometry():
     """One class serves both sides; which one it is comes from the mesh.
 

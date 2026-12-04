@@ -41,6 +41,8 @@ import ember.fortran as ft
 
 logger = logging.getLogger(__name__)
 
+_NOT_ATTACHED = "Patch is not attached to any block. Call attach_to_block() first."
+
 ULP_TOL = 16.0
 """Least tolerance on matching coordinates, in units of their storage
 precision at their own magnitude. Not one: a mesher builds the two faces of a
@@ -298,6 +300,11 @@ class Patch(ABC):
             if viable:
                 transforms.extend((perm, flip) for flip in flips)
         return transforms
+
+    def _check_attached(self):
+        """Raise ValueError if this patch is not attached to a block."""
+        if self._block_ref is None:
+            raise ValueError(_NOT_ATTACHED)
 
     def _check_match_nodes(self, other, rtol, xr_only=False):
         """Transform carrying ``other`` onto this patch node for node, or None.
@@ -614,10 +621,7 @@ class Patch(ABC):
     @property
     def block(self):
         """Access the parent block this patch is attached to."""
-        if self._block_ref is None:
-            raise ValueError(
-                "Patch is not attached to any block. Call attach_to_block() first."
-            )
+        self._check_attached()
 
         block = self._block_ref()
         if block is None:
@@ -632,10 +636,11 @@ class Patch(ABC):
         Equivalent to ``block[patch.slice]``. Cached at :meth:`attach_to_block`
         to avoid repeated sliced Block creation overhead.
         """
-        if not self._block_view:
-            raise ValueError(
-                "Patch is not attached to any block. Call attach_to_block() first."
-            )
+        # Checked on the cache itself rather than through _check_attached: the
+        # block reference is set before validation can fail, and dropped while
+        # a grid is pickled, so the two are not always in step.
+        if self._block_view is None:
+            raise ValueError(_NOT_ATTACHED)
         return self._block_view
 
     @property
@@ -648,10 +653,8 @@ class Patch(ABC):
         Cached at :meth:`attach_to_block` to avoid repeated sliced Block
         creation overhead.
         """
-        if not self._block_view_offset_1:
-            raise ValueError(
-                "Patch is not attached to any block. Call attach_to_block() first."
-            )
+        if self._block_view_offset_1 is None:
+            raise ValueError(_NOT_ATTACHED)
         return self._block_view_offset_1
 
     @property
@@ -789,19 +792,6 @@ class RevolutionPatch(Patch):
         self._weight_pitch_face = None
         self._same_pitch = None
         self._dA_node = None
-
-    def _check_attached(self):
-        """Raise ValueError if this patch is not attached to a block."""
-        if self._block_ref is None:
-            raise ValueError("Patch is not attached to a block.")
-        if self._block_avg is not None:
-            try:
-                self._block_avg.fluid
-            except ValueError:
-                try:
-                    self._block_avg.set_fluid(self.block.fluid)
-                except ValueError:
-                    pass
 
     def _check_match_xr(self, other, rtol=1e-5):
         """Match another patch on meridional geometry alone, ignoring theta.
