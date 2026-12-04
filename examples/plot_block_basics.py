@@ -113,7 +113,7 @@ except ValueError:
 # --------------------------------
 #
 # The datum (where enthalpy and entropy are zero) can be moved by attaching a
-# fluid from :meth:`~ember.fluid.PerfectFluid.change_datum`. Pressure and
+# fluid from :meth:`~ember.fluid.Fluid.change_datum`. Pressure and
 # temperature are unaffected; only enthalpy and entropy shift.
 
 datum = ember.block.Block()
