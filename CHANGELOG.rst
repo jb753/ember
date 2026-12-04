@@ -49,6 +49,11 @@ public API without a deprecation period.
   converted
 * Fix ``InletPatch.set_Beta`` rejecting a bare one-dimensional spanwise profile,
   which the other setters accept, on a patch whose span is not its last axis
+* Refuse a bool as an index into ``Grid``, ``Block.patches`` and
+  ``Grid.patches``, where ``True`` silently picked item 1 and a boolean mask
+  picked items 0 and 1, and accept numpy integers, which were refused
+* Add the ``cusp``, ``inviscid``, ``notwall``, ``permeable`` and ``slip``
+  patch lists to ``Grid.patches``, as ``Block.patches`` has them
 
 .. _v0.6.0:
 
