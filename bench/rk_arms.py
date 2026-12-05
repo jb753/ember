@@ -23,6 +23,15 @@ race:
                           fast path. The difference from `rknoirs` prices
                           the whole restrict/prolong machinery.
 
+The scree counterparts (`scree`, `screenoirs`, `screeplain`) price the same
+three configurations for the Denton scheme, and the phase arms time the
+pieces the wrappers compose: `formq` (scree_form_q), `roll` (scree_roll),
+`collapse` (mg_collapse_levels), `scatter` (mg_fine_scatter, the fused fine
+term + injected correction + cell->node scatter) and `c2n`
+(cell_to_node_generic, rk_plain's scatter). mg_restrict_levels has no arm:
+f2py routes its `smoother` callback through Python, so it cannot be handed
+the Fortran smoother. Price it by difference, rknoirs - scatter - collapse.
+
 They compute different things, so there is no cross-arm value gate; the gate
 that matters for the instrument is IDEMPOTENCE. Each kernel reads the frozen
 step-top snapshot and writes `cons`, so rep n of a timed loop must produce
@@ -43,13 +52,40 @@ from ember import util
 
 from residual_arms import build_case, swirl  # noqa: F401  (re-export)
 
-RK_ARMS = ("rk", "rknoirs", "rkplain")
+RK_ARMS = (
+    "rk",
+    "rknoirs",
+    "rkplain",
+    "scree",
+    "screenoirs",
+    "screeplain",
+    "formq",
+    "roll",
+    "collapse",
+    "scatter",
+    "c2n",
+)
 
 ENTRY = {
     "rk": "rk_mg_irs",
     "rknoirs": "rk_mg_noirs",
     "rkplain": "rk_plain",
+    "scree": "scree_mg_irs",
+    "screenoirs": "scree_mg_noirs",
+    "screeplain": "scree_plain",
+    "formq": "scree_form_q",
+    "roll": "scree_roll",
+    "collapse": "mg_collapse_levels",
+    "scatter": "mg_fine_scatter",
+    "c2n": "cell_to_node_generic",
 }
+
+# Arms that are not idempotent by construction, but whose reps are still
+# timing-equivalent: the scree arms scatter onto cons in place (scree's
+# frozen-in-place base), so cons drifts by one increment per rep; collapse
+# sums the levels in place, so corr_all grows linearly. Neither changes the
+# work done, and check_correctness still asserts finite and subnormal-free.
+DRIFTING = ("scree", "screenoirs", "screeplain", "collapse")
 
 # The solver defaults these arms are measured at (ember.solver.Solver), so the
 # timing describes the configuration a real run marches in rather than one
@@ -69,8 +105,15 @@ def seed_stage(b):
     `build_case` already leaves dt_vol and (via update_sources) the fields the
     residual is built from; this evaluates the residual itself and freezes the
     step-top snapshot exactly as `rk_step` does before its first stage.
+
+    The scree arms also need the Denton history (the previous residual).
+    Seeding it EQUAL to the residual makes the history a fixed point:
+    form_q gives q = 2r - r = r in place and the roll writes r back, so every
+    rep of the scree and form_q arms does the same arithmetic on the same
+    values. It is a separate array, not b.store, which is the RK snapshot.
     """
     b.store[...] = b.conserved_nd
+    b.bench_hist = np.array(b.residual_nd, order="F", copy=True)
     return b
 
 
@@ -108,6 +151,12 @@ def build_kwargs(b):
         **mg_scratch,
         tpool=util.omp_pool((ni - 1) * (nj - 1) * 12),
     )
+    scree_mg = dict(mg, sf_irs=SF_IRS, store=b.bench_hist)
+    for key in ("snapshot", "alpha"):
+        scree_mg.pop(key)
+    scree_plain = dict(common, store=b.bench_hist, **_plain_scratch(b))
+    for key in ("snapshot", "alpha"):
+        scree_plain.pop(key)
     private = dict(
         rk=dict(mg, sf_irs=SF_IRS),
         # rk_mg_noirs still takes sf_irs in its signature (it passes the
@@ -117,8 +166,47 @@ def build_kwargs(b):
         # The plain path takes a full-volume increment instead of the rolling
         # pair, and none of the coarse scratch.
         rkplain=dict(common, **_plain_scratch(b)),
+        scree=scree_mg,
+        screenoirs=dict(scree_mg),
+        screeplain=scree_plain,
+        formq=dict(store=b.bench_hist, residual=b.residual_nd),
+        roll=dict(residual=b.residual_nd, store=b.bench_hist),
+        collapse=dict(
+            corr_all=mg["corr_all"], n_levels=N_LEVELS, ni=ni, nj=nj, nk=nk, np=5
+        ),
+        scatter=dict(
+            src=_level1_corr(b, mg),
+            base=b.store,
+            cons=b.conserved_nd,
+            scale=ALPHA * CFL,
+            dt_vol=b.dt_vol_nd,
+            q=b.residual_nd,
+            hist=b.residual_nd,
+            denton=0,
+            rbuf=mg["rbuf"],
+            rfac=b.damp_rfac,
+            dampin=DAMPIN,
+            damp_shared=0,
+            tpool=mg["tpool"],
+        ),
+        # rk_plain's scatter alone: the full-volume increment it reads is the
+        # residual here (the values do not change the work).
+        c2n=dict(xc=b.residual_nd, xn_in=b.store, xn_out=b.conserved_nd),
     )
     return private
+
+
+def _level1_corr(b, mg):
+    """The finest coarse level's slot of corr_all, as the wrappers pass it.
+
+    Seeded with a real collapsed correction (one untimed rk_mg_irs call), so
+    the scatter arm adds a realistic increment.
+    """
+    ni, nj, nk = b.shape
+    nc = ((ni - 1) // 2, (nj - 1) // 2, (nk - 1) // 2, 5)
+    corr = mg["corr_all"]
+    n = int(np.prod(nc))
+    return corr[corr.size - n :].reshape(nc, order="F")
 
 
 def _plain_scratch(b):
@@ -131,6 +219,10 @@ def _plain_scratch(b):
 def callers_rk(b, active_arms=RK_ARMS):
     """One zero-argument callable per active arm, each writing into `cons`."""
     private = build_kwargs(b)
+    # Seed corr_all with a real collapsed correction for the scatter arm, and
+    # put cons back afterwards.
+    ember.fortran.rk_mg_irs(**private["rk"])
+    b.conserved_nd[...] = b.store
     out = {}
     for name in active_arms:
         fn = getattr(ember.fortran, ENTRY[name], None)
@@ -144,22 +236,35 @@ def check_correctness(b, active_arms=RK_ARMS):
     """Gate the instrument: every arm must be idempotent and subnormal-free.
 
     Returns one entry per arm. `bitwise` False means repeated reps are timing
-    different states and every number from this kernel is suspect.
+    different states and every number from this kernel is suspect, except
+    for the DRIFTING arms, whose drift is by construction and timing-neutral.
     """
     results = {}
     for name, fn in callers_rk(b, active_arms).items():
+        out = _written(b, name)
         fn()
-        first = np.array(b.conserved_nd, copy=True)
+        first = np.array(out, copy=True)
         fn()
-        again = np.array(b.conserved_nd, copy=True)
+        again = np.array(out, copy=True)
         tiny = np.abs(first[first != 0])
         results[name] = dict(
             bitwise=bool(np.array_equal(first, again)),
-            finite=bool(np.all(np.isfinite(first))),
+            drifting=name in DRIFTING,
+            finite=bool(np.all(np.isfinite(again))),
             n_subnormal=int(np.count_nonzero(tiny < np.finfo(np.float32).tiny)),
         )
         b.conserved_nd[...] = b.store
+        b.bench_hist[...] = b.residual_nd
     return results
+
+
+def _written(b, name):
+    """The array an arm writes, to check its reps against each other."""
+    if name == "collapse":
+        return build_kwargs(b)["rk"]["corr_all"]
+    if name in ("formq", "roll"):
+        return b.bench_hist
+    return b.conserved_nd
 
 
 def main():
@@ -177,7 +282,8 @@ def main():
     print("\ninstrument gate (idempotence over a repeated call):")
     for name, r in check_correctness(b, arms).items():
         print(
-            f"  {name:8s} idempotent={r['bitwise']}  finite={r['finite']}  "
+            f"  {name:11s} idempotent={r['bitwise']}  drifting={r['drifting']}  "
+            f"finite={r['finite']}  "
             f"subnormals={r['n_subnormal']}"
         )
 

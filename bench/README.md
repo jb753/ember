@@ -103,7 +103,7 @@ still does not transfer.
 | `visc_arms.py` | The viscous counterpart (`--kernel viscpair`), timing the pair (`prod`) and each phase alone (`p1`, `k2`), plus a sweep of the fused walk's j-panel width (`jbw4`...`jbw4096`, production being `jbw_in=0`). There is no competing implementation left to gate against -- correctness lives in pytest now -- so its `check_pair` gates what the METHOD needs instead: every arm idempotent (the kernel this replaced was not: its entry pass scaled the tau/q halo in place, so rep n read rep n-1's), and every panel width bitwise identical, or the sweep is comparing different computations. |
 | `run_visc_baseline.sh` | Production `set_visc_force` over the size ladder in the 8-rank socket-contended regime, plus one producer point for the phase split. |
 | `run_so_ab.sh` | A/B of two or more BUILDS of the same production kernel, swapping `src/ember/fortran*.so` between launches. The instrument for changing production itself, where freezing a copy of the old kernel as an arm would put two near-duplicate bodies in one translation unit and have their inline budgets starve each other (Rule 9's +56% swing). Launch-outer, build-inner, so drift cannot alias onto one build; `bench_prod_baseline.py --label` records which build a row came from and the paired-within-launch analysis differences them inside a launch. Build each candidate with `make compile` and copy the `.so` aside first. |
-| `rk_arms.py` | The RK stage counterpart, for `advance_rk_stage_mg`'s kernels (`--kernel rk`). Its arms are CONFIGURATIONS of production rather than competing implementations: `rk` (`rk_mg_irs`, the solver defaults -- 3 coarse levels, coarse-IRS on), `rknoirs` (`rk_mg_noirs`, what `sf_resid=0` dispatches) and `rkplain` (`rk_plain`, the `n_levels=0` path), so the differences price the coarse smoother and the whole restrict/prolong machinery. They compute different things, so there is no cross-arm value gate; the gate is IDEMPOTENCE -- each kernel reads the frozen step-top snapshot and writes `cons`, so a repeated rep must reproduce the first bitwise or the reps are not timing one operation. Run standalone for that check. |
+| `rk_arms.py` | The RK stage counterpart, for `advance_rk_stage_mg`'s kernels (`--kernel rk`). Its arms are CONFIGURATIONS of production rather than competing implementations: `rk` (`rk_mg_irs`, the solver defaults -- 3 coarse levels, coarse-IRS on), `rknoirs` (`rk_mg_noirs`, what `sf_resid=0` dispatches) and `rkplain` (`rk_plain`, the `n_levels=0` path), so the differences price the coarse smoother and the whole restrict/prolong machinery. `scree`/`screenoirs`/`screeplain` are the same three for the Denton scheme (the history is seeded equal to the residual, a fixed point of form-q-then-roll, so its reps repeat), and the phase arms time the pieces: `formq`, `roll`, `collapse`, `scatter` (`mg_fine_scatter`) and `c2n` (`rk_plain`'s scatter). `mg_restrict_levels` has no arm -- f2py routes its `smoother` callback through Python -- so price the restriction as `rknoirs - scatter - collapse`. They compute different things, so there is no cross-arm value gate; the gate is IDEMPOTENCE -- each kernel reads the frozen step-top snapshot and writes `cons`, so a repeated rep must reproduce the first bitwise or the reps are not timing one operation. The scree arms and `collapse` accumulate in place by construction (`DRIFTING`), which is timing-neutral; the gate still checks them finite and subnormal-free. Run standalone for that check. |
 | `subroutines/` | The non-production Fortran arms themselves (see below) -- not compiled by default, only via `EMBER_BENCH_KERNELS`. |
 | `results/` | Tracked `.jsonl` result files from the corrected instrument (`bench_all_arms.jsonl`, `bench_prod_baseline.jsonl`, `bench_flagsweep_{serial,phase2}.jsonl`) plus wherever you point `--json`/`--out`/`RESULTS`/`OUT`. Untracked `.pdf`/`.npz` plots regenerate from the jsonl in seconds; don't commit them. |
 
@@ -368,6 +368,33 @@ you need the detail. This section is deliberately a summary: what changed,
 the headline number, and where it lives.
 
 ### Adopted (shipped in production today)
+
+- **Multigrid stage: scree passes fused away, fine-grid planes in C**
+  (`mg.c`, `scree.f90`). A phase split of the stage (`rk_arms.py`, 1M
+  cells, `results/rk_phases_{serial,r8}_1000000.jsonl`) found scree's
+  `scree_form_q` and `scree_roll` -- two pure streaming passes -- were 35%
+  of the scree stage serially and 45% at 8 ranks, where they ran at the
+  socket's copy bandwidth (~45 GB/s). Now the fine quantity q = 2r - h is
+  formed where the fine grid is read (the level-1 restriction and the
+  scatter's assembly, `denton=1`), and the scatter rolls h = r as it builds
+  each owned plane. A tile leaves its last plane unrolled, because the next
+  chunk rebuilds it from the old history, and `mg_fine_scatter` rolls those
+  planes after the region; thread-invariance stays bitwise. Two serial
+  codegen problems went to C at the same time: gfortran built the level-1
+  restriction's stride-2 pair sums from a `vpermd`/`vshufps`/`vblendps`
+  network plus scalar adds (16% of the RK multigrid stage serially; now
+  vertical row adds, one `hadd` and a lane fix), and read the scatter's
+  injected coarse value with `vgatherdps` (about a fifth of the serial
+  scatter; now a 4-wide load and one `vpermps`). Cross-build A/B, 1M cells,
+  10 launches, paired within launch (`results/mgc_ab_*_1000000.jsonl`):
+  **scree -20.5% serial, -21.6% at 8 ranks; RK -8.3% serial, -0.5% at 8
+  ranks** (+/- 0.2-0.4% s.e.). The C restriction was predicted to be worth
+  3-5 ns/cell contended and gave nothing measurable: at 8 ranks the RK
+  stage is bandwidth-bound, and only the removed passes moved the contended
+  number. Not bitwise: the restriction sums in a different order (1e-7 of
+  scale on `cons`); the assembly keeps the Fortran codegen's operation
+  order, and the rolled history is bitwise. `scree_plain` (multigrid off)
+  still makes both passes.
 
 - **Out-of-line bodies for every OpenMP region** (`omp_pool.f90` header;
   `irs_jk_strip`, `mg_plane_helpers`, `mg_fine_scatter_tile`, `tau_q_rows`,
