@@ -75,6 +75,23 @@ module residual_helpers
     ! OpenMP: cell count below which the IRS smoother stays serial.
     integer, parameter :: IRS_OMP_MIN = 8192
 
+    ! EXPERIMENT: the whole residual tile in C, see residual_tile.c.
+    interface
+        subroutine ember_residual_tile(P, P_offset, r, cons, Omega, dAi, dAj, dAk, &
+                f_body, walli1, wallni, wallj1, wallnj, wallk1, wallnk, dU, &
+                planes, rows, jp0, jp1, k0, k1, njp, ni, nj, nk) &
+                bind(C, name="ember_residual_tile")
+            use iso_c_binding, only: c_int32_t, c_float
+            real(c_float), intent(in) :: P(*), r(*), cons(*), dAi(*), dAj(*), dAk(*)
+            real(c_float), intent(in) :: f_body(*)
+            real(c_float), intent(in) :: walli1(*), wallni(*), wallj1(*), wallnj(*)
+            real(c_float), intent(in) :: wallk1(*), wallnk(*)
+            real(c_float), value, intent(in) :: P_offset, Omega
+            real(c_float), intent(inout) :: dU(*), planes(*), rows(*)
+            integer(c_int32_t), value, intent(in) :: jp0, jp1, k0, k1, njp, ni, nj, nk
+        end subroutine ember_residual_tile
+    end interface
+
 contains
 
     ! The three face-flow helpers below assemble, per face, the 5 inviscid
@@ -982,6 +999,7 @@ contains
     subroutine residual_tile(P, P_offset, r, cons, Omega, dAi, dAj, dAk, &
             f_body, walli1, wallni, wallj1, wallnj, wallk1, wallnk, dU, &
             planes, rows, jp0, jp1, k0, k1, njp, ni, nj, nk)
+        use iso_c_binding, only: c_int32_t
         integer, intent(in) :: jp0, jp1, k0, k1, njp, ni, nj, nk
         real, intent(in) :: cons(ni, nj, nk, 5)
         real, intent(in) :: P(ni, nj, nk)
@@ -1001,46 +1019,12 @@ contains
         real, intent(inout) :: dU(ni-1, nj-1, nk-1, 5)
         real, intent(inout) :: planes(ni, njp, 5, 2)
         real, intent(inout) :: rows(ni, 5, 3)
-        integer :: i, j, k, m, ja, jb, pa, pb, stmp
 
-        ! Face k sits in slot 1 for odd k, as in a walk from k = 1: the slots
-        ! differ in alignment, which under -Ofast can change the last bit.
-        pa = 1 + mod(k0 - 1, 2)
-        pb = 3 - pa
-        call kface_flow_plane(P, P_offset, r, cons, &
-                              Omega, dAk, wallk1, wallnk, planes(:,:,:,pa), &
-                              k0, jp0, jp1, njp, ni, nj, nk)
-        do k = k0, k1
-            ja = 2
-            jb = 3
-            call jface_flow_row(P, P_offset, r, cons, &
-                                Omega, dAj, wallj1, wallnj, rows(:,:,ja), &
-                                jp0, k, ni, nj, nk)
-            call kface_flow_plane(P, P_offset, r, cons, &
-                                  Omega, dAk, wallk1, wallnk, planes(:,:,:,pb), &
-                                  k+1, jp0, jp1, njp, ni, nj, nk)
-            do j = jp0, jp1
-                call iface_flow_row(P, P_offset, r, cons, &
-                                    Omega, dAi, walli1(j,k), wallni(j,k), &
-                                    rows(:,:,1), j, k, ni, nj, nk)
-                call jface_flow_row(P, P_offset, r, cons, &
-                                    Omega, dAj, wallj1, wallnj, rows(:,:,jb), &
-                                    j+1, k, ni, nj, nk)
-                do m = 1, 5
-                do i = 1, ni-1
-                    dU(i,j,k,m) = rows(i,m,1) - rows(i+1,m,1) + f_body(i,j,k,m) &
-                                + rows(i,m,ja) - rows(i,m,jb) &
-                                + planes(i,j,m,pa) - planes(i,j,m,pb)
-                end do
-                end do
-                stmp = ja
-                ja = jb
-                jb = stmp
-            end do
-            stmp = pa
-            pa = pb
-            pb = stmp
-        end do
+        call ember_residual_tile(P, P_offset, r, cons, Omega, dAi, dAj, dAk, &
+            f_body, walli1, wallni, wallj1, wallnj, wallk1, wallnk, dU, &
+            planes, rows, int(jp0, c_int32_t), int(jp1, c_int32_t), &
+            int(k0, c_int32_t), int(k1, c_int32_t), int(njp, c_int32_t), &
+            int(ni, c_int32_t), int(nj, c_int32_t), int(nk, c_int32_t))
     end subroutine residual_tile
 
 end module residual_helpers

@@ -272,6 +272,8 @@ class F2PyBuildExt(build_ext):
         fortran_sources = glob.glob(
             os.path.join(os.path.abspath(ext.sourcedir), "*.f90")
         )
+        # EXPERIMENT: C kernels alongside (residual_tile.c).
+        c_sources = glob.glob(os.path.join(os.path.abspath(ext.sourcedir), "*.c"))
 
         # Benchmark-only kernels from bench/subroutines/ are excluded unless
         # EMBER_BENCH_KERNELS asks for them: they are dead code in production
@@ -367,7 +369,7 @@ class F2PyBuildExt(build_ext):
             # revealed that not one profile had been read.
             "--build-dir",
             os.path.join(build_tmp, "f2py"),
-        ] + fortran_sources
+        ] + fortran_sources + c_sources
         # OpenMP at link: libgomp, as a link argument of the extension alone.
         # NOT -fopenmp in LDFLAGS, which meson also hands the C compiler --
         # Apple clang rejects it outright. gfortran is the linker of a mixed

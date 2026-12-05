@@ -1,0 +1,220 @@
+/* One residual tile, hand-written in C (EXPERIMENT).
+ *
+ * Drop-in for residual.f90's residual_tile: same arguments, same rolling
+ * buffers, same walk -- k-face planes for face rows jp0..jp1 in two slots,
+ * j-face rows in two slots, the i-face row, then the dU row sum. Fortran
+ * keeps set_residual's tiling, OpenMP and the cusp correction.
+ *
+ * Every face, in every direction, is the same computation over its 4 corner
+ * nodes {0, oa, ob, oa+ob} (node offsets from the face's first corner):
+ *
+ *   per corner: g = 1/rho, dp = P - P_offset
+ *   pm = 0.25 * sum(c2 g, c3 g, c4 g, (c5+P) g, dp, r dp)
+ *   mf = 0.25 * wall * sum(c2, c3, c4/r - Omega c1 r)
+ *   mdot = mf . dA, flows = (mdot, pm1 mdot + pm5 dA1, pm2 mdot + pm5 dA2,
+ *                            pm3 mdot + pm6 dA3, pm4 mdot + Omega pm6 dA3)
+ *
+ * It is written corner-outer into 9 running sums to keep few values live, and
+ * every nodal read is base[i + offset], so a field needs one base register.
+ * Summation order differs from the Fortran: results agree to float32
+ * round-off, not bitwise. All indices here are 0-based.
+ */
+#include <stdint.h>
+
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC optimize("Ofast")
+#if defined(__x86_64__) || defined(_M_X64)
+#pragma GCC target("avx2,fma")
+#endif
+#endif
+
+#define INLINE static inline __attribute__((always_inline))
+
+typedef float v8 __attribute__((vector_size(32), aligned(4), may_alias));
+typedef int32_t v8i __attribute__((vector_size(32)));
+
+#define LDV(p) (*(const v8 *)(p))
+#define STV(p, x) (*(v8 *)(p) = (x))
+#define LDS(p) (*(p))
+#define STS(p, x) (*(p) = (x))
+
+#define CORNER(T, LD, o)                                                   \
+    do {                                                                   \
+        T c1 = LD(b1 + (o)), c2 = LD(b2 + (o)), c3 = LD(b3 + (o));         \
+        T c4 = LD(b4 + (o)), c5 = LD(b5 + (o));                            \
+        T pp = LD(bp + (o)), rr = LD(br + (o));                            \
+        T g = 1.0f / c1;                                                   \
+        T dp = pp - poff;                                                  \
+        sp1 += c2 * g;                                                     \
+        sp2 += c3 * g;                                                     \
+        sp3 += c4 * g;                                                     \
+        sp4 += (c5 + pp) * g;                                              \
+        sp5 += dp;                                                         \
+        sp6 += rr * dp;                                                    \
+        sm1 += c2;                                                         \
+        sm2 += c3;                                                         \
+        sm3 += c4 / rr - om * c1 * rr;                                     \
+    } while (0)
+
+/* Flows of the face(s) at index i: corners at node i + {0, oa, ob, oa+ob},
+ * dA components a1..a3, wall weight w (scales mf only). */
+#define FACE(T, LD, ST, A1, A2, A3, W)                                     \
+    do {                                                                   \
+        T sp1 = (T){0}, sp2 = (T){0}, sp3 = (T){0}, sp4 = (T){0};          \
+        T sp5 = (T){0}, sp6 = (T){0};                                      \
+        T sm1 = (T){0}, sm2 = (T){0}, sm3 = (T){0};                        \
+        CORNER(T, LD, i);                                                  \
+        CORNER(T, LD, i + oa);                                             \
+        CORNER(T, LD, i + ob);                                             \
+        CORNER(T, LD, i + oa + ob);                                        \
+        T a1 = (A1), a2 = (A2), a3 = (A3);                                 \
+        T mdot = (0.25f * (W)) * (sm1 * a1 + sm2 * a2 + sm3 * a3);         \
+        T pm5 = 0.25f * sp5, pm6 = 0.25f * sp6;                            \
+        ST(o1 + i, mdot);                                                  \
+        ST(o2 + i, 0.25f * sp1 * mdot + pm5 * a1);                         \
+        ST(o3 + i, 0.25f * sp2 * mdot + pm5 * a2);                         \
+        ST(o4 + i, 0.25f * sp3 * mdot + pm6 * a3);                         \
+        ST(o5 + i, 0.25f * sp4 * mdot + om * pm6 * a3);                    \
+    } while (0)
+
+/* Nodal fields at one node offset, and the constants every face needs. */
+typedef struct {
+    const float *cons, *P, *r;
+    int64_t ncell;
+    float poff, om;
+} fields_t;
+
+/* Faces 0..n-1 of a run: face i's first corner is node `node0 + i`, its dA
+ * is da[3i..3i+2], its flows go to out[i + m*ostride]. `wall` is a per-face
+ * weight array, or NULL for weight `wscal` on every face. */
+INLINE void face_run(const fields_t *f, int64_t node0, int64_t oa, int64_t ob,
+                     int32_t n, const float *da, const float *wall, float wscal,
+                     float *out, int64_t ostride)
+{
+    const float *b1 = f->cons + node0, *b2 = b1 + f->ncell, *b3 = b2 + f->ncell;
+    const float *b4 = b3 + f->ncell, *b5 = b4 + f->ncell;
+    const float *bp = f->P + node0, *br = f->r + node0;
+    const float poff = f->poff, om = f->om;
+    float *o1 = out, *o2 = o1 + ostride, *o3 = o2 + ostride;
+    float *o4 = o3 + ostride, *o5 = o4 + ostride;
+    int32_t i = 0;
+    if (n >= 8) {
+        /* x, y, z of 8 faces from the 24 interleaved floats at da + 3i. */
+        const v8i mx0 = {0, 3, 6, 9, 12, 15, 0, 0}, mx1 = {0, 1, 2, 3, 4, 5, 10, 13};
+        const v8i my0 = {1, 4, 7, 10, 13, 0, 0, 0}, my1 = {0, 1, 2, 3, 4, 8, 11, 14};
+        const v8i mz0 = {2, 5, 8, 11, 14, 0, 0, 0}, mz1 = {0, 1, 2, 3, 4, 9, 12, 15};
+        for (;;) {
+            if (i + 8 > n)
+                i = n - 8; /* last vector overlaps the previous one */
+            v8 d0 = LDV(da + 3 * i), d1 = LDV(da + 3 * i + 8), d2 = LDV(da + 3 * i + 16);
+            v8 w = (v8){0} + wscal;
+            if (wall)
+                w = LDV(wall + i);
+            FACE(v8, LDV, STV,
+                 __builtin_shuffle(__builtin_shuffle(d0, d1, mx0), d2, mx1),
+                 __builtin_shuffle(__builtin_shuffle(d0, d1, my0), d2, my1),
+                 __builtin_shuffle(__builtin_shuffle(d0, d1, mz0), d2, mz1), w);
+            i += 8;
+            if (i >= n)
+                break;
+        }
+    } else {
+        for (; i < n; i++) {
+            float w = wall ? wall[i] : wscal;
+            FACE(float, LDS, STS, da[3 * i], da[3 * i + 1], da[3 * i + 2], w);
+        }
+    }
+}
+
+/* One face at index `i0` of a run, scalar: the wall-masked i-face ends. */
+INLINE void face_one(const fields_t *f, int64_t node0, int64_t oa, int64_t ob,
+                     const float *da, float w, float *out, int64_t ostride)
+{
+    const float *b1 = f->cons + node0, *b2 = b1 + f->ncell, *b3 = b2 + f->ncell;
+    const float *b4 = b3 + f->ncell, *b5 = b4 + f->ncell;
+    const float *bp = f->P + node0, *br = f->r + node0;
+    const float poff = f->poff, om = f->om;
+    float *o1 = out, *o2 = o1 + ostride, *o3 = o2 + ostride;
+    float *o4 = o3 + ostride, *o5 = o4 + ostride;
+    const int32_t i = 0;
+    FACE(float, LDS, STS, da[0], da[1], da[2], w);
+}
+
+void ember_residual_tile(const float *P, float poff, const float *r, const float *cons,
+                         float om, const float *dAi, const float *dAj, const float *dAk,
+                         const float *f_body,
+                         const float *walli1, const float *wallni,
+                         const float *wallj1, const float *wallnj,
+                         const float *wallk1, const float *wallnk,
+                         float *dU, float *planes, float *rows,
+                         int32_t jp0, int32_t jp1, int32_t k0, int32_t k1,
+                         int32_t njp, int32_t ni, int32_t nj, int32_t nk)
+{
+    const fields_t f = {cons, P, r, (int64_t)ni * nj * nk, poff, om};
+    const int64_t nij = (int64_t)ni * nj;
+    const int64_t ncu = (int64_t)(ni - 1) * (nj - 1) * (nk - 1); /* dU component */
+    const int64_t pcomp = (int64_t)ni * njp;                     /* planes component */
+    const int32_t j0 = jp0 - 1, j1 = jp1 - 1;                    /* face rows, 0-based */
+
+    /* k-face plane kf (0-based node plane), rows j0..j1, into slot s. */
+#define KPLANE(kf, s)                                                          \
+    do {                                                                       \
+        const float *wk = (kf) == 0 ? wallk1 : (kf) == nk - 1 ? wallnk : 0;    \
+        for (int32_t j = j0; j <= j1; j++)                                     \
+            face_run(&f, (int64_t)ni * j + nij * (kf), 1, ni, ni - 1,          \
+                     dAk + 3 * (int64_t)(ni - 1) * (j + (int64_t)(nj - 1) * (kf)), \
+                     wk ? wk + (int64_t)(ni - 1) * j : 0, 1.0f,                \
+                     planes + (int64_t)ni * j + pcomp * 5 * (s), pcomp);       \
+    } while (0)
+
+    /* j-face row jf (0-based node row) of cell layer k, into rows slot s. */
+#define JROW(jf, k, s)                                                         \
+    do {                                                                       \
+        const float *wj = (jf) == 0 ? wallj1 : (jf) == nj - 1 ? wallnj : 0;    \
+        face_run(&f, (int64_t)ni * (jf) + nij * (k), 1, nij, ni - 1,           \
+                 dAj + 3 * (int64_t)(ni - 1) * ((jf) + (int64_t)nj * (k)),     \
+                 wj ? wj + (int64_t)(ni - 1) * (k) : 0, 1.0f,                  \
+                 rows + (int64_t)ni * 5 * (s), ni);                            \
+    } while (0)
+
+    int32_t pa = (k0 - 1) % 2, pb = 1 - pa; /* slot of face k, as in residual.f90 */
+    KPLANE(k0 - 1, pa);
+    for (int32_t k = k0 - 1; k <= k1 - 1; k++) {
+        int32_t ja = 1, jb = 2;
+        JROW(j0, k, ja);
+        KPLANE(k + 1, pb);
+        for (int32_t j = j0; j <= j1; j++) {
+            /* i-face row (j, k): all ni faces, then the two wall-masked ends. */
+            const int64_t node = (int64_t)ni * j + nij * k;
+            const float *dai = dAi + 3 * (int64_t)ni * (j + (int64_t)(nj - 1) * k);
+            const int64_t wix = j + (int64_t)(nj - 1) * k;
+            face_run(&f, node, ni, nij, ni, dai, 0, 1.0f, rows, ni);
+            face_one(&f, node, ni, nij, dai, walli1[wix], rows, ni);
+            face_one(&f, node + ni - 1, ni, nij, dai + 3 * (ni - 1), wallni[wix],
+                     rows + ni - 1, ni);
+            JROW(j + 1, k, jb);
+
+            /* dU(i,j,k,m) = i-flux difference + body + j-flux + k-flux. */
+            for (int32_t m = 0; m < 5; m++) {
+                const float *ri = rows + (int64_t)ni * m;
+                const float *rja = rows + (int64_t)ni * (m + 5 * ja);
+                const float *rjb = rows + (int64_t)ni * (m + 5 * jb);
+                const float *ppa = planes + (int64_t)ni * j + pcomp * (m + 5 * pa);
+                const float *ppb = planes + (int64_t)ni * j + pcomp * (m + 5 * pb);
+                const int64_t cu = (int64_t)(ni - 1) * (j + (int64_t)(nj - 1) * k) + ncu * m;
+                const float *fb = f_body + cu;
+                float *du = dU + cu;
+                for (int32_t i = 0; i < ni - 1; i++)
+                    du[i] = ri[i] - ri[i + 1] + fb[i] + rja[i] - rjb[i] + ppa[i] - ppb[i];
+            }
+            int32_t t = ja;
+            ja = jb;
+            jb = t;
+        }
+        int32_t t = pa;
+        pa = pb;
+        pb = t;
+    }
+#undef KPLANE
+#undef JROW
+}
