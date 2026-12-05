@@ -59,6 +59,7 @@ def _run_residual(block, i_cusp, j_cusp=None):
         ni=ni,
         nj=nj,
         nk=nk,
+        tpool=util.omp_pool(ni * njp * 10 + ni * 15),
     )
     du.flags.writeable = False
     return np.array(du)

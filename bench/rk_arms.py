@@ -106,6 +106,7 @@ def build_kwargs(b):
         n_levels=N_LEVELS,
         rbuf=rbuf,
         **mg_scratch,
+        tpool=util.omp_pool((ni - 1) * (nj - 1) * 12),
     )
     private = dict(
         rk=dict(mg, sf_irs=SF_IRS),

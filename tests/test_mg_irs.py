@@ -84,6 +84,7 @@ def _run(
         sf_irs=sf_irs,
         n_levels=n_levels,
         rbuf=Z(ni - 1, nj - 1, NP + 1, 2),
+        tpool=ember.util.omp_pool((ni - 1) * (nj - 1) * (NP + 1) * 2),
         dtblk=Z(nc1i, nc1j, nc1k),
         rawbuf=Z(nc1i, nc1j, nc1k, NP),
         sdt=Z(nc1i, nc1j, nc1k),

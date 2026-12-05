@@ -45,6 +45,7 @@ import numpy as np
 
 import ember.block
 import ember.block_util
+from ember import util
 import ember.fortran as F
 
 from residual_arms import build_case, swirl  # noqa: F401  (re-export)
@@ -117,6 +118,9 @@ def _k2_kwargs(b):
         tq=tq,
         planes=planes,
         rows=rows,
+        tpool=util.omp_pool(
+            (b.ni + 1) * (b.nj + 1) * 18 + b.ni * b.nj * 8 + b.ni * 12
+        ),
         **b.ijk_wall_visc,
         **b.Omega_wall_nd,
         i_cusp_start=b.i_cusp[0],

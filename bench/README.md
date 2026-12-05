@@ -158,7 +158,11 @@ cross-references still resolve.
   hashes a symbol's normalised machine code. Launch-to-launch timing noise is
   ~0.4%, the same order as effects under investigation; codegen identity is
   exact. Verify `prod` fingerprints identically across any two builds you
-  compare, every time.
+  compare, every time. Under OpenMP an entry point is only the thin driver:
+  fingerprint the helper or outlined body that does the work too (e.g.
+  `__viscous_helpers_MOD_tau_q_rows`, `smooth_residual_tri_tiled_._omp_fn.0`),
+  and don't compare a parent symbol across the serial and OpenMP builds at
+  all -- one has the loops, the other a call into libgomp.
 - **Corollary.** If a vectorization-gate failure is fixed by *hand-inlining
   in the candidate only* (not in production), the candidate now has forced
   inlining the incumbent lacks -- a codegen fix applied to one arm is a thumb
@@ -254,6 +258,18 @@ cross-references still resolve.
   ~3% draw each time. Keep reps modest (`bench_rep_convergence.py` will tell
   you how many you actually need -- usually far fewer than assumed) and
   repeat the **launch** 5-10 times.
+- **Rule 14 -- a launch is only a fresh draw if its environment differs.**
+  Memory layout is a deterministic function of argv and environment, so
+  relaunching an identical command line lands in the identical layout every
+  time. On the IRS smoother at 86k cells the same build ran at ~905, ~970 or
+  ~1000 us/call depending only on the environment's size, and eight
+  "replicated" launches of a cross-build A/B all agreed on a +6.9% that was
+  layout luck (-1.0% once randomised). The drivers therefore export a
+  random-length `EMBER_LAYOUT_PAD` on every rank of every launch
+  (`layout_pad.sh`; `LAYOUT_PAD=0` turns it off). Across builds, prefer the
+  unpaired comparison -- median over launches of each build's per-launch
+  min -- since each build's launch is its own draw. The 200-400k L2-hump
+  sizes still swing +-20% per launch even so.
 - **Rule 12 -- `min` for serial, `median` for contended.** Under contention,
   `min` preferentially samples the instants when neighbouring ranks happened
   to be *between* calls, erasing the contention the regime exists to
@@ -309,6 +325,11 @@ KERNEL=irs ARMS="irs irsna irsnat irstr" bench/run_all_arms.sh
 taskset -c 0 uv run python bench/bench_rep_convergence.py \
     --ncell 1000000 --reps 2000 --arm prod
 
+# Serial vs OpenMP codegen: link-stage reports of both builds, then diff
+# per source line (look for lost vectorization and new alias versioning)
+EMBER_OPENMP=0 EMBER_OPT_REPORT=/tmp/serial.txt make compile
+EMBER_OPT_REPORT=/tmp/omp.txt make compile
+
 # One-factor-at-a-time compiler flag sweep
 bench/run_flag_sweep.sh                       # serial screen
 MODE=contended bench/run_flag_sweep.sh
@@ -336,6 +357,29 @@ you need the detail. This section is deliberately a summary: what changed,
 the headline number, and where it lives.
 
 ### Adopted (shipped in production today)
+
+- **Out-of-line bodies for every OpenMP region** (`omp_pool.f90` header;
+  `irs_jk_strip`, `mg_plane_helpers`, `mg_fine_scatter_tile`, `tau_q_rows`,
+  `tau_q_icells`). The build is OpenMP by default, and a loop body written
+  inline in a parallel region is outlined by GCC into a `*_omp_fn` that
+  reaches the shared arrays through a struct of pointers. At ONE thread
+  against the serial build that cost: IRS +8% (the line kernels' runtime
+  overlap tests came back -- the very ones they exist to remove), the RK
+  multigrid stage +2-6% (`mg_inject_acc`'s i loop stopped vectorizing,
+  overlap tests in the restriction and scatter loops), and the viscous pair
+  +2-3% (`set_tau_q_faces` +11.7% under perf with NO change in the
+  vectorization report -- so an unchanged report does not clear a region).
+  Fix: the region only splits ranges and calls a `!GCC$ ATTRIBUTES noinline`
+  helper (after `implicit none`) once per range, with explicit-shape
+  dummies; row temps that must stay automatic to vectorize live inside the
+  helper, which is why it takes a range rather than one row. After: within
+  about 1% of the pre-OpenMP release at 1M and 2M cells on residual, IRS,
+  RK and the pair (serial A/B, randomised layout, 10 launches). The
+  `-fno-split-loops` the OpenMP build adds was tested on its own and costs
+  nothing. Thread-count invariance is bitwise on x86_64 only
+  (`tests/test_omp_threads.py`); on macOS arm64 with gcc 16 some kernel's
+  split moves work between a vector body and its remainder, a round-off
+  drift.
 
 - **`!GCC$ IVDEP` on `set_residual`'s seven face-flow row loops**
   (`residual.f90`). They already carried `!DIR$ IVDEP` -- ifort's spelling,
@@ -898,6 +942,18 @@ the headline number, and where it lives.
   exchange or the argument -- it was the writes, the read-back, and the arena.
 
 ### Cross-cutting findings, not tied to one kernel
+
+- **Every number is the OpenMP build at one thread** unless it says
+  otherwise. The default build has been OpenMP since 0.6.1 and the drivers
+  pin `OMP_NUM_THREADS=1`; `EMBER_OPENMP=0 make compile` builds the serial
+  code for a serial baseline. Copy each build's `.so` aside and A/B them
+  with `run_so_ab.sh`. Threaded scaling has not been benchmarked here.
+- **Outlining costs are invisible to a fingerprint and partly to the opt
+  report.** Diff the link-stage report of the serial and OpenMP builds per
+  source line (loops that lost vectorization, new "versioned ... because of
+  possible aliasing"), then perf both at one thread and compare samples per
+  symbol: that is how `set_tau_q_faces`' +11.7% was found with a clean
+  report.
 
 - **What a whole step actually costs** (1M-cell duct, `n_stage=4`, `cfl=2`,
   solver defaults, `kernprof` on the `util.profile` decorators). The viscous

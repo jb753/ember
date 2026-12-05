@@ -77,6 +77,23 @@ GFORTRAN_FLAGS = " ".join(
 # what else is in the build -- see bench/codegen_gauge.py.
 GFORTRAN_FLAGS += " " + os.environ.get("EMBER_FFLAGS_EXTRA", "")
 
+# OpenMP is on by default: the hot kernels are built multithreaded, with the
+# thread count from OMP_NUM_THREADS as usual. EMBER_OPENMP=0 builds the serial
+# code instead, where every !$omp directive and !$ sentinel line is a comment.
+# At one thread the OpenMP build runs as fast as the serial one only because
+# each threaded loop's body is a NOINLINE helper called from a thin parallel
+# loop: written inline, GCC outlines the body into the region's function and
+# loses what it knew about its arrays (omp_pool.f90). The link needs libgomp
+# too, added in build_extension.
+_OPENMP = os.environ.get("EMBER_OPENMP", "1").strip() not in ("", "0")
+# -fno-split-loops: a tile walking k from c0-1 has guards like `k > c0` that
+# GCC's loop splitting turns into two copies of the loop body, vectorised
+# differently. Plane c0 then comes from the other copy than in the serial
+# walk and rounds differently in the last bit, so the result would depend on
+# where the k-chunks fall, i.e. on the thread count.
+if _OPENMP:
+    GFORTRAN_FLAGS += " -fopenmp -fno-split-loops"
+
 # Profile-guided optimisation, opt-in via EMBER_PGO=generate|use.
 #
 # Deliberately NOT a default and never shippable: -fprofile-use needs a
@@ -351,6 +368,13 @@ class F2PyBuildExt(build_ext):
             "--build-dir",
             os.path.join(build_tmp, "f2py"),
         ] + fortran_sources
+        # OpenMP at link: libgomp, as a link argument of the extension alone.
+        # NOT -fopenmp in LDFLAGS, which meson also hands the C compiler --
+        # Apple clang rejects it outright. gfortran is the linker of a mixed
+        # C/Fortran module and finds its own libgomp, and the OpenMP regions
+        # are already expanded in the LTO objects (-fopenmp is in f90flags).
+        if _OPENMP and ember_compiler == "gfortran":
+            f2py_cmd.append("-lgomp")
 
         # Run f2py from the output directory, but with a clean environment
         # to avoid Python finding ember's collections.py instead of stdlib collections.

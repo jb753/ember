@@ -31,6 +31,8 @@
 # incumbent build with it.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# Random environment padding per rank per launch: see layout_pad.sh.
+source bench/layout_pad.sh
 
 BUILDS="${BUILDS:?set BUILDS=\"label=path label=path ...\"}"
 LAUNCHES="${LAUNCHES:-10}"
@@ -101,7 +103,7 @@ for ((L = 0; L < LAUNCHES; L++)); do
         BARRIER="ember-soab-$$-$L-$label"
         pids=()
         for ((rk = 0; rk < NRANKS; rk++)); do
-            EMBER_BENCH_RANK=$rk EMBER_BARRIER="$BARRIER" \
+            EMBER_LAYOUT_PAD="$(layout_pad)" EMBER_BENCH_RANK=$rk EMBER_BARRIER="$BARRIER" \
                 taskset -c "${CPU_LIST[$rk]}" uv run python bench/bench_prod_baseline.py \
                 --nranks "$NRANKS" --ncell "$NCELL" --reps "$REPS" --arm "$ARM" \
                 --label "$label" --kernel "$KERNEL" "${PERIODIC_ARGS[@]}" \

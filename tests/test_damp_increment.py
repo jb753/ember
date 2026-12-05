@@ -101,6 +101,7 @@ def _run_mg(
         sf_irs=0.0,
         n_levels=n_levels,
         rbuf=_Z(ni - 1, nj - 1, NP + 1, 2),
+        tpool=ember.util.omp_pool((ni - 1) * (nj - 1) * (NP + 1) * 2),
         dtblk=_Z(nc1i, nc1j, nc1k),
         rawbuf=_Z(nc1i, nc1j, nc1k, NP),
         sdt=_Z(nc1i, nc1j, nc1k),

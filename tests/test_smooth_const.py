@@ -20,7 +20,7 @@ These tests are the correctness gate for optimising the kernel:
 import numpy as np
 import pytest
 
-from ember import fortran
+from ember import fortran, util
 
 typ = np.float32
 
@@ -34,7 +34,13 @@ def run(x, sf4, sf2):
     """
     xf = np.asfortranarray(x, dtype=typ)
     xs = np.zeros(xf.shape[:3], order="F", dtype=typ)
-    fortran.smooth3d_const(x=xf, sf4=typ(sf4), sf2=typ(sf2), xs=xs)
+    fortran.smooth3d_const(
+        x=xf,
+        sf4=typ(sf4),
+        sf2=typ(sf2),
+        xs=xs,
+        tpool=util.omp_pool(int(np.prod(xf.shape[:3]))),
+    )
     return xf
 
 
@@ -171,7 +177,13 @@ def _run_kr(x, sf4, sf2, kr):
     xf = np.asfortranarray(x, dtype=typ)
     ni, nj, nk = xf.shape[:3]
     xs = np.zeros((ni, nj, kr), order="F", dtype=typ)
-    fortran.smooth3d_const(x=xf, sf4=typ(sf4), sf2=typ(sf2), xs=xs)
+    fortran.smooth3d_const(
+        x=xf,
+        sf4=typ(sf4),
+        sf2=typ(sf2),
+        xs=xs,
+        tpool=util.omp_pool(int(np.prod(xf.shape[:3]))),
+    )
     return xf
 
 

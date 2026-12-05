@@ -31,7 +31,7 @@ fields are now preserved at every node including the faces.
 import numpy as np
 import pytest
 
-from ember import fortran
+from ember import fortran, util
 
 typ = np.float32
 
@@ -65,7 +65,13 @@ def run_const(x, sf4, sf2):
     """Call ``smooth3d_const`` on a copy of ``x`` and return the result."""
     xf = np.asfortranarray(x, dtype=typ)
     xs = np.zeros(xf.shape[:3], order="F", dtype=typ)
-    fortran.smooth3d_const(x=xf, sf4=typ(sf4), sf2=typ(sf2), xs=xs)
+    fortran.smooth3d_const(
+        x=xf,
+        sf4=typ(sf4),
+        sf2=typ(sf2),
+        xs=xs,
+        tpool=util.omp_pool(int(np.prod(xf.shape[:3]))),
+    )
     return xf
 
 

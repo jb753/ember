@@ -164,6 +164,11 @@ subroutine set_timestep_sources( &
     ! change this. gfortran vectorizes the call form fine, so this is
     ! ifort-motivated. That applies to the four conserved averages as much as
     ! to a_cell/r_cell, so they are written out the same way.
+    !$omp parallel do collapse(2) schedule(static) default(shared) &
+    !$omp private(i, a_cell, rho_cell, rhoVx_cell, rhoVr_cell, rhorVt_cell, r_cell) &
+    !$omp private(Vx, Vr, Vt, U, Vt_rel, dt_vol_new, Sx, Sr, St, s2_i, s2_j, s2_k) &
+    !$omp private(lam_i, lam_j, lam_k, lam_conv, lam_diff, P_cell, dt) &
+    !$omp private(rho_row, rhoVx_row, rhoVr_row, rhorVt_row, r_row, rhoe_row)
     do k = 1, nk-1
     do j = 1, nj-1
     do i = 1, ni-1
@@ -295,6 +300,7 @@ subroutine set_timestep_sources( &
         end if
     end do
     end do
+    !$omp end parallel do
 
 end subroutine set_timestep_sources
 
@@ -332,6 +338,8 @@ subroutine set_polar_source( &
     integer :: i, j, k
     real :: rho_cell, rhorVt_cell, r_cell, P_cell, Vt
 
+    !$omp parallel do collapse(2) schedule(static) default(shared) &
+    !$omp private(i, rho_cell, rhorVt_cell, r_cell, P_cell, Vt)
     do k = 1, nk-1
     do j = 1, nj-1
     do i = 1, ni-1
@@ -353,5 +361,6 @@ subroutine set_polar_source( &
     end do
     end do
     end do
+    !$omp end parallel do
 
 end subroutine set_polar_source

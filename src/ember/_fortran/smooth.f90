@@ -46,10 +46,14 @@ subroutine smooth3d_const( &
         x, &        ! Array to smooth (ni,nj,nk,np)
         sf4, sf2, & ! 4th and 2nd order smoothing factors
         xs, &       ! Rolling plane buffer (ni,nj,kr)
-        ni, nj, nk, np, kr &
+        ni, nj, nk, np, kr, &
+        tpool, npool, ntp &  ! OpenMP per-thread planes (see omp_pool.f90)
     )
 
+    use omp_pool
     integer, intent(in) :: ni, nj, nk, np, kr
+    integer, intent(in) :: npool, ntp
+    real, intent(inout) :: tpool(npool, ntp)
     real,    intent(in) :: sf4, sf2
     real, intent(inout) :: x(ni, nj, nk, np)
     real, intent(inout) :: xs(ni, nj, kr)
@@ -59,6 +63,7 @@ subroutine smooth3d_const( &
     real :: sum_sf, base
     real :: d4, d4b, s2, s4
     integer :: i, j, k, ip, slot, ps
+    integer :: nt, tid, k0, k1, nchk, o
 
     if (ni < 5 .or. nj < 5 .or. nk < 5) then
         stop 'smooth3d_const: ni,nj,nk must be >= 5'
@@ -69,6 +74,37 @@ subroutine smooth3d_const( &
 
     sum_sf = 3e0 * (sf2 + sf4)
     base = 1e0 - sum_sf
+
+    ! OpenMP path. In place with a two-plane lag cannot be split over k (a
+    ! chunk's edge planes are read by its neighbours), so each thread assembles
+    ! its own k-range out of place into its pool column (one column per thread
+    ! here, thread 0 included), and writes it back once every thread has read
+    ! the original component. Components are independent, so one barrier per
+    ! component suffices. Bitwise the serial walk's planes.
+    call pool_nthreads(nt)
+    nchk = (nk + nt - 1) / nt
+    if (nt > 1 .and. ntp >= nt .and. npool >= ni*nj*nchk) then
+        !$omp parallel default(shared) private(ip, k, i, j, tid, k0, k1, o) num_threads(nt)
+        call pool_tid(tid)
+        call pool_krange(tid, nt, nk, k0, k1)
+        do ip = 1, np
+            do k = k0, k1
+                call smooth3d_const_plane(x, ip, k, tpool(1 + (k-k0)*ni*nj, tid+1), &
+                                          sf4, sf2, ni, nj, nk, np)
+            end do
+            !$omp barrier
+            do k = k0, k1
+                o = (k-k0)*ni*nj
+                do j = 1, nj
+                    do i = 1, ni
+                        x(i,j,k,ip) = tpool(o + i + (j-1)*ni, tid+1)
+                    end do
+                end do
+            end do
+        end do
+        !$omp end parallel
+        return
+    end if
 
     do ip = 1, np
 
@@ -213,6 +249,139 @@ subroutine smooth3d_const( &
     end do
 
 end subroutine smooth3d_const
+
+! One output plane of smooth3d_const, out of place: plane k of component ip
+! of the smoothed field, from the ORIGINAL x. The three passes are
+! smooth3d_const's, statement for statement (only xs(:,:,slot) is now out).
+! Used by its threaded path, where each thread assembles its own k-range into
+! its pool column and the in-place write-back waits for a barrier.
+subroutine smooth3d_const_plane(x, ip, k, out, sf4, sf2, ni, nj, nk, np)
+    implicit none
+    integer, intent(in) :: ip, k, ni, nj, nk, np
+    real,    intent(in) :: sf4, sf2
+    real,    intent(in) :: x(ni, nj, nk, np)
+    real, intent(inout) :: out(ni, nj)
+    real, parameter :: c16 = 1e0 / 6e0
+    real :: sum_sf, base
+    real :: d4, d4b, s2, s4
+    integer :: i, j
+
+    sum_sf = 3e0 * (sf2 + sf4)
+    base = 1e0 - sum_sf
+
+        if (k == 1) then
+            do j = 1, nj
+                do i = 1, ni
+                    d4 = (x(i,j,1,ip) - 2e0*x(i,j,2,ip) + x(i,j,3,ip)) * c16
+                    out(i,j) = base*x(i,j,1,ip) &
+                        + sf2*(2e0*x(i,j,2,ip) - x(i,j,3,ip)) &
+                        + sf4*(x(i,j,1,ip) - d4)
+                end do
+            end do
+        else if (k == 2) then
+            do j = 1, nj
+                do i = 1, ni
+                    d4 = (-2e0*x(i,j,1,ip) + 5e0*x(i,j,2,ip) &
+                        - 4e0*x(i,j,3,ip) + x(i,j,4,ip)) * c16
+                    out(i,j) = base*x(i,j,2,ip) &
+                        + sf2*((x(i,j,1,ip) + x(i,j,3,ip)) * 0.5e0) &
+                        + sf4*(x(i,j,2,ip) - d4)
+                end do
+            end do
+        else if (k == nk-1) then
+            do j = 1, nj
+                do i = 1, ni
+                    d4 = (-2e0*x(i,j,nk,ip) + 5e0*x(i,j,nk-1,ip) &
+                        - 4e0*x(i,j,nk-2,ip) + x(i,j,nk-3,ip)) * c16
+                    out(i,j) = base*x(i,j,nk-1,ip) &
+                        + sf2*((x(i,j,nk-2,ip) + x(i,j,nk,ip)) * 0.5e0) &
+                        + sf4*(x(i,j,nk-1,ip) - d4)
+                end do
+            end do
+        else if (k == nk) then
+            do j = 1, nj
+                do i = 1, ni
+                    d4 = (x(i,j,nk,ip) - 2e0*x(i,j,nk-1,ip) + x(i,j,nk-2,ip)) * c16
+                    out(i,j) = base*x(i,j,nk,ip) &
+                        + sf2*(2e0*x(i,j,nk-1,ip) - x(i,j,nk-2,ip)) &
+                        + sf4*(x(i,j,nk,ip) - d4)
+                end do
+            end do
+        else
+            do j = 1, nj
+                do i = 1, ni
+                    s2 = (x(i,j,k-1,ip) + x(i,j,k+1,ip)) * 0.5e0
+                    s4 = (-x(i,j,k-2,ip) + 4e0*x(i,j,k-1,ip) &
+                        + 4e0*x(i,j,k+1,ip) - x(i,j,k+2,ip)) * c16
+                    out(i,j) = base*x(i,j,k,ip) + sf2*s2 + sf4*s4
+                end do
+            end do
+        end if
+
+        ! ============================================================
+        ! PASS I: add the i-direction operator (reads plane k only).
+        ! i interior vectorises; i=1,2,ni-1,ni are 4 branch-free columns.
+        ! ============================================================
+        do j = 1, nj
+            do i = 3, ni-2
+                s2 = (x(i-1,j,k,ip) + x(i+1,j,k,ip)) * 0.5e0
+                s4 = (-x(i-2,j,k,ip) + 4e0*x(i-1,j,k,ip) &
+                    + 4e0*x(i+1,j,k,ip) - x(i+2,j,k,ip)) * c16
+                out(i,j) = out(i,j) + sf2*s2 + sf4*s4
+            end do
+            d4 = (x(1,j,k,ip) - 2e0*x(2,j,k,ip) + x(3,j,k,ip)) * c16
+            d4b = (-2e0*x(1,j,k,ip) + 5e0*x(2,j,k,ip) &
+                - 4e0*x(3,j,k,ip) + x(4,j,k,ip)) * c16
+            out(1,j) = out(1,j) &
+                + sf2*(2e0*x(2,j,k,ip) - x(3,j,k,ip)) + sf4*(x(1,j,k,ip) - d4)
+            out(2,j) = out(2,j) &
+                + sf2*((x(1,j,k,ip) + x(3,j,k,ip)) * 0.5e0) + sf4*(x(2,j,k,ip) - d4b)
+            d4 = (x(ni,j,k,ip) - 2e0*x(ni-1,j,k,ip) + x(ni-2,j,k,ip)) * c16
+            d4b = (-2e0*x(ni,j,k,ip) + 5e0*x(ni-1,j,k,ip) &
+                - 4e0*x(ni-2,j,k,ip) + x(ni-3,j,k,ip)) * c16
+            out(ni-1,j) = out(ni-1,j) &
+                + sf2*((x(ni-2,j,k,ip) + x(ni,j,k,ip)) * 0.5e0) + sf4*(x(ni-1,j,k,ip) - d4b)
+            out(ni,j) = out(ni,j) &
+                + sf2*(2e0*x(ni-1,j,k,ip) - x(ni-2,j,k,ip)) + sf4*(x(ni,j,k,ip) - d4)
+        end do
+
+        ! ============================================================
+        ! PASS J: add the j-direction operator (reads plane k only).
+        ! All bodies vectorise over i; the j-mode branch is outside do i.
+        ! ============================================================
+        do i = 1, ni
+            d4 = (x(i,1,k,ip) - 2e0*x(i,2,k,ip) + x(i,3,k,ip)) * c16
+            out(i,1) = out(i,1) &
+                + sf2*(2e0*x(i,2,k,ip) - x(i,3,k,ip)) + sf4*(x(i,1,k,ip) - d4)
+        end do
+        do i = 1, ni
+            d4 = (-2e0*x(i,1,k,ip) + 5e0*x(i,2,k,ip) &
+                - 4e0*x(i,3,k,ip) + x(i,4,k,ip)) * c16
+            out(i,2) = out(i,2) &
+                + sf2*((x(i,1,k,ip) + x(i,3,k,ip)) * 0.5e0) + sf4*(x(i,2,k,ip) - d4)
+        end do
+        do j = 3, nj-2
+            do i = 1, ni
+                s2 = (x(i,j-1,k,ip) + x(i,j+1,k,ip)) * 0.5e0
+                s4 = (-x(i,j-2,k,ip) + 4e0*x(i,j-1,k,ip) &
+                    + 4e0*x(i,j+1,k,ip) - x(i,j+2,k,ip)) * c16
+                out(i,j) = out(i,j) + sf2*s2 + sf4*s4
+            end do
+        end do
+        do i = 1, ni
+            d4 = (-2e0*x(i,nj,k,ip) + 5e0*x(i,nj-1,k,ip) &
+                - 4e0*x(i,nj-2,k,ip) + x(i,nj-3,k,ip)) * c16
+            out(i,nj-1) = out(i,nj-1) &
+                + sf2*((x(i,nj-2,k,ip) + x(i,nj,k,ip)) * 0.5e0) + sf4*(x(i,nj-1,k,ip) - d4)
+        end do
+        do i = 1, ni
+            d4 = (x(i,nj,k,ip) - 2e0*x(i,nj-1,k,ip) + x(i,nj-2,k,ip)) * c16
+            out(i,nj) = out(i,nj) &
+                + sf2*(2e0*x(i,nj-1,k,ip) - x(i,nj-2,k,ip)) + sf4*(x(i,nj,k,ip) - d4)
+        end do
+
+end subroutine smooth3d_const_plane
+
 
 ! ======================================================================
 ! ======================================================================

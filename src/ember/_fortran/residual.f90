@@ -2,10 +2,10 @@ module residual_helpers
     implicit none
     private
     public :: iface_flow_row, jface_flow_row, kface_flow_plane
-    public :: correct_cusp_kface_du
+    public :: correct_cusp_kface_du, residual_tile
     public :: irs_tri_coeffs, irs_gather_tile
     public :: irs_scatter_tile, irs_tile_solve, irs_jk_strips
-    public :: IRS_BJ, IRS_TB, IRS_W
+    public :: IRS_BJ, IRS_TB, IRS_W, IRS_OMP_MIN
     public :: RES_JAREA, RES_JMIN
 
     ! j-panel AREA of set_residual's k walk, in cells: the panel is
@@ -71,6 +71,9 @@ module residual_helpers
     ! Bitwise identical for every value -- it only sizes the strip. Re-sweep
     ! on the ifort/Sapphire production target before trusting this further.
     integer, parameter :: IRS_W = 32
+
+    ! OpenMP: cell count below which the IRS smoother stays serial.
+    integer, parameter :: IRS_OMP_MIN = 8192
 
 contains
 
@@ -889,58 +892,156 @@ contains
     ! changes only the order in which independent lines are solved; same
     ! for k. Inside a strip the k-solve consumes columns the j-solve has
     ! already finished, so the dependency is respected exactly.
-    subroutine irs_jk_strips(dU, e, cpj, minvj, cpk, minvk, nci, ncj, nck)
+    subroutine irs_jk_strips(dU, e, cpj, minvj, cpk, minvk, nci, ncj, nck, w)
         implicit none
-        integer, intent(in) :: nci, ncj, nck
+        ! Strip width: IRS_W serially; narrower under OpenMP when that is what
+        ! it takes to give every thread work (columns are independent, so the
+        ! width never changes a result).
+        integer, intent(in) :: nci, ncj, nck, w
         real, intent(in)    :: e
         real, intent(in)    :: cpj(ncj), minvj(ncj), cpk(nck), minvk(nck)
         real, intent(inout) :: dU(nci, ncj, nck, 5)
-        integer :: i0, nw, j, k, m
-        real    :: mm, cc
+        integer :: i0, nw, m
 
+        ! Orphaned worksharing loop: inside smooth_residual_tri_tiled's
+        ! parallel region it splits (m, strip) over the team; called serially
+        ! it is a plain loop.
+        !$omp do collapse(2) schedule(static) private(nw)
         do m = 1, 5
-        do i0 = 1, nci, IRS_W
-            nw = min(IRS_W, nci - i0 + 1)
-
-            if (ncj >= 2) then
-                do k = 1, nck
-                    call irs_line_scale(dU(i0,1,k,m), minvj(1), nw)
-                    do j = 2, ncj
-                        call irs_line_fwd(dU(i0,j,k,m), dU(i0,j-1,k,m), e, &
-                                          minvj(j), nw)
-                    end do
-                    do j = ncj-1, 1, -1
-                        call irs_line_back(dU(i0,j,k,m), dU(i0,j+1,k,m), &
-                                           cpj(j), nw)
-                    end do
-                end do
-            end if
-
-            if (nck >= 2) then
-                mm = minvk(1)
-                do j = 1, ncj
-                    call irs_line_scale(dU(i0,j,1,m), mm, nw)
-                end do
-                do k = 2, nck
-                    mm = minvk(k)
-                    do j = 1, ncj
-                        call irs_line_fwd(dU(i0,j,k,m), dU(i0,j,k-1,m), e, &
-                                          mm, nw)
-                    end do
-                end do
-                do k = nck-1, 1, -1
-                    cc = cpk(k)
-                    do j = 1, ncj
-                        call irs_line_back(dU(i0,j,k,m), dU(i0,j,k+1,m), &
-                                           cc, nw)
-                    end do
-                end do
-            end if
-
+        do i0 = 1, nci, w
+            nw = min(w, nci - i0 + 1)
+            call irs_jk_strip(dU, e, cpj, minvj, cpk, minvk, nci, ncj, nck, &
+                              i0, nw, m)
         end do
         end do
+        !$omp end do
     end subroutine irs_jk_strips
 
+
+    ! One (component, i-strip) of irs_jk_strips: the j-solve then the k-solve
+    ! on columns i0..i0+nw-1 of component m.
+    !
+    ! NOINLINE, for the OpenMP build. Inlined into the region GCC outlines
+    ! for the parallel loop, the line kernels lose the no-alias guarantee
+    ! their separate dummies give them, and every one is versioned for
+    ! vectorization behind a runtime overlap test again (see "line kernels"
+    ! above). Kept out of line, they inline here instead, into an ordinary
+    ! procedure, exactly as in the serial build.
+    subroutine irs_jk_strip(dU, e, cpj, minvj, cpk, minvk, nci, ncj, nck, &
+                            i0, nw, m)
+        implicit none
+        !GCC$ ATTRIBUTES noinline :: irs_jk_strip
+        integer, intent(in) :: nci, ncj, nck, i0, nw, m
+        real, intent(in)    :: e
+        real, intent(in)    :: cpj(ncj), minvj(ncj), cpk(nck), minvk(nck)
+        real, intent(inout) :: dU(nci, ncj, nck, 5)
+        integer :: j, k
+        real    :: mm, cc
+
+        if (ncj >= 2) then
+            do k = 1, nck
+                call irs_line_scale(dU(i0,1,k,m), minvj(1), nw)
+                do j = 2, ncj
+                    call irs_line_fwd(dU(i0,j,k,m), dU(i0,j-1,k,m), e, &
+                                      minvj(j), nw)
+                end do
+                do j = ncj-1, 1, -1
+                    call irs_line_back(dU(i0,j,k,m), dU(i0,j+1,k,m), &
+                                       cpj(j), nw)
+                end do
+            end do
+        end if
+
+        if (nck >= 2) then
+            mm = minvk(1)
+            do j = 1, ncj
+                call irs_line_scale(dU(i0,j,1,m), mm, nw)
+            end do
+            do k = 2, nck
+                mm = minvk(k)
+                do j = 1, ncj
+                    call irs_line_fwd(dU(i0,j,k,m), dU(i0,j,k-1,m), e, &
+                                      mm, nw)
+                end do
+            end do
+            do k = nck-1, 1, -1
+                cc = cpk(k)
+                do j = 1, ncj
+                    call irs_line_back(dU(i0,j,k,m), dU(i0,j,k+1,m), &
+                                       cc, nw)
+                end do
+            end do
+        end if
+
+    end subroutine irs_jk_strip
+
+
+    ! One (j-panel, k-chunk) tile of set_residual's fused walk: cells
+    ! jp0..jp1 x k0..k1. Exactly the serial walk's body; the only addition is
+    ! that the rolling k-face plane is primed with face k0 rather than face 1.
+    subroutine residual_tile(P, P_offset, r, cons, Omega, dAi, dAj, dAk, &
+            f_body, walli1, wallni, wallj1, wallnj, wallk1, wallnk, dU, &
+            planes, rows, jp0, jp1, k0, k1, njp, ni, nj, nk)
+        integer, intent(in) :: jp0, jp1, k0, k1, njp, ni, nj, nk
+        real, intent(in) :: cons(ni, nj, nk, 5)
+        real, intent(in) :: P(ni, nj, nk)
+        real, intent(in) :: P_offset
+        real, intent(in) :: r(ni, nj, nk)
+        real, intent(in) :: Omega
+        real, intent(in) :: dAi(3, ni, nj-1, nk-1)
+        real, intent(in) :: dAj(3, ni-1, nj, nk-1)
+        real, intent(in) :: dAk(3, ni-1, nj-1, nk)
+        real, intent(in) :: f_body(ni-1, nj-1, nk-1, 5)
+        real, intent(in) :: walli1(nj-1, nk-1)
+        real, intent(in) :: wallni(nj-1, nk-1)
+        real, intent(in) :: wallj1(ni-1, nk-1)
+        real, intent(in) :: wallnj(ni-1, nk-1)
+        real, intent(in) :: wallk1(ni-1, nj-1)
+        real, intent(in) :: wallnk(ni-1, nj-1)
+        real, intent(inout) :: dU(ni-1, nj-1, nk-1, 5)
+        real, intent(inout) :: planes(ni, njp, 5, 2)
+        real, intent(inout) :: rows(ni, 5, 3)
+        integer :: i, j, k, m, ja, jb, pa, pb, stmp
+
+        ! Face k sits in slot 1 for odd k, as in a walk from k = 1: the slots
+        ! differ in alignment, which under -Ofast can change the last bit.
+        pa = 1 + mod(k0 - 1, 2)
+        pb = 3 - pa
+        call kface_flow_plane(P, P_offset, r, cons, &
+                              Omega, dAk, wallk1, wallnk, planes(:,:,:,pa), &
+                              k0, jp0, jp1, njp, ni, nj, nk)
+        do k = k0, k1
+            ja = 2
+            jb = 3
+            call jface_flow_row(P, P_offset, r, cons, &
+                                Omega, dAj, wallj1, wallnj, rows(:,:,ja), &
+                                jp0, k, ni, nj, nk)
+            call kface_flow_plane(P, P_offset, r, cons, &
+                                  Omega, dAk, wallk1, wallnk, planes(:,:,:,pb), &
+                                  k+1, jp0, jp1, njp, ni, nj, nk)
+            do j = jp0, jp1
+                call iface_flow_row(P, P_offset, r, cons, &
+                                    Omega, dAi, walli1(j,k), wallni(j,k), &
+                                    rows(:,:,1), j, k, ni, nj, nk)
+                call jface_flow_row(P, P_offset, r, cons, &
+                                    Omega, dAj, wallj1, wallnj, rows(:,:,jb), &
+                                    j+1, k, ni, nj, nk)
+                do m = 1, 5
+                do i = 1, ni-1
+                    dU(i,j,k,m) = rows(i,m,1) - rows(i+1,m,1) + f_body(i,j,k,m) &
+                                + rows(i,m,ja) - rows(i,m,jb) &
+                                + planes(i,j,m,pa) - planes(i,j,m,pb)
+                end do
+                end do
+                stmp = ja
+                ja = jb
+                jb = stmp
+            end do
+            stmp = pa
+            pa = pb
+            pb = stmp
+        end do
+    end subroutine residual_tile
 
 end module residual_helpers
 
@@ -991,10 +1092,12 @@ subroutine set_residual( &
     wallni, wallnj, wallnk, &
     i_cusp_start, i_cusp_end, &
     j_cusp_start, j_cusp_end, &
-    kb, njp, ni, nj, nk &
+    kb, njp, ni, nj, nk, &
+    tpool, npool, ntp &
     )
 
     use residual_helpers
+    use omp_pool
 
     implicit none
 
@@ -1029,9 +1132,11 @@ subroutine set_residual( &
     real, intent(inout) :: planes(ni, njp, 5, 2)
     real, intent(inout) :: rows(ni, 5, 3)
     integer, intent(in) :: kb, njp, ni, nj, nk
+    ! Per-thread copies of planes/rows for threads 1.. (see omp_pool.f90).
+    integer, intent(in) :: npool, ntp
+    real, intent(inout) :: tpool(npool, ntp)
 
-    integer :: i, j, k, m, k0, k1, ja, jb, pa, pb, stmp
-    integer :: jp, jp0, jp1, jbw
+    integer :: jbw, npanel, nch, ntile, t, ip, ic, jp0, jp1, k0, k1, nt, tid, nplane
 
     ! ===== j-panel over the k walk =====
     ! What the walk CARRIES from one k to the next is the rolling k-face
@@ -1051,75 +1156,44 @@ subroutine set_residual( &
     ! ni*jbw planes wide: a fixed jbw would bound it on a thin block and
     ! blow it on a fat one. Floored at RES_JMIN rows, because the panel is
     ! not free -- see the comment there.
+    if (kb < 1) return  ! kb now only a sanity guard; see below
     jbw = min(nj-1, max(RES_JMIN, RES_JAREA / max(ni, 1)))
-    do jp = 1, nj-1, jbw
-    jp0 = jp
-    jp1 = min(jp + jbw - 1, nj-1)
+    npanel = (nj-1 + jbw-1) / jbw
 
-    pa = 1
-    pb = 2
+    ! OpenMP: the walk is split into (j-panel, k-chunk) tiles, one or more per
+    ! thread. Panels write disjoint j-ranges of planes and dU, and a k-chunk
+    ! re-primes its own rolling k-face plane, so the tiles are independent and
+    ! the result is bitwise the serial one. Thread 0 walks in the caller's
+    ! planes/rows; the others take a column of omp_pool (see omp_pool.f90).
+    ! The kb slab loop of the serial walk was a pure re-nesting of k and is
+    ! gone (kb is still accepted and ignored).
+    nplane = ni*njp*5*2
+    call pool_threads(npool, ntp, nplane + ni*5*3, nt)
+    call pool_nkchunk(npanel, nk-1, nt, 4, nch)
+    ntile = npanel * nch
 
-    ! Prime the rolling k-face plane with face k=1 before the slab sweep
-    ! (the fused loop below always has plane k in slot pa on entry to cell
-    ! k, needing only face k+1 freshly computed into pb).
-    call kface_flow_plane(P, P_offset, r, cons, &
-                          Omega, dAk, wallk1, wallnk, planes(:,:,:,pa), &
-                          1, jp0, jp1, njp, ni, nj, nk)
-
-    do k0 = 1, nk-1, kb
-    k1 = min(k0 + kb - 1, nk-1)
-
-    ! --- i+j+k fused per (j,k) row: single touch on dU ---
-    ! For each cell row (j,k): compute the i-face row (slot 1), advance the
-    ! rolling j-face pair (slots ja/jb), and advance the rolling k-face
-    ! pair (slots pa/pb, one plane ahead of the current cell layer -- pa
-    ! holds face k, pb gets face k+1 computed fresh each k). All three
-    ! contributions are folded into dU in one write, so each dU element is
-    ! touched exactly once per residual evaluation (previously two full
-    ! sweeps: the i/j write, then a separate k-direction read-modify-write).
-    ! The k-face pair carries across slab boundaries the same way the
-    ! un-fused version did (plane k0 of a slab is the previous slab's k1+1,
-    ! already resident in pa), so only the very first cell (k=1 overall)
-    ! computes its own low face before the loop.
-    do k = k0, k1
-        ja = 2
-        jb = 3
-        ! Prime the rolling j-face pair with the panel's lowest j face.
-        call jface_flow_row(P, P_offset, r, cons, &
-                            Omega, dAj, wallj1, wallnj, rows(:,:,ja), &
-                            jp0, k, ni, nj, nk)
-        ! Advance the rolling k-face pair: pa already holds face k (primed
-        ! before the sweep, or carried from the previous k iteration); pb
-        ! gets face k+1 computed fresh.
-        call kface_flow_plane(P, P_offset, r, cons, &
-                              Omega, dAk, wallk1, wallnk, planes(:,:,:,pb), &
-                              k+1, jp0, jp1, njp, ni, nj, nk)
-        do j = jp0, jp1
-            call iface_flow_row(P, P_offset, r, cons, &
-                                Omega, dAi, walli1(j,k), wallni(j,k), &
-                                rows(:,:,1), j, k, ni, nj, nk)
-            call jface_flow_row(P, P_offset, r, cons, &
-                                Omega, dAj, wallj1, wallnj, rows(:,:,jb), &
-                                j+1, k, ni, nj, nk)
-            do m = 1, 5
-            do i = 1, ni-1
-                dU(i,j,k,m) = rows(i,m,1) - rows(i+1,m,1) + f_body(i,j,k,m) &
-                            + rows(i,m,ja) - rows(i,m,jb) &
-                            + planes(i,j,m,pa) - planes(i,j,m,pb)
-            end do
-            end do
-            stmp = ja
-            ja = jb
-            jb = stmp
-        end do
-        stmp = pa
-        pa = pb
-        pb = stmp
+    !$omp parallel do schedule(static) default(shared) num_threads(nt) &
+    !$omp private(t, ip, ic, jp0, jp1, k0, k1, tid) if(ntile > 1)
+    do t = 0, ntile-1
+        ! Chunk-major, so a thread's tiles share a k range and the same nodal
+        ! planes (and, under first touch, the same NUMA node) every call.
+        ic = t / npanel
+        ip = mod(t, npanel)
+        jp0 = 1 + ip*jbw
+        jp1 = min(jp0 + jbw - 1, nj-1)
+        call pool_krange(ic, nch, nk-1, k0, k1)
+        call pool_tid(tid)
+        if (tid == 0) then
+            call residual_tile(P, P_offset, r, cons, Omega, dAi, dAj, dAk, &
+                f_body, walli1, wallni, wallj1, wallnj, wallk1, wallnk, dU, &
+                planes, rows, jp0, jp1, k0, k1, njp, ni, nj, nk)
+        else
+            call residual_tile(P, P_offset, r, cons, Omega, dAi, dAj, dAk, &
+                f_body, walli1, wallni, wallj1, wallnj, wallk1, wallnk, dU, &
+                tpool(1, tid), tpool(nplane+1, tid), jp0, jp1, k0, k1, njp, ni, nj, nk)
+        end if
     end do
-
-    end do  ! ===== end slab sweep =====
-
-    end do  ! ===== end j-panel =====
+    !$omp end parallel do
 
     ! Cusp seam: non-local in k (couples the k=1 and k=nk faces), applied as
     ! a deferred O(surface) correction to dU after the sweep. nk=2 (the two
@@ -1184,6 +1258,7 @@ end subroutine set_residual
 subroutine smooth_residual_tri_tiled(dU, sf, work, ni, nj, nk)
 
     use residual_helpers
+    use omp_pool
 
     implicit none
 
@@ -1193,7 +1268,7 @@ subroutine smooth_residual_tri_tiled(dU, sf, work, ni, nj, nk)
     ! 2*((ni-1)+(nj-1)+(nk-1)), flattened so f2py can parse the dimension.
     real, intent(inout) :: work(2*ni + 2*nj + 2*nk - 6)
 
-    integer :: k, m, nci, ncj, nck, j0, nb
+    integer :: k, m, nci, ncj, nck, j0, nb, nt, w
     integer :: bcpi, bmii, bcpj, bmij, bcpk, bmik
     real    :: tile(IRS_BJ, ni-1)           ! (lane, i) transposed i-solve pad
 
@@ -1218,9 +1293,25 @@ subroutine smooth_residual_tri_tiled(dU, sf, work, ni, nj, nk)
 
     ! ---- i-direction: blocked-transpose gather, solve in the tile,
     ! blocked-transpose scatter back. ----
+    ! OpenMP: one region, two worksharing loops. The i-solves are independent
+    ! over (m, k) and the fused j/k solves over (m, i-strip), so both split
+    ! without changing a single operation: bitwise the serial result. Small
+    ! (coarse multigrid) blocks stay serial -- the fork costs more than they do.
+    ! Fused j/k strip width: enough (component, strip) items for about three
+    ! per thread, in multiples of the 8-lane vector, capped at IRS_W.
+    call pool_nthreads(nt)
+    if (nci*ncj*nck < IRS_OMP_MIN) nt = 1
+    w = IRS_W
+    if (nt > 1) w = max(16, min(IRS_W, 8 * ((5*nci) / (3*nt*8))))
+
+    !$omp parallel default(shared) private(m, k, j0, nb, tile) &
+    !$omp if(nci*ncj*nck >= IRS_OMP_MIN)
     if (nci >= 2) then
-        do m = 1, 5
+        ! k outer: each thread owns a k range, as in the other threaded
+        ! kernels, so pages stay on the node that touches them.
+        !$omp do collapse(2) schedule(static)
         do k = 1, nck
+        do m = 1, 5
         do j0 = 1, ncj, IRS_BJ
             nb = min(IRS_BJ, ncj - j0 + 1)
             ! dU(:, j0:j0+nb-1, k, m) is contiguous with leading dimension
@@ -1233,11 +1324,13 @@ subroutine smooth_residual_tri_tiled(dU, sf, work, ni, nj, nk)
         end do
         end do
         end do
+        !$omp end do
     end if
 
     ! ---- j- and k-directions, fused over i-strips ----
     call irs_jk_strips(dU, sf, work(bcpj+1:bcpj+ncj), work(bmij+1:bmij+ncj), &
                        work(bcpk+1:bcpk+nck), work(bmik+1:bmik+nck), &
-                       nci, ncj, nck)
+                       nci, ncj, nck, w)
+    !$omp end parallel
 
 end subroutine smooth_residual_tri_tiled

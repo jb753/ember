@@ -1285,6 +1285,10 @@ class Grid(_LabelledList):
                     sf4=sf4,
                     sf2=sf2,
                     xs=util.carve_view(block.scratch, (ni, nj, kr)),
+                    # Threaded path: one k-range of planes per thread. Sized
+                    # for one thread's worth of all of them; pages a thread
+                    # never reaches are never touched.
+                    tpool=util.omp_pool(ni * nj * nk),
                 )
 
     def snap_periodic(self):
@@ -1552,6 +1556,7 @@ class Grid(_LabelledList):
                     ni=ni,
                     nj=nj,
                     nk=nk,
+                    tpool=util.omp_pool(ni * njp * 10 + ni * 15),
                 )
                 if sf > 0.0:
                     # Exact factored-tridiagonal IRS (Jameson ADI): a direct
@@ -1607,7 +1612,7 @@ class Grid(_LabelledList):
         # see an immutable array.
         with _unlocked(*(block.F_body_nd for block in self)):
             for block in self:
-                block.F_body_nd.fill(0.0)
+                util.par_fill(block.F_body_nd, 0.0)
 
             if not inviscid:
                 law = ember.block_util._wall_law_code(wall_law)
@@ -1714,6 +1719,11 @@ class Grid(_LabelledList):
                         tq=tq,
                         planes=planes,
                         rows=rows,
+                        tpool=util.omp_pool(
+                            (block.ni + 1) * (block.nj + 1) * 18
+                            + block.ni * block.nj * 8
+                            + block.ni * 12
+                        ),
                         **block.ijk_wall_visc,
                         **block.Omega_wall_nd,
                         i_cusp_start=i_cusp_start,

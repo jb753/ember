@@ -94,6 +94,11 @@ def run_visc_force(block, pr_turb, i_cusp=None, j_cusp=None, jbw=0):
         tq=tq,
         planes=planes,
         rows=rows,
+        tpool=ember.util.omp_pool(
+            (block.ni + 1) * (block.nj + 1) * 18
+            + block.ni * block.nj * 8
+            + block.ni * 12
+        ),
         **block.ijk_wall_visc,
         **block.Omega_wall_nd,
         i_cusp_start=i_cusp_start,

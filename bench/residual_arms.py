@@ -116,6 +116,7 @@ def build_kwargs(b):
         ni=ni,
         nj=nj,
         nk=nk,
+        tpool=util.omp_pool(ni * njp * 10 + ni * 15),
     )
     # The two njp arms, which ask whether production's conditional pad rule
     # (grid.py: pad by one j-row iff ni*nj is a multiple of 1024, so the ten
