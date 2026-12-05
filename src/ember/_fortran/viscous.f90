@@ -102,6 +102,35 @@ module viscous_helpers
     ! set, not the traffic -- see the comment on the panel loop there.
     integer, parameter :: VISC_JAREA = 4400
 
+    ! EXPERIMENT: set_visc_force's stage-1 producer is in C (visc.c), which
+    ! fills one chunk of up to VISC_S1W cells of a cell row into s1(VISC_S1W,
+    ! S1_N) for stage 2 to read. A compile-time row width keeps the 16 output
+    ! rows on one base pointer. Must equal S1W in visc.c (checked there).
+    ! Wide enough that a row is normally ONE chunk: at 64, stage 1 and stage 2
+    ! alternated between their ~30 memory streams every 256 bytes per stream,
+    ! load-pending stalls doubled and set_visc_force ran +27% slower than the
+    ! Fortran it replaced. 512 cells is 32 KB of stack; a longer row chunks.
+    integer, parameter :: VISC_S1W = 512
+    ! Slots of s1: the cell metrics, then each velocity's gradient as
+    ! s1(:, S1_GVX + c), c = 1..3 (x, r, theta), and the cell-mean Vt.
+    integer, parameter :: S1_IVR = 1, S1_RCR = 2, S1_RHO = 3, S1_CP = 4
+    integer, parameter :: S1_MU = 5, S1_KA = 6
+    integer, parameter :: S1_GVX = 6, S1_GVR = 9, S1_GVT = 12, S1_VCT = 16
+    integer, parameter :: S1_N = 16
+
+    interface
+        ! Pure: it writes s1 and nothing else, and tau_q_at_cell is pure.
+        pure subroutine ember_visc_stage1(cons, r, cp, mu, kappa, vol, dAi, dAj, dAk, &
+                om, ni, nj, nk, i0, j, k, nw, lds, s1) bind(C, name="ember_visc_stage1")
+            use iso_c_binding, only: c_int32_t, c_float
+            real(c_float), intent(in) :: cons(*), r(*), cp(*), mu(*), kappa(*)
+            real(c_float), intent(in) :: vol(*), dAi(*), dAj(*), dAk(*)
+            real(c_float), value, intent(in) :: om
+            integer(c_int32_t), value, intent(in) :: ni, nj, nk, i0, j, k, nw, lds
+            real(c_float), intent(inout) :: s1(*)
+        end subroutine ember_visc_stage1
+    end interface
+
 contains
 
     pure function iface(x, i, j, k) result(sum4)
@@ -137,6 +166,12 @@ contains
     ! cons. Recomputed at every use and never gathered into a buffer -- a
     ! buffer would write more than it saves, which is the trade
     ! bench/README.md records for the same change in set_residual.
+    !
+    ! THE TAU/Q PRODUCERS' STAGE 1 IS IN C (visc.c) and takes one reciprocal
+    ! per corner, q = 1/(rho*r), for all three components (1/rho = q*r): 8
+    ! divides a cell instead of 32, -10.9% on set_visc_force. The rule below
+    ! is about gfortran's auto-vectorized Fortran, and still holds for any
+    ! Fortran loop that inlines this velocity.
     !
     ! DIVIDE PER COMPONENT. Do not "optimise" these into one reciprocal per
     ! corner reused across the three components, which is how set_residual
@@ -635,120 +670,39 @@ contains
         real, intent(in) :: Omega_block
         real, intent(out) :: tq(9)
 
-        real :: ivr, rcr, rhoc, cpc, muc, kac, vct
-        real :: gVx1, gVx2, gVx3, gVr1, gVr2, gVr3, gVt1, gVt2, gVt3
-        real :: f1, f2, f3, f4, f5, f6, g1, g2, g3
+        ! Stage 1 for this one cell, through the C scalar path at stride 1.
+        real :: s1(1, S1_N)
+        real :: f1, f2, f3, f4, f5, f6
         real :: t1, t2, t3, t4, t5, t6, w1, w2, w3
-        real :: vm, mut, fac, lambda, visc_lim, wsum, xl, lsum
-        real :: v1, v2, v3, v4, v5, v6, v7, v8
+        real :: vm, mut, fac, lambda, visc_lim, wsum, lsum
 
-        ivr = 0.25e0 / vol(i,j,k)
-        rcr = 0.125e0 * (r(i,j,k)   + r(i+1,j,k)   + r(i,j+1,k)   + r(i+1,j+1,k) &
-                       + r(i,j,k+1) + r(i+1,j,k+1) + r(i,j+1,k+1) + r(i+1,j+1,k+1))
-        rhoc = 0.125e0 * (cons(i,j,k,1)   + cons(i+1,j,k,1)   + cons(i,j+1,k,1)   + cons(i+1,j+1,k,1) &
-                        + cons(i,j,k+1,1) + cons(i+1,j,k+1,1) + cons(i,j+1,k+1,1) + cons(i+1,j+1,k+1,1))
-        cpc = 0.125e0 * (cp(i,j,k)   + cp(i+1,j,k)   + cp(i,j+1,k)   + cp(i+1,j+1,k) &
-                       + cp(i,j,k+1) + cp(i+1,j,k+1) + cp(i,j+1,k+1) + cp(i+1,j+1,k+1))
-        muc = 0.125e0 * (mu(i,j,k)   + mu(i+1,j,k)   + mu(i,j+1,k)   + mu(i+1,j+1,k) &
-                       + mu(i,j,k+1) + mu(i+1,j,k+1) + mu(i,j+1,k+1) + mu(i+1,j+1,k+1))
-        kac = 0.125e0 * (kappa(i,j,k)   + kappa(i+1,j,k)   + kappa(i,j+1,k)   + kappa(i+1,j+1,k) &
-                       + kappa(i,j,k+1) + kappa(i+1,j,k+1) + kappa(i,j+1,k+1) + kappa(i+1,j+1,k+1))
-        ! --- Vx ---
-        ! Velocity from the conserved state: vel_at inlined rather than
-        ! called, because a call here costs this loop its vectorisation.
-        ! Divided per component, not through a shared corner reciprocal:
-        ! see the rule above vel_at, which this must keep matching.
-        v1 = cons(i,j,k,2)/cons(i,j,k,1)
-        v2 = cons(i+1,j,k,2)/cons(i+1,j,k,1)
-        v3 = cons(i,j+1,k,2)/cons(i,j+1,k,1)
-        v4 = cons(i+1,j+1,k,2)/cons(i+1,j+1,k,1)
-        v5 = cons(i,j,k+1,2)/cons(i,j,k+1,1)
-        v6 = cons(i+1,j,k+1,2)/cons(i+1,j,k+1,1)
-        v7 = cons(i,j+1,k+1,2)/cons(i,j+1,k+1,1)
-        v8 = cons(i+1,j+1,k+1,2)/cons(i+1,j+1,k+1,1)
-        f1 = v1+v3+v5+v7
-        f2 = v2+v4+v6+v8
-        f3 = v1+v2+v5+v6
-        f4 = v3+v4+v7+v8
-        f5 = v1+v2+v3+v4
-        f6 = v5+v6+v7+v8
-        g1 = -(f1*dAi(1,i,j,k)-f2*dAi(1,i+1,j,k)+f3*dAj(1,i,j,k)-f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1))
-        g2 = -(f1*dAi(2,i,j,k)-f2*dAi(2,i+1,j,k)+f3*dAj(2,i,j,k)-f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))
-        g3 = -(f1*dAi(3,i,j,k)-f2*dAi(3,i+1,j,k)+f3*dAj(3,i,j,k)-f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1))
-        gVx1 = g1*ivr
-        gVx3 = g3*ivr
-        gVx2 = g2*ivr - 0.125e0*(f1+f2)/rcr
-        ! --- Vr ---
-        v1 = cons(i,j,k,3)/cons(i,j,k,1)
-        v2 = cons(i+1,j,k,3)/cons(i+1,j,k,1)
-        v3 = cons(i,j+1,k,3)/cons(i,j+1,k,1)
-        v4 = cons(i+1,j+1,k,3)/cons(i+1,j+1,k,1)
-        v5 = cons(i,j,k+1,3)/cons(i,j,k+1,1)
-        v6 = cons(i+1,j,k+1,3)/cons(i+1,j,k+1,1)
-        v7 = cons(i,j+1,k+1,3)/cons(i,j+1,k+1,1)
-        v8 = cons(i+1,j+1,k+1,3)/cons(i+1,j+1,k+1,1)
-        f1 = v1+v3+v5+v7
-        f2 = v2+v4+v6+v8
-        f3 = v1+v2+v5+v6
-        f4 = v3+v4+v7+v8
-        f5 = v1+v2+v3+v4
-        f6 = v5+v6+v7+v8
-        g1 = -(f1*dAi(1,i,j,k)-f2*dAi(1,i+1,j,k)+f3*dAj(1,i,j,k)-f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1))
-        g2 = -(f1*dAi(2,i,j,k)-f2*dAi(2,i+1,j,k)+f3*dAj(2,i,j,k)-f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))
-        g3 = -(f1*dAi(3,i,j,k)-f2*dAi(3,i+1,j,k)+f3*dAj(3,i,j,k)-f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1))
-        gVr1 = g1*ivr
-        gVr3 = g3*ivr
-        gVr2 = g2*ivr - 0.125e0*(f1+f2)/rcr
-        ! --- Vt ---
-        v1 = cons(i,j,k,4)/cons(i,j,k,1)/r(i,j,k) - Omega_block*r(i,j,k)
-        v2 = cons(i+1,j,k,4)/cons(i+1,j,k,1)/r(i+1,j,k) - Omega_block*r(i+1,j,k)
-        v3 = cons(i,j+1,k,4)/cons(i,j+1,k,1)/r(i,j+1,k) - Omega_block*r(i,j+1,k)
-        v4 = cons(i+1,j+1,k,4)/cons(i+1,j+1,k,1)/r(i+1,j+1,k) - Omega_block*r(i+1,j+1,k)
-        v5 = cons(i,j,k+1,4)/cons(i,j,k+1,1)/r(i,j,k+1) - Omega_block*r(i,j,k+1)
-        v6 = cons(i+1,j,k+1,4)/cons(i+1,j,k+1,1)/r(i+1,j,k+1) - Omega_block*r(i+1,j,k+1)
-        v7 = cons(i,j+1,k+1,4)/cons(i,j+1,k+1,1)/r(i,j+1,k+1) - Omega_block*r(i,j+1,k+1)
-        v8 = cons(i+1,j+1,k+1,4)/cons(i+1,j+1,k+1,1)/r(i+1,j+1,k+1) - Omega_block*r(i+1,j+1,k+1)
-        f1 = v1+v3+v5+v7
-        f2 = v2+v4+v6+v8
-        f3 = v1+v2+v5+v6
-        f4 = v3+v4+v7+v8
-        f5 = v1+v2+v3+v4
-        f6 = v5+v6+v7+v8
-        vct = (f1+f2)*0.125e0
-        g1 = -(f1*dAi(1,i,j,k)-f2*dAi(1,i+1,j,k)+f3*dAj(1,i,j,k)-f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1))
-        g2 = -(f1*dAi(2,i,j,k)-f2*dAi(2,i+1,j,k)+f3*dAj(2,i,j,k)-f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))
-        g3 = -(f1*dAi(3,i,j,k)-f2*dAi(3,i+1,j,k)+f3*dAj(3,i,j,k)-f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1))
-        gVt1 = g1*ivr
-        gVt3 = g3*ivr
-        gVt2 = g2*ivr - 0.125e0*(f1+f2)/rcr
-
-        t1 = gVx1
-        t2 = gVr2
-        t3 = gVt3
-        t4 = gVx2 + gVr1
-        t5 = gVx3 + gVt1
-        t6 = gVr3 + gVt2 - vct/rcr
-        w1 = gVt2 - gVr3 + vct/rcr
-        w2 = gVx3 - gVt1
-        w3 = gVr1 - gVx2
+        call ember_visc_stage1(cons, r, cp, mu, kappa, vol, dAi, dAj, dAk, &
+            Omega_block, ni, nj, nk, i, j, k, 1, 1, s1)
+        t1 = s1(1,S1_GVX+1)
+        t2 = s1(1,S1_GVR+2)
+        t3 = s1(1,S1_GVT+3)
+        t4 = s1(1,S1_GVX+2) + s1(1,S1_GVR+1)
+        t5 = s1(1,S1_GVX+3) + s1(1,S1_GVT+1)
+        t6 = s1(1,S1_GVR+3) + s1(1,S1_GVT+2) - s1(1,S1_VCT)/s1(1,S1_RCR)
+        w1 = s1(1,S1_GVT+2) - s1(1,S1_GVR+3) + s1(1,S1_VCT)/s1(1,S1_RCR)
+        w2 = s1(1,S1_GVX+3) - s1(1,S1_GVT+1)
+        w3 = s1(1,S1_GVR+1) - s1(1,S1_GVX+2)
         vm = sqrt(w1*w1 + w2*w2 + w3*w3)
-        ! The max(0) contains the same gfortran 13 codegen fault set_visc_force
-        ! documents at its own copy of this line -- keep the three identical.
-        wsum = wdist(i,j,k)   + wdist(i+1,j,k)   + wdist(i,j+1,k)   + wdist(i+1,j+1,k) &
-             + wdist(i,j,k+1) + wdist(i+1,j,k+1) + wdist(i,j+1,k+1) + wdist(i+1,j+1,k+1)
-        xl = XLEN_FAC * wsum * wsum
-        lsum = fac_lam(i,j,k)   + fac_lam(i+1,j,k)   + fac_lam(i,j+1,k)   + fac_lam(i+1,j+1,k) &
-             + fac_lam(i,j,k+1) + fac_lam(i+1,j,k+1) + fac_lam(i,j+1,k+1) + fac_lam(i+1,j+1,k+1)
-        visc_lim = 3000e0 * muc
-        mut = (1.0e0 - 0.125e0*lsum) * max(0.0e0, min(rhoc * xl * vm, visc_lim))
-        fac = muc + mut
+        wsum = wdist(i,j,k) + wdist(i+1,j,k) + wdist(i,j+1,k) + wdist(i+1,j+1,k) + &
+               wdist(i,j,k+1) + wdist(i+1,j,k+1) + wdist(i,j+1,k+1) + wdist(i+1,j+1,k+1)
+        lsum = fac_lam(i,j,k) + fac_lam(i+1,j,k) + fac_lam(i,j+1,k) + fac_lam(i+1,j+1,k) + &
+               fac_lam(i,j,k+1) + fac_lam(i+1,j,k+1) + fac_lam(i,j+1,k+1) + fac_lam(i+1,j+1,k+1)
+        ! The max(0): see set_visc_force's copy of this line.
+        visc_lim = 3000e0 * s1(1,S1_MU)
+        mut = (1.0e0 - 0.125e0*lsum) * max(0.0e0, min(s1(1,S1_RHO) * (XLEN_FAC * wsum * wsum) * vm, visc_lim))
+        fac = s1(1,S1_MU) + mut
         tq(1) = t1*fac
         tq(2) = t2*fac
         tq(3) = t3*fac
         tq(4) = t4*fac
         tq(5) = t5*fac
         tq(6) = t6*fac
-        lambda = kac + mut * cpc / Pr_turb
+        lambda = s1(1,S1_KA) + mut * s1(1,S1_CP) / Pr_turb
         f1 = T(i,j,k)+T(i,j+1,k)+T(i,j,k+1)+T(i,j+1,k+1)
         f2 = T(i+1,j,k)+T(i+1,j+1,k)+T(i+1,j,k+1)+T(i+1,j+1,k+1)
         f3 = T(i,j,k)+T(i+1,j,k)+T(i,j,k+1)+T(i+1,j,k+1)
@@ -756,12 +710,12 @@ contains
         f5 = T(i,j,k)+T(i+1,j,k)+T(i,j+1,k)+T(i+1,j+1,k)
         f6 = T(i,j,k+1)+T(i+1,j,k+1)+T(i,j+1,k+1)+T(i+1,j+1,k+1)
         tq(7) = (f1*dAi(1,i,j,k)-f2*dAi(1,i+1,j,k)+f3*dAj(1,i,j,k) &
-              -f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1)) * (ivr*lambda)
+              -f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1)) * (s1(1,S1_IVR)*lambda)
         tq(9) = (f1*dAi(3,i,j,k)-f2*dAi(3,i+1,j,k)+f3*dAj(3,i,j,k) &
-              -f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1)) * (ivr*lambda)
+              -f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1)) * (s1(1,S1_IVR)*lambda)
         tq(8) = ((f1*dAi(2,i,j,k)-f2*dAi(2,i+1,j,k)+f3*dAj(2,i,j,k) &
-              -f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))*ivr &
-              + 0.125e0*(f1+f2)/rcr) * lambda
+              -f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))*s1(1,S1_IVR) &
+              + 0.125e0*(f1+f2)/s1(1,S1_RCR)) * lambda
     end subroutine tau_q_at_cell
 
     ! One k-face viscous flux with tau/q supplied as two 9-vectors, for the
@@ -967,15 +921,14 @@ contains
     ! (opt-report: "loop versioned for vectorization because of possible
     ! aliasing") and will not do so against a dummy argument. set_tau_q_faces
     ! declares its own copies the same way and for the same reason.
-    real :: gVx(ni-1, 3), gVr(ni-1, 3), gVt(ni-1, 3)
-    real :: vct(ni-1), rcr(ni-1), ivr(ni-1), rhoc(ni-1)
-    real :: cpc(ni-1), muc(ni-1), kac(ni-1)
+    ! EXPERIMENT: stage 1 now fills s1 in C (visc.c), one chunk of a row at a
+    ! time; a fixed-size local, so no allocation and no aliasing with a dummy.
+    real :: s1(VISC_S1W, S1_N)
+    integer :: i0, ii, nw
     real :: visc_lim, lambda
-    real :: f1, f2, f3, f4, f5, f6, g1, g2, g3
+    real :: f1, f2, f3, f4, f5, f6
     real :: t1, t2, t3, t4, t5, t6, w1, w2, w3, vm, mut, fac, wsum, lsum
-    ! Per-component corner velocities for the stage-1 gathers; ga..gd are the
-    ! corner reciprocals of the four-corner face averages below.
-    real :: v1, v2, v3, v4, v5, v6, v7, v8
+    ! Corner reciprocals of the four-corner face averages below.
     real :: ga, gb, gc, gd
 
     jprod0 = max(1, jp0 - 1)
@@ -1007,105 +960,26 @@ contains
     end if
     if (k <= nk-1) then
         do j = jprod0, jprod1
-        ! Stage 1: velocity gradients + cell metrics, vectorizable over i.
-        do i = 1, ni-1
-            ivr(i) = 0.25e0 / vol(i,j,k)
-            rcr(i) = 0.125e0 * (r(i,j,k)   + r(i+1,j,k)   + r(i,j+1,k)   + r(i+1,j+1,k) &
-                              + r(i,j,k+1) + r(i+1,j,k+1) + r(i,j+1,k+1) + r(i+1,j+1,k+1))
-            rhoc(i) = 0.125e0 * (cons(i,j,k,1)   + cons(i+1,j,k,1)   + cons(i,j+1,k,1)   + cons(i+1,j+1,k,1) &
-                               + cons(i,j,k+1,1) + cons(i+1,j,k+1,1) + cons(i,j+1,k+1,1) + cons(i+1,j+1,k+1,1))
-            cpc(i) = 0.125e0 * (cp(i,j,k)   + cp(i+1,j,k)   + cp(i,j+1,k)   + cp(i+1,j+1,k) &
-                              + cp(i,j,k+1) + cp(i+1,j,k+1) + cp(i,j+1,k+1) + cp(i+1,j+1,k+1))
-            muc(i) = 0.125e0 * (mu(i,j,k)   + mu(i+1,j,k)   + mu(i,j+1,k)   + mu(i+1,j+1,k) &
-                              + mu(i,j,k+1) + mu(i+1,j,k+1) + mu(i,j+1,k+1) + mu(i+1,j+1,k+1))
-            kac(i) = 0.125e0 * (kappa(i,j,k)   + kappa(i+1,j,k)   + kappa(i,j+1,k)   + kappa(i+1,j+1,k) &
-                              + kappa(i,j,k+1) + kappa(i+1,j,k+1) + kappa(i,j+1,k+1) + kappa(i+1,j+1,k+1))
-            ! --- Vx ---
-            ! Velocity from the conserved state: vel_at inlined rather than
-            ! called, because a call here costs this loop its vectorisation.
-            ! Divided per component, not through a shared corner reciprocal:
-            ! see the rule above vel_at, which this must keep matching.
-            v1 = cons(i,j,k,2)/cons(i,j,k,1)
-            v2 = cons(i+1,j,k,2)/cons(i+1,j,k,1)
-            v3 = cons(i,j+1,k,2)/cons(i,j+1,k,1)
-            v4 = cons(i+1,j+1,k,2)/cons(i+1,j+1,k,1)
-            v5 = cons(i,j,k+1,2)/cons(i,j,k+1,1)
-            v6 = cons(i+1,j,k+1,2)/cons(i+1,j,k+1,1)
-            v7 = cons(i,j+1,k+1,2)/cons(i,j+1,k+1,1)
-            v8 = cons(i+1,j+1,k+1,2)/cons(i+1,j+1,k+1,1)
-            f1 = v1+v3+v5+v7
-            f2 = v2+v4+v6+v8
-            f3 = v1+v2+v5+v6
-            f4 = v3+v4+v7+v8
-            f5 = v1+v2+v3+v4
-            f6 = v5+v6+v7+v8
-            g1 = -(f1*dAi(1,i,j,k)-f2*dAi(1,i+1,j,k)+f3*dAj(1,i,j,k)-f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1))
-            g2 = -(f1*dAi(2,i,j,k)-f2*dAi(2,i+1,j,k)+f3*dAj(2,i,j,k)-f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))
-            g3 = -(f1*dAi(3,i,j,k)-f2*dAi(3,i+1,j,k)+f3*dAj(3,i,j,k)-f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1))
-            gVx(i,1) = g1*ivr(i)
-            gVx(i,3) = g3*ivr(i)
-            gVx(i,2) = g2*ivr(i) - 0.125e0*(f1+f2)/rcr(i)
-            ! --- Vr ---
-            v1 = cons(i,j,k,3)/cons(i,j,k,1)
-            v2 = cons(i+1,j,k,3)/cons(i+1,j,k,1)
-            v3 = cons(i,j+1,k,3)/cons(i,j+1,k,1)
-            v4 = cons(i+1,j+1,k,3)/cons(i+1,j+1,k,1)
-            v5 = cons(i,j,k+1,3)/cons(i,j,k+1,1)
-            v6 = cons(i+1,j,k+1,3)/cons(i+1,j,k+1,1)
-            v7 = cons(i,j+1,k+1,3)/cons(i,j+1,k+1,1)
-            v8 = cons(i+1,j+1,k+1,3)/cons(i+1,j+1,k+1,1)
-            f1 = v1+v3+v5+v7
-            f2 = v2+v4+v6+v8
-            f3 = v1+v2+v5+v6
-            f4 = v3+v4+v7+v8
-            f5 = v1+v2+v3+v4
-            f6 = v5+v6+v7+v8
-            g1 = -(f1*dAi(1,i,j,k)-f2*dAi(1,i+1,j,k)+f3*dAj(1,i,j,k)-f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1))
-            g2 = -(f1*dAi(2,i,j,k)-f2*dAi(2,i+1,j,k)+f3*dAj(2,i,j,k)-f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))
-            g3 = -(f1*dAi(3,i,j,k)-f2*dAi(3,i+1,j,k)+f3*dAj(3,i,j,k)-f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1))
-            gVr(i,1) = g1*ivr(i)
-            gVr(i,3) = g3*ivr(i)
-            gVr(i,2) = g2*ivr(i) - 0.125e0*(f1+f2)/rcr(i)
-            ! --- Vt ---
-            v1 = cons(i,j,k,4)/cons(i,j,k,1)/r(i,j,k) - Omega_block*r(i,j,k)
-            v2 = cons(i+1,j,k,4)/cons(i+1,j,k,1)/r(i+1,j,k) - Omega_block*r(i+1,j,k)
-            v3 = cons(i,j+1,k,4)/cons(i,j+1,k,1)/r(i,j+1,k) - Omega_block*r(i,j+1,k)
-            v4 = cons(i+1,j+1,k,4)/cons(i+1,j+1,k,1)/r(i+1,j+1,k) - Omega_block*r(i+1,j+1,k)
-            v5 = cons(i,j,k+1,4)/cons(i,j,k+1,1)/r(i,j,k+1) - Omega_block*r(i,j,k+1)
-            v6 = cons(i+1,j,k+1,4)/cons(i+1,j,k+1,1)/r(i+1,j,k+1) - Omega_block*r(i+1,j,k+1)
-            v7 = cons(i,j+1,k+1,4)/cons(i,j+1,k+1,1)/r(i,j+1,k+1) - Omega_block*r(i,j+1,k+1)
-            v8 = cons(i+1,j+1,k+1,4)/cons(i+1,j+1,k+1,1)/r(i+1,j+1,k+1) - Omega_block*r(i+1,j+1,k+1)
-            f1 = v1+v3+v5+v7
-            f2 = v2+v4+v6+v8
-            f3 = v1+v2+v5+v6
-            f4 = v3+v4+v7+v8
-            f5 = v1+v2+v3+v4
-            f6 = v5+v6+v7+v8
-            vct(i) = (f1+f2)*0.125e0
-            g1 = -(f1*dAi(1,i,j,k)-f2*dAi(1,i+1,j,k)+f3*dAj(1,i,j,k)-f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1))
-            g2 = -(f1*dAi(2,i,j,k)-f2*dAi(2,i+1,j,k)+f3*dAj(2,i,j,k)-f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))
-            g3 = -(f1*dAi(3,i,j,k)-f2*dAi(3,i+1,j,k)+f3*dAj(3,i,j,k)-f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1))
-            gVt(i,1) = g1*ivr(i)
-            gVt(i,3) = g3*ivr(i)
-            gVt(i,2) = g2*ivr(i) - 0.125e0*(f1+f2)/rcr(i)
-        end do
+        do i0 = 1, ni-1, VISC_S1W
+        nw = min(VISC_S1W, ni-i0)
+        ! Stage 1: cell metrics and velocity gradients for cells i0..i0+nw-1,
+        ! into s1. See visc.c.
+        call ember_visc_stage1(cons, r, cp, mu, kappa, vol, dAi, dAj, dAk, &
+            Omega_block, ni, nj, nk, i0, j, k, nw, VISC_S1W, s1)
         ! Stage 2: tau, mixing-length mu_turb, and q -- store with stride-1
         ! per-component writes; vectorizable over i.
-        do i = 1, ni-1
-            t1 = gVx(i,1)
-            t2 = gVr(i,2)
-            t3 = gVt(i,3)
-            t4 = gVx(i,2) + gVr(i,1)
-            t5 = gVx(i,3) + gVt(i,1)
-            t6 = gVr(i,3) + gVt(i,2) - vct(i)/rcr(i)
-            w1 = gVt(i,2) - gVr(i,3) + vct(i)/rcr(i)
-            w2 = gVx(i,3) - gVt(i,1)
-            w3 = gVr(i,1) - gVx(i,2)
+        do ii = 1, nw
+            i = i0 + ii - 1
+            t1 = s1(ii,S1_GVX+1)
+            t2 = s1(ii,S1_GVR+2)
+            t3 = s1(ii,S1_GVT+3)
+            t4 = s1(ii,S1_GVX+2) + s1(ii,S1_GVR+1)
+            t5 = s1(ii,S1_GVX+3) + s1(ii,S1_GVT+1)
+            t6 = s1(ii,S1_GVR+3) + s1(ii,S1_GVT+2) - s1(ii,S1_VCT)/s1(ii,S1_RCR)
+            w1 = s1(ii,S1_GVT+2) - s1(ii,S1_GVR+3) + s1(ii,S1_VCT)/s1(ii,S1_RCR)
+            w2 = s1(ii,S1_GVX+3) - s1(ii,S1_GVT+1)
+            w3 = s1(ii,S1_GVR+1) - s1(ii,S1_GVX+2)
             vm = sqrt(w1*w1 + w2*w2 + w3*w3)
-            wsum = wdist(i,j,k) + wdist(i+1,j,k) + wdist(i,j+1,k) + wdist(i+1,j+1,k) + &
-                   wdist(i,j,k+1) + wdist(i+1,j,k+1) + wdist(i,j+1,k+1) + wdist(i+1,j+1,k+1)
-            lsum = fac_lam(i,j,k) + fac_lam(i+1,j,k) + fac_lam(i,j+1,k) + fac_lam(i+1,j+1,k) + &
-                   fac_lam(i,j,k+1) + fac_lam(i+1,j,k+1) + fac_lam(i,j+1,k+1) + fac_lam(i+1,j+1,k+1)
             ! The max(0) is not physics -- mut is analytically confined to
             ! [0, visc_lim] already, since rhoc, the mixing length and vm are
             ! all non-negative and nothing here divides. It contains a gfortran
@@ -1129,17 +1003,21 @@ contains
             ! it is 1*mut, the fully turbulent value bit for bit. It is linear,
             ! the usual intermittency weighting, and the same in all three
             ! copies.
-            visc_lim = 3000e0 * muc(i)
-            mut = (1.0e0 - 0.125e0*lsum) * max(0.0e0, min(rhoc(i) * (XLEN_FAC * wsum * wsum) * vm, visc_lim))
+            wsum = wdist(i,j,k) + wdist(i+1,j,k) + wdist(i,j+1,k) + wdist(i+1,j+1,k) + &
+                   wdist(i,j,k+1) + wdist(i+1,j,k+1) + wdist(i,j+1,k+1) + wdist(i+1,j+1,k+1)
+            lsum = fac_lam(i,j,k) + fac_lam(i+1,j,k) + fac_lam(i,j+1,k) + fac_lam(i+1,j+1,k) + &
+                   fac_lam(i,j,k+1) + fac_lam(i+1,j,k+1) + fac_lam(i,j+1,k+1) + fac_lam(i+1,j+1,k+1)
+            visc_lim = 3000e0 * s1(ii,S1_MU)
+            mut = (1.0e0 - 0.125e0*lsum) * max(0.0e0, min(s1(ii,S1_RHO) * (XLEN_FAC * wsum * wsum) * vm, visc_lim))
             mu_turb(i,j,k) = mut
-            fac = muc(i) + mut
+            fac = s1(ii,S1_MU) + mut
             tq(i+1,j+1,1,tb) = t1*fac
             tq(i+1,j+1,2,tb) = t2*fac
             tq(i+1,j+1,3,tb) = t3*fac
             tq(i+1,j+1,4,tb) = t4*fac
             tq(i+1,j+1,5,tb) = t5*fac
             tq(i+1,j+1,6,tb) = t6*fac
-            lambda = kac(i) + mut * cpc(i) / Pr_turb
+            lambda = s1(ii,S1_KA) + mut * s1(ii,S1_CP) / Pr_turb
             f1 = T(i,j,k)+T(i,j+1,k)+T(i,j,k+1)+T(i,j+1,k+1)
             f2 = T(i+1,j,k)+T(i+1,j+1,k)+T(i+1,j,k+1)+T(i+1,j+1,k+1)
             f3 = T(i,j,k)+T(i+1,j,k)+T(i,j,k+1)+T(i+1,j,k+1)
@@ -1147,12 +1025,13 @@ contains
             f5 = T(i,j,k)+T(i+1,j,k)+T(i,j+1,k)+T(i+1,j+1,k)
             f6 = T(i,j,k+1)+T(i+1,j,k+1)+T(i,j+1,k+1)+T(i+1,j+1,k+1)
             tq(i+1,j+1,7,tb) = (f1*dAi(1,i,j,k)-f2*dAi(1,i+1,j,k)+f3*dAj(1,i,j,k) &
-                  -f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1)) * (ivr(i)*lambda)
+                  -f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1)) * (s1(ii,S1_IVR)*lambda)
             tq(i+1,j+1,9,tb) = (f1*dAi(3,i,j,k)-f2*dAi(3,i+1,j,k)+f3*dAj(3,i,j,k) &
-                  -f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1)) * (ivr(i)*lambda)
+                  -f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1)) * (s1(ii,S1_IVR)*lambda)
             tq(i+1,j+1,8,tb) = ((f1*dAi(2,i,j,k)-f2*dAi(2,i+1,j,k)+f3*dAj(2,i,j,k) &
-                  -f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))*ivr(i) &
-                  + 0.125e0*(f1+f2)/rcr(i)) * lambda
+                  -f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))*s1(ii,S1_IVR) &
+                  + 0.125e0*(f1+f2)/s1(ii,S1_RCR)) * lambda
+        end do
         end do
         end do
         ! i/j halo edges of this plane, straight out of their face buffers.
@@ -1443,21 +1322,17 @@ contains
         real, intent(inout) :: f_k1(ni-1, 9, nj-1, 2), f_knk(ni-1, 9, nj-1, 2)
         real, intent(in) :: wallj1(ni-1, nk-1), wallnj(ni-1, nk-1)
         real, intent(in) :: wallk1(ni-1, nj-1), wallnk(ni-1, nj-1)
-        ! Row temps -- i is the contiguous (dim-1) axis, the SIMD lane index,
-        ! as set_visc_force's producer declares them. AUTOMATIC, and that is
-        ! load-bearing: see above.
-        real :: gVx(ni-1, 3), gVr(ni-1, 3), gVt(ni-1, 3)
-        real :: vct(ni-1), rcr(ni-1), ivr(ni-1), rhoc(ni-1), cpc(ni-1)
-        real :: muc(ni-1), kac(ni-1), xlr(ni-1), tlr(ni-1)
+        ! Stage 1's output, as set_visc_force's producer declares it: a
+        ! fixed-size local the C stage 1 (visc.c) fills a chunk at a time.
+        real :: s1(VISC_S1W, S1_N)
+        integer :: i0, ii, nw
         ! One row of the nine components, staged here and then dispatched to
         ! whichever face buffer this row belongs to.
         real :: tqr(ni-1, 9)
         integer :: i, j, k, c, irow, face
         real :: visc_lim
-        real :: f1, f2, f3, f4, f5, f6, g1, g2, g3
+        real :: f1, f2, f3, f4, f5, f6
         real :: t1, t2, t3, t4, t5, t6, w1, w2, w3, vm, mut, fac, lambda, wsum, lsum
-        ! Per-component corner velocities for the stage-1 gathers.
-        real :: v1, v2, v3, v4, v5, v6, v7, v8
 
         do irow = r0, r1
             if (irow <= nk-1) then
@@ -1478,129 +1353,39 @@ contains
                 k = nk-1
             end if
 
-            ! Stage 1: velocity gradients + cell metrics, vectorizable over i.
-            do i = 1, ni-1
-                ivr(i) = 0.25e0 / vol(i,j,k)
-                rcr(i) = 0.125e0 * (r(i,j,k)   + r(i+1,j,k)   + r(i,j+1,k)   + r(i+1,j+1,k) &
-                                  + r(i,j,k+1) + r(i+1,j,k+1) + r(i,j+1,k+1) + r(i+1,j+1,k+1))
-                rhoc(i) = 0.125e0 * (cons(i,j,k,1)   + cons(i+1,j,k,1)   + cons(i,j+1,k,1)   + cons(i+1,j+1,k,1) &
-                                   + cons(i,j,k+1,1) + cons(i+1,j,k+1,1) + cons(i,j+1,k+1,1) + cons(i+1,j+1,k+1,1))
-                cpc(i) = 0.125e0 * (cp(i,j,k)   + cp(i+1,j,k)   + cp(i,j+1,k)   + cp(i+1,j+1,k) &
-                                  + cp(i,j,k+1) + cp(i+1,j,k+1) + cp(i,j+1,k+1) + cp(i+1,j+1,k+1))
-                muc(i) = 0.125e0 * (mu(i,j,k)   + mu(i+1,j,k)   + mu(i,j+1,k)   + mu(i+1,j+1,k) &
-                                  + mu(i,j,k+1) + mu(i+1,j,k+1) + mu(i,j+1,k+1) + mu(i+1,j+1,k+1))
-                kac(i) = 0.125e0 * (kappa(i,j,k)   + kappa(i+1,j,k)   + kappa(i,j+1,k)   + kappa(i+1,j+1,k) &
-                                  + kappa(i,j,k+1) + kappa(i+1,j,k+1) + kappa(i,j+1,k+1) + kappa(i+1,j+1,k+1))
-                ! Mixing length squared, from the nodal wall distance -- here
-                ! rather than at its point of use in stage 2, and NOT matching the
-                ! consumer's spelling. See set_tau_q_faces' header note for why the two
-                ! differ, what it is worth (-2.45% here) and what it costs in
-                ! precision (last-ulp, contained to this kernel's face buffers).
-                wsum = wdist(i,j,k)   + wdist(i+1,j,k)   + wdist(i,j+1,k)   + wdist(i+1,j+1,k) &
-                     + wdist(i,j,k+1) + wdist(i+1,j,k+1) + wdist(i,j+1,k+1) + wdist(i+1,j+1,k+1)
-                xlr(i) = XLEN_FAC * wsum * wsum
-                ! Turbulent fraction of the cell, one minus the laminar one,
-                ! gathered beside the wall distance for the same reason.
-                lsum = fac_lam(i,j,k)   + fac_lam(i+1,j,k)   + fac_lam(i,j+1,k)   + fac_lam(i+1,j+1,k) &
-                     + fac_lam(i,j,k+1) + fac_lam(i+1,j,k+1) + fac_lam(i,j+1,k+1) + fac_lam(i+1,j+1,k+1)
-                tlr(i) = 1.0e0 - 0.125e0*lsum
-                ! --- Vx ---
-                ! Velocity from the conserved state: vel_at inlined rather than
-                ! called, because a call here costs this loop its vectorisation.
-                ! Divided per component, not through a shared corner reciprocal:
-                ! see the rule above vel_at, which this must keep matching.
-                v1 = cons(i,j,k,2)/cons(i,j,k,1)
-                v2 = cons(i+1,j,k,2)/cons(i+1,j,k,1)
-                v3 = cons(i,j+1,k,2)/cons(i,j+1,k,1)
-                v4 = cons(i+1,j+1,k,2)/cons(i+1,j+1,k,1)
-                v5 = cons(i,j,k+1,2)/cons(i,j,k+1,1)
-                v6 = cons(i+1,j,k+1,2)/cons(i+1,j,k+1,1)
-                v7 = cons(i,j+1,k+1,2)/cons(i,j+1,k+1,1)
-                v8 = cons(i+1,j+1,k+1,2)/cons(i+1,j+1,k+1,1)
-                f1 = v1+v3+v5+v7
-                f2 = v2+v4+v6+v8
-                f3 = v1+v2+v5+v6
-                f4 = v3+v4+v7+v8
-                f5 = v1+v2+v3+v4
-                f6 = v5+v6+v7+v8
-                g1 = -(f1*dAi(1,i,j,k)-f2*dAi(1,i+1,j,k)+f3*dAj(1,i,j,k)-f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1))
-                g2 = -(f1*dAi(2,i,j,k)-f2*dAi(2,i+1,j,k)+f3*dAj(2,i,j,k)-f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))
-                g3 = -(f1*dAi(3,i,j,k)-f2*dAi(3,i+1,j,k)+f3*dAj(3,i,j,k)-f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1))
-                gVx(i,1) = g1*ivr(i)
-                gVx(i,3) = g3*ivr(i)
-                gVx(i,2) = g2*ivr(i) - 0.125e0*(f1+f2)/rcr(i)
-                ! --- Vr ---
-                v1 = cons(i,j,k,3)/cons(i,j,k,1)
-                v2 = cons(i+1,j,k,3)/cons(i+1,j,k,1)
-                v3 = cons(i,j+1,k,3)/cons(i,j+1,k,1)
-                v4 = cons(i+1,j+1,k,3)/cons(i+1,j+1,k,1)
-                v5 = cons(i,j,k+1,3)/cons(i,j,k+1,1)
-                v6 = cons(i+1,j,k+1,3)/cons(i+1,j,k+1,1)
-                v7 = cons(i,j+1,k+1,3)/cons(i,j+1,k+1,1)
-                v8 = cons(i+1,j+1,k+1,3)/cons(i+1,j+1,k+1,1)
-                f1 = v1+v3+v5+v7
-                f2 = v2+v4+v6+v8
-                f3 = v1+v2+v5+v6
-                f4 = v3+v4+v7+v8
-                f5 = v1+v2+v3+v4
-                f6 = v5+v6+v7+v8
-                g1 = -(f1*dAi(1,i,j,k)-f2*dAi(1,i+1,j,k)+f3*dAj(1,i,j,k)-f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1))
-                g2 = -(f1*dAi(2,i,j,k)-f2*dAi(2,i+1,j,k)+f3*dAj(2,i,j,k)-f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))
-                g3 = -(f1*dAi(3,i,j,k)-f2*dAi(3,i+1,j,k)+f3*dAj(3,i,j,k)-f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1))
-                gVr(i,1) = g1*ivr(i)
-                gVr(i,3) = g3*ivr(i)
-                gVr(i,2) = g2*ivr(i) - 0.125e0*(f1+f2)/rcr(i)
-                ! --- Vt ---
-                v1 = cons(i,j,k,4)/cons(i,j,k,1)/r(i,j,k) - Omega_block*r(i,j,k)
-                v2 = cons(i+1,j,k,4)/cons(i+1,j,k,1)/r(i+1,j,k) - Omega_block*r(i+1,j,k)
-                v3 = cons(i,j+1,k,4)/cons(i,j+1,k,1)/r(i,j+1,k) - Omega_block*r(i,j+1,k)
-                v4 = cons(i+1,j+1,k,4)/cons(i+1,j+1,k,1)/r(i+1,j+1,k) - Omega_block*r(i+1,j+1,k)
-                v5 = cons(i,j,k+1,4)/cons(i,j,k+1,1)/r(i,j,k+1) - Omega_block*r(i,j,k+1)
-                v6 = cons(i+1,j,k+1,4)/cons(i+1,j,k+1,1)/r(i+1,j,k+1) - Omega_block*r(i+1,j,k+1)
-                v7 = cons(i,j+1,k+1,4)/cons(i,j+1,k+1,1)/r(i,j+1,k+1) - Omega_block*r(i,j+1,k+1)
-                v8 = cons(i+1,j+1,k+1,4)/cons(i+1,j+1,k+1,1)/r(i+1,j+1,k+1) - Omega_block*r(i+1,j+1,k+1)
-                f1 = v1+v3+v5+v7
-                f2 = v2+v4+v6+v8
-                f3 = v1+v2+v5+v6
-                f4 = v3+v4+v7+v8
-                f5 = v1+v2+v3+v4
-                f6 = v5+v6+v7+v8
-                vct(i) = (f1+f2)*0.125e0
-                g1 = -(f1*dAi(1,i,j,k)-f2*dAi(1,i+1,j,k)+f3*dAj(1,i,j,k)-f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1))
-                g2 = -(f1*dAi(2,i,j,k)-f2*dAi(2,i+1,j,k)+f3*dAj(2,i,j,k)-f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))
-                g3 = -(f1*dAi(3,i,j,k)-f2*dAi(3,i+1,j,k)+f3*dAj(3,i,j,k)-f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1))
-                gVt(i,1) = g1*ivr(i)
-                gVt(i,3) = g3*ivr(i)
-                gVt(i,2) = g2*ivr(i) - 0.125e0*(f1+f2)/rcr(i)
-            end do
-            ! Stage 2: tau, the mixing-length viscosity and q, into the row buffer.
-            ! mu_turb is deliberately NOT stored (see the header): the fused
-            ! consumer writes it for every cell from its own producer pass.
-            do i = 1, ni-1
-                t1 = gVx(i,1)
-                t2 = gVr(i,2)
-                t3 = gVt(i,3)
-                t4 = gVx(i,2) + gVr(i,1)
-                t5 = gVx(i,3) + gVt(i,1)
-                t6 = gVr(i,3) + gVt(i,2) - vct(i)/rcr(i)
-                w1 = gVt(i,2) - gVr(i,3) + vct(i)/rcr(i)
-                w2 = gVx(i,3) - gVt(i,1)
-                w3 = gVr(i,1) - gVx(i,2)
+            ! Stage 1 in C, stage 2 here: statement for statement set_visc_force's
+            ! producer, writing the row buffer instead of the rolling tau/q pair.
+            do i0 = 1, ni-1, VISC_S1W
+            nw = min(VISC_S1W, ni-i0)
+            call ember_visc_stage1(cons, r, cp, mu, kappa, vol, dAi, dAj, dAk, &
+                Omega_block, ni, nj, nk, i0, j, k, nw, VISC_S1W, s1)
+            do ii = 1, nw
+                i = i0 + ii - 1
+                t1 = s1(ii,S1_GVX+1)
+                t2 = s1(ii,S1_GVR+2)
+                t3 = s1(ii,S1_GVT+3)
+                t4 = s1(ii,S1_GVX+2) + s1(ii,S1_GVR+1)
+                t5 = s1(ii,S1_GVX+3) + s1(ii,S1_GVT+1)
+                t6 = s1(ii,S1_GVR+3) + s1(ii,S1_GVT+2) - s1(ii,S1_VCT)/s1(ii,S1_RCR)
+                w1 = s1(ii,S1_GVT+2) - s1(ii,S1_GVR+3) + s1(ii,S1_VCT)/s1(ii,S1_RCR)
+                w2 = s1(ii,S1_GVX+3) - s1(ii,S1_GVT+1)
+                w3 = s1(ii,S1_GVR+1) - s1(ii,S1_GVX+2)
                 vm = sqrt(w1*w1 + w2*w2 + w3*w3)
-                ! The max(0) carries the same gfortran 13 codegen fault
-                ! set_visc_force documents at length at its own copy of this line --
-                ! keep it in all three copies (there and in tau_q_at_cell). Only
-                ! where the mixing length comes from differs between them.
-                visc_lim = 3000e0 * muc(i)
-                mut = tlr(i) * max(0.0e0, min(rhoc(i) * xlr(i) * vm, visc_lim))
-                fac = muc(i) + mut
+                wsum = wdist(i,j,k) + wdist(i+1,j,k) + wdist(i,j+1,k) + wdist(i+1,j+1,k) + &
+                       wdist(i,j,k+1) + wdist(i+1,j,k+1) + wdist(i,j+1,k+1) + wdist(i+1,j+1,k+1)
+                lsum = fac_lam(i,j,k) + fac_lam(i+1,j,k) + fac_lam(i,j+1,k) + fac_lam(i+1,j+1,k) + &
+                       fac_lam(i,j,k+1) + fac_lam(i+1,j,k+1) + fac_lam(i,j+1,k+1) + fac_lam(i+1,j+1,k+1)
+                ! The max(0): see set_visc_force's copy of this line.
+                visc_lim = 3000e0 * s1(ii,S1_MU)
+                mut = (1.0e0 - 0.125e0*lsum) * max(0.0e0, min(s1(ii,S1_RHO) * (XLEN_FAC * wsum * wsum) * vm, visc_lim))
+                fac = s1(ii,S1_MU) + mut
                 tqr(i,1) = t1*fac
                 tqr(i,2) = t2*fac
                 tqr(i,3) = t3*fac
                 tqr(i,4) = t4*fac
                 tqr(i,5) = t5*fac
                 tqr(i,6) = t6*fac
-                lambda = kac(i) + mut * cpc(i) / Pr_turb
+                lambda = s1(ii,S1_KA) + mut * s1(ii,S1_CP) / Pr_turb
                 f1 = T(i,j,k)+T(i,j+1,k)+T(i,j,k+1)+T(i,j+1,k+1)
                 f2 = T(i+1,j,k)+T(i+1,j+1,k)+T(i+1,j,k+1)+T(i+1,j+1,k+1)
                 f3 = T(i,j,k)+T(i+1,j,k)+T(i,j,k+1)+T(i+1,j,k+1)
@@ -1608,12 +1393,13 @@ contains
                 f5 = T(i,j,k)+T(i+1,j,k)+T(i,j+1,k)+T(i+1,j+1,k)
                 f6 = T(i,j,k+1)+T(i+1,j,k+1)+T(i,j+1,k+1)+T(i+1,j+1,k+1)
                 tqr(i,7) = (f1*dAi(1,i,j,k)-f2*dAi(1,i+1,j,k)+f3*dAj(1,i,j,k) &
-                      -f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1)) * (ivr(i)*lambda)
+                      -f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1)) * (s1(ii,S1_IVR)*lambda)
                 tqr(i,9) = (f1*dAi(3,i,j,k)-f2*dAi(3,i+1,j,k)+f3*dAj(3,i,j,k) &
-                      -f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1)) * (ivr(i)*lambda)
+                      -f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1)) * (s1(ii,S1_IVR)*lambda)
                 tqr(i,8) = ((f1*dAi(2,i,j,k)-f2*dAi(2,i+1,j,k)+f3*dAj(2,i,j,k) &
-                      -f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))*ivr(i) &
-                      + 0.125e0*(f1+f2)/rcr(i)) * lambda
+                      -f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))*s1(ii,S1_IVR) &
+                      + 0.125e0*(f1+f2)/s1(ii,S1_RCR)) * lambda
+            end do
             end do
             ! Dispatch: layer 1 is the block's own edge cell, layer 2 the halo
             ! value with (2*wall - 1) applied once here rather than on every read.
@@ -1814,31 +1600,16 @@ subroutine set_tau_q_faces( &
     ! the difference between the surface-buffer scheme costing the viscous pair
     ! 7% and it winning 4% (bench/README.md).
     !
-    ! The arithmetic (tau_q_rows) is set_visc_force's producer, statement for statement
-    ! and with the same associations, with ONE deliberate exception: the mixing
-    ! length. That matching is not tidiness -- the consumer averages an edge
-    ! cell it produced with its own row body against a halo value it reads from
-    ! here, so the two agreeing keeps a boundary face from carrying a spurious
-    ! jump -- which is why the exception is worth stating precisely.
-    !
-    ! This kernel takes the mixing length from a stage-1 row (xlr, tau_q_rows); the
-    ! consumer computes it where it uses it. Same expression, same order, but
-    ! the round trip through the row gives the compiler different contraction
-    ! freedom under -Ofast, so the two no longer agree to the BIT. Measured, the
-    ! disagreement reaches this kernel's own face buffers at 1.2e-7 relative --
-    ! one to two ulp of float32 -- and does not reach the consumer's output at
-    ! all: fvisc and mu_turb are bitwise unchanged by the split. The face
-    ! goldens carry rtol 1e-4, so a divergence that is anything more than
-    ! last-ulp fails there.
-    !
-    ! The split is what it costs to walk the shell: this kernel visits a
-    ! scattered set of rows with nothing to amortise the eight corner loads
-    ! against, and hoisting them into stage 1 -- beside the five eight-corner
-    ! averages already there, sharing their addressing -- is worth -2.45% of
-    ! it. The consumer walks every cell in a j panel where those same rows are
-    ! resident and reused between adjacent j, so the row buys it nothing and
-    ! the extra store, load and automatic array cost it 2.05%. Nine tenths of
-    ! the pair's time is the consumer's, so it keeps the in-place form.
+    ! The arithmetic (tau_q_rows) is set_visc_force's producer, statement for
+    ! statement and with the same associations: stage 1 is the same C routine
+    ! (visc.c), and stage 2 the same text, mixing length included. That
+    ! matching is not tidiness -- the consumer averages an edge cell it
+    ! produced with its own row body against a halo value it reads from here,
+    ! so the two agreeing keeps a boundary face from carrying a spurious jump.
+    ! (This kernel used to hoist the mixing length into stage 1, worth -2.45%
+    ! of it and costing last-ulp agreement with the consumer. With stage 1 in
+    ! C it would need a C stage 1 of its own; this kernel is a tenth of the
+    ! pair, so it takes the consumer's form.)
     !
     ! ONE copy of the body serves all four faces. The row index in tau_q_rows names the
     ! (j, k) of each row and which buffer it lands in, and the dispatch runs

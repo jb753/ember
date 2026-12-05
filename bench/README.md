@@ -369,6 +369,34 @@ the headline number, and where it lives.
 
 ### Adopted (shipped in production today)
 
+- **Viscous tau/q stage 1 in C** (`visc.c`, `viscous.f90`). `set_visc_force`
+  is compute-bound -- 66.3 ns/cell serial, 67.6 at 8 ranks -- and 42% of it
+  was the producer's stage-1 loop (cell metrics and Gauss velocity
+  gradients), which under gfortran reloaded about 77 array base pointers
+  from the stack per 8 cells, spilled 64 ymm values, and re-deinterleaved
+  the `(3, ...)` face areas through 90 `vpermd`/`vblendps` per 8 cells for
+  each of Vx, Vr and Vt. `ember_visc_stage1` deinterleaves each face once per
+  8 cells (the SSE 4x3 pattern per 128-bit lane), writes its 16 outputs to a
+  fixed-width row buffer so they share one base pointer, and takes ONE
+  reciprocal per corner, q = 1/(rho r), for all three velocities (1/rho =
+  q r, Vt = c4 q - Omega r): 8 divides a cell instead of 32. All three
+  producers call it -- the interior (`visc_force_tile`), the boundary rows
+  (`tau_q_rows`) and the boundary i-face cells (`tau_q_at_cell`, through the
+  scalar path) -- and stage 2 stays Fortran, the same text in all three.
+  Cross-build A/B, 1M cells, paired within launch
+  (`results/visc_c_*_1000000.jsonl`): `set_visc_force` **-10.9% serial,
+  -10.1% at 8 ranks**; the viscous pair -8.7% / -8.4% (moving the boundary
+  producer onto it cost `set_tau_q_faces` +4-5%, about 0.3 ns/cell of the
+  pair, for producers that agree). Not bitwise: the shared reciprocal moves
+  outputs by a median 5e-8 and at most 4e-5 of the field maximum, amplified
+  by cancellation in the gradients; with per-component divides the C matched
+  the Fortran to the bit on `mu_turb` and was only -4.5%. **The row buffer
+  must hold a whole row**: at 64 cells per chunk, stage 1 (C) and stage 2
+  (Fortran) alternated between their ~30 memory streams every 256 bytes,
+  load-pending stalls doubled and the kernel ran +27% SLOWER than the Fortran
+  it replaced; at 512 (`VISC_S1W`) it is the result above. Remaining in the
+  C loop: ~124 ymm stack references per 8 cells (about 50 vectors live).
+
 - **Multigrid stage: scree passes fused away, fine-grid planes in C**
   (`mg.c`, `scree.f90`). A phase split of the stage (`rk_arms.py`, 1M
   cells, `results/rk_phases_{serial,r8}_1000000.jsonl`) found scree's
@@ -778,6 +806,20 @@ the headline number, and where it lives.
   full-kernel-sized arms.
 
 ### Rejected or negative results worth remembering
+
+- **Viscous stage 1, two follow-ups to the C port** (`visc.c`, 8 ranks, 1M
+  cells, 6 launches, `results/visc_c_mixlen_ab_*_1000000.jsonl`). (1) Moving
+  the mixing length and laminar weight (two more 8-corner sums, over `wdist`
+  and `fac_lam`) into C stage 1 for all producers, to restore the boundary
+  producer's old stage-1 hoist: the interior got ~5 ns/cell slower -- two
+  more fields in a loop already short of registers -- against ~0.2 ns of
+  pair the hoist is worth. (2) Running partial blocks and single cells
+  through the vector body, via a padded local copy of their corners, so every
+  path does the same arithmetic: `set_tau_q_faces` +34%. Together the pair
+  went from 68.8 to 76.5 ns/cell, slower than the Fortran. Bitwise agreement
+  between the producers was the only gain, and is not a goal; it would also
+  have needed stage 2 in C, since the Fortran stage 2 compiles to exact
+  divides for single cells and to reciprocal estimates for rows.
 
 - **Component-first tau/q layout** (`(6,ni+1,...)` instead of
   `(ni+1,...,6)`). Looked +14% faster in an isolated 2-file build; **+42%
