@@ -254,6 +254,18 @@ cross-references still resolve.
   ~3% draw each time. Keep reps modest (`bench_rep_convergence.py` will tell
   you how many you actually need -- usually far fewer than assumed) and
   repeat the **launch** 5-10 times.
+- **Rule 14 -- a launch is only a fresh draw if its environment differs.**
+  Memory layout is a deterministic function of argv and environment, so
+  relaunching an identical command line lands in the identical layout every
+  time. On the IRS smoother at 86k cells the same build ran at ~905, ~970 or
+  ~1000 us/call depending only on the environment's size, and eight
+  "replicated" launches of a cross-build A/B all agreed on a +6.9% that was
+  layout luck (-1.0% once randomised). The drivers therefore export a
+  random-length `EMBER_LAYOUT_PAD` on every rank of every launch
+  (`layout_pad.sh`; `LAYOUT_PAD=0` turns it off). Across builds, prefer the
+  unpaired comparison -- median over launches of each build's per-launch
+  min -- since each build's launch is its own draw. The 200-400k L2-hump
+  sizes still swing +-20% per launch even so.
 - **Rule 12 -- `min` for serial, `median` for contended.** Under contention,
   `min` preferentially samples the instants when neighbouring ranks happened
   to be *between* calls, erasing the contention the regime exists to

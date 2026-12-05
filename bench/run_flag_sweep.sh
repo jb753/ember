@@ -27,6 +27,8 @@
 #   CONFIGS="base all4" bench/run_flag_sweep.sh    # subset by name
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# Random environment padding per rank per launch: see layout_pad.sh.
+source bench/layout_pad.sh
 
 MODE="${MODE:-serial}"
 NCELL="${NCELL:-1000000}"
@@ -122,7 +124,7 @@ for NAME in $ORDER; do
         BARRIER="ember-flag-$$-$L"
         pids=()
         for ((rk = 0; rk < NRANKS; rk++)); do
-            EMBER_BENCH_RANK=$rk EMBER_BARRIER="$BARRIER" \
+            EMBER_LAYOUT_PAD="$(layout_pad)" EMBER_BENCH_RANK=$rk EMBER_BARRIER="$BARRIER" \
                 taskset -c "$rk" uv run python bench/bench_prod_baseline.py \
                 --nranks "$NRANKS" --ncell "$NCELL" --reps "$REPS" --arm prod \
                 --launch "$L" --json "$RESULTS" >/dev/null &
