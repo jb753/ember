@@ -56,6 +56,24 @@ typedef int32_t v8i __attribute__((vector_size(32)));
         sm3 += c4 / rr - om * c1 * rr;                                     \
     } while (0)
 
+/* Finish corners 1-2 before corners 3-4 start. Without it GCC hoists all
+ * four corners' loads together, spilling ~40 vectors per 8 faces; the spill
+ * stores then 4K-alias with the streaming field loads. Pinning the 9 sums
+ * and barring memory here cut spills by a quarter, alias events by a
+ * quarter, and the kernel by 3-5% serial (1M cells, Haswell). "+x" is an
+ * x86 vector register; elsewhere the barrier is untested, so it is a no-op. */
+#if defined(__x86_64__) || defined(_M_X64)
+#define PAIR_BARRIER()                                                     \
+    __asm__ volatile(""                                                    \
+                     : "+x"(sp1), "+x"(sp2), "+x"(sp3), "+x"(sp4),         \
+                       "+x"(sp5), "+x"(sp6), "+x"(sm1), "+x"(sm2),         \
+                       "+x"(sm3)                                           \
+                     :                                                     \
+                     : "memory")
+#else
+#define PAIR_BARRIER() ((void)0)
+#endif
+
 /* Flows of the face(s) at index i: corners at node i + {0, oa, ob, oa+ob},
  * dA components a1..a3, wall weight w (scales mf only). */
 #define FACE(T, LD, ST, A1, A2, A3, W)                                     \
@@ -65,6 +83,7 @@ typedef int32_t v8i __attribute__((vector_size(32)));
         T sm1 = (T){0}, sm2 = (T){0}, sm3 = (T){0};                        \
         CORNER(T, LD, i);                                                  \
         CORNER(T, LD, i + oa);                                             \
+        PAIR_BARRIER();                                                    \
         CORNER(T, LD, i + ob);                                             \
         CORNER(T, LD, i + oa + ob);                                        \
         T a1 = (A1), a2 = (A2), a3 = (A3);                                 \
