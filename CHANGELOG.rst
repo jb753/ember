@@ -10,6 +10,9 @@ public API without a deprecation period.
 0.6.1 (unreleased)
 ------------------
 
+* Build the Fortran kernels with OpenMP by default; set ``OMP_NUM_THREADS``
+  to thread the hot kernels, or build with ``EMBER_OPENMP=0`` for the serial
+  code. At one thread the OpenMP build runs as fast as the serial one
 * Add ``kind="pchip"`` to ``util.interp1d``, a monotone piecewise cubic
   Hermite interpolant that does not overshoot the data
 * Drop reading of ``.emb`` files written before 0.4.4 (no ``fac_lam``

@@ -770,6 +770,7 @@ def scree_step(
                 dampin=dampin,
                 damp_shared=int(damp_shared),
                 **dict(zip(MG_COARSE_NAMES, mg_bufs)),
+                tpool=util.omp_pool((ni - 1) * (nj - 1) * 12),
             )
         else:
             # Multigrid off: fine term only, no coarse scratch. Forms
@@ -928,6 +929,7 @@ def advance_rk_stage_mg(
                 dampin=dampin,
                 damp_shared=int(damp_shared),
                 **dict(zip(MG_COARSE_NAMES, mg_bufs)),
+                tpool=util.omp_pool((ni - 1) * (nj - 1) * 12),
             )
         else:
             # Multigrid off: plain Jameson RK fine-term stage, no coarse scratch.
@@ -957,7 +959,7 @@ def rk_step(grid, conf):
     # off this frozen snapshot. Smoothing is not applied here -- Grid.smooth runs
     # once on the post-step state, shared with the scree path.
     for block in grid:
-        block.store[...] = block.conserved_nd
+        util.par_copy(block.store, block.conserved_nd)
     for i_stage in range(conf.n_stage):
         # Stage coefficient alpha_k = 1/(n_stage - k); the final stage takes
         # the full step. advance_rk_stage_mg marches off the snapshot and folds

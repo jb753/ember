@@ -17,7 +17,7 @@ module viscous_helpers
     public :: kface_flow_tq, tau_q_at_cell
     public :: load_kface, load_ijedge_faces
     public :: wall_row_kface, wall_row_jface
-    public :: VISC_JAREA
+    public :: VISC_JAREA, visc_force_tile, tau_q_rows, tau_q_icells
     public :: XLEN_FAC
 
     ! Mixing length squared per unit of SUMMED nodal wall distance: the
@@ -870,491 +870,32 @@ contains
         end if
     end subroutine load_ijedge_faces
 
-end module viscous_helpers
+    ! One (j-panel, k-chunk) tile of set_visc_force's fused walk: cells
+    ! jp0..jp1 x c0..c1, in the given tq/planes/rows (the caller's for thread
+    ! 0, a column of the OpenMP pool otherwise). See set_visc_force for the
+    ! walk itself; the body below is that walk with only its k range changed.
+    !
+    ! Under OpenMP two tiles may write the same mu_turb values: the producer
+    ! rows jp0-1/jp1+1 and the re-primed plane c0-1 belong to a neighbour,
+    ! which writes them too. The values are bitwise identical (same inputs,
+    ! same code), so the race is benign, but it is a race.
+    subroutine visc_force_tile( &
+        cons, vol, dAi, dAj, dAk, &
+        Omega_block, r, mu, &
+        fvisc, &
+        T, cp, kappa, Pr_turb, wdist, fac_lam, &
+        mu_turb, &
+        f_i1, f_ini, f_j1, f_jnj, f_k1, f_knk, &
+        tq, &
+        planes, rows, &
+        walli1, wallj1, wallk1, &
+        wallni, wallnj, wallnk, &
+        Omega_walli1_nd, Omega_wallj1_nd, Omega_wallk1_nd, &
+        Omega_wallni_nd, Omega_wallnj_nd, Omega_wallnk_nd, &
+        wall_law, jp0, jp1, c0, c1, ni, nj, nk)
 
-! The viscous calculation, in two kernels
-! ---------------------------------------
-! The grid has (ni x nj x nk) nodes defining (ni-1 x nj-1 x nk-1) cells.
-! Face area vectors dAi/dAj/dAk point inward (low-index direction positive).
-! The wall arrays (walli1, wallni, etc.) are blending weights: 1 = free-stream
-! viscous stress, 0 = wall function. Values in between blend both.
-!
-! Nodal Vx, Vr, Vt are inputs, cached on the block: Vt is relative
-! (frame-subtracted), and Omega*r is added back where absolute velocity is
-! needed (the shear-work terms).
-!
-! `set_tau_q_faces` computes the stress tensor tau(6) and heat-flux vector q(3)
-! for the cells on the block's BOUNDARY SHELL only, by a Green-Gauss gradient
-! over the six cell faces, each face average being the mean of its four corner
-! nodes. tau and q are stored at their physical value, and a face takes the
-! mean of its two adjacent cells. (They were once stored halved AND averaged,
-! which put half the physical stress on every interior face;
-! tests/test_viscous_stress_scale.py pins the scale.)
-!
-! `set_visc_force` then walks k, producing interior tau/q into a rolling cell
-! plane pair as it goes and consuming it in the same walk, and accumulates the
-! viscous face flows into fvisc. Interior tau/q therefore never reaches memory:
-! only the shell does, in the six surface buffers (Block.tau_q_faces), which is
-! all the grid-wide periodic seam exchange between the two kernels needs to
-! carry (grid.py's update_sources, PeriodicCommunicator.exchange_faces).
-!
-! WHY THE SHELL IS A SEPARATE KERNEL AT ALL. The exchange has to run after
-! every block's boundary tau/q exists and before any block consumes its
-! neighbour's, so something O(surface) must precede the walk. That something is
-! `set_tau_q_faces`; the volume pass it replaced wrote 9 floats per cell that
-! the second kernel then streamed straight back, and sizing the scratch arena
-! for that volume was three quarters of the arena.
-!
-! Interior faces take tauf as the average of tau_cell from the two adjacent
-! cells; boundary faces (i=1, i=ni, j=1, j=nj, k=1, k=nk) take it from the
-! single adjacent interior cell, via the (2*wall - 1) halo below
-! and blend the free-stream viscous stress with a wall-function force
-! according to the wall weight.
-!
-! Strip-mined / SoA evaluation of tau and q: the per-cell work is split into
-! two flat do-i loops over each (j,k) row, with the per-cell intermediates held
-! in row temps dimensioned with i as the contiguous axis. This gives the auto-
-! vectorizer simple, call-light, unit-stride loops to vectorize over i instead
-! of one deep nest with a heavy inlined body. Both kernels use that row form,
-! bar the two i faces of the shell, which pin exactly the axis it vectorises
-! over and fall back to the per-cell `tau_q_at_cell`.
-!
-! Three modelling choices are built into the arithmetic and are not obvious
-! from it:
-!
-!   Normal stresses are 2*mu*strain, with no -2/3 div(V) deviatoric term,
-!   matching Multall NEW_LOSS (TXX = 2*VISTOT*DVXDX).
-!
-!   The radial derivative uses the Multall GRADVEL form: the same plain face
-!   sums as the axial/tangential derivatives, dotted with the radial area, plus
-!   a single cell-level metric correction -x_cell/rc (0.125*(the two i-face
-!   sums) being x_cell). This avoids a second set of six 1/r-weighted face
-!   sums. q's flux sum carries the opposite sign convention, so its correction
-!   is +T_cell/rc rather than -T_cell/rc, and vanishes for uniform T either way.
-!
-!   The vorticity magnitude driving mu_turb = rho * l^2 * |omega| is taken in
-!   the RELATIVE frame, with no absolute-frame +2*Omega correction, i.e. the
-!   block-frame value as differenced from Vt_rel. The strain rate itself is
-!   frame-invariant regardless, since the rigid rotation Omega*r contributes
-!   only an antisymmetric part.
-
-
-! O(surface) boundary producer for the viscous face buffers.
-!
-! set_visc_force produces interior tau/q inside its own k walk and reads only
-! the boundary shell. This kernel is that shell -- six surface buffers instead
-! of a volume, so the producer is O(surface), the periodic seam exchange
-! carries O(surface) too, and the consumer's halo source does not depend on
-! the block's topology. The volume pass this replaced wrote nine floats for
-! every cell so that the second kernel could read the shell out of them.
-!
-! Layer 1 of each face is the block's own edge-cell tau/q. Layer 2 is the halo
-! value, seeded here as (2*wall - 1) * layer1: a viscous wall gets -edge, so
-! the face average is zero, and a permeable or slip face gets +edge, the
-! single-sided stress -- which is right for every face nothing exchanges. The
-! periodic exchange then overwrites layer 2 wherever a patch connects. Applying
-! the sign once here is what lets the consumer read the halo with no mask.
-!
-! mu_turb is deliberately NOT written. set_visc_force writes it for every cell
-! from its own producer pass, so writing the shell here as well would be
-! duplicated traffic for a value about to be overwritten with the identical
-! number.
-!
-! The shell's edges and corners belong to more than one face and are computed
-! once per face they lie on. That duplication is O(edge), and removing it would
-! mean carrying a "which faces own this cell" test into every loop.
-subroutine set_tau_q_faces( &
-    cons, T, mu, cp, kappa, Pr_turb, wdist, fac_lam, vol, dAi, dAj, dAk, &
-    r, Omega_block, &
-    f_i1, f_ini, f_j1, f_jnj, f_k1, f_knk, &
-    walli1, wallni, wallj1, wallnj, wallk1, wallnk, &
-    ni, nj, nk)
-
-    use viscous_helpers
-    implicit none
-
+    integer, intent(in) :: jp0, jp1, c0, c1
     integer, intent(in) :: ni, nj, nk
-    real, intent(in) :: cons(ni, nj, nk, 5)
-    real, intent(in) :: T(ni, nj, nk)
-    real, intent(in) :: mu(ni, nj, nk)
-    real, intent(in) :: cp(ni, nj, nk)
-    real, intent(in) :: kappa(ni, nj, nk)
-    real, intent(in) :: Pr_turb
-    real, intent(in) :: wdist(ni, nj, nk)
-    ! Prescribed laminar fraction (Block.fac_lam), nodal: scales the mixing-
-    ! length viscosity by one minus its eight-corner mean.
-    real, intent(in) :: fac_lam(ni, nj, nk)
-    real, intent(in) :: vol(ni-1, nj-1, nk-1)
-    real, intent(in) :: dAi(3, ni, nj-1, nk-1)
-    real, intent(in) :: dAj(3, ni-1, nj, nk-1)
-    real, intent(in) :: dAk(3, ni-1, nj-1, nk)
-    real, intent(in) :: r(ni, nj, nk)
-    real, intent(in) :: Omega_block
-    ! Component axis second so that, at a fixed trailing spatial index, the
-    ! (edge, component) block is contiguous -- the order the consumers walk it.
-    real, intent(inout) :: f_i1(nj-1, 9, nk-1, 2), f_ini(nj-1, 9, nk-1, 2)
-    real, intent(inout) :: f_j1(ni-1, 9, nk-1, 2), f_jnj(ni-1, 9, nk-1, 2)
-    real, intent(inout) :: f_k1(ni-1, 9, nj-1, 2), f_knk(ni-1, 9, nj-1, 2)
-    real, intent(in) :: walli1(nj-1, nk-1), wallni(nj-1, nk-1)
-    real, intent(in) :: wallj1(ni-1, nk-1), wallnj(ni-1, nk-1)
-    real, intent(in) :: wallk1(ni-1, nj-1), wallnk(ni-1, nj-1)
-
-    integer :: i, j, k, c
-    integer :: irow, nrow, face
-    real :: tq(9)
-    real :: visc_lim
-    ! Row temps for the j/k face rows -- i is the contiguous (dim-1) axis, the
-    ! SIMD lane index, as set_visc_force's producer declares them. AUTOMATIC, and
-    ! that is load-bearing: making them dummy arguments of a shared helper
-    ! costs the stage-1 loop its vectorization, because GCC versions that loop
-    ! against a runtime alias check and will not do so against a dummy.
-    real :: gVx(ni-1, 3), gVr(ni-1, 3), gVt(ni-1, 3)
-    real :: vct(ni-1), rcr(ni-1), ivr(ni-1), rhoc(ni-1), cpc(ni-1)
-    real :: muc(ni-1), kac(ni-1), xlr(ni-1), tlr(ni-1)
-    ! One row of the nine components, staged here and then dispatched to
-    ! whichever face buffer this row belongs to.
-    real :: tqr(ni-1, 9)
-    real :: f1, f2, f3, f4, f5, f6, g1, g2, g3
-    real :: t1, t2, t3, t4, t5, t6, w1, w2, w3, vm, mut, fac, lambda, wsum, lsum
-    ! Per-component corner velocities for the stage-1 gathers.
-    real :: v1, v2, v3, v4, v5, v6, v7, v8
-
-    ! --- i faces: the two that pin the axis the row body vectorises over ---
-    do k = 1, nk-1
-    do j = 1, nj-1
-        call tau_q_at_cell(cons, T, mu, cp, kappa, Pr_turb, wdist, fac_lam, vol, &
-            dAi, dAj, dAk, r, Omega_block, 1, j, k, ni, nj, nk, tq)
-        do c = 1, 9
-            f_i1(j,c,k,1) = tq(c)
-            f_i1(j,c,k,2) = tq(c) * (2.0e0*walli1(j,k) - 1.0e0)
-        end do
-        call tau_q_at_cell(cons, T, mu, cp, kappa, Pr_turb, wdist, fac_lam, vol, &
-            dAi, dAj, dAk, r, Omega_block, ni-1, j, k, ni, nj, nk, tq)
-        do c = 1, 9
-            f_ini(j,c,k,1) = tq(c)
-            f_ini(j,c,k,2) = tq(c) * (2.0e0*wallni(j,k) - 1.0e0)
-        end do
-    end do
-    end do
-
-    ! --- j and k faces: one row body, dispatched to the four buffers ---
-    !
-    ! These four faces walk i, the axis the tau/q body vectorises over, so they
-    ! take the ROW form rather than the per-cell call the i faces are stuck
-    ! with. They are ~88% of the shell, and the per-cell form costs about
-    ! 85 ns per surface cell against the row form's ~26: this kernel went from
-    ! 6.5 to 2.6 ns per CELL of the block when they were converted, which is
-    ! the difference between the surface-buffer scheme costing the viscous pair
-    ! 7% and it winning 4% (bench/README.md).
-    !
-    ! The arithmetic below is set_visc_force's producer, statement for statement
-    ! and with the same associations, with ONE deliberate exception: the mixing
-    ! length. That matching is not tidiness -- the consumer averages an edge
-    ! cell it produced with its own row body against a halo value it reads from
-    ! here, so the two agreeing keeps a boundary face from carrying a spurious
-    ! jump -- which is why the exception is worth stating precisely.
-    !
-    ! This kernel takes the mixing length from a stage-1 row (xlr below); the
-    ! consumer computes it where it uses it. Same expression, same order, but
-    ! the round trip through the row gives the compiler different contraction
-    ! freedom under -Ofast, so the two no longer agree to the BIT. Measured, the
-    ! disagreement reaches this kernel's own face buffers at 1.2e-7 relative --
-    ! one to two ulp of float32 -- and does not reach the consumer's output at
-    ! all: fvisc and mu_turb are bitwise unchanged by the split. The face
-    ! goldens carry rtol 1e-4, so a divergence that is anything more than
-    ! last-ulp fails there.
-    !
-    ! The split is what it costs to walk the shell: this kernel visits a
-    ! scattered set of rows with nothing to amortise the eight corner loads
-    ! against, and hoisting them into stage 1 -- beside the five eight-corner
-    ! averages already there, sharing their addressing -- is worth -2.45% of
-    ! it. The consumer walks every cell in a j panel where those same rows are
-    ! resident and reused between adjacent j, so the row buys it nothing and
-    ! the extra store, load and automatic array cost it 2.05%. Nine tenths of
-    ! the pair's time is the consumer's, so it keeps the in-place form.
-    !
-    ! ONE copy of the body serves all four faces. The row index below names the
-    ! (j, k) of each row and which buffer it lands in, and the dispatch runs
-    ! once per row of ni-1 cells. Writing the body out four times would be four
-    ! chances for the faces to drift apart.
-    nrow = 2*(nk-1) + 2*(nj-1)
-    do irow = 1, nrow
-        if (irow <= nk-1) then
-            face = 1
-            j = 1
-            k = irow
-        else if (irow <= 2*(nk-1)) then
-            face = 2
-            j = nj-1
-            k = irow - (nk-1)
-        else if (irow <= 2*(nk-1) + (nj-1)) then
-            face = 3
-            j = irow - 2*(nk-1)
-            k = 1
-        else
-            face = 4
-            j = irow - 2*(nk-1) - (nj-1)
-            k = nk-1
-        end if
-
-        ! Stage 1: velocity gradients + cell metrics, vectorizable over i.
-        do i = 1, ni-1
-            ivr(i) = 0.25e0 / vol(i,j,k)
-            rcr(i) = 0.125e0 * (r(i,j,k)   + r(i+1,j,k)   + r(i,j+1,k)   + r(i+1,j+1,k) &
-                              + r(i,j,k+1) + r(i+1,j,k+1) + r(i,j+1,k+1) + r(i+1,j+1,k+1))
-            rhoc(i) = 0.125e0 * (cons(i,j,k,1)   + cons(i+1,j,k,1)   + cons(i,j+1,k,1)   + cons(i+1,j+1,k,1) &
-                               + cons(i,j,k+1,1) + cons(i+1,j,k+1,1) + cons(i,j+1,k+1,1) + cons(i+1,j+1,k+1,1))
-            cpc(i) = 0.125e0 * (cp(i,j,k)   + cp(i+1,j,k)   + cp(i,j+1,k)   + cp(i+1,j+1,k) &
-                              + cp(i,j,k+1) + cp(i+1,j,k+1) + cp(i,j+1,k+1) + cp(i+1,j+1,k+1))
-            muc(i) = 0.125e0 * (mu(i,j,k)   + mu(i+1,j,k)   + mu(i,j+1,k)   + mu(i+1,j+1,k) &
-                              + mu(i,j,k+1) + mu(i+1,j,k+1) + mu(i,j+1,k+1) + mu(i+1,j+1,k+1))
-            kac(i) = 0.125e0 * (kappa(i,j,k)   + kappa(i+1,j,k)   + kappa(i,j+1,k)   + kappa(i+1,j+1,k) &
-                              + kappa(i,j,k+1) + kappa(i+1,j,k+1) + kappa(i,j+1,k+1) + kappa(i+1,j+1,k+1))
-            ! Mixing length squared, from the nodal wall distance -- here
-            ! rather than at its point of use in stage 2, and NOT matching the
-            ! consumer's spelling. See the header note above for why the two
-            ! differ, what it is worth (-2.45% here) and what it costs in
-            ! precision (last-ulp, contained to this kernel's face buffers).
-            wsum = wdist(i,j,k)   + wdist(i+1,j,k)   + wdist(i,j+1,k)   + wdist(i+1,j+1,k) &
-                 + wdist(i,j,k+1) + wdist(i+1,j,k+1) + wdist(i,j+1,k+1) + wdist(i+1,j+1,k+1)
-            xlr(i) = XLEN_FAC * wsum * wsum
-            ! Turbulent fraction of the cell, one minus the laminar one,
-            ! gathered beside the wall distance for the same reason.
-            lsum = fac_lam(i,j,k)   + fac_lam(i+1,j,k)   + fac_lam(i,j+1,k)   + fac_lam(i+1,j+1,k) &
-                 + fac_lam(i,j,k+1) + fac_lam(i+1,j,k+1) + fac_lam(i,j+1,k+1) + fac_lam(i+1,j+1,k+1)
-            tlr(i) = 1.0e0 - 0.125e0*lsum
-            ! --- Vx ---
-            ! Velocity from the conserved state: vel_at inlined rather than
-            ! called, because a call here costs this loop its vectorisation.
-            ! Divided per component, not through a shared corner reciprocal:
-            ! see the rule above vel_at, which this must keep matching.
-            v1 = cons(i,j,k,2)/cons(i,j,k,1)
-            v2 = cons(i+1,j,k,2)/cons(i+1,j,k,1)
-            v3 = cons(i,j+1,k,2)/cons(i,j+1,k,1)
-            v4 = cons(i+1,j+1,k,2)/cons(i+1,j+1,k,1)
-            v5 = cons(i,j,k+1,2)/cons(i,j,k+1,1)
-            v6 = cons(i+1,j,k+1,2)/cons(i+1,j,k+1,1)
-            v7 = cons(i,j+1,k+1,2)/cons(i,j+1,k+1,1)
-            v8 = cons(i+1,j+1,k+1,2)/cons(i+1,j+1,k+1,1)
-            f1 = v1+v3+v5+v7
-            f2 = v2+v4+v6+v8
-            f3 = v1+v2+v5+v6
-            f4 = v3+v4+v7+v8
-            f5 = v1+v2+v3+v4
-            f6 = v5+v6+v7+v8
-            g1 = -(f1*dAi(1,i,j,k)-f2*dAi(1,i+1,j,k)+f3*dAj(1,i,j,k)-f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1))
-            g2 = -(f1*dAi(2,i,j,k)-f2*dAi(2,i+1,j,k)+f3*dAj(2,i,j,k)-f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))
-            g3 = -(f1*dAi(3,i,j,k)-f2*dAi(3,i+1,j,k)+f3*dAj(3,i,j,k)-f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1))
-            gVx(i,1) = g1*ivr(i)
-            gVx(i,3) = g3*ivr(i)
-            gVx(i,2) = g2*ivr(i) - 0.125e0*(f1+f2)/rcr(i)
-            ! --- Vr ---
-            v1 = cons(i,j,k,3)/cons(i,j,k,1)
-            v2 = cons(i+1,j,k,3)/cons(i+1,j,k,1)
-            v3 = cons(i,j+1,k,3)/cons(i,j+1,k,1)
-            v4 = cons(i+1,j+1,k,3)/cons(i+1,j+1,k,1)
-            v5 = cons(i,j,k+1,3)/cons(i,j,k+1,1)
-            v6 = cons(i+1,j,k+1,3)/cons(i+1,j,k+1,1)
-            v7 = cons(i,j+1,k+1,3)/cons(i,j+1,k+1,1)
-            v8 = cons(i+1,j+1,k+1,3)/cons(i+1,j+1,k+1,1)
-            f1 = v1+v3+v5+v7
-            f2 = v2+v4+v6+v8
-            f3 = v1+v2+v5+v6
-            f4 = v3+v4+v7+v8
-            f5 = v1+v2+v3+v4
-            f6 = v5+v6+v7+v8
-            g1 = -(f1*dAi(1,i,j,k)-f2*dAi(1,i+1,j,k)+f3*dAj(1,i,j,k)-f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1))
-            g2 = -(f1*dAi(2,i,j,k)-f2*dAi(2,i+1,j,k)+f3*dAj(2,i,j,k)-f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))
-            g3 = -(f1*dAi(3,i,j,k)-f2*dAi(3,i+1,j,k)+f3*dAj(3,i,j,k)-f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1))
-            gVr(i,1) = g1*ivr(i)
-            gVr(i,3) = g3*ivr(i)
-            gVr(i,2) = g2*ivr(i) - 0.125e0*(f1+f2)/rcr(i)
-            ! --- Vt ---
-            v1 = cons(i,j,k,4)/cons(i,j,k,1)/r(i,j,k) - Omega_block*r(i,j,k)
-            v2 = cons(i+1,j,k,4)/cons(i+1,j,k,1)/r(i+1,j,k) - Omega_block*r(i+1,j,k)
-            v3 = cons(i,j+1,k,4)/cons(i,j+1,k,1)/r(i,j+1,k) - Omega_block*r(i,j+1,k)
-            v4 = cons(i+1,j+1,k,4)/cons(i+1,j+1,k,1)/r(i+1,j+1,k) - Omega_block*r(i+1,j+1,k)
-            v5 = cons(i,j,k+1,4)/cons(i,j,k+1,1)/r(i,j,k+1) - Omega_block*r(i,j,k+1)
-            v6 = cons(i+1,j,k+1,4)/cons(i+1,j,k+1,1)/r(i+1,j,k+1) - Omega_block*r(i+1,j,k+1)
-            v7 = cons(i,j+1,k+1,4)/cons(i,j+1,k+1,1)/r(i,j+1,k+1) - Omega_block*r(i,j+1,k+1)
-            v8 = cons(i+1,j+1,k+1,4)/cons(i+1,j+1,k+1,1)/r(i+1,j+1,k+1) - Omega_block*r(i+1,j+1,k+1)
-            f1 = v1+v3+v5+v7
-            f2 = v2+v4+v6+v8
-            f3 = v1+v2+v5+v6
-            f4 = v3+v4+v7+v8
-            f5 = v1+v2+v3+v4
-            f6 = v5+v6+v7+v8
-            vct(i) = (f1+f2)*0.125e0
-            g1 = -(f1*dAi(1,i,j,k)-f2*dAi(1,i+1,j,k)+f3*dAj(1,i,j,k)-f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1))
-            g2 = -(f1*dAi(2,i,j,k)-f2*dAi(2,i+1,j,k)+f3*dAj(2,i,j,k)-f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))
-            g3 = -(f1*dAi(3,i,j,k)-f2*dAi(3,i+1,j,k)+f3*dAj(3,i,j,k)-f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1))
-            gVt(i,1) = g1*ivr(i)
-            gVt(i,3) = g3*ivr(i)
-            gVt(i,2) = g2*ivr(i) - 0.125e0*(f1+f2)/rcr(i)
-        end do
-        ! Stage 2: tau, the mixing-length viscosity and q, into the row buffer.
-        ! mu_turb is deliberately NOT stored (see the header): the fused
-        ! consumer writes it for every cell from its own producer pass.
-        do i = 1, ni-1
-            t1 = gVx(i,1)
-            t2 = gVr(i,2)
-            t3 = gVt(i,3)
-            t4 = gVx(i,2) + gVr(i,1)
-            t5 = gVx(i,3) + gVt(i,1)
-            t6 = gVr(i,3) + gVt(i,2) - vct(i)/rcr(i)
-            w1 = gVt(i,2) - gVr(i,3) + vct(i)/rcr(i)
-            w2 = gVx(i,3) - gVt(i,1)
-            w3 = gVr(i,1) - gVx(i,2)
-            vm = sqrt(w1*w1 + w2*w2 + w3*w3)
-            ! The max(0) carries the same gfortran 13 codegen fault
-            ! set_visc_force documents at length at its own copy of this line --
-            ! keep it in all three copies (there and in tau_q_at_cell). Only
-            ! where the mixing length comes from differs between them.
-            visc_lim = 3000e0 * muc(i)
-            mut = tlr(i) * max(0.0e0, min(rhoc(i) * xlr(i) * vm, visc_lim))
-            fac = muc(i) + mut
-            tqr(i,1) = t1*fac
-            tqr(i,2) = t2*fac
-            tqr(i,3) = t3*fac
-            tqr(i,4) = t4*fac
-            tqr(i,5) = t5*fac
-            tqr(i,6) = t6*fac
-            lambda = kac(i) + mut * cpc(i) / Pr_turb
-            f1 = T(i,j,k)+T(i,j+1,k)+T(i,j,k+1)+T(i,j+1,k+1)
-            f2 = T(i+1,j,k)+T(i+1,j+1,k)+T(i+1,j,k+1)+T(i+1,j+1,k+1)
-            f3 = T(i,j,k)+T(i+1,j,k)+T(i,j,k+1)+T(i+1,j,k+1)
-            f4 = T(i,j+1,k)+T(i+1,j+1,k)+T(i,j+1,k+1)+T(i+1,j+1,k+1)
-            f5 = T(i,j,k)+T(i+1,j,k)+T(i,j+1,k)+T(i+1,j+1,k)
-            f6 = T(i,j,k+1)+T(i+1,j,k+1)+T(i,j+1,k+1)+T(i+1,j+1,k+1)
-            tqr(i,7) = (f1*dAi(1,i,j,k)-f2*dAi(1,i+1,j,k)+f3*dAj(1,i,j,k) &
-                  -f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1)) * (ivr(i)*lambda)
-            tqr(i,9) = (f1*dAi(3,i,j,k)-f2*dAi(3,i+1,j,k)+f3*dAj(3,i,j,k) &
-                  -f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1)) * (ivr(i)*lambda)
-            tqr(i,8) = ((f1*dAi(2,i,j,k)-f2*dAi(2,i+1,j,k)+f3*dAj(2,i,j,k) &
-                  -f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))*ivr(i) &
-                  + 0.125e0*(f1+f2)/rcr(i)) * lambda
-        end do
-
-        ! Dispatch: layer 1 is the block's own edge cell, layer 2 the halo
-        ! value with (2*wall - 1) applied once here rather than on every read.
-        select case (face)
-        case (1)
-            do c = 1, 9
-            do i = 1, ni-1
-                f_j1(i,c,k,1) = tqr(i,c)
-                f_j1(i,c,k,2) = tqr(i,c) * (2.0e0*wallj1(i,k) - 1.0e0)
-            end do
-            end do
-        case (2)
-            do c = 1, 9
-            do i = 1, ni-1
-                f_jnj(i,c,k,1) = tqr(i,c)
-                f_jnj(i,c,k,2) = tqr(i,c) * (2.0e0*wallnj(i,k) - 1.0e0)
-            end do
-            end do
-        case (3)
-            do c = 1, 9
-            do i = 1, ni-1
-                f_k1(i,c,j,1) = tqr(i,c)
-                f_k1(i,c,j,2) = tqr(i,c) * (2.0e0*wallk1(i,j) - 1.0e0)
-            end do
-            end do
-        case default
-            do c = 1, 9
-            do i = 1, ni-1
-                f_knk(i,c,j,1) = tqr(i,c)
-                f_knk(i,c,j,2) = tqr(i,c) * (2.0e0*wallnk(i,j) - 1.0e0)
-            end do
-            end do
-        end select
-    end do
-
-end subroutine set_tau_q_faces
-
-
-! Pass 2: interior tau/q and the viscous face flows, in one walk.
-!
-! The halo source is the six SURFACE buffers (Block.tau_q_faces), layer 2 of
-! each holding the halo value: set_tau_q_faces applied (2*wall - 1) to it once
-! -- so a viscous wall arrives as -edge and a permeable or slip face as +edge,
-! which is right for every face nothing exchanges -- and exchange_faces has
-! overwritten it wherever a patch connects. The kernel neither writes those
-! buffers nor reads layer 1 of them, except in the cusp pass at the end, and
-! it needs no wall mask on the halo path and no knowledge of the block's
-! topology: a block connected to neighbours is served exactly as one periodic
-! to itself.
-!
-! ROLLING tau/q. The walk over k face planes consumes tau/q cell planes k-1
-! and k and nothing else, so tau/q is produced inside the walk into a rolling
-! plane pair (`tq`, slot ta = cell plane k-1, slot tb = cell plane k) and never
-! reaches memory. That is the whole reason there is no tau/q volume: the arena
-! holds two cell planes where it used to hold a padded volume of nine floats
-! per cell.
-!
-! ROLLING FACE FLOWS, one store per cell. Each direction fuses its face-flux
-! loop with its fvisc accumulate through a rolling buffer -- the i direction a
-! face row (`rows` slot 1), the j direction an alternating face-row pair (slots
-! 2/3), the k direction an alternating face-plane pair (`planes`) -- and the
-! three differences land in ONE store per cell rather than production's former
-! four visits to fvisc.
-!
-! J-PANELLED. The k walk carries a tau/q cell plane pair and the k-face flow
-! plane pair from one k step to the next. Untiled that is ~1.9 MB at a
-! 273x65x57 block: one rank holds it in a 20 MB L3, eight ranks cannot, and the
-! carry then evicts the nodal fields both halves of the walk re-read every
-! plane. Panelling j divides the carry by nj-1 / jbw and leaves each cell
-! visited once. It is worth about 4% serially and about 46 points at 8-rank
-! socket contention -- the arm was +23.8% against the old two-kernel pair
-! before panelling and -22.8% after (bench/README.md).
-!
-! The panel costs two duplicated cell rows per panel per k plane: the j-face
-! row at jp0, and the producer rows at jp0-1 and jp1+1 that its lowest and
-! highest j faces average against. That is 2/jbw of the producer, and it is
-! what having no volume to read those rows out of costs.
-!
-! WALL FUNCTIONS are injected into the first interior face row/plane rather
-! than the wall face itself (the Multall scheme): a k injection at k=2 and
-! k=nk-1, a j injection at j=2 and j=nj-1, and the two i injections inline in
-! the row scan. Blending is unconditional and by wfac, so a mask of 0 and a
-! mask of 1 cost the same.
-!
-! THE CUSP SEAM (k=1 face coupled to k=nk) is inherently non-local in k, so it
-! is an O(surface) correction pass after the walk. It reads the two k face
-! buffers, which hold cell planes 1 and nk-1 and both their halos for the whole
-! call -- a rolling pair never could, which is why the fused kernels that took
-! their halo from a volume could not implement this at all.
-!
-! The polar (radial-momentum) source is NOT added here. It is geometric
-! content the wall mask must not eat, so it would need a second pass over the
-! boundary shell after the zeroing; set_timestep_sources adds it instead, on
-! every cell at once, from the cell averages that kernel already forms.
-subroutine set_visc_force( &
-    cons, vol, dAi, dAj, dAk, &
-    Omega_block, r, mu, &
-    fvisc, &
-    T, cp, kappa, Pr_turb, wdist, fac_lam, &
-    mu_turb, &
-    f_i1, f_ini, f_j1, f_jnj, f_k1, f_knk, &
-    tq, &
-    planes, rows, &
-    walli1, wallj1, wallk1, &
-    wallni, wallnj, wallnk, &
-    Omega_walli1_nd, Omega_wallj1_nd, Omega_wallk1_nd, &
-    Omega_wallni_nd, Omega_wallnj_nd, Omega_wallnk_nd, &
-    i_cusp_start, i_cusp_end, &
-    j_cusp_start, j_cusp_end, &
-    wall_law, jbw_in, ni, nj, nk)
-
-    use viscous_helpers
-    implicit none
-
-    integer, intent(in) :: ni, nj, nk
-    ! j-panel width in cell rows. 0 -- what production passes -- sizes it from
-    ! VISC_JAREA, which is the only setting anyone should march with. A
-    ! positive value overrides it, so a test can sweep the panelling and prove
-    ! the answer does not depend on it: the panel duplicates rows at its
-    ! edges, which is exactly the kind of thing that goes quietly wrong.
-    integer, intent(in) :: jbw_in
     real, intent(in) :: cons(ni, nj, nk, 5)
     real, intent(in) :: vol(ni-1, nj-1, nk-1)
     real, intent(in) :: dAi(3, ni, nj-1, nk-1)
@@ -1410,19 +951,13 @@ subroutine set_visc_force( &
     real, intent(in) :: Omega_wallnj_nd(ni-1, nk-1)
     real, intent(in) :: Omega_wallk1_nd(ni-1, nj-1)
     real, intent(in) :: Omega_wallnk_nd(ni-1, nj-1)
-    integer, intent(in) :: i_cusp_start, i_cusp_end
-    integer, intent(in) :: j_cusp_start, j_cusp_end
     ! Wall law for every wall face: WALL_LAW_FIT (the cf(Re) curve fit) or
     ! WALL_LAW_REICHARDT. See wall_cf.
     integer, intent(in) :: wall_law
 
-    integer :: i, j, k, c, jc, kc
-    ! Cusp seam correction: the two seam face flows and the half-difference
-    ! they contribute to both seam cells.
-    real :: flow1(4), flownk(4), fcorr(4)
-    real :: tq1lo(9), tq1hi(9), tqnlo(9), tqnhi(9)
+    integer :: i, j, k, jc, kc
     integer :: sa, sb, pa, pb, stmp
-    integer :: jp, jp0, jp1, jprod0, jprod1, jbw
+    integer :: jprod0, jprod1, kstart
     real :: tauf(6), qf(3), Vf(3), rf
     real :: wvisc(3), Vabs, wf(4), wfac
     integer :: ta, tb
@@ -1443,52 +978,25 @@ subroutine set_visc_force( &
     real :: v1, v2, v3, v4, v5, v6, v7, v8
     real :: ga, gb, gc, gd
 
-    ! There is no k-slab depth here: the fused schedule subsumes k-slab
-    ! blocking, because each tau/q cell plane is consumed by all three face
-    ! directions at the same moment it is produced, so a single walk over k IS
-    ! the blocked schedule. The blocking that remains is the j panel below.
-    ! A degenerate extent is refused rather than silently walked.
-    if (ni < 2 .or. nj < 2 .or. nk < 2) return
-    if (i_cusp_start < 0 .or. i_cusp_end < 0) return
-    if (j_cusp_start < 0 .or. j_cusp_end < 0) return
-
-    ! ===== j-panel over the k walk =====
-    ! Without this the walk carries a whole tau/q cell-plane pair plus the
-    ! k-face flow planes from one k step to the next: ~1.9 MB at a 273x65x57
-    ! block, which one rank holds in a 20 MB L3 and eight ranks do not -- 15 MB
-    ! of carry, against the nodal fields both halves of the walk re-read every
-    ! plane. That is the failure mode of a fusion like this one, and it is
-    ! severe: unpanelled, this kernel is 8% FASTER serially and 40% SLOWER at
-    ! 8-rank socket contention (bench/README.md). Panelling divides the carry
-    ! by nj-1 / jbw and leaves each cell visited once, so it buys the contended
-    ! case at the serial case's expense -- take that trade, production runs
-    ! contended. set_residual carries the same panel for the same reason.
-    !
-    ! The panel costs TWO duplicated cell rows per panel per k plane: the
-    ! j-face row at jp0, which the previous panel also computed, and the tau/q
-    ! producer rows at jp0-1 and jp1+1, which its lowest and highest j faces
-    ! average against. That second one is the price of having no tau/q volume
-    ! to read those rows out of -- 2/jbw of the producer, and cheap at the
-    ! panel widths VISC_JAREA gives.
-    if (jbw_in > 0) then
-        jbw = min(nj-1, jbw_in)
-    else
-        jbw = min(nj-1, max(4, VISC_JAREA / max(ni, 1)))
-    end if
-    do jp = 1, nj-1, jbw
-    jp0 = jp
-    jp1 = min(jp + jbw - 1, nj-1)
-    ! Cell rows this panel must produce: its own, plus the row below and the
-    ! row above, which its lowest and highest j faces average against.
     jprod0 = max(1, jp0 - 1)
     jprod1 = min(nj-1, jp1 + 1)
 
-    pa = 1
-    pb = 2
-    ta = 1
-    tb = 2
+    ! Slots by the parity of the ABSOLUTE k, as the serial walk (k from 1) has
+    ! them: the two slots of tq and planes sit at different alignments, and
+    ! under -Ofast how a loop splits into peel, vector body and remainder --
+    ! and so how it rounds -- can follow the alignment. A tile that started
+    ! its pair on the other slot differed from the serial walk in the last bit.
+    pa = 1 + mod(max(1, c0-1) - 1, 2)
+    pb = 3 - pa
+    ta = pa
+    tb = pb
 
-    do k = 1, nk
+    ! A tile owning cell planes c0..c1 walks k = c0-1 .. c1+1: plane c0-1 only
+    ! produces (re-priming the tau/q pair the serial walk would carry in), and
+    ! plane c0 adds the k-face it would have carried as pa. From then on it is
+    ! the serial walk, which is why the result is bitwise the serial one.
+    kstart = max(1, c0-1)
+    do k = kstart, c1+1
     ! ===== PRODUCE tau/q for cell plane k into slot tb =====
     ! The per-(j,k) row body, storing into the rolling pair: the whole point of
     ! the fusion is that cell plane k is consumed by the k-face flux below and
@@ -1657,6 +1165,7 @@ subroutine set_visc_force( &
     end if
 
     ! --- k-face plane k into the rolling pair ---
+    if (k >= c0) then
     do j = jp0, jp1
     do i = 1, ni-1
         tauf(1) = (tq(i+1, j+1, 1, ta) + tq(i+1, j+1, 1, tb)) * 0.5e0
@@ -1714,8 +1223,10 @@ subroutine set_visc_force( &
         end do
     end if
 
+    end if  ! k >= c0
+
     ! --- cell plane kc = k-1: i/j scan, one store per cell ---
-    if (k > 1) then
+    if (k > c0) then
         kc = k - 1
         sa = 2
         sb = 3
@@ -1853,7 +1364,732 @@ subroutine set_visc_force( &
     ta = tb
     tb = stmp
     end do
+
+    end subroutine visc_force_tile
+
+
+    ! The two i faces of set_tau_q_faces over cell planes k0..k1: the
+    ! per-cell form (they pin the axis the row body vectorises over).
+    ! NOINLINE for the same reason as tau_q_rows: inlined into the parallel
+    ! region's outlined function, this loop measured 13% slower at one thread.
+    subroutine tau_q_icells(cons, T, mu, cp, kappa, Pr_turb, wdist, fac_lam, vol, &
+            dAi, dAj, dAk, r, Omega_block, f_i1, f_ini, walli1, wallni, &
+            k0, k1, ni, nj, nk)
+        implicit none
+        !GCC$ ATTRIBUTES noinline :: tau_q_icells
+        integer, intent(in) :: k0, k1, ni, nj, nk
+        real, intent(in) :: cons(ni, nj, nk, 5)
+        real, intent(in) :: T(ni, nj, nk), mu(ni, nj, nk), cp(ni, nj, nk)
+        real, intent(in) :: kappa(ni, nj, nk), wdist(ni, nj, nk)
+        real, intent(in) :: fac_lam(ni, nj, nk), r(ni, nj, nk)
+        real, intent(in) :: Pr_turb, Omega_block
+        real, intent(in) :: vol(ni-1, nj-1, nk-1)
+        real, intent(in) :: dAi(3, ni, nj-1, nk-1)
+        real, intent(in) :: dAj(3, ni-1, nj, nk-1)
+        real, intent(in) :: dAk(3, ni-1, nj-1, nk)
+        real, intent(inout) :: f_i1(nj-1, 9, nk-1, 2), f_ini(nj-1, 9, nk-1, 2)
+        real, intent(in) :: walli1(nj-1, nk-1), wallni(nj-1, nk-1)
+        integer :: j, k, c
+        real :: tq(9)
+        do k = k0, k1
+        do j = 1, nj-1
+            call tau_q_at_cell(cons, T, mu, cp, kappa, Pr_turb, wdist, fac_lam, vol, &
+                dAi, dAj, dAk, r, Omega_block, 1, j, k, ni, nj, nk, tq)
+            do c = 1, 9
+                f_i1(j,c,k,1) = tq(c)
+                f_i1(j,c,k,2) = tq(c) * (2.0e0*walli1(j,k) - 1.0e0)
+            end do
+            call tau_q_at_cell(cons, T, mu, cp, kappa, Pr_turb, wdist, fac_lam, vol, &
+                dAi, dAj, dAk, r, Omega_block, ni-1, j, k, ni, nj, nk, tq)
+            do c = 1, 9
+                f_ini(j,c,k,1) = tq(c)
+                f_ini(j,c,k,2) = tq(c) * (2.0e0*wallni(j,k) - 1.0e0)
+            end do
+        end do
+        end do
+    end subroutine tau_q_icells
+
+    ! Rows r0..r1 of set_tau_q_faces' j/k-face walk: decode each row's face
+    ! and (j, k), compute its nine tau/q components into tqr, and dispatch them
+    ! to that face's buffer.
+    !
+    ! NOINLINE, for the OpenMP build. Written inline in set_tau_q_faces'
+    ! parallel region, this body is outlined by GCC into the region's function
+    ! and reaches every shared array through a struct of pointers: measured
+    ! 11.7% slower there at one thread (perf, 1M cells), with no change in the
+    ! vectorization report. Out of line it is an ordinary procedure with
+    ! explicit-shape dummies, compiled as in the serial build. It takes a
+    ! RANGE of rows, not one, so the row temps stay automatic here: as dummy
+    ! arguments they would cost the stage-1 loop its vectorization (GCC
+    ! versions that loop against a runtime alias check and will not do so
+    ! against a dummy), and as automatics in a per-row helper they would be
+    ! re-carved every row. One call per thread instead.
+    subroutine tau_q_rows(cons, T, mu, cp, kappa, Pr_turb, wdist, fac_lam, vol, &
+            dAi, dAj, dAk, r, Omega_block, f_j1, f_jnj, f_k1, f_knk, &
+            wallj1, wallnj, wallk1, wallnk, r0, r1, ni, nj, nk)
+        implicit none
+        !GCC$ ATTRIBUTES noinline :: tau_q_rows
+        integer, intent(in) :: r0, r1, ni, nj, nk
+        real, intent(in) :: cons(ni, nj, nk, 5)
+        real, intent(in) :: T(ni, nj, nk), mu(ni, nj, nk), cp(ni, nj, nk)
+        real, intent(in) :: kappa(ni, nj, nk), wdist(ni, nj, nk)
+        real, intent(in) :: fac_lam(ni, nj, nk), r(ni, nj, nk)
+        real, intent(in) :: Pr_turb, Omega_block
+        real, intent(in) :: vol(ni-1, nj-1, nk-1)
+        real, intent(in) :: dAi(3, ni, nj-1, nk-1)
+        real, intent(in) :: dAj(3, ni-1, nj, nk-1)
+        real, intent(in) :: dAk(3, ni-1, nj-1, nk)
+        real, intent(inout) :: f_j1(ni-1, 9, nk-1, 2), f_jnj(ni-1, 9, nk-1, 2)
+        real, intent(inout) :: f_k1(ni-1, 9, nj-1, 2), f_knk(ni-1, 9, nj-1, 2)
+        real, intent(in) :: wallj1(ni-1, nk-1), wallnj(ni-1, nk-1)
+        real, intent(in) :: wallk1(ni-1, nj-1), wallnk(ni-1, nj-1)
+        ! Row temps -- i is the contiguous (dim-1) axis, the SIMD lane index,
+        ! as set_visc_force's producer declares them. AUTOMATIC, and that is
+        ! load-bearing: see above.
+        real :: gVx(ni-1, 3), gVr(ni-1, 3), gVt(ni-1, 3)
+        real :: vct(ni-1), rcr(ni-1), ivr(ni-1), rhoc(ni-1), cpc(ni-1)
+        real :: muc(ni-1), kac(ni-1), xlr(ni-1), tlr(ni-1)
+        ! One row of the nine components, staged here and then dispatched to
+        ! whichever face buffer this row belongs to.
+        real :: tqr(ni-1, 9)
+        integer :: i, j, k, c, irow, face
+        real :: visc_lim
+        real :: f1, f2, f3, f4, f5, f6, g1, g2, g3
+        real :: t1, t2, t3, t4, t5, t6, w1, w2, w3, vm, mut, fac, lambda, wsum, lsum
+        ! Per-component corner velocities for the stage-1 gathers.
+        real :: v1, v2, v3, v4, v5, v6, v7, v8
+
+        do irow = r0, r1
+            if (irow <= nk-1) then
+                face = 1
+                j = 1
+                k = irow
+            else if (irow <= 2*(nk-1)) then
+                face = 2
+                j = nj-1
+                k = irow - (nk-1)
+            else if (irow <= 2*(nk-1) + (nj-1)) then
+                face = 3
+                j = irow - 2*(nk-1)
+                k = 1
+            else
+                face = 4
+                j = irow - 2*(nk-1) - (nj-1)
+                k = nk-1
+            end if
+
+            ! Stage 1: velocity gradients + cell metrics, vectorizable over i.
+            do i = 1, ni-1
+                ivr(i) = 0.25e0 / vol(i,j,k)
+                rcr(i) = 0.125e0 * (r(i,j,k)   + r(i+1,j,k)   + r(i,j+1,k)   + r(i+1,j+1,k) &
+                                  + r(i,j,k+1) + r(i+1,j,k+1) + r(i,j+1,k+1) + r(i+1,j+1,k+1))
+                rhoc(i) = 0.125e0 * (cons(i,j,k,1)   + cons(i+1,j,k,1)   + cons(i,j+1,k,1)   + cons(i+1,j+1,k,1) &
+                                   + cons(i,j,k+1,1) + cons(i+1,j,k+1,1) + cons(i,j+1,k+1,1) + cons(i+1,j+1,k+1,1))
+                cpc(i) = 0.125e0 * (cp(i,j,k)   + cp(i+1,j,k)   + cp(i,j+1,k)   + cp(i+1,j+1,k) &
+                                  + cp(i,j,k+1) + cp(i+1,j,k+1) + cp(i,j+1,k+1) + cp(i+1,j+1,k+1))
+                muc(i) = 0.125e0 * (mu(i,j,k)   + mu(i+1,j,k)   + mu(i,j+1,k)   + mu(i+1,j+1,k) &
+                                  + mu(i,j,k+1) + mu(i+1,j,k+1) + mu(i,j+1,k+1) + mu(i+1,j+1,k+1))
+                kac(i) = 0.125e0 * (kappa(i,j,k)   + kappa(i+1,j,k)   + kappa(i,j+1,k)   + kappa(i+1,j+1,k) &
+                                  + kappa(i,j,k+1) + kappa(i+1,j,k+1) + kappa(i,j+1,k+1) + kappa(i+1,j+1,k+1))
+                ! Mixing length squared, from the nodal wall distance -- here
+                ! rather than at its point of use in stage 2, and NOT matching the
+                ! consumer's spelling. See set_tau_q_faces' header note for why the two
+                ! differ, what it is worth (-2.45% here) and what it costs in
+                ! precision (last-ulp, contained to this kernel's face buffers).
+                wsum = wdist(i,j,k)   + wdist(i+1,j,k)   + wdist(i,j+1,k)   + wdist(i+1,j+1,k) &
+                     + wdist(i,j,k+1) + wdist(i+1,j,k+1) + wdist(i,j+1,k+1) + wdist(i+1,j+1,k+1)
+                xlr(i) = XLEN_FAC * wsum * wsum
+                ! Turbulent fraction of the cell, one minus the laminar one,
+                ! gathered beside the wall distance for the same reason.
+                lsum = fac_lam(i,j,k)   + fac_lam(i+1,j,k)   + fac_lam(i,j+1,k)   + fac_lam(i+1,j+1,k) &
+                     + fac_lam(i,j,k+1) + fac_lam(i+1,j,k+1) + fac_lam(i,j+1,k+1) + fac_lam(i+1,j+1,k+1)
+                tlr(i) = 1.0e0 - 0.125e0*lsum
+                ! --- Vx ---
+                ! Velocity from the conserved state: vel_at inlined rather than
+                ! called, because a call here costs this loop its vectorisation.
+                ! Divided per component, not through a shared corner reciprocal:
+                ! see the rule above vel_at, which this must keep matching.
+                v1 = cons(i,j,k,2)/cons(i,j,k,1)
+                v2 = cons(i+1,j,k,2)/cons(i+1,j,k,1)
+                v3 = cons(i,j+1,k,2)/cons(i,j+1,k,1)
+                v4 = cons(i+1,j+1,k,2)/cons(i+1,j+1,k,1)
+                v5 = cons(i,j,k+1,2)/cons(i,j,k+1,1)
+                v6 = cons(i+1,j,k+1,2)/cons(i+1,j,k+1,1)
+                v7 = cons(i,j+1,k+1,2)/cons(i,j+1,k+1,1)
+                v8 = cons(i+1,j+1,k+1,2)/cons(i+1,j+1,k+1,1)
+                f1 = v1+v3+v5+v7
+                f2 = v2+v4+v6+v8
+                f3 = v1+v2+v5+v6
+                f4 = v3+v4+v7+v8
+                f5 = v1+v2+v3+v4
+                f6 = v5+v6+v7+v8
+                g1 = -(f1*dAi(1,i,j,k)-f2*dAi(1,i+1,j,k)+f3*dAj(1,i,j,k)-f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1))
+                g2 = -(f1*dAi(2,i,j,k)-f2*dAi(2,i+1,j,k)+f3*dAj(2,i,j,k)-f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))
+                g3 = -(f1*dAi(3,i,j,k)-f2*dAi(3,i+1,j,k)+f3*dAj(3,i,j,k)-f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1))
+                gVx(i,1) = g1*ivr(i)
+                gVx(i,3) = g3*ivr(i)
+                gVx(i,2) = g2*ivr(i) - 0.125e0*(f1+f2)/rcr(i)
+                ! --- Vr ---
+                v1 = cons(i,j,k,3)/cons(i,j,k,1)
+                v2 = cons(i+1,j,k,3)/cons(i+1,j,k,1)
+                v3 = cons(i,j+1,k,3)/cons(i,j+1,k,1)
+                v4 = cons(i+1,j+1,k,3)/cons(i+1,j+1,k,1)
+                v5 = cons(i,j,k+1,3)/cons(i,j,k+1,1)
+                v6 = cons(i+1,j,k+1,3)/cons(i+1,j,k+1,1)
+                v7 = cons(i,j+1,k+1,3)/cons(i,j+1,k+1,1)
+                v8 = cons(i+1,j+1,k+1,3)/cons(i+1,j+1,k+1,1)
+                f1 = v1+v3+v5+v7
+                f2 = v2+v4+v6+v8
+                f3 = v1+v2+v5+v6
+                f4 = v3+v4+v7+v8
+                f5 = v1+v2+v3+v4
+                f6 = v5+v6+v7+v8
+                g1 = -(f1*dAi(1,i,j,k)-f2*dAi(1,i+1,j,k)+f3*dAj(1,i,j,k)-f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1))
+                g2 = -(f1*dAi(2,i,j,k)-f2*dAi(2,i+1,j,k)+f3*dAj(2,i,j,k)-f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))
+                g3 = -(f1*dAi(3,i,j,k)-f2*dAi(3,i+1,j,k)+f3*dAj(3,i,j,k)-f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1))
+                gVr(i,1) = g1*ivr(i)
+                gVr(i,3) = g3*ivr(i)
+                gVr(i,2) = g2*ivr(i) - 0.125e0*(f1+f2)/rcr(i)
+                ! --- Vt ---
+                v1 = cons(i,j,k,4)/cons(i,j,k,1)/r(i,j,k) - Omega_block*r(i,j,k)
+                v2 = cons(i+1,j,k,4)/cons(i+1,j,k,1)/r(i+1,j,k) - Omega_block*r(i+1,j,k)
+                v3 = cons(i,j+1,k,4)/cons(i,j+1,k,1)/r(i,j+1,k) - Omega_block*r(i,j+1,k)
+                v4 = cons(i+1,j+1,k,4)/cons(i+1,j+1,k,1)/r(i+1,j+1,k) - Omega_block*r(i+1,j+1,k)
+                v5 = cons(i,j,k+1,4)/cons(i,j,k+1,1)/r(i,j,k+1) - Omega_block*r(i,j,k+1)
+                v6 = cons(i+1,j,k+1,4)/cons(i+1,j,k+1,1)/r(i+1,j,k+1) - Omega_block*r(i+1,j,k+1)
+                v7 = cons(i,j+1,k+1,4)/cons(i,j+1,k+1,1)/r(i,j+1,k+1) - Omega_block*r(i,j+1,k+1)
+                v8 = cons(i+1,j+1,k+1,4)/cons(i+1,j+1,k+1,1)/r(i+1,j+1,k+1) - Omega_block*r(i+1,j+1,k+1)
+                f1 = v1+v3+v5+v7
+                f2 = v2+v4+v6+v8
+                f3 = v1+v2+v5+v6
+                f4 = v3+v4+v7+v8
+                f5 = v1+v2+v3+v4
+                f6 = v5+v6+v7+v8
+                vct(i) = (f1+f2)*0.125e0
+                g1 = -(f1*dAi(1,i,j,k)-f2*dAi(1,i+1,j,k)+f3*dAj(1,i,j,k)-f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1))
+                g2 = -(f1*dAi(2,i,j,k)-f2*dAi(2,i+1,j,k)+f3*dAj(2,i,j,k)-f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))
+                g3 = -(f1*dAi(3,i,j,k)-f2*dAi(3,i+1,j,k)+f3*dAj(3,i,j,k)-f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1))
+                gVt(i,1) = g1*ivr(i)
+                gVt(i,3) = g3*ivr(i)
+                gVt(i,2) = g2*ivr(i) - 0.125e0*(f1+f2)/rcr(i)
+            end do
+            ! Stage 2: tau, the mixing-length viscosity and q, into the row buffer.
+            ! mu_turb is deliberately NOT stored (see the header): the fused
+            ! consumer writes it for every cell from its own producer pass.
+            do i = 1, ni-1
+                t1 = gVx(i,1)
+                t2 = gVr(i,2)
+                t3 = gVt(i,3)
+                t4 = gVx(i,2) + gVr(i,1)
+                t5 = gVx(i,3) + gVt(i,1)
+                t6 = gVr(i,3) + gVt(i,2) - vct(i)/rcr(i)
+                w1 = gVt(i,2) - gVr(i,3) + vct(i)/rcr(i)
+                w2 = gVx(i,3) - gVt(i,1)
+                w3 = gVr(i,1) - gVx(i,2)
+                vm = sqrt(w1*w1 + w2*w2 + w3*w3)
+                ! The max(0) carries the same gfortran 13 codegen fault
+                ! set_visc_force documents at length at its own copy of this line --
+                ! keep it in all three copies (there and in tau_q_at_cell). Only
+                ! where the mixing length comes from differs between them.
+                visc_lim = 3000e0 * muc(i)
+                mut = tlr(i) * max(0.0e0, min(rhoc(i) * xlr(i) * vm, visc_lim))
+                fac = muc(i) + mut
+                tqr(i,1) = t1*fac
+                tqr(i,2) = t2*fac
+                tqr(i,3) = t3*fac
+                tqr(i,4) = t4*fac
+                tqr(i,5) = t5*fac
+                tqr(i,6) = t6*fac
+                lambda = kac(i) + mut * cpc(i) / Pr_turb
+                f1 = T(i,j,k)+T(i,j+1,k)+T(i,j,k+1)+T(i,j+1,k+1)
+                f2 = T(i+1,j,k)+T(i+1,j+1,k)+T(i+1,j,k+1)+T(i+1,j+1,k+1)
+                f3 = T(i,j,k)+T(i+1,j,k)+T(i,j,k+1)+T(i+1,j,k+1)
+                f4 = T(i,j+1,k)+T(i+1,j+1,k)+T(i,j+1,k+1)+T(i+1,j+1,k+1)
+                f5 = T(i,j,k)+T(i+1,j,k)+T(i,j+1,k)+T(i+1,j+1,k)
+                f6 = T(i,j,k+1)+T(i+1,j,k+1)+T(i,j+1,k+1)+T(i+1,j+1,k+1)
+                tqr(i,7) = (f1*dAi(1,i,j,k)-f2*dAi(1,i+1,j,k)+f3*dAj(1,i,j,k) &
+                      -f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1)) * (ivr(i)*lambda)
+                tqr(i,9) = (f1*dAi(3,i,j,k)-f2*dAi(3,i+1,j,k)+f3*dAj(3,i,j,k) &
+                      -f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1)) * (ivr(i)*lambda)
+                tqr(i,8) = ((f1*dAi(2,i,j,k)-f2*dAi(2,i+1,j,k)+f3*dAj(2,i,j,k) &
+                      -f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))*ivr(i) &
+                      + 0.125e0*(f1+f2)/rcr(i)) * lambda
+            end do
+            ! Dispatch: layer 1 is the block's own edge cell, layer 2 the halo
+            ! value with (2*wall - 1) applied once here rather than on every read.
+            select case (face)
+            case (1)
+                do c = 1, 9
+                do i = 1, ni-1
+                    f_j1(i,c,k,1) = tqr(i,c)
+                    f_j1(i,c,k,2) = tqr(i,c) * (2.0e0*wallj1(i,k) - 1.0e0)
+                end do
+                end do
+            case (2)
+                do c = 1, 9
+                do i = 1, ni-1
+                    f_jnj(i,c,k,1) = tqr(i,c)
+                    f_jnj(i,c,k,2) = tqr(i,c) * (2.0e0*wallnj(i,k) - 1.0e0)
+                end do
+                end do
+            case (3)
+                do c = 1, 9
+                do i = 1, ni-1
+                    f_k1(i,c,j,1) = tqr(i,c)
+                    f_k1(i,c,j,2) = tqr(i,c) * (2.0e0*wallk1(i,j) - 1.0e0)
+                end do
+                end do
+            case default
+                do c = 1, 9
+                do i = 1, ni-1
+                    f_knk(i,c,j,1) = tqr(i,c)
+                    f_knk(i,c,j,2) = tqr(i,c) * (2.0e0*wallnk(i,j) - 1.0e0)
+                end do
+                end do
+            end select
+        end do
+    end subroutine tau_q_rows
+
+end module viscous_helpers
+
+! The viscous calculation, in two kernels
+! ---------------------------------------
+! The grid has (ni x nj x nk) nodes defining (ni-1 x nj-1 x nk-1) cells.
+! Face area vectors dAi/dAj/dAk point inward (low-index direction positive).
+! The wall arrays (walli1, wallni, etc.) are blending weights: 1 = free-stream
+! viscous stress, 0 = wall function. Values in between blend both.
+!
+! Nodal Vx, Vr, Vt are inputs, cached on the block: Vt is relative
+! (frame-subtracted), and Omega*r is added back where absolute velocity is
+! needed (the shear-work terms).
+!
+! `set_tau_q_faces` computes the stress tensor tau(6) and heat-flux vector q(3)
+! for the cells on the block's BOUNDARY SHELL only, by a Green-Gauss gradient
+! over the six cell faces, each face average being the mean of its four corner
+! nodes. tau and q are stored at their physical value, and a face takes the
+! mean of its two adjacent cells. (They were once stored halved AND averaged,
+! which put half the physical stress on every interior face;
+! tests/test_viscous_stress_scale.py pins the scale.)
+!
+! `set_visc_force` then walks k, producing interior tau/q into a rolling cell
+! plane pair as it goes and consuming it in the same walk, and accumulates the
+! viscous face flows into fvisc. Interior tau/q therefore never reaches memory:
+! only the shell does, in the six surface buffers (Block.tau_q_faces), which is
+! all the grid-wide periodic seam exchange between the two kernels needs to
+! carry (grid.py's update_sources, PeriodicCommunicator.exchange_faces).
+!
+! WHY THE SHELL IS A SEPARATE KERNEL AT ALL. The exchange has to run after
+! every block's boundary tau/q exists and before any block consumes its
+! neighbour's, so something O(surface) must precede the walk. That something is
+! `set_tau_q_faces`; the volume pass it replaced wrote 9 floats per cell that
+! the second kernel then streamed straight back, and sizing the scratch arena
+! for that volume was three quarters of the arena.
+!
+! Interior faces take tauf as the average of tau_cell from the two adjacent
+! cells; boundary faces (i=1, i=ni, j=1, j=nj, k=1, k=nk) take it from the
+! single adjacent interior cell, via the (2*wall - 1) halo below
+! and blend the free-stream viscous stress with a wall-function force
+! according to the wall weight.
+!
+! Strip-mined / SoA evaluation of tau and q: the per-cell work is split into
+! two flat do-i loops over each (j,k) row, with the per-cell intermediates held
+! in row temps dimensioned with i as the contiguous axis. This gives the auto-
+! vectorizer simple, call-light, unit-stride loops to vectorize over i instead
+! of one deep nest with a heavy inlined body. Both kernels use that row form,
+! bar the two i faces of the shell, which pin exactly the axis it vectorises
+! over and fall back to the per-cell `tau_q_at_cell`.
+!
+! Three modelling choices are built into the arithmetic and are not obvious
+! from it:
+!
+!   Normal stresses are 2*mu*strain, with no -2/3 div(V) deviatoric term,
+!   matching Multall NEW_LOSS (TXX = 2*VISTOT*DVXDX).
+!
+!   The radial derivative uses the Multall GRADVEL form: the same plain face
+!   sums as the axial/tangential derivatives, dotted with the radial area, plus
+!   a single cell-level metric correction -x_cell/rc (0.125*(the two i-face
+!   sums) being x_cell). This avoids a second set of six 1/r-weighted face
+!   sums. q's flux sum carries the opposite sign convention, so its correction
+!   is +T_cell/rc rather than -T_cell/rc, and vanishes for uniform T either way.
+!
+!   The vorticity magnitude driving mu_turb = rho * l^2 * |omega| is taken in
+!   the RELATIVE frame, with no absolute-frame +2*Omega correction, i.e. the
+!   block-frame value as differenced from Vt_rel. The strain rate itself is
+!   frame-invariant regardless, since the rigid rotation Omega*r contributes
+!   only an antisymmetric part.
+
+
+! O(surface) boundary producer for the viscous face buffers.
+!
+! set_visc_force produces interior tau/q inside its own k walk and reads only
+! the boundary shell. This kernel is that shell -- six surface buffers instead
+! of a volume, so the producer is O(surface), the periodic seam exchange
+! carries O(surface) too, and the consumer's halo source does not depend on
+! the block's topology. The volume pass this replaced wrote nine floats for
+! every cell so that the second kernel could read the shell out of them.
+!
+! Layer 1 of each face is the block's own edge-cell tau/q. Layer 2 is the halo
+! value, seeded here as (2*wall - 1) * layer1: a viscous wall gets -edge, so
+! the face average is zero, and a permeable or slip face gets +edge, the
+! single-sided stress -- which is right for every face nothing exchanges. The
+! periodic exchange then overwrites layer 2 wherever a patch connects. Applying
+! the sign once here is what lets the consumer read the halo with no mask.
+!
+! mu_turb is deliberately NOT written. set_visc_force writes it for every cell
+! from its own producer pass, so writing the shell here as well would be
+! duplicated traffic for a value about to be overwritten with the identical
+! number.
+!
+! The shell's edges and corners belong to more than one face and are computed
+! once per face they lie on. That duplication is O(edge), and removing it would
+! mean carrying a "which faces own this cell" test into every loop.
+subroutine set_tau_q_faces( &
+    cons, T, mu, cp, kappa, Pr_turb, wdist, fac_lam, vol, dAi, dAj, dAk, &
+    r, Omega_block, &
+    f_i1, f_ini, f_j1, f_jnj, f_k1, f_knk, &
+    walli1, wallni, wallj1, wallnj, wallk1, wallnk, &
+    ni, nj, nk)
+
+    use viscous_helpers
+    use omp_pool
+    implicit none
+
+    integer, intent(in) :: ni, nj, nk
+    real, intent(in) :: cons(ni, nj, nk, 5)
+    real, intent(in) :: T(ni, nj, nk)
+    real, intent(in) :: mu(ni, nj, nk)
+    real, intent(in) :: cp(ni, nj, nk)
+    real, intent(in) :: kappa(ni, nj, nk)
+    real, intent(in) :: Pr_turb
+    real, intent(in) :: wdist(ni, nj, nk)
+    ! Prescribed laminar fraction (Block.fac_lam), nodal: scales the mixing-
+    ! length viscosity by one minus its eight-corner mean.
+    real, intent(in) :: fac_lam(ni, nj, nk)
+    real, intent(in) :: vol(ni-1, nj-1, nk-1)
+    real, intent(in) :: dAi(3, ni, nj-1, nk-1)
+    real, intent(in) :: dAj(3, ni-1, nj, nk-1)
+    real, intent(in) :: dAk(3, ni-1, nj-1, nk)
+    real, intent(in) :: r(ni, nj, nk)
+    real, intent(in) :: Omega_block
+    ! Component axis second so that, at a fixed trailing spatial index, the
+    ! (edge, component) block is contiguous -- the order the consumers walk it.
+    real, intent(inout) :: f_i1(nj-1, 9, nk-1, 2), f_ini(nj-1, 9, nk-1, 2)
+    real, intent(inout) :: f_j1(ni-1, 9, nk-1, 2), f_jnj(ni-1, 9, nk-1, 2)
+    real, intent(inout) :: f_k1(ni-1, 9, nj-1, 2), f_knk(ni-1, 9, nj-1, 2)
+    real, intent(in) :: walli1(nj-1, nk-1), wallni(nj-1, nk-1)
+    real, intent(in) :: wallj1(ni-1, nk-1), wallnj(ni-1, nk-1)
+    real, intent(in) :: wallk1(ni-1, nj-1), wallnk(ni-1, nj-1)
+
+    integer :: nrow, nt, nch, nchk, ch, r0, r1
+
+    nrow = 2*(nk-1) + 2*(nj-1)
+    call pool_nthreads(nt)
+    nch = max(1, min(nrow, nt))
+    nchk = max(1, min(nk-1, nt))
+
+    ! OpenMP: one region; the i-face cells and then the j/k-face rows are
+    ! independent, each writing its own slice of its own buffer.
+    !$omp parallel default(shared) &
+    !$omp private(ch, r0, r1)
+
+    ! --- i faces: the two that pin the axis the row body vectorises over ---
+    ! One contiguous k range per thread, walked out of line by tau_q_icells
+    ! for the same reason as the rows below.
+    !$omp do schedule(static)
+    do ch = 0, nchk-1
+        call pool_krange(ch, nchk, nk-1, r0, r1)
+        call tau_q_icells(cons, T, mu, cp, kappa, Pr_turb, wdist, fac_lam, vol, &
+            dAi, dAj, dAk, r, Omega_block, f_i1, f_ini, walli1, wallni, &
+            r0, r1, ni, nj, nk)
     end do
+    !$omp end do nowait
+
+    ! --- j and k faces: one row body, dispatched to the four buffers ---
+    !
+    ! These four faces walk i, the axis the tau/q body vectorises over, so they
+    ! take the ROW form rather than the per-cell call the i faces are stuck
+    ! with. They are ~88% of the shell, and the per-cell form costs about
+    ! 85 ns per surface cell against the row form's ~26: this kernel went from
+    ! 6.5 to 2.6 ns per CELL of the block when they were converted, which is
+    ! the difference between the surface-buffer scheme costing the viscous pair
+    ! 7% and it winning 4% (bench/README.md).
+    !
+    ! The arithmetic (tau_q_rows) is set_visc_force's producer, statement for statement
+    ! and with the same associations, with ONE deliberate exception: the mixing
+    ! length. That matching is not tidiness -- the consumer averages an edge
+    ! cell it produced with its own row body against a halo value it reads from
+    ! here, so the two agreeing keeps a boundary face from carrying a spurious
+    ! jump -- which is why the exception is worth stating precisely.
+    !
+    ! This kernel takes the mixing length from a stage-1 row (xlr, tau_q_rows); the
+    ! consumer computes it where it uses it. Same expression, same order, but
+    ! the round trip through the row gives the compiler different contraction
+    ! freedom under -Ofast, so the two no longer agree to the BIT. Measured, the
+    ! disagreement reaches this kernel's own face buffers at 1.2e-7 relative --
+    ! one to two ulp of float32 -- and does not reach the consumer's output at
+    ! all: fvisc and mu_turb are bitwise unchanged by the split. The face
+    ! goldens carry rtol 1e-4, so a divergence that is anything more than
+    ! last-ulp fails there.
+    !
+    ! The split is what it costs to walk the shell: this kernel visits a
+    ! scattered set of rows with nothing to amortise the eight corner loads
+    ! against, and hoisting them into stage 1 -- beside the five eight-corner
+    ! averages already there, sharing their addressing -- is worth -2.45% of
+    ! it. The consumer walks every cell in a j panel where those same rows are
+    ! resident and reused between adjacent j, so the row buys it nothing and
+    ! the extra store, load and automatic array cost it 2.05%. Nine tenths of
+    ! the pair's time is the consumer's, so it keeps the in-place form.
+    !
+    ! ONE copy of the body serves all four faces. The row index in tau_q_rows names the
+    ! (j, k) of each row and which buffer it lands in, and the dispatch runs
+    ! once per row of ni-1 cells. Writing the body out four times would be four
+    ! chances for the faces to drift apart.
+    !
+    ! One contiguous range of rows per thread (nch, set above the region),
+    ! each walked by tau_q_rows out of line (see there for why). A row's
+    ! result does not depend on which range it falls in, so the split is
+    ! bitwise neutral.
+    !$omp do schedule(static)
+    do ch = 0, nch-1
+        call pool_krange(ch, nch, nrow, r0, r1)
+        call tau_q_rows(cons, T, mu, cp, kappa, Pr_turb, wdist, fac_lam, vol, &
+            dAi, dAj, dAk, r, Omega_block, f_j1, f_jnj, f_k1, f_knk, &
+            wallj1, wallnj, wallk1, wallnk, r0, r1, ni, nj, nk)
+    end do
+    !$omp end do
+    !$omp end parallel
+
+end subroutine set_tau_q_faces
+
+
+! Pass 2: interior tau/q and the viscous face flows, in one walk.
+!
+! The halo source is the six SURFACE buffers (Block.tau_q_faces), layer 2 of
+! each holding the halo value: set_tau_q_faces applied (2*wall - 1) to it once
+! -- so a viscous wall arrives as -edge and a permeable or slip face as +edge,
+! which is right for every face nothing exchanges -- and exchange_faces has
+! overwritten it wherever a patch connects. The kernel neither writes those
+! buffers nor reads layer 1 of them, except in the cusp pass at the end, and
+! it needs no wall mask on the halo path and no knowledge of the block's
+! topology: a block connected to neighbours is served exactly as one periodic
+! to itself.
+!
+! ROLLING tau/q. The walk over k face planes consumes tau/q cell planes k-1
+! and k and nothing else, so tau/q is produced inside the walk into a rolling
+! plane pair (`tq`, slot ta = cell plane k-1, slot tb = cell plane k) and never
+! reaches memory. That is the whole reason there is no tau/q volume: the arena
+! holds two cell planes where it used to hold a padded volume of nine floats
+! per cell.
+!
+! ROLLING FACE FLOWS, one store per cell. Each direction fuses its face-flux
+! loop with its fvisc accumulate through a rolling buffer -- the i direction a
+! face row (`rows` slot 1), the j direction an alternating face-row pair (slots
+! 2/3), the k direction an alternating face-plane pair (`planes`) -- and the
+! three differences land in ONE store per cell rather than production's former
+! four visits to fvisc.
+!
+! J-PANELLED. The k walk carries a tau/q cell plane pair and the k-face flow
+! plane pair from one k step to the next. Untiled that is ~1.9 MB at a
+! 273x65x57 block: one rank holds it in a 20 MB L3, eight ranks cannot, and the
+! carry then evicts the nodal fields both halves of the walk re-read every
+! plane. Panelling j divides the carry by nj-1 / jbw and leaves each cell
+! visited once. It is worth about 4% serially and about 46 points at 8-rank
+! socket contention -- the arm was +23.8% against the old two-kernel pair
+! before panelling and -22.8% after (bench/README.md).
+!
+! The panel costs two duplicated cell rows per panel per k plane: the j-face
+! row at jp0, and the producer rows at jp0-1 and jp1+1 that its lowest and
+! highest j faces average against. That is 2/jbw of the producer, and it is
+! what having no volume to read those rows out of costs.
+!
+! WALL FUNCTIONS are injected into the first interior face row/plane rather
+! than the wall face itself (the Multall scheme): a k injection at k=2 and
+! k=nk-1, a j injection at j=2 and j=nj-1, and the two i injections inline in
+! the row scan. Blending is unconditional and by wfac, so a mask of 0 and a
+! mask of 1 cost the same.
+!
+! THE CUSP SEAM (k=1 face coupled to k=nk) is inherently non-local in k, so it
+! is an O(surface) correction pass after the walk. It reads the two k face
+! buffers, which hold cell planes 1 and nk-1 and both their halos for the whole
+! call -- a rolling pair never could, which is why the fused kernels that took
+! their halo from a volume could not implement this at all.
+!
+! The polar (radial-momentum) source is NOT added here. It is geometric
+! content the wall mask must not eat, so it would need a second pass over the
+! boundary shell after the zeroing; set_timestep_sources adds it instead, on
+! every cell at once, from the cell averages that kernel already forms.
+subroutine set_visc_force( &
+    cons, vol, dAi, dAj, dAk, &
+    Omega_block, r, mu, &
+    fvisc, &
+    T, cp, kappa, Pr_turb, wdist, fac_lam, &
+    mu_turb, &
+    f_i1, f_ini, f_j1, f_jnj, f_k1, f_knk, &
+    tq, &
+    planes, rows, &
+    walli1, wallj1, wallk1, &
+    wallni, wallnj, wallnk, &
+    Omega_walli1_nd, Omega_wallj1_nd, Omega_wallk1_nd, &
+    Omega_wallni_nd, Omega_wallnj_nd, Omega_wallnk_nd, &
+    i_cusp_start, i_cusp_end, &
+    j_cusp_start, j_cusp_end, &
+    wall_law, jbw_in, ni, nj, nk, tpool, npool, ntp)
+
+    use viscous_helpers
+    use omp_pool
+    implicit none
+
+    integer, intent(in) :: ni, nj, nk
+    ! j-panel width in cell rows. 0 -- what production passes -- sizes it from
+    ! VISC_JAREA, which is the only setting anyone should march with. A
+    ! positive value overrides it, so a test can sweep the panelling and prove
+    ! the answer does not depend on it: the panel duplicates rows at its
+    ! edges, which is exactly the kind of thing that goes quietly wrong.
+    integer, intent(in) :: jbw_in
+    real, intent(in) :: cons(ni, nj, nk, 5)
+    real, intent(in) :: vol(ni-1, nj-1, nk-1)
+    real, intent(in) :: dAi(3, ni, nj-1, nk-1)
+    real, intent(in) :: dAj(3, ni-1, nj, nk-1)
+    real, intent(in) :: dAk(3, ni-1, nj-1, nk)
+    real, intent(in) :: r(ni, nj, nk)
+    real, intent(in) :: Omega_block
+    real, intent(in) :: mu(ni, nj, nk)
+    real, intent(inout) :: fvisc(ni-1, nj-1, nk-1, 4)
+    real, intent(in) :: T(ni, nj, nk)
+    real, intent(in) :: cp(ni, nj, nk)
+    real, intent(in) :: kappa(ni, nj, nk)
+    real, intent(in) :: Pr_turb
+    real, intent(in) :: wdist(ni, nj, nk)
+    ! Prescribed laminar fraction (Block.fac_lam), nodal. Weights the mixing-
+    ! length viscosity by one minus its eight-corner cell mean, and the wall
+    ! law's cf toward 2/Re by its four-corner wall-face mean (wall_core).
+    real, intent(in) :: fac_lam(ni, nj, nk)
+    ! Cell-centred mixing-length viscosity, written at the cell's low-corner
+    ! node. The final node in each axis is padding that is not written here and
+    ! must not be read; intent(inout) so that padding is left untouched rather
+    ! than becoming undefined. Consumed downstream by timestep_diffusion, so
+    ! unlike tau/q it keeps its full-volume write.
+    real, intent(inout) :: mu_turb(ni, nj, nk)
+    ! HALO SOURCE, and the only one: six surface buffers, layer 2 of each
+    ! holding the halo value with (2*wall-1) already applied by
+    ! set_tau_q_faces and the periodic part already overwritten by
+    ! exchange_faces. The kernel neither writes them nor reads layer 1.
+    real, intent(in) :: f_i1(nj-1, 9, nk-1, 2), f_ini(nj-1, 9, nk-1, 2)
+    real, intent(in) :: f_j1(ni-1, 9, nk-1, 2), f_jnj(ni-1, 9, nk-1, 2)
+    real, intent(in) :: f_k1(ni-1, 9, nj-1, 2), f_knk(ni-1, 9, nj-1, 2)
+    real, intent(inout) :: planes(ni, nj, 4, 2)
+    real, intent(inout) :: rows(ni, 4, 3)
+    ! Rolling tau/q CELL-plane pair, halo-indexed in i and j -- owned cell
+    ! (i,j) at (i+1,j+1), the shell in index 1 and ni+1/nj+1 -- with slots 1-6
+    ! tau and 7-9 q. Slot ta holds cell plane k-1, slot tb cell plane k. Carved
+    ! from the scratch arena by the caller (ember.block._carve_viscous), never
+    ! allocated here. Dimensioned over the FULL j extent though the walk only
+    ! ever touches the current panel's rows: what has to fit in cache is the
+    ! rows actually touched, and indexing by global j keeps the body's indices
+    ! the same as the volume scheme's -- at 1.3 MB against the 36 MB volume
+    ! this replaces, sizing it to the panel would buy nothing.
+    real, intent(inout) :: tq(ni+1, nj+1, 9, 2)
+    real, intent(in) :: walli1(nj-1, nk-1)
+    real, intent(in) :: wallni(nj-1, nk-1)
+    real, intent(in) :: wallj1(ni-1, nk-1)
+    real, intent(in) :: wallnj(ni-1, nk-1)
+    real, intent(in) :: wallk1(ni-1, nj-1)
+    real, intent(in) :: wallnk(ni-1, nj-1)
+    real, intent(in) :: Omega_walli1_nd(nj-1, nk-1)
+    real, intent(in) :: Omega_wallni_nd(nj-1, nk-1)
+    real, intent(in) :: Omega_wallj1_nd(ni-1, nk-1)
+    real, intent(in) :: Omega_wallnj_nd(ni-1, nk-1)
+    real, intent(in) :: Omega_wallk1_nd(ni-1, nj-1)
+    real, intent(in) :: Omega_wallnk_nd(ni-1, nj-1)
+    integer, intent(in) :: i_cusp_start, i_cusp_end
+    integer, intent(in) :: j_cusp_start, j_cusp_end
+    ! Wall law for every wall face: WALL_LAW_FIT (the cf(Re) curve fit) or
+    ! WALL_LAW_REICHARDT. See wall_cf.
+    integer, intent(in) :: wall_law
+    ! Per-thread tq/planes/rows for threads 1.. (see omp_pool.f90).
+    integer, intent(in) :: npool, ntp
+    real, intent(inout) :: tpool(npool, ntp)
+
+    integer :: i, j, c
+    ! Cusp seam correction: the two seam face flows and the half-difference
+    ! they contribute to both seam cells.
+    real :: flow1(4), flownk(4), fcorr(4)
+    real :: tq1lo(9), tq1hi(9), tqnlo(9), tqnhi(9)
+    integer :: jbw, npanel, nch, ntile, itile, ip, ic, jp0, jp1, c0, c1
+    integer :: nt, tid, ntq, npl, nneed
+
+    ! There is no k-slab depth here: the fused schedule subsumes k-slab
+    ! blocking, because each tau/q cell plane is consumed by all three face
+    ! directions at the same moment it is produced, so a single walk over k IS
+    ! the blocked schedule. The blocking that remains is the j panel below.
+    ! A degenerate extent is refused rather than silently walked.
+    if (ni < 2 .or. nj < 2 .or. nk < 2) return
+    if (i_cusp_start < 0 .or. i_cusp_end < 0) return
+    if (j_cusp_start < 0 .or. j_cusp_end < 0) return
+
+    ! ===== j-panel over the k walk =====
+    ! Without this the walk carries a whole tau/q cell-plane pair plus the
+    ! k-face flow planes from one k step to the next: ~1.9 MB at a 273x65x57
+    ! block, which one rank holds in a 20 MB L3 and eight ranks do not -- 15 MB
+    ! of carry, against the nodal fields both halves of the walk re-read every
+    ! plane. That is the failure mode of a fusion like this one, and it is
+    ! severe: unpanelled, this kernel is 8% FASTER serially and 40% SLOWER at
+    ! 8-rank socket contention (bench/README.md). Panelling divides the carry
+    ! by nj-1 / jbw and leaves each cell visited once, so it buys the contended
+    ! case at the serial case's expense -- take that trade, production runs
+    ! contended. set_residual carries the same panel for the same reason.
+    !
+    ! The panel costs TWO duplicated cell rows per panel per k plane: the
+    ! j-face row at jp0, which the previous panel also computed, and the tau/q
+    ! producer rows at jp0-1 and jp1+1, which its lowest and highest j faces
+    ! average against. That second one is the price of having no tau/q volume
+    ! to read those rows out of -- 2/jbw of the producer, and cheap at the
+    ! panel widths VISC_JAREA gives.
+    if (jbw_in > 0) then
+        jbw = min(nj-1, jbw_in)
+    else
+        jbw = min(nj-1, max(4, VISC_JAREA / max(ni, 1)))
+    end if
+    npanel = (nj-1 + jbw-1) / jbw
+
+    ! OpenMP: (j-panel, k-chunk) tiles, as in set_residual. The panel walk
+    ! itself, documented here before, is visc_force_tile.
+    ntq = (ni+1)*(nj+1)*9*2
+    npl = ni*nj*4*2
+    nneed = ntq + npl + ni*4*3
+    call pool_threads(npool, ntp, nneed, nt)
+    call pool_nkchunk(npanel, nk-1, nt, 4, nch)
+    ntile = npanel * nch
+
+    !$omp parallel do schedule(static) default(shared) num_threads(nt) &
+    !$omp private(itile, ip, ic, jp0, jp1, c0, c1, tid) if(ntile > 1)
+    do itile = 0, ntile-1
+        ic = itile / npanel
+        ip = mod(itile, npanel)
+        jp0 = 1 + ip*jbw
+        jp1 = min(jp0 + jbw - 1, nj-1)
+        call pool_krange(ic, nch, nk-1, c0, c1)
+        call pool_tid(tid)
+        if (tid == 0) then
+            call visc_force_tile(cons, vol, dAi, dAj, dAk, Omega_block, r, mu, &
+                fvisc, T, cp, kappa, Pr_turb, wdist, fac_lam, mu_turb, &
+                f_i1, f_ini, f_j1, f_jnj, f_k1, f_knk, tq, planes, rows, &
+                walli1, wallj1, wallk1, wallni, wallnj, wallnk, &
+                Omega_walli1_nd, Omega_wallj1_nd, Omega_wallk1_nd, &
+                Omega_wallni_nd, Omega_wallnj_nd, Omega_wallnk_nd, &
+                wall_law, jp0, jp1, c0, c1, ni, nj, nk)
+        else
+            call visc_force_tile(cons, vol, dAi, dAj, dAk, Omega_block, r, mu, &
+                fvisc, T, cp, kappa, Pr_turb, wdist, fac_lam, mu_turb, &
+                f_i1, f_ini, f_j1, f_jnj, f_k1, f_knk, &
+                tpool(1, tid), tpool(ntq+1, tid), tpool(ntq+npl+1, tid), &
+                walli1, wallj1, wallk1, wallni, wallnj, wallnk, &
+                Omega_walli1_nd, Omega_wallj1_nd, Omega_wallk1_nd, &
+                Omega_wallni_nd, Omega_wallnj_nd, Omega_wallnk_nd, &
+                wall_law, jp0, jp1, c0, c1, ni, nj, nk)
+        end if
+    end do
+    !$omp end parallel do
 
     ! ===== Cusp seam correction, O(surface) =====
     ! The k=1 face is coupled to k=nk over the cusp (i, j) rectangle -- j is

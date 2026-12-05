@@ -287,7 +287,7 @@ class Fluid(ABC):
         """Return a constant broadcast to the shape of (rho_nd, u_nd)."""
         if out is None:
             return util.full(np.broadcast(rho_nd, u_nd).shape, value)
-        out[...] = value
+        util.par_fill(out, value)
         return out
 
     @classmethod

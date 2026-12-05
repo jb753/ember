@@ -427,6 +427,71 @@ def bcast_if_needed(a, shape):
     return np.broadcast_to(a, shape)
 
 
+_OMP_POOL = None
+
+
+def omp_pool(n):
+    """Per-thread scratch for the threaded (EXPERIMENTAL OpenMP) kernels.
+
+    The rolling-buffer kernels walk one tile per thread, and each thread past
+    the first needs its own copy of the scratch the caller hands thread 0.
+    This returns a float32 ``(n, nt)`` Fortran-ordered array for that, one
+    per process and grow-only, so after the first step nothing is allocated.
+    Never zeroed: pages are first touched by the thread that owns a column,
+    which places them on its own NUMA node. In a serial build (or at one
+    thread) it is a ``(n, 1)`` dummy the kernels never read.
+    """
+    global _OMP_POOL
+    nt = ember.fortran.omp_pool.pool_nthreads()
+    # One column per thread: most kernels give thread 0 the caller's own
+    # buffer and use columns 1.., but smooth3d_const's threaded path needs
+    # one for every thread.
+    ncol = nt
+    if nt == 1:
+        n = 1
+    if _OMP_POOL is None or _OMP_POOL.shape[0] < n or _OMP_POOL.shape[1] < ncol:
+        _OMP_POOL = np.empty((n, ncol), dtype=np.float32, order="F")
+    return _OMP_POOL
+
+
+def _flat_f32(a):
+    """``a`` as a 1-D float32 view if it is one contiguous block, else None."""
+    if a.dtype != np.float32 or not (a.flags.f_contiguous or a.flags.c_contiguous):
+        return None
+    return a.reshape(-1, order="F" if a.flags.f_contiguous else "C")
+
+
+def par_fill(a, value):
+    """``a[...] = value``, threaded when ``a`` is contiguous float32.
+
+    EXPERIMENTAL (OpenMP): the full-volume fills of a timestep are memory
+    bound, and numpy runs them on one core. Exact, so identical to numpy.
+    """
+    flat = _flat_f32(a)
+    if flat is None or np.ndim(value) != 0:
+        a[...] = value
+    else:
+        ember.fortran.omp_pool.omp_fill(flat, value)
+
+
+def par_copy(dst, src):
+    """``dst[...] = src`` for same-layout contiguous float32, threaded.
+
+    EXPERIMENTAL (OpenMP); see :func:`par_fill`. Falls back to numpy for
+    anything else, broadcasting included.
+    """
+    fd, fs = _flat_f32(dst), _flat_f32(src)
+    if (
+        fd is None
+        or fs is None
+        or dst.shape != src.shape
+        or dst.flags.f_contiguous != src.flags.f_contiguous
+    ):
+        dst[...] = src
+    else:
+        ember.fortran.omp_pool.omp_copy(fs, fd)
+
+
 def carve_view(buf, *shapes):
     """Carve one or more zero-copy Fortran-order views from a buffer of any shape.
 

@@ -245,6 +245,11 @@ def _run_phase2(jbw=0, mu=None, kappa=None):
         tq=tq,
         planes=planes,
         rows=rows,
+        tpool=ember.util.omp_pool(
+            (block.ni + 1) * (block.nj + 1) * 18
+            + block.ni * block.nj * 8
+            + block.ni * 12
+        ),
         **block.ijk_wall_visc,
         **block.Omega_wall_nd,
         i_cusp_start=i_cusp_start,

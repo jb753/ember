@@ -267,6 +267,7 @@ def _dense_restriction(nc, np_):
             sf_irs=0.0,
             n_levels=1,
             rbuf=Z(nf, nf, np_ + 1, 2),
+            tpool=ember.util.omp_pool(nf * nf * (np_ + 1) * 2),
             dtblk=Z(nc, nc, nc),
             rawbuf=Z(nc, nc, nc, np_),
             sdt=Z(nc, nc, nc),
