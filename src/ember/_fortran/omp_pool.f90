@@ -48,6 +48,17 @@ contains
         !$ nt = omp_get_max_threads()
     end subroutine pool_nthreads
 
+    ! Threads for the regions this (calling) thread starts from now on; a no-op
+    ! in a serial build. ember.util calls it once at import to make one thread
+    ! the default when OMP_NUM_THREADS is unset; the tests use it to vary the
+    ! count in-process.
+    subroutine pool_set_nthreads(nt)
+        !$ use omp_lib
+        integer, intent(in) :: nt
+        if (nt < 1) return
+        !$ call omp_set_num_threads(nt)
+    end subroutine pool_set_nthreads
+
     subroutine pool_tid(tid)
         !$ use omp_lib
         integer, intent(out) :: tid

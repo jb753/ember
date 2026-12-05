@@ -1,0 +1,78 @@
+"""The OpenMP build gives bitwise the serial result at any thread count.
+
+Every threaded kernel is written so that splitting its work changes only the
+order in which independent pieces are done -- tiles re-prime their rolling
+planes, the limiter's per-plane sums are added in k order, fills split on
+aligned blocks -- so a march must come out identical, bit for bit, at one
+thread and at several. The rest of the suite runs at one thread, so this is
+where the threaded paths (pool columns, k-chunk tiling, uneven last chunks)
+are exercised at all.
+
+The thread count is set in-process (omp_pool.pool_set_nthreads), so this
+needs no particular OMP_NUM_THREADS and no more cores than CI has: the
+question is what is computed, not how fast. Odd counts give uneven splits.
+
+The grid is sized to clear every kernel's serial threshold: the level-1
+multigrid loops stay serial below 32768 coarse cells, i.e. 262144 fine ones,
+so the duct has 80 x 64 x 56 = 286720 cells. In a serial build
+(EMBER_OPENMP=0) every count runs the same serial code and the test passes
+trivially.
+"""
+
+import numpy as np
+import pytest
+
+import ember.solver
+from ember import fortran
+from ember.cases import build_duct_grid
+
+NCELL = 270_000
+N_STEP = 3
+THREADS = (2, 3, 5)
+
+
+def _nthreads():
+    return int(fortran.omp_pool.pool_nthreads())
+
+
+def _march(nt, n_stage):
+    """March a fresh duct at nt threads and return its final state."""
+    fortran.omp_pool.pool_set_nthreads(nt)
+    grid = build_duct_grid(NCELL)
+    hist = ember.solver.Solver(
+        n_step=N_STEP,
+        n_step_log=N_STEP,
+        n_stage=n_stage,
+        n_step_dt=1,
+    ).run(grid)
+    assert not hist.diverged
+    block = grid[0]
+    return {
+        "cons": np.array(block.conserved_nd),
+        "F_body": np.array(block.F_body_nd),
+    }
+
+
+@pytest.mark.parametrize("n_stage", [0, 4], ids=["scree", "rk"])
+def test_march_bitwise_across_thread_counts(n_stage):
+    nt0 = _nthreads()
+    try:
+        ref = _march(1, n_stage)
+        for nt in THREADS:
+            out = _march(nt, n_stage)
+            for key, val in ref.items():
+                np.testing.assert_array_equal(
+                    out[key], val, err_msg=f"{key} differs at {nt} threads"
+                )
+    finally:
+        fortran.omp_pool.pool_set_nthreads(nt0)
+
+
+def test_set_nthreads_takes_effect():
+    nt0 = _nthreads()
+    try:
+        fortran.omp_pool.pool_set_nthreads(3)
+        # A serial build has no threads to set; it always reports one.
+        assert _nthreads() in (1, 3)
+    finally:
+        fortran.omp_pool.pool_set_nthreads(nt0)

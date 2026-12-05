@@ -111,6 +111,7 @@ A natural cubic spline, with a choice of how it continues beyond the data.
    interp1d
 """
 
+import os
 import re
 
 import numpy as np
@@ -425,6 +426,18 @@ def bcast_if_needed(a, shape):
     if getattr(a, "shape", None) == shape:
         return a
     return np.broadcast_to(a, shape)
+
+
+# One thread unless the user asks for more. The kernels are built with OpenMP,
+# and left to itself libgomp would start one thread per core in EVERY ember
+# process -- oversubscribing the machine as soon as several run side by side
+# (a sweep, a batch of jobs). OMP_NUM_THREADS, when set, is respected as is.
+# Set here rather than in the environment because libgomp has already read
+# the environment by the time ember.fortran is imported. It applies to
+# regions started from the importing thread; ember called from another Python
+# thread falls back to libgomp's own default.
+if not os.environ.get("OMP_NUM_THREADS", "").strip():
+    ember.fortran.omp_pool.pool_set_nthreads(1)
 
 
 _OMP_POOL = None
