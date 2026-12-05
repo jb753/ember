@@ -84,8 +84,9 @@ arm tested:
 | `split` | 97.550 | +110.5% |
 
 Ember's fused single-pass residual wins, and not narrowly. This is gfortran
-on a Haswell workstation, not the production ifort/Sapphire target -- see
-"Threats to validity" below.
+on a Haswell workstation, the same compiler family and `-march=haswell`
+baseline as the shipped wheels -- see "Threats to validity" below for what
+still does not transfer.
 
 ## What's in this directory
 
@@ -291,14 +292,24 @@ cross-references still resolve.
 
 **Threats to validity -- state what does not transfer:**
 
-- Every number in this directory's history was measured on **gfortran on a
-  Haswell workstation**. Production runs **ifort on Sapphire Rapids**. A
-  ~2x loss under gfortran is a safe kill signal under any compiler; a
-  marginal (single-digit-percent) result is not, and several results in the
-  history below flipped sign between compilers or hardware generations
-  (AVX2 vs AVX-512 divide/gather cost, L1/L2 size, `-inline-factor` size
-  limits). Anything you plan to act on in production needs its own ifort/
-  Sapphire measurement using this same harness before you trust it there.
+- **Production is the gfortran build that ships as wheels**, OpenMP on
+  (`EMBER_OPENMP` defaults to 1): Linux x86_64 with gfortran 14.2.1 from the
+  manylinux_2_28 gcc-toolset, Windows x86_64 with MinGW-w64 gfortran 15.2,
+  macOS arm64 with Homebrew gfortran 16.2 (versions as of CI run
+  47532489278). Both x86 wheels use the portable `-march=haswell` baseline
+  (AVX2, no AVX-512), whatever CPU they end up on. `EMBER_COMPILER=ifort` is
+  a supported source build, not production.
+- Almost every number in this directory's history was measured on
+  **gfortran 14 on a Haswell workstation**, so the compiler family and ISA
+  baseline match the Linux wheel. What does not transfer: the Windows and
+  macOS compilers are newer GCCs with different codegen (see the arm64
+  thread-invariance drift), and the CPUs users run on have different L1/L2
+  sizes and bandwidth, which set several tuning constants above. A ~2x loss
+  is a safe kill signal anywhere; a single-digit-percent result is not.
+- Some entries below were measured under **ifort on Sapphire Rapids**, a
+  machine and compiler this project no longer ships for. They are kept as
+  ifort-specific records; several flipped sign against gfortran, so do not
+  carry their rankings over to production without a gfortran A/B.
 - The build-flag wins below (inline-budget pinning) are `setup.py` defaults
   already; re-verify they still hold before changing `GFORTRAN_FLAGS`.
 
@@ -397,9 +408,8 @@ the headline number, and where it lives.
   size as the kernel goes memory-bound (`results/ivdep_{c8,s1}_*.jsonl`; the
   2M contended point, -0.35%, is inside the +-0.4% launch-to-launch noise
   floor and is not leaned on). **This is a gfortran-only win** -- ifort was
-  already honouring `!DIR$`, so it is worth nothing on the production
-  compiler. Taken because it is free and bitwise, not because it moves
-  production.
+  already honouring `!DIR$` -- and gfortran is what the wheels are built
+  with, so it reaches production directly.
 
   28 alias-versioned loops remain (3 in `residual.f90`, 6 in `scree.f90`, 19
   in `viscous.f90`). They are a different proposition: none carries an
@@ -703,8 +713,8 @@ the headline number, and where it lives.
   here (it un-inlines exactly the helpers whose inlining is worth 53%).
   Probably gfortran-only: `INTEL_FLAGS` already carries
   `-inline-factor=10000`; diff `set_residual`'s fingerprint with and without
-  the pinned budgets on the production compiler before assuming this result
-  transfers.
+  the pinned budgets under ifort before assuming this result
+  transfers to an ifort build.
 - **Extract `wall_core` out of `wall_func`** (`viscous.f90`'s
   `viscous_helpers` module), so a new diagnostic (`wall_yplus`/
   `wall_yplus_iface/jface/kface`/`wall_yplus_field`, post-processing y+ for
@@ -987,12 +997,13 @@ the headline number, and where it lives.
   all three face directions, inherent to the 4-corner-average pattern in
   `accum_corners` reading `vx(i,j,k)`/`vx(i,j+1,k)`/etc. This is present in
   the **current, unmodified production kernel**, not an artefact of any
-  rejected rewrite. No fix was found or is proposed; ifort's gather-based
-  vectorization, slow per-instruction as it is, still beats gfortran's fully
-  scalar version of the same loop by ~4.7x. Any future attempt to "fix" the
-  gathers needs an ifort A/B against *this* production baseline, not a
-  standalone harness or a gfortran baseline -- both have inverted rankings
-  on this exact kernel before.
+  rejected rewrite. ifort's gather-based vectorization, slow per-instruction
+  as it is, still beat gfortran's then fully scalar version of the same loop
+  by ~4.7x. **That gfortran half is stale**: the link-stage report of the
+  current wheel-flag build (gfortran 14, 2026-12-05) vectorizes all seven
+  face-flow row loops with 32-byte AVX2 vectors, with no alias versioning
+  and no gather instructions in any residual symbol -- the corner reads are
+  unit-stride in i, so gfortran needs none. Not a production lead.
 - **Production is memory-bandwidth-bound at production concurrency, not
   serially.** `set_residual` goes from ~9.5 ns/cell serial to ~24 ns/cell at
   100-rank saturation (~522 GB/s aggregate, close to this node's realistic
