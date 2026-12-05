@@ -17,7 +17,7 @@ module viscous_helpers
     public :: kface_flow_tq, tau_q_at_cell
     public :: load_kface, load_ijedge_faces
     public :: wall_row_kface, wall_row_jface
-    public :: VISC_JAREA, visc_force_tile, tau_q_rows, tau_q_icells
+    public :: VISC_JAREA, visc_force_tile, tau_q_rows, tau_q_icells, vel_plane
     public :: XLEN_FAC
 
     ! Mixing length squared per unit of SUMMED nodal wall distance: the
@@ -129,9 +129,49 @@ module viscous_helpers
             integer(c_int32_t), value, intent(in) :: ni, nj, nk, i0, j, k, nw, lds
             real(c_float), intent(inout) :: s1(*)
         end subroutine ember_visc_stage1
+        ! The same, reading the corner velocities from set_visc_force's
+        ! node-velocity planes (vel, slots sa and sb for node planes k and k+1)
+        ! instead of forming them from cons. cons supplies rho only.
+        subroutine ember_visc_stage1_vel(cons, r, cp, mu, kappa, vol, dAi, dAj, dAk, &
+                vel, sa, sb, njv, jo, ni, nj, nk, i0, j, k, nw, lds, s1) &
+                bind(C, name="ember_visc_stage1_vel")
+            use iso_c_binding, only: c_int32_t, c_float
+            real(c_float), intent(in) :: cons(*), r(*), cp(*), mu(*), kappa(*)
+            real(c_float), intent(in) :: vol(*), dAi(*), dAj(*), dAk(*), vel(*)
+            integer(c_int32_t), value, intent(in) :: sa, sb, njv, jo
+            integer(c_int32_t), value, intent(in) :: ni, nj, nk, i0, j, k, nw, lds
+            real(c_float), intent(inout) :: s1(*)
+        end subroutine ember_visc_stage1_vel
     end interface
 
 contains
+
+    ! One node plane kk of set_visc_force's node-velocity planes: the
+    ! block-relative (Vx, Vr, Vt) of every node in rows j0..j1, formed once
+    ! here and read by the producer's stage 1 (8 cells per node) and the three
+    ! face loops (4 faces each), which used to form them at every corner. Rows
+    ! j0..j1 land in rows 1..j1-j0+1 of the panel-sized plane. The
+    ! shared-reciprocal spelling of ember_visc_stage1: q = 1/(rho r), 1/rho =
+    ! q r, Vt = c4 q - Omega r. NOINLINE: see mg_plane_helpers' note on OpenMP
+    ! outlining.
+    subroutine vel_plane(cons, r, Omega_block, vel, kk, j0, j1, ni, nj, nk, njv)
+        implicit none
+        !GCC$ ATTRIBUTES noinline :: vel_plane
+        integer, intent(in) :: kk, j0, j1, ni, nj, nk, njv
+        real, intent(in) :: cons(ni, nj, nk, 5), r(ni, nj, nk), Omega_block
+        real, intent(inout) :: vel(ni, njv, 3)
+        integer :: i, j
+        real :: q, g
+        do j = j0, j1
+            do i = 1, ni
+                q = 1.0e0 / (cons(i,j,kk,1) * r(i,j,kk))
+                g = q * r(i,j,kk)
+                vel(i,j-j0+1,1) = cons(i,j,kk,2) * g
+                vel(i,j-j0+1,2) = cons(i,j,kk,3) * g
+                vel(i,j-j0+1,3) = cons(i,j,kk,4) * q - Omega_block * r(i,j,kk)
+            end do
+        end do
+    end subroutine vel_plane
 
     pure function iface(x, i, j, k) result(sum4)
         implicit none
@@ -163,9 +203,11 @@ contains
     ! cons = (rho, rho*Vx, rho*Vr, rho*r*Vt, rho*e), so Vx = c2/c1 is the
     ! velocity's definition rather than an approximation of it, and the
     ! nodal velocity volumes this kernel used to stream are redundant with
-    ! cons. Recomputed at every use and never gathered into a buffer -- a
-    ! buffer would write more than it saves, which is the trade
-    ! bench/README.md records for the same change in set_residual.
+    ! cons. Not a full-volume buffer -- that would write more than it saves,
+    ! the trade bench/README.md records for set_residual. set_visc_force does
+    ! keep three rolling node planes of it (vel_plane): that kernel is
+    ! compute-bound, the planes stay in cache, and each node's velocity was
+    ! otherwise formed ~20 times (-8.7% on the kernel).
     !
     ! THE TAU/Q PRODUCERS' STAGE 1 IS IN C (visc.c) and takes one reciprocal
     ! per corner, q = 1/(rho*r), for all three components (1/rho = q*r): 8
@@ -841,15 +883,15 @@ contains
         mu_turb, &
         f_i1, f_ini, f_j1, f_jnj, f_k1, f_knk, &
         tq, &
-        planes, rows, &
+        planes, rows, vel, &
         walli1, wallj1, wallk1, &
         wallni, wallnj, wallnk, &
         Omega_walli1_nd, Omega_wallj1_nd, Omega_wallk1_nd, &
         Omega_wallni_nd, Omega_wallnj_nd, Omega_wallnk_nd, &
-        wall_law, jp0, jp1, c0, c1, ni, nj, nk)
+        wall_law, jp0, jp1, c0, c1, ni, nj, nk, njv)
 
     integer, intent(in) :: jp0, jp1, c0, c1
-    integer, intent(in) :: ni, nj, nk
+    integer, intent(in) :: ni, nj, nk, njv
     real, intent(in) :: cons(ni, nj, nk, 5)
     real, intent(in) :: vol(ni-1, nj-1, nk-1)
     real, intent(in) :: dAi(3, ni, nj-1, nk-1)
@@ -893,6 +935,12 @@ contains
     ! the same as the volume scheme's -- at 1.3 MB against the 36 MB volume
     ! this replaces, sizing it to the panel would buy nothing.
     real, intent(inout) :: tq(ni+1, nj+1, 9, 2)
+    ! Node-velocity planes: (Vx, Vr, Vt) of node plane kk in slot
+    ! 1 + mod(kk-1, 3), so planes k-1, k and k+1 -- all the walk's step k
+    ! reads -- are live at once. PANEL-sized: row j - jo holds node row j, for
+    ! the producer's rows jprod0..jprod1+1 (at most jbw + 3 of them), which is
+    ! all the walk reads. From the arena, like tq.
+    real, intent(inout) :: vel(ni, njv, 3, 3)
     real, intent(in) :: walli1(nj-1, nk-1)
     real, intent(in) :: wallni(nj-1, nk-1)
     real, intent(in) :: wallj1(ni-1, nk-1)
@@ -928,8 +976,8 @@ contains
     real :: visc_lim, lambda
     real :: f1, f2, f3, f4, f5, f6
     real :: t1, t2, t3, t4, t5, t6, w1, w2, w3, vm, mut, fac, wsum, lsum
-    ! Corner reciprocals of the four-corner face averages below.
-    real :: ga, gb, gc, gd
+    ! Slots of vel holding node planes k-1, k, k+1, and the last node row.
+    integer :: sm, s0, sp, jvel1, jo
 
     jprod0 = max(1, jp0 - 1)
     jprod1 = min(nj-1, jp1 + 1)
@@ -949,7 +997,18 @@ contains
     ! plane c0 adds the k-face it would have carried as pa. From then on it is
     ! the serial walk, which is why the result is bitwise the serial one.
     kstart = max(1, c0-1)
+    jvel1 = min(nj, jprod1 + 1)
+    jo = jprod0 - 1
+    call vel_plane(cons, r, Omega_block, vel(1,1,1,1 + mod(kstart-1, 3)), &
+        kstart, jprod0, jvel1, ni, nj, nk, njv)
     do k = kstart, c1+1
+    sm = 1 + mod(k+1, 3)
+    s0 = 1 + mod(k-1, 3)
+    sp = 1 + mod(k, 3)
+    if (k+1 <= nk) then
+        call vel_plane(cons, r, Omega_block, vel(1,1,1,sp), k+1, jprod0, jvel1, &
+            ni, nj, nk, njv)
+    end if
     ! ===== PRODUCE tau/q for cell plane k into slot tb =====
     ! The per-(j,k) row body, storing into the rolling pair: the whole point of
     ! the fusion is that cell plane k is consumed by the k-face flux below and
@@ -964,8 +1023,8 @@ contains
         nw = min(VISC_S1W, ni-i0)
         ! Stage 1: cell metrics and velocity gradients for cells i0..i0+nw-1,
         ! into s1. See visc.c.
-        call ember_visc_stage1(cons, r, cp, mu, kappa, vol, dAi, dAj, dAk, &
-            Omega_block, ni, nj, nk, i0, j, k, nw, VISC_S1W, s1)
+        call ember_visc_stage1_vel(cons, r, cp, mu, kappa, vol, dAi, dAj, dAk, &
+            vel, s0, sp, njv, jo, ni, nj, nk, i0, j, k, nw, VISC_S1W, s1)
         ! Stage 2: tau, mixing-length mu_turb, and q -- store with stride-1
         ! per-component writes; vectorizable over i.
         do ii = 1, nw
@@ -1056,18 +1115,10 @@ contains
         qf(1)   = (tq(i+1, j+1, 7, ta) + tq(i+1, j+1, 7, tb)) * 0.5e0
         qf(2)   = (tq(i+1, j+1, 8, ta) + tq(i+1, j+1, 8, tb)) * 0.5e0
         qf(3)   = (tq(i+1, j+1, 9, ta) + tq(i+1, j+1, 9, tb)) * 0.5e0
-        ! Face velocity from cons; vel_at inlined (see stage 1).
-        ga = 1.0e0/cons(i,j,k,1)
-        gb = 1.0e0/cons(i+1,j,k,1)
-        gc = 1.0e0/cons(i,j+1,k,1)
-        gd = 1.0e0/cons(i+1,j+1,k,1)
-        Vf(1) = (cons(i,j,k,2)*ga + cons(i+1,j,k,2)*gb + cons(i,j+1,k,2)*gc + cons(i+1,j+1,k,2)*gd) * 0.25e0
-        Vf(2) = (cons(i,j,k,3)*ga + cons(i+1,j,k,3)*gb + cons(i,j+1,k,3)*gc + cons(i+1,j+1,k,3)*gd) * 0.25e0
-        Vf(3) = ( &
-                   (cons(i,j,k,4)*ga/r(i,j,k) - Omega_block*r(i,j,k)) &
-                 + (cons(i+1,j,k,4)*gb/r(i+1,j,k) - Omega_block*r(i+1,j,k)) &
-                 + (cons(i,j+1,k,4)*gc/r(i,j+1,k) - Omega_block*r(i,j+1,k)) &
-                 + (cons(i+1,j+1,k,4)*gd/r(i+1,j+1,k) - Omega_block*r(i+1,j+1,k))) * 0.25e0
+        ! Face velocity from the node-velocity plane k.
+        Vf(1) = (vel(i,j-jo,1,s0) + vel(i+1,j-jo,1,s0) + vel(i,j+1-jo,1,s0) + vel(i+1,j+1-jo,1,s0)) * 0.25e0
+        Vf(2) = (vel(i,j-jo,2,s0) + vel(i+1,j-jo,2,s0) + vel(i,j+1-jo,2,s0) + vel(i+1,j+1-jo,2,s0)) * 0.25e0
+        Vf(3) = (vel(i,j-jo,3,s0) + vel(i+1,j-jo,3,s0) + vel(i,j+1-jo,3,s0) + vel(i+1,j+1-jo,3,s0)) * 0.25e0
         rf     = (r(i,j,k)  + r(i+1,j,k)  + r(i,j+1,k)  + r(i+1,j+1,k))  * 0.25e0
         Vabs = Vf(3) + Omega_block * rf
         planes(i,j,1,pb) = tauf(1)*dAk(1,i,j,k) + tauf(4)*dAk(2,i,j,k) + tauf(5)*dAk(3,i,j,k)
@@ -1120,18 +1171,10 @@ contains
                 qf(1)   = (tq(i+1, j, 7, ta) + tq(i+1, j+1, 7, ta)) * 0.5e0
                 qf(2)   = (tq(i+1, j, 8, ta) + tq(i+1, j+1, 8, ta)) * 0.5e0
                 qf(3)   = (tq(i+1, j, 9, ta) + tq(i+1, j+1, 9, ta)) * 0.5e0
-                ! Face velocity from cons; vel_at inlined (see stage 1).
-                ga = 1.0e0/cons(i,j,kc,1)
-                gb = 1.0e0/cons(i+1,j,kc,1)
-                gc = 1.0e0/cons(i,j,kc+1,1)
-                gd = 1.0e0/cons(i+1,j,kc+1,1)
-                Vf(1) = (cons(i,j,kc,2)*ga + cons(i+1,j,kc,2)*gb + cons(i,j,kc+1,2)*gc + cons(i+1,j,kc+1,2)*gd) * 0.25e0
-                Vf(2) = (cons(i,j,kc,3)*ga + cons(i+1,j,kc,3)*gb + cons(i,j,kc+1,3)*gc + cons(i+1,j,kc+1,3)*gd) * 0.25e0
-                Vf(3) = ( &
-                           (cons(i,j,kc,4)*ga/r(i,j,kc) - Omega_block*r(i,j,kc)) &
-                         + (cons(i+1,j,kc,4)*gb/r(i+1,j,kc) - Omega_block*r(i+1,j,kc)) &
-                         + (cons(i,j,kc+1,4)*gc/r(i,j,kc+1) - Omega_block*r(i,j,kc+1)) &
-                         + (cons(i+1,j,kc+1,4)*gd/r(i+1,j,kc+1) - Omega_block*r(i+1,j,kc+1))) * 0.25e0
+                ! Face velocity from node planes kc (slot sm) and kc+1 (s0).
+                Vf(1) = (vel(i,j-jo,1,sm) + vel(i+1,j-jo,1,sm) + vel(i,j-jo,1,s0) + vel(i+1,j-jo,1,s0)) * 0.25e0
+                Vf(2) = (vel(i,j-jo,2,sm) + vel(i+1,j-jo,2,sm) + vel(i,j-jo,2,s0) + vel(i+1,j-jo,2,s0)) * 0.25e0
+                Vf(3) = (vel(i,j-jo,3,sm) + vel(i+1,j-jo,3,sm) + vel(i,j-jo,3,s0) + vel(i+1,j-jo,3,s0)) * 0.25e0
                 rf     = (r(i,j,kc)  + r(i+1,j,kc)  + r(i,j,kc+1)  + r(i+1,j,kc+1))  * 0.25e0
                 Vabs = Vf(3) + Omega_block * rf
                 rows(i,1,sb) = tauf(1)*dAj(1,i,j,kc) + tauf(4)*dAj(2,i,j,kc) + tauf(5)*dAj(3,i,j,kc)
@@ -1165,18 +1208,10 @@ contains
                     qf(1)   = (tq(i, jc+1, 7, ta) + tq(i+1, jc+1, 7, ta)) * 0.5e0
                     qf(2)   = (tq(i, jc+1, 8, ta) + tq(i+1, jc+1, 8, ta)) * 0.5e0
                     qf(3)   = (tq(i, jc+1, 9, ta) + tq(i+1, jc+1, 9, ta)) * 0.5e0
-                    ! Face velocity from cons; vel_at inlined (see stage 1).
-                    ga = 1.0e0/cons(i,jc,kc,1)
-                    gb = 1.0e0/cons(i,jc+1,kc,1)
-                    gc = 1.0e0/cons(i,jc,kc+1,1)
-                    gd = 1.0e0/cons(i,jc+1,kc+1,1)
-                    Vf(1) = (cons(i,jc,kc,2)*ga + cons(i,jc+1,kc,2)*gb + cons(i,jc,kc+1,2)*gc + cons(i,jc+1,kc+1,2)*gd) * 0.25e0
-                    Vf(2) = (cons(i,jc,kc,3)*ga + cons(i,jc+1,kc,3)*gb + cons(i,jc,kc+1,3)*gc + cons(i,jc+1,kc+1,3)*gd) * 0.25e0
-                    Vf(3) = ( &
-                               (cons(i,jc,kc,4)*ga/r(i,jc,kc) - Omega_block*r(i,jc,kc)) &
-                             + (cons(i,jc+1,kc,4)*gb/r(i,jc+1,kc) - Omega_block*r(i,jc+1,kc)) &
-                             + (cons(i,jc,kc+1,4)*gc/r(i,jc,kc+1) - Omega_block*r(i,jc,kc+1)) &
-                             + (cons(i,jc+1,kc+1,4)*gd/r(i,jc+1,kc+1) - Omega_block*r(i,jc+1,kc+1))) * 0.25e0
+                    ! Face velocity from node planes kc (slot sm) and kc+1 (s0).
+                    Vf(1) = (vel(i,jc-jo,1,sm) + vel(i,jc+1-jo,1,sm) + vel(i,jc-jo,1,s0) + vel(i,jc+1-jo,1,s0)) * 0.25e0
+                    Vf(2) = (vel(i,jc-jo,2,sm) + vel(i,jc+1-jo,2,sm) + vel(i,jc-jo,2,s0) + vel(i,jc+1-jo,2,s0)) * 0.25e0
+                    Vf(3) = (vel(i,jc-jo,3,sm) + vel(i,jc+1-jo,3,sm) + vel(i,jc-jo,3,s0) + vel(i,jc+1-jo,3,s0)) * 0.25e0
                     rf     = (r(i,jc,kc)  + r(i,jc+1,kc)  + r(i,jc,kc+1)  + r(i,jc+1,kc+1))  * 0.25e0
                     Vabs = Vf(3) + Omega_block * rf
                     rows(i,1,1) = tauf(1)*dAi(1,i,jc,kc) + tauf(4)*dAi(2,i,jc,kc) + tauf(5)*dAi(3,i,jc,kc)
@@ -1697,14 +1732,14 @@ subroutine set_visc_force( &
     mu_turb, &
     f_i1, f_ini, f_j1, f_jnj, f_k1, f_knk, &
     tq, &
-    planes, rows, &
+    planes, rows, vel, &
     walli1, wallj1, wallk1, &
     wallni, wallnj, wallnk, &
     Omega_walli1_nd, Omega_wallj1_nd, Omega_wallk1_nd, &
     Omega_wallni_nd, Omega_wallnj_nd, Omega_wallnk_nd, &
     i_cusp_start, i_cusp_end, &
     j_cusp_start, j_cusp_end, &
-    wall_law, jbw_in, ni, nj, nk, tpool, npool, ntp)
+    wall_law, jbw_in, ni, nj, nk, njv, tpool, npool, ntp)
 
     use viscous_helpers
     use omp_pool
@@ -1760,6 +1795,13 @@ subroutine set_visc_force( &
     ! the same as the volume scheme's -- at 1.3 MB against the 36 MB volume
     ! this replaces, sizing it to the panel would buy nothing.
     real, intent(inout) :: tq(ni+1, nj+1, 9, 2)
+    ! Thread 0's node-velocity planes (visc_force_tile), PANEL-sized: njv
+    ! rows hold a panel of jbw cell rows when njv >= jbw + 3, so the panel is
+    ! narrowed to fit what the caller carved (visc_vel_rows sizes it for the
+    ! default panel). Thread t >= 1 takes its own from tpool, after its tq,
+    ! planes and rows.
+    integer, intent(in) :: njv
+    real, intent(inout) :: vel(ni, njv, 3, 3)
     real, intent(in) :: walli1(nj-1, nk-1)
     real, intent(in) :: wallni(nj-1, nk-1)
     real, intent(in) :: wallj1(ni-1, nk-1)
@@ -1821,13 +1863,15 @@ subroutine set_visc_force( &
     else
         jbw = min(nj-1, max(4, VISC_JAREA / max(ni, 1)))
     end if
+    if (njv < min(nj, 4)) stop 'set_visc_force: vel has fewer than 4 rows'
+    if (njv < nj) jbw = min(jbw, njv - 3)
     npanel = (nj-1 + jbw-1) / jbw
 
     ! OpenMP: (j-panel, k-chunk) tiles, as in set_residual. The panel walk
     ! itself, documented here before, is visc_force_tile.
     ntq = (ni+1)*(nj+1)*9*2
     npl = ni*nj*4*2
-    nneed = ntq + npl + ni*4*3
+    nneed = ntq + npl + ni*4*3 + ni*njv*9
     call pool_threads(npool, ntp, nneed, nt)
     call pool_nkchunk(npanel, nk-1, nt, 4, nch)
     ntile = npanel * nch
@@ -1844,20 +1888,21 @@ subroutine set_visc_force( &
         if (tid == 0) then
             call visc_force_tile(cons, vol, dAi, dAj, dAk, Omega_block, r, mu, &
                 fvisc, T, cp, kappa, Pr_turb, wdist, fac_lam, mu_turb, &
-                f_i1, f_ini, f_j1, f_jnj, f_k1, f_knk, tq, planes, rows, &
+                f_i1, f_ini, f_j1, f_jnj, f_k1, f_knk, tq, planes, rows, vel, &
                 walli1, wallj1, wallk1, wallni, wallnj, wallnk, &
                 Omega_walli1_nd, Omega_wallj1_nd, Omega_wallk1_nd, &
                 Omega_wallni_nd, Omega_wallnj_nd, Omega_wallnk_nd, &
-                wall_law, jp0, jp1, c0, c1, ni, nj, nk)
+                wall_law, jp0, jp1, c0, c1, ni, nj, nk, njv)
         else
             call visc_force_tile(cons, vol, dAi, dAj, dAk, Omega_block, r, mu, &
                 fvisc, T, cp, kappa, Pr_turb, wdist, fac_lam, mu_turb, &
                 f_i1, f_ini, f_j1, f_jnj, f_k1, f_knk, &
                 tpool(1, tid), tpool(ntq+1, tid), tpool(ntq+npl+1, tid), &
+                tpool(ntq+npl+ni*4*3+1, tid), &
                 walli1, wallj1, wallk1, wallni, wallnj, wallnk, &
                 Omega_walli1_nd, Omega_wallj1_nd, Omega_wallk1_nd, &
                 Omega_wallni_nd, Omega_wallnj_nd, Omega_wallnk_nd, &
-                wall_law, jp0, jp1, c0, c1, ni, nj, nk)
+                wall_law, jp0, jp1, c0, c1, ni, nj, nk, njv)
         end if
     end do
     !$omp end parallel do
@@ -1914,6 +1959,19 @@ subroutine set_visc_force( &
 
 
 end subroutine set_visc_force
+
+
+! Rows of set_visc_force's node-velocity planes for its default j panel: the
+! panel's jbw cell rows need nodes jp0-1 .. jp1+2, so jbw + 3, capped at nj.
+! The one place the panel width reaches Python (ember.block._carve_viscous),
+! so the arena and the kernel cannot disagree about it.
+subroutine visc_vel_rows(ni, nj, njv)
+    use viscous_helpers, only: VISC_JAREA
+    implicit none
+    integer, intent(in) :: ni, nj
+    integer, intent(out) :: njv
+    njv = min(nj, min(nj-1, max(4, VISC_JAREA / max(ni, 1))) + 3)
+end subroutine visc_vel_rows
 
 
 ! =====================================================================

@@ -1636,7 +1636,9 @@ class Grid(_LabelledList):
                     # read back there -- across the seam exchange, exactly as the
                     # face buffers are -- from the one carve that owns the viscous
                     # layout (see ember.block._carve_viscous).
-                    faces, _, _, _, (mu, kappa, cp) = ember.block._carve_viscous(block)
+                    faces, _, _, _, _, (mu, kappa, cp) = ember.block._carve_viscous(
+                        block
+                    )
                     block._fill_transport_nd(mu=mu, kappa=kappa, cp=cp)
                     ember.fortran.set_tau_q_faces(
                         cons=block.conserved_nd,
@@ -1683,7 +1685,7 @@ class Grid(_LabelledList):
                     # them disjoint.
                     # The transport trio comes back out of the same carve that
                     # the boundary phase filled it through.
-                    faces, tq, planes, rows, (mu, kappa, cp) = (
+                    faces, tq, planes, rows, vel, (mu, kappa, cp) = (
                         ember.block._carve_viscous(block)
                     )
                     # mu_turb is a data-row field the public property serves
@@ -1719,10 +1721,12 @@ class Grid(_LabelledList):
                         tq=tq,
                         planes=planes,
                         rows=rows,
+                        vel=vel,
                         tpool=util.omp_pool(
                             (block.ni + 1) * (block.nj + 1) * 18
                             + block.ni * block.nj * 8
                             + block.ni * 12
+                            + block.ni * vel.shape[1] * 9
                         ),
                         **block.ijk_wall_visc,
                         **block.Omega_wall_nd,

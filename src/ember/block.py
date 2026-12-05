@@ -877,8 +877,8 @@ def _scratch_len(shape, n_levels=MAX_MG_LEVELS):
     of what is live within a phase and the MAX across phases:
 
       update_sources   the six boundary tau/q face buffers + set_visc_force's
-                       rolling tau/q cell-plane pair, planes and rows + the
-                       nodal transport trio (mu, kappa, cp) both kernels read
+                       rolling tau/q pair, planes, rows and velocity planes
+                       + the nodal transport trio both kernels read
       update_primitive the nodal kinetic energy the kinematic kernel writes
                        and `ho` absorbs two lines later
       update_timestep  the nodal acoustic speed set_timestep_sources reads
@@ -908,7 +908,8 @@ def _scratch_len(shape, n_levels=MAX_MG_LEVELS):
     # grid.py pads the j extent when the component stride would be a whole page
     # multiple, so the k-accumulate's streams never 4K-alias. Size for the pad.
     njp = nj + 1 if (ni * nj) % 1024 == 0 else nj
-    visc_pr = ni * nj * 4 * 2 + ni * 4 * 3
+    njv = ember.fortran.visc_vel_rows(ni, nj)
+    visc_pr = ni * nj * 4 * 2 + ni * 4 * 3 + ni * njv * 3 * 3
     faces = sum(int(np.prod(sh)) for sh in _viscous_face_shapes(ni, nj, nk))
     tq = (ni + 1) * (nj + 1) * 9 * 2
     transport = ni * nj * nk * 3
@@ -927,9 +928,10 @@ def _scratch_len(shape, n_levels=MAX_MG_LEVELS):
 def _carve_viscous(block):
     """Everything ``update_sources`` needs from the arena, from one carve.
 
-    Returns ``(faces, tq, planes, rows, transport)``: the six boundary tau/q
-    face buffers, the rolling tau/q cell-plane pair, ``set_visc_force``'s
-    rolling face-flow planes and rows, and the nodal transport trio
+    Returns ``(faces, tq, planes, rows, vel, transport)``: the six boundary
+    tau/q face buffers, the rolling tau/q cell-plane pair, ``set_visc_force``'s
+    rolling face-flow planes and rows, its three rolling node-velocity planes
+    (one j panel deep), and the nodal transport trio
     ``(mu, kappa, cp)`` both viscous kernels read. This is the only place the
     viscous phase's arena layout is written down, and every caller that needs
     any part of it comes through here -- ``grid.update_sources``, the
@@ -949,15 +951,19 @@ def _carve_viscous(block):
     runs on, and not something the code can check.
     """
     ni, nj, nk = block.shape
+    # The node-velocity planes span one j panel, not the block: as many rows
+    # as set_visc_force's default panel reads (it narrows a wider one to fit).
+    njv = ember.fortran.visc_vel_rows(ni, nj)
     bufs = util.carve_view(
         block.scratch,
         *_viscous_face_shapes(ni, nj, nk),
         (ni + 1, nj + 1, 9, 2),
         (ni, nj, 4, 2),
         (ni, 4, 3),
+        (ni, njv, 3, 3),
         *((ni, nj, nk),) * 3,
     )
-    return tuple(bufs[:6]), bufs[6], bufs[7], bufs[8], tuple(bufs[9:])
+    return tuple(bufs[:6]), bufs[6], bufs[7], bufs[8], bufs[9], tuple(bufs[10:])
 
 
 class Block(ember._struct.StructuredData):

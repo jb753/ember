@@ -369,6 +369,29 @@ the headline number, and where it lives.
 
 ### Adopted (shipped in production today)
 
+- **Node-velocity planes in `set_visc_force`** (`vel_plane`, `visc.c`'s
+  `ember_visc_stage1_vel`, `viscous.f90`). Every node's (Vx, Vr, Vt) was
+  formed ~20 times: at each of its 8 cells' corners in the producer's stage
+  1, and at 12 face corners in the three face loops, each time with a
+  reciprocal and Vt's divide by r. The walk now fills three rolling node
+  planes (k-1, k, k+1) once per node, over the panel's rows only, and stage 1
+  and the face loops read them; the face loops have no divides left. The
+  `set_residual` precedent against a velocity buffer does not apply: that
+  kernel is bandwidth-bound and the buffer was full-volume, while this one is
+  compute-bound and the planes stay in cache. 8 ranks, 1M cells, 6 launches
+  (`results/visc_velplane_ab_*_r8_1000000.jsonl`): **`set_visc_force`
+  -8.7%, the viscous pair -8.0%** -- the pair is now -15% against the
+  all-Fortran kernel. `fvisc` moves by a median 1e-8 and at most 3e-6 of the
+  field maximum; the boundary face buffers are bitwise unchanged (the
+  boundary producer still forms velocities from `cons`). The planes are
+  PANEL-sized, `ni x (jbw+3) x 3 x 3` (`visc_vel_rows`, the one place the
+  panel width reaches Python), and the kernel narrows a wider panel to fit
+  the buffer it is given. The arena cost is nil where `update_residual` binds
+  (the bench duct) but up to +3% on a 49^3 block and +12% on a 33x33x3 one:
+  there one panel already covers every row, so panel sizing saves nothing.
+  (Timed with full-j planes; the panel-sized indexing is the same arithmetic,
+  checked panel-invariant to the bit at 1 and 4 threads.)
+
 - **Viscous tau/q stage 1 in C** (`visc.c`, `viscous.f90`). `set_visc_force`
   is compute-bound -- 66.3 ns/cell serial, 67.6 at 8 ranks -- and 42% of it
   was the producer's stage-1 loop (cell metrics and Gauss velocity

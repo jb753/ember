@@ -56,23 +56,46 @@
  * (__m256 or float), LD(p) a load of T at p, and da[18] the face areas: xyz of
  * dAi at i and i+1, dAj at j and j+1, dAk at k and k+1, in that order. Corner
  * c = (di, dj, dk) is at node offset D[c], in the Fortran's v1..v8 order. */
+/* The cell metrics (slots 0-5), declaring v[], rr[], iv and rc for GRAD. */
+#define METRICS(T, LD, ST)                                                         \
+    T v[8], rr[8];                                                                 \
+    for (int c = 0; c < 8; c++)                                                    \
+        rr[c] = LD(pr + ii + D[c]);                                                \
+    const T iv = 0.25f / LD(pv + ii);                                              \
+    const T rc = 0.125f * (rr[0] + rr[1] + rr[2] + rr[3] + rr[4] + rr[5] +         \
+                           rr[6] + rr[7]);                                         \
+    ST(0, iv);                                                                     \
+    ST(1, rc);                                                                     \
+    ST(2, MEAN8(c1));                                                              \
+    ST(3, MEAN8(pc));                                                              \
+    ST(4, MEAN8(pm));                                                              \
+    ST(5, MEAN8(pk))
+
+/* Stage 1 from the planes of node velocities: corner c of velocity m is
+ * vb[m][c >> 2] (node plane k or k+1) at in-plane offset Dp[c & 3]. */
+#define STAGE1VEL(T, LD, ST)                                                       \
+    do {                                                                           \
+        METRICS(T, LD, ST);                                                        \
+        for (int m = 0; m < 3; m++) {                                              \
+            for (int c = 0; c < 8; c++)                                            \
+                v[c] = LD(vb[m][c >> 2] + ii + Dp[c & 3]);                         \
+            if (m == 0)                                                            \
+                GRAD(T, 6, 0);                                                     \
+            else if (m == 1)                                                       \
+                GRAD(T, 9, 0);                                                     \
+            else                                                                   \
+                GRAD(T, 12, 1);                                                    \
+        }                                                                          \
+    } while (0)
+
 #define STAGE1(T, LD, ST)                                                          \
     do {                                                                           \
-        T q[8], g[8], v[8], rr[8];                                                 \
+        METRICS(T, LD, ST);                                                        \
+        T q[8], g[8];                                                              \
         for (int c = 0; c < 8; c++) {                                              \
-            rr[c] = LD(pr + ii + D[c]);                                            \
             q[c] = 1.0f / (LD(c1 + ii + D[c]) * rr[c]);                            \
             g[c] = q[c] * rr[c];                                                   \
         }                                                                          \
-        const T iv = 0.25f / LD(pv + ii);                                          \
-        const T rc = 0.125f * (rr[0] + rr[1] + rr[2] + rr[3] + rr[4] + rr[5] +     \
-                               rr[6] + rr[7]);                                     \
-        ST(0, iv);                                                                 \
-        ST(1, rc);                                                                 \
-        ST(2, MEAN8(c1));                                                          \
-        ST(3, MEAN8(pc));                                                          \
-        ST(4, MEAN8(pm));                                                          \
-        ST(5, MEAN8(pk));                                                          \
         for (int c = 0; c < 8; c++)                                                \
             v[c] = LD(c2 + ii + D[c]) * g[c];                                      \
         GRAD(T, 6, 0);                                                             \
@@ -207,6 +230,88 @@ void ember_visc_stage1(const float *cons, const float *r, const float *cp,
 #define FMS FMSS
         STAGE1(float, LDS, STS);
 #undef FMS
+#undef ST
+#undef LD
+    }
+#undef LDS
+#undef STS
+}
+
+/* As ember_visc_stage1, with the corner velocities read from set_visc_force's
+ * node-velocity planes: vel(ni, njv, 3, 3), panel-sized, node row j in row
+ * j - jo, velocity m of node plane kk in slot 1 + mod(kk-1, 3); sa and sb
+ * (1-based) are the slots of node planes k and k+1. cons supplies rho only. Interior producer only: the boundary
+ * producers walk scattered rows and form velocities from cons. */
+void ember_visc_stage1_vel(const float *cons, const float *r, const float *cp,
+                           const float *mu, const float *kappa, const float *vol,
+                           const float *dAi, const float *dAj, const float *dAk,
+                           const float *vel, int32_t sa, int32_t sb, int32_t njv,
+                           int32_t jo, int32_t ni,
+                           int32_t nj, int32_t nk, int32_t i0, int32_t j, int32_t k,
+                           int32_t nw, int32_t lds, float *s1)
+{
+    if (nw > lds || (nw >= 8 && lds != S1W))
+        __builtin_trap();
+    (void)nk;
+    const int64_t i = i0 - 1, jj = j - 1, kk = k - 1;
+    const int64_t pl = (int64_t)ni * nj;
+    const int64_t n0 = i + ni * (jj + (int64_t)nj * kk);
+    const int64_t D[8] = {0, 1, ni, ni + 1, pl, pl + 1, pl + ni, pl + ni + 1};
+    const int64_t Dp[4] = {0, 1, ni, ni + 1};
+    const float *c1 = cons + n0;
+    const float *pr = r + n0, *pc = cp + n0, *pm = mu + n0, *pk = kappa + n0;
+    const int64_t cell = i + (int64_t)(ni - 1) * (jj + (int64_t)(nj - 1) * kk);
+    const float *pv = vol + cell;
+    const float *ai = dAi + 3 * (i + ni * (jj + (int64_t)(nj - 1) * kk));
+    const float *aj0 = dAj + 3 * (i + (int64_t)(ni - 1) * (jj + (int64_t)nj * kk));
+    const float *aj1 = aj0 + 3 * (int64_t)(ni - 1);
+    const float *ak0 = dAk + 3 * cell;
+    const float *ak1 = ak0 + 3 * (int64_t)(ni - 1) * (nj - 1);
+    const int64_t plv = (int64_t)ni * njv, nin = i + ni * (jj - jo);
+    const float *vb[3][2];
+    for (int m = 0; m < 3; m++) {
+        vb[m][0] = vel + (sa - 1) * 3 * plv + m * plv + nin;
+        vb[m][1] = vel + (sb - 1) * 3 * plv + m * plv + nin;
+    }
+
+    int32_t ii = 0;
+#if EMBER_AVX
+#define LDV(p) _mm256_loadu_ps(p)
+#define STV(s, x) _mm256_storeu_ps(s1 + (s) * S1W + ii, (x))
+    for (; ii + 8 <= nw; ii += 8) {
+        __m256 da[18];
+        const int64_t o = 3 * (int64_t)ii;
+        deint3(ai + o, &da[0], &da[1], &da[2]);
+        deint3(ai + o + 3, &da[3], &da[4], &da[5]);
+        deint3(aj0 + o, &da[6], &da[7], &da[8]);
+        deint3(aj1 + o, &da[9], &da[10], &da[11]);
+        deint3(ak0 + o, &da[12], &da[13], &da[14]);
+        deint3(ak1 + o, &da[15], &da[16], &da[17]);
+#define LD LDV
+#define ST STV
+        STAGE1VEL(__m256, LDV, STV);
+#undef ST
+#undef LD
+    }
+#undef LDV
+#undef STV
+#endif
+#define LDS(p) (*(p))
+#define STS(s, x) (s1[(s) * (int64_t)lds + ii] = (x))
+    for (; ii < nw; ii++) {
+        float da[18];
+        const int64_t o = 3 * (int64_t)ii;
+        for (int c = 0; c < 3; c++) {
+            da[c] = ai[o + c];
+            da[3 + c] = ai[o + 3 + c];
+            da[6 + c] = aj0[o + c];
+            da[9 + c] = aj1[o + c];
+            da[12 + c] = ak0[o + c];
+            da[15 + c] = ak1[o + c];
+        }
+#define LD LDS
+#define ST STS
+        STAGE1VEL(float, LDS, STS);
 #undef ST
 #undef LD
     }
