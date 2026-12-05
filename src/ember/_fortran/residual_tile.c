@@ -218,3 +218,81 @@ void ember_residual_tile(const float *P, float poff, const float *r, const float
 #undef KPLANE
 #undef JROW
 }
+
+/* Unmasked pm1, pm2, pm5 of one k-face (corners node0 + {0, 1, ni, ni+1}),
+ * for the seam averages. Nothing has to reproduce these exactly. */
+INLINE void face_pm(const fields_t *f, int64_t node0, int64_t ni,
+                    float *pm1, float *pm2, float *pm5)
+{
+    const int64_t off[4] = {0, 1, ni, ni + 1};
+    float s1 = 0.0f, s2 = 0.0f, s5 = 0.0f;
+    for (int c = 0; c < 4; c++) {
+        const int64_t n = node0 + off[c];
+        const float g = 1.0f / f->cons[n];
+        s1 += f->cons[n + f->ncell] * g;
+        s2 += f->cons[n + 2 * f->ncell] * g;
+        s5 += f->P[n] - f->poff;
+    }
+    *pm1 = 0.25f * s1;
+    *pm2 = 0.25f * s2;
+    *pm5 = 0.25f * s5;
+}
+
+/* Cusp k-face correction: drop-in for residual.f90's correct_cusp_kface_du
+ * (see there for the scheme). The raw seam fluxes the tile accumulated are
+ * recomputed by the SAME vector face_run, over the same whole face rows, so
+ * corrected minus raw cancels the tile's contribution exactly. `scratch`
+ * holds 4 rows of 5*(ni-1) floats: raw and unmasked, at k=1 and k=nk. */
+void ember_correct_cusp(const float *P, float poff, const float *r, const float *cons,
+                        float om, const float *dAk,
+                        const float *wallk1, const float *wallnk, float *dU,
+                        int32_t ics, int32_t ice, int32_t jcs, int32_t jce,
+                        int32_t ni, int32_t nj, int32_t nk, float *scratch)
+{
+    const fields_t f = {cons, P, r, (int64_t)ni * nj * nk, poff, om};
+    const int64_t nij = (int64_t)ni * nj;
+    const int64_t nf = ni - 1;
+    const int64_t ncu = (int64_t)(ni - 1) * (nj - 1) * (nk - 1);
+    float *raw_lo = scratch, *raw_hi = scratch + 5 * nf;
+    float *unm_lo = scratch + 10 * nf, *unm_hi = scratch + 15 * nf;
+    const int32_t kf_hi = nk - 1;
+
+    for (int32_t j = jcs - 1; j <= jce - 2; j++) {
+        const float *da_lo = dAk + 3 * nf * j;
+        const float *da_hi = dAk + 3 * nf * (j + (int64_t)(nj - 1) * kf_hi);
+        const int64_t node_lo = (int64_t)ni * j, node_hi = node_lo + nij * kf_hi;
+        face_run(&f, node_lo, 1, ni, ni - 1, da_lo, wallk1 + nf * j, 1.0f, raw_lo, nf);
+        face_run(&f, node_hi, 1, ni, ni - 1, da_hi, wallnk + nf * j, 1.0f, raw_hi, nf);
+        face_run(&f, node_lo, 1, ni, ni - 1, da_lo, 0, 1.0f, unm_lo, nf);
+        face_run(&f, node_hi, 1, ni, ni - 1, da_hi, 0, 1.0f, unm_hi, nf);
+
+        for (int32_t i = ics - 1; i <= ice - 2; i++) {
+            float pm1l, pm2l, pm5l, pm1h, pm2h, pm5h;
+            face_pm(&f, node_lo + i, ni, &pm1l, &pm2l, &pm5l);
+            face_pm(&f, node_hi + i, ni, &pm1h, &pm2h, &pm5h);
+            const float vx = 0.5f * (pm1l + pm1h);
+            const float vr = 0.5f * (pm2l + pm2h);
+            const float pav = 0.5f * (pm5l + pm5h);
+            const float mdot = 0.5f * (unm_lo[i] + unm_hi[i]);
+            float rl[5], rh[5], cl[5], ch[5];
+            for (int m = 0; m < 5; m++) {
+                rl[m] = raw_lo[m * nf + i];
+                rh[m] = raw_hi[m * nf + i];
+            }
+            cl[0] = ch[0] = 0.5f * (rl[0] + rh[0]);
+            cl[1] = mdot * vx + pav * da_lo[3 * i];
+            ch[1] = mdot * vx + pav * da_hi[3 * i];
+            cl[2] = mdot * vr + pav * da_lo[3 * i + 1];
+            ch[2] = mdot * vr + pav * da_hi[3 * i + 1];
+            cl[3] = ch[3] = 0.5f * (rl[3] + rh[3]);
+            cl[4] = ch[4] = 0.5f * (rl[4] + rh[4]);
+            /* k=1 cell reads face 1 with + sign, k=nk-1 cell face nk with -. */
+            const int64_t c_lo = nf * j + i;
+            const int64_t c_hi = c_lo + nf * (nj - 1) * (int64_t)(nk - 2);
+            for (int m = 0; m < 5; m++) {
+                dU[c_lo + ncu * m] += cl[m] - rl[m];
+                dU[c_hi + ncu * m] -= ch[m] - rh[m];
+            }
+        }
+    }
+}

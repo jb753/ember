@@ -2,7 +2,7 @@ module residual_helpers
     implicit none
     private
     public :: iface_flow_row, jface_flow_row, kface_flow_plane
-    public :: correct_cusp_kface_du, residual_tile
+    public :: correct_cusp_kface_du, residual_tile, ember_correct_cusp
     public :: irs_tri_coeffs, irs_gather_tile
     public :: irs_scatter_tile, irs_tile_solve, irs_jk_strips
     public :: IRS_BJ, IRS_TB, IRS_W, IRS_OMP_MIN
@@ -90,6 +90,16 @@ module residual_helpers
             real(c_float), intent(inout) :: dU(*), planes(*), rows(*)
             integer(c_int32_t), value, intent(in) :: jp0, jp1, k0, k1, njp, ni, nj, nk
         end subroutine ember_residual_tile
+        subroutine ember_correct_cusp(P, P_offset, r, cons, Omega, dAk, &
+                wallk1, wallnk, dU, ics, ice, jcs, jce, ni, nj, nk, scratch) &
+                bind(C, name="ember_correct_cusp")
+            use iso_c_binding, only: c_int32_t, c_float
+            real(c_float), intent(in) :: P(*), r(*), cons(*), dAk(*)
+            real(c_float), intent(in) :: wallk1(*), wallnk(*)
+            real(c_float), value, intent(in) :: P_offset, Omega
+            real(c_float), intent(inout) :: dU(*), scratch(*)
+            integer(c_int32_t), value, intent(in) :: ics, ice, jcs, jce, ni, nj, nk
+        end subroutine ember_correct_cusp
     end interface
 
 contains
@@ -1082,6 +1092,7 @@ subroutine set_residual( &
 
     use residual_helpers
     use omp_pool
+    use iso_c_binding, only: c_int32_t
 
     implicit none
 
@@ -1183,10 +1194,15 @@ subroutine set_residual( &
     ! a deferred O(surface) correction to dU after the sweep. nk=2 (the two
     ! seam cells coincide) is not supported.
     if (i_cusp_start > 0 .and. nk > 2) then
-        call correct_cusp_kface_du(P, P_offset, r, cons, &
-                                   Omega, dAk, wallk1, wallnk, dU, &
-                                   i_cusp_start, i_cusp_end, &
-                                   j_cusp_start, j_cusp_end, ni, nj, nk)
+        ! EXPERIMENT: the C correction, recomputing the raw seam fluxes
+        ! with the tile's own face routine. Thread 0's planes are idle now
+        ! and hold its four seam rows (20*(ni-1) floats).
+        call ember_correct_cusp(P, P_offset, r, cons, Omega, dAk, &
+                                wallk1, wallnk, dU, &
+                                int(i_cusp_start, c_int32_t), int(i_cusp_end, c_int32_t), &
+                                int(j_cusp_start, c_int32_t), int(j_cusp_end, c_int32_t), &
+                                int(ni, c_int32_t), int(nj, c_int32_t), int(nk, c_int32_t), &
+                                planes)
     end if
 
 end subroutine set_residual
