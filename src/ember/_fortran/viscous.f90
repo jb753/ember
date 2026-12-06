@@ -142,6 +142,40 @@ module viscous_helpers
             integer(c_int32_t), value, intent(in) :: ni, nj, nk, i0, j, k, nw, lds
             real(c_float), intent(inout) :: s1(*)
         end subroutine ember_visc_stage1_vel
+        ! Stage 2 of the interior producer for the chunk stage 1 filled:
+        ! mu_turb and the nine tau/q components into tq (component stride ldt).
+        subroutine ember_visc_stage2(s1, T, wdist, fac_lam, dAi, dAj, dAk, &
+                prt, xlen, ni, nj, nk, i0, j, k, nw, mu_turb, tq, ldt) &
+                bind(C, name="ember_visc_stage2")
+            use iso_c_binding, only: c_int32_t, c_float
+            real(c_float), intent(in) :: s1(*), T(*), wdist(*), fac_lam(*)
+            real(c_float), intent(in) :: dAi(*), dAj(*), dAk(*)
+            real(c_float), value, intent(in) :: prt, xlen
+            integer(c_int32_t), value, intent(in) :: ni, nj, nk, i0, j, k, nw, ldt
+            real(c_float), intent(inout) :: mu_turb(*), tq(*)
+        end subroutine ember_visc_stage2
+        ! One row of n face flows from two tau/q cells (ta, tb), four corner
+        ! node velocities (v1..v4) and radii (r1..r4) and the face areas;
+        ! the k-, j- and i-face loops of visc_force_tile.
+        subroutine ember_visc_face_row(n, ta, tb, ldt, v1, v2, v3, v4, ldv, &
+                r1, r2, r3, r4, dA, om, out, ldo) bind(C, name="ember_visc_face_row")
+            use iso_c_binding, only: c_int32_t, c_float
+            integer(c_int32_t), value, intent(in) :: n, ldt, ldv, ldo
+            real(c_float), intent(in) :: ta(*), tb(*), v1(*), v2(*), v3(*), v4(*)
+            real(c_float), intent(in) :: r1(*), r2(*), r3(*), r4(*), dA(*)
+            real(c_float), value, intent(in) :: om
+            real(c_float), intent(inout) :: out(*)
+        end subroutine ember_visc_face_row
+        ! fvisc for one row of n cells from the i-face flows (ri), the j-face
+        ! rows (rb, ra) and the k-face planes (pb, pa).
+        subroutine ember_visc_accum(n, ri, rb, ra, ldr, pb, pa, ldp, f, ldf) &
+                bind(C, name="ember_visc_accum")
+            use iso_c_binding, only: c_int32_t, c_int64_t, c_float
+            integer(c_int32_t), value, intent(in) :: n, ldr, ldp
+            integer(c_int64_t), value, intent(in) :: ldf
+            real(c_float), intent(in) :: ri(*), rb(*), ra(*), pb(*), pa(*)
+            real(c_float), intent(inout) :: f(*)
+        end subroutine ember_visc_accum
     end interface
 
 contains
@@ -890,6 +924,7 @@ contains
         Omega_wallni_nd, Omega_wallnj_nd, Omega_wallnk_nd, &
         wall_law, jp0, jp1, c0, c1, ni, nj, nk, njv)
 
+    use iso_c_binding, only: c_int64_t
     integer, intent(in) :: jp0, jp1, c0, c1
     integer, intent(in) :: ni, nj, nk, njv
     real, intent(in) :: cons(ni, nj, nk, 5)
@@ -957,25 +992,18 @@ contains
     ! WALL_LAW_REICHARDT. See wall_cf.
     integer, intent(in) :: wall_law
 
-    integer :: i, j, k, jc, kc
+    integer :: j, k, jc, kc
     integer :: sa, sb, pa, pb, stmp
     integer :: jprod0, jprod1, kstart
-    real :: tauf(6), qf(3), Vf(3), rf
-    real :: wvisc(3), Vabs, wf(4), wfac
+    real :: wf(4), wfac
     integer :: ta, tb
-    ! Row temps for the tau/q stage, AUTOMATIC, and deliberately so: a
-    ! caller-preallocated buffer was tried and cost the stage-1 loop its
-    ! vectorization, because GCC versions that loop with a runtime alias check
-    ! (opt-report: "loop versioned for vectorization because of possible
-    ! aliasing") and will not do so against a dummy argument. set_tau_q_faces
-    ! declares its own copies the same way and for the same reason.
-    ! EXPERIMENT: stage 1 now fills s1 in C (visc.c), one chunk of a row at a
-    ! time; a fixed-size local, so no allocation and no aliasing with a dummy.
+    ! EXPERIMENT: the producer (both stages) and the three face loops are in C
+    ! (visc.c). s1 carries stage 1 to stage 2 one chunk of a row at a time; a
+    ! fixed-size local, so no allocation and no aliasing with a dummy.
     real :: s1(VISC_S1W, S1_N)
-    integer :: i0, ii, nw
-    real :: visc_lim, lambda
-    real :: f1, f2, f3, f4, f5, f6
-    real :: t1, t2, t3, t4, t5, t6, w1, w2, w3, vm, mut, fac, wsum, lsum
+    integer :: i0, nw
+    ! Component strides of tq and vel, for the C routines.
+    integer :: ntq1, nvp
     ! Slots of vel holding node planes k-1, k, k+1, and the last node row.
     integer :: sm, s0, sp, jvel1, jo
 
@@ -999,6 +1027,8 @@ contains
     kstart = max(1, c0-1)
     jvel1 = min(nj, jprod1 + 1)
     jo = jprod0 - 1
+    ntq1 = (ni+1)*(nj+1)
+    nvp = ni*njv
     call vel_plane(cons, r, Omega_block, vel(1,1,1,1 + mod(kstart-1, 3)), &
         kstart, jprod0, jvel1, ni, nj, nk, njv)
     do k = kstart, c1+1
@@ -1025,72 +1055,12 @@ contains
         ! into s1. See visc.c.
         call ember_visc_stage1_vel(cons, r, cp, mu, kappa, vol, dAi, dAj, dAk, &
             vel, s0, sp, njv, jo, ni, nj, nk, i0, j, k, nw, VISC_S1W, s1)
-        ! Stage 2: tau, mixing-length mu_turb, and q -- store with stride-1
-        ! per-component writes; vectorizable over i.
-        do ii = 1, nw
-            i = i0 + ii - 1
-            t1 = s1(ii,S1_GVX+1)
-            t2 = s1(ii,S1_GVR+2)
-            t3 = s1(ii,S1_GVT+3)
-            t4 = s1(ii,S1_GVX+2) + s1(ii,S1_GVR+1)
-            t5 = s1(ii,S1_GVX+3) + s1(ii,S1_GVT+1)
-            t6 = s1(ii,S1_GVR+3) + s1(ii,S1_GVT+2) - s1(ii,S1_VCT)/s1(ii,S1_RCR)
-            w1 = s1(ii,S1_GVT+2) - s1(ii,S1_GVR+3) + s1(ii,S1_VCT)/s1(ii,S1_RCR)
-            w2 = s1(ii,S1_GVX+3) - s1(ii,S1_GVT+1)
-            w3 = s1(ii,S1_GVR+1) - s1(ii,S1_GVX+2)
-            vm = sqrt(w1*w1 + w2*w2 + w3*w3)
-            ! The max(0) is not physics -- mut is analytically confined to
-            ! [0, visc_lim] already, since rhoc, the mixing length and vm are
-            ! all non-negative and nothing here divides. It contains a gfortran
-            ! 13 codegen fault: built with the setup.py production flags (the
-            ! raised --param=vect-max-version-for-alias-checks is what forces
-            ! this loop to vectorize at all), gfortran 13.3 returns -inf from
-            ! this line for about two thirds of cells whenever the vorticity
-            ! sits at the float32 cancellation noise floor, i.e. a uniform flow
-            ! with no real shear -- the chi = 90/270 duct cases in
-            ! tests/test_nonreflecting_integration.py. The -inf then travels
-            ! fac -> tq -> F_body -> residual and NaNs the whole field inside
-            ! one step. gfortran 14.2 is unaffected, as is any build at -O2 or
-            ! without fast-math (-ffinite-math-only alone is enough to trigger
-            ! it). Ubuntu 24.04 (the CI runner) ships gfortran 13.3, so this is
-            ! a live target, not a historical one. The clamp costs one vmaxps
-            ! and leaves the loop vectorized. tau_q_at_cell and the shell row
-            ! carry the same line and point back here -- keep the three
-            ! identical; only where the mixing length comes from differs.
-            !
-            ! The laminar weight multiplies OUTSIDE the clamp, so at fac_lam = 0
-            ! it is 1*mut, the fully turbulent value bit for bit. It is linear,
-            ! the usual intermittency weighting, and the same in all three
-            ! copies.
-            wsum = wdist(i,j,k) + wdist(i+1,j,k) + wdist(i,j+1,k) + wdist(i+1,j+1,k) + &
-                   wdist(i,j,k+1) + wdist(i+1,j,k+1) + wdist(i,j+1,k+1) + wdist(i+1,j+1,k+1)
-            lsum = fac_lam(i,j,k) + fac_lam(i+1,j,k) + fac_lam(i,j+1,k) + fac_lam(i+1,j+1,k) + &
-                   fac_lam(i,j,k+1) + fac_lam(i+1,j,k+1) + fac_lam(i,j+1,k+1) + fac_lam(i+1,j+1,k+1)
-            visc_lim = 3000e0 * s1(ii,S1_MU)
-            mut = (1.0e0 - 0.125e0*lsum) * max(0.0e0, min(s1(ii,S1_RHO) * (XLEN_FAC * wsum * wsum) * vm, visc_lim))
-            mu_turb(i,j,k) = mut
-            fac = s1(ii,S1_MU) + mut
-            tq(i+1,j+1,1,tb) = t1*fac
-            tq(i+1,j+1,2,tb) = t2*fac
-            tq(i+1,j+1,3,tb) = t3*fac
-            tq(i+1,j+1,4,tb) = t4*fac
-            tq(i+1,j+1,5,tb) = t5*fac
-            tq(i+1,j+1,6,tb) = t6*fac
-            lambda = s1(ii,S1_KA) + mut * s1(ii,S1_CP) / Pr_turb
-            f1 = T(i,j,k)+T(i,j+1,k)+T(i,j,k+1)+T(i,j+1,k+1)
-            f2 = T(i+1,j,k)+T(i+1,j+1,k)+T(i+1,j,k+1)+T(i+1,j+1,k+1)
-            f3 = T(i,j,k)+T(i+1,j,k)+T(i,j,k+1)+T(i+1,j,k+1)
-            f4 = T(i,j+1,k)+T(i+1,j+1,k)+T(i,j+1,k+1)+T(i+1,j+1,k+1)
-            f5 = T(i,j,k)+T(i+1,j,k)+T(i,j+1,k)+T(i+1,j+1,k)
-            f6 = T(i,j,k+1)+T(i+1,j,k+1)+T(i,j+1,k+1)+T(i+1,j+1,k+1)
-            tq(i+1,j+1,7,tb) = (f1*dAi(1,i,j,k)-f2*dAi(1,i+1,j,k)+f3*dAj(1,i,j,k) &
-                  -f4*dAj(1,i,j+1,k)+f5*dAk(1,i,j,k)-f6*dAk(1,i,j,k+1)) * (s1(ii,S1_IVR)*lambda)
-            tq(i+1,j+1,9,tb) = (f1*dAi(3,i,j,k)-f2*dAi(3,i+1,j,k)+f3*dAj(3,i,j,k) &
-                  -f4*dAj(3,i,j+1,k)+f5*dAk(3,i,j,k)-f6*dAk(3,i,j,k+1)) * (s1(ii,S1_IVR)*lambda)
-            tq(i+1,j+1,8,tb) = ((f1*dAi(2,i,j,k)-f2*dAi(2,i+1,j,k)+f3*dAj(2,i,j,k) &
-                  -f4*dAj(2,i,j+1,k)+f5*dAk(2,i,j,k)-f6*dAk(2,i,j,k+1))*s1(ii,S1_IVR) &
-                  + 0.125e0*(f1+f2)/s1(ii,S1_RCR)) * lambda
-        end do
+        ! Stage 2: tau, the mixing-length mu_turb (stored, for every cell) and
+        ! q, into tau/q slot tb. See visc.c; it keeps the max(0) clamp the
+        ! boundary producers' Fortran copies carry against the gfortran 13
+        ! fault documented at tau_q_rows.
+        call ember_visc_stage2(s1, T, wdist, fac_lam, dAi, dAj, dAk, Pr_turb, &
+            XLEN_FAC, ni, nj, nk, i0, j, k, nw, mu_turb, tq(i0+1,j+1,1,tb), ntq1)
         end do
         end do
         ! i/j halo edges of this plane, straight out of their face buffers.
@@ -1105,32 +1075,11 @@ contains
     ! --- k-face plane k into the rolling pair ---
     if (k >= c0) then
     do j = jp0, jp1
-    do i = 1, ni-1
-        tauf(1) = (tq(i+1, j+1, 1, ta) + tq(i+1, j+1, 1, tb)) * 0.5e0
-        tauf(2) = (tq(i+1, j+1, 2, ta) + tq(i+1, j+1, 2, tb)) * 0.5e0
-        tauf(3) = (tq(i+1, j+1, 3, ta) + tq(i+1, j+1, 3, tb)) * 0.5e0
-        tauf(4) = (tq(i+1, j+1, 4, ta) + tq(i+1, j+1, 4, tb)) * 0.5e0
-        tauf(5) = (tq(i+1, j+1, 5, ta) + tq(i+1, j+1, 5, tb)) * 0.5e0
-        tauf(6) = (tq(i+1, j+1, 6, ta) + tq(i+1, j+1, 6, tb)) * 0.5e0
-        qf(1)   = (tq(i+1, j+1, 7, ta) + tq(i+1, j+1, 7, tb)) * 0.5e0
-        qf(2)   = (tq(i+1, j+1, 8, ta) + tq(i+1, j+1, 8, tb)) * 0.5e0
-        qf(3)   = (tq(i+1, j+1, 9, ta) + tq(i+1, j+1, 9, tb)) * 0.5e0
-        ! Face velocity from the node-velocity plane k.
-        Vf(1) = (vel(i,j-jo,1,s0) + vel(i+1,j-jo,1,s0) + vel(i,j+1-jo,1,s0) + vel(i+1,j+1-jo,1,s0)) * 0.25e0
-        Vf(2) = (vel(i,j-jo,2,s0) + vel(i+1,j-jo,2,s0) + vel(i,j+1-jo,2,s0) + vel(i+1,j+1-jo,2,s0)) * 0.25e0
-        Vf(3) = (vel(i,j-jo,3,s0) + vel(i+1,j-jo,3,s0) + vel(i,j+1-jo,3,s0) + vel(i+1,j+1-jo,3,s0)) * 0.25e0
-        rf     = (r(i,j,k)  + r(i+1,j,k)  + r(i,j+1,k)  + r(i+1,j+1,k))  * 0.25e0
-        Vabs = Vf(3) + Omega_block * rf
-        planes(i,j,1,pb) = tauf(1)*dAk(1,i,j,k) + tauf(4)*dAk(2,i,j,k) + tauf(5)*dAk(3,i,j,k)
-        planes(i,j,2,pb) = tauf(4)*dAk(1,i,j,k) + tauf(2)*dAk(2,i,j,k) + tauf(6)*dAk(3,i,j,k)
-        planes(i,j,3,pb) = (tauf(5)*dAk(1,i,j,k) + tauf(6)*dAk(2,i,j,k) + tauf(3)*dAk(3,i,j,k)) * rf
-        wvisc(1) = Vf(1)*tauf(1) + Vf(2)*tauf(4) + Vabs*tauf(5)
-        wvisc(2) = Vf(1)*tauf(4) + Vf(2)*tauf(2) + Vabs*tauf(6)
-        wvisc(3) = Vf(1)*tauf(5) + Vf(2)*tauf(6) + Vabs*tauf(3)
-        planes(i,j,4,pb) = (wvisc(1)-qf(1))*dAk(1,i,j,k) &
-                         + (wvisc(2)-qf(2))*dAk(2,i,j,k) &
-                         + (wvisc(3)-qf(3))*dAk(3,i,j,k)
-    end do
+        ! Face corners (i,j), (i+1,j), (i,j+1), (i+1,j+1) of node plane k.
+        call ember_visc_face_row(ni-1, tq(2,j+1,1,ta), tq(2,j+1,1,tb), ntq1, &
+            vel(1,j-jo,1,s0), vel(2,j-jo,1,s0), vel(1,j+1-jo,1,s0), vel(2,j+1-jo,1,s0), &
+            nvp, r(1,j,k), r(2,j,k), r(1,j+1,k), r(2,j+1,k), dAk(1,1,j,k), &
+            Omega_block, planes(1,j,1,pb), ni*nj)
     end do
     ! The wall blend takes the ROW form. A per-cell wall function leaves a
     ! real call in the i loop -- GCC does not inline it, and the opt report
@@ -1161,32 +1110,11 @@ contains
         sa = 2
         sb = 3
         do j = jp0, jp1+1
-            do i = 1, ni-1
-                tauf(1) = (tq(i+1, j, 1, ta) + tq(i+1, j+1, 1, ta)) * 0.5e0
-                tauf(2) = (tq(i+1, j, 2, ta) + tq(i+1, j+1, 2, ta)) * 0.5e0
-                tauf(3) = (tq(i+1, j, 3, ta) + tq(i+1, j+1, 3, ta)) * 0.5e0
-                tauf(4) = (tq(i+1, j, 4, ta) + tq(i+1, j+1, 4, ta)) * 0.5e0
-                tauf(5) = (tq(i+1, j, 5, ta) + tq(i+1, j+1, 5, ta)) * 0.5e0
-                tauf(6) = (tq(i+1, j, 6, ta) + tq(i+1, j+1, 6, ta)) * 0.5e0
-                qf(1)   = (tq(i+1, j, 7, ta) + tq(i+1, j+1, 7, ta)) * 0.5e0
-                qf(2)   = (tq(i+1, j, 8, ta) + tq(i+1, j+1, 8, ta)) * 0.5e0
-                qf(3)   = (tq(i+1, j, 9, ta) + tq(i+1, j+1, 9, ta)) * 0.5e0
-                ! Face velocity from node planes kc (slot sm) and kc+1 (s0).
-                Vf(1) = (vel(i,j-jo,1,sm) + vel(i+1,j-jo,1,sm) + vel(i,j-jo,1,s0) + vel(i+1,j-jo,1,s0)) * 0.25e0
-                Vf(2) = (vel(i,j-jo,2,sm) + vel(i+1,j-jo,2,sm) + vel(i,j-jo,2,s0) + vel(i+1,j-jo,2,s0)) * 0.25e0
-                Vf(3) = (vel(i,j-jo,3,sm) + vel(i+1,j-jo,3,sm) + vel(i,j-jo,3,s0) + vel(i+1,j-jo,3,s0)) * 0.25e0
-                rf     = (r(i,j,kc)  + r(i+1,j,kc)  + r(i,j,kc+1)  + r(i+1,j,kc+1))  * 0.25e0
-                Vabs = Vf(3) + Omega_block * rf
-                rows(i,1,sb) = tauf(1)*dAj(1,i,j,kc) + tauf(4)*dAj(2,i,j,kc) + tauf(5)*dAj(3,i,j,kc)
-                rows(i,2,sb) = tauf(4)*dAj(1,i,j,kc) + tauf(2)*dAj(2,i,j,kc) + tauf(6)*dAj(3,i,j,kc)
-                rows(i,3,sb) = (tauf(5)*dAj(1,i,j,kc) + tauf(6)*dAj(2,i,j,kc) + tauf(3)*dAj(3,i,j,kc)) * rf
-                wvisc(1) = Vf(1)*tauf(1) + Vf(2)*tauf(4) + Vabs*tauf(5)
-                wvisc(2) = Vf(1)*tauf(4) + Vf(2)*tauf(2) + Vabs*tauf(6)
-                wvisc(3) = Vf(1)*tauf(5) + Vf(2)*tauf(6) + Vabs*tauf(3)
-                rows(i,4,sb) = (wvisc(1)-qf(1))*dAj(1,i,j,kc) &
-                             + (wvisc(2)-qf(2))*dAj(2,i,j,kc) &
-                             + (wvisc(3)-qf(3))*dAj(3,i,j,kc)
-            end do
+            ! Face corners (i,j) and (i+1,j) of node planes kc and kc+1.
+            call ember_visc_face_row(ni-1, tq(2,j,1,ta), tq(2,j+1,1,ta), ntq1, &
+                vel(1,j-jo,1,sm), vel(2,j-jo,1,sm), vel(1,j-jo,1,s0), vel(2,j-jo,1,s0), &
+                nvp, r(1,j,kc), r(2,j,kc), r(1,j,kc+1), r(2,j,kc+1), dAj(1,1,j,kc), &
+                Omega_block, rows(1,1,sb), ni)
             ! Row form, for the reason given at the k-face blend above.
             if (j == 1) then
                 call wall_row_jface(ni, nj, nk, cons, r, dAj, vol, Omega_block, &
@@ -1198,32 +1126,11 @@ contains
             end if
             if (j > jp0) then
                 jc = j - 1
-                do i = 1, ni
-                    tauf(1) = (tq(i, jc+1, 1, ta) + tq(i+1, jc+1, 1, ta)) * 0.5e0
-                    tauf(2) = (tq(i, jc+1, 2, ta) + tq(i+1, jc+1, 2, ta)) * 0.5e0
-                    tauf(3) = (tq(i, jc+1, 3, ta) + tq(i+1, jc+1, 3, ta)) * 0.5e0
-                    tauf(4) = (tq(i, jc+1, 4, ta) + tq(i+1, jc+1, 4, ta)) * 0.5e0
-                    tauf(5) = (tq(i, jc+1, 5, ta) + tq(i+1, jc+1, 5, ta)) * 0.5e0
-                    tauf(6) = (tq(i, jc+1, 6, ta) + tq(i+1, jc+1, 6, ta)) * 0.5e0
-                    qf(1)   = (tq(i, jc+1, 7, ta) + tq(i+1, jc+1, 7, ta)) * 0.5e0
-                    qf(2)   = (tq(i, jc+1, 8, ta) + tq(i+1, jc+1, 8, ta)) * 0.5e0
-                    qf(3)   = (tq(i, jc+1, 9, ta) + tq(i+1, jc+1, 9, ta)) * 0.5e0
-                    ! Face velocity from node planes kc (slot sm) and kc+1 (s0).
-                    Vf(1) = (vel(i,jc-jo,1,sm) + vel(i,jc+1-jo,1,sm) + vel(i,jc-jo,1,s0) + vel(i,jc+1-jo,1,s0)) * 0.25e0
-                    Vf(2) = (vel(i,jc-jo,2,sm) + vel(i,jc+1-jo,2,sm) + vel(i,jc-jo,2,s0) + vel(i,jc+1-jo,2,s0)) * 0.25e0
-                    Vf(3) = (vel(i,jc-jo,3,sm) + vel(i,jc+1-jo,3,sm) + vel(i,jc-jo,3,s0) + vel(i,jc+1-jo,3,s0)) * 0.25e0
-                    rf     = (r(i,jc,kc)  + r(i,jc+1,kc)  + r(i,jc,kc+1)  + r(i,jc+1,kc+1))  * 0.25e0
-                    Vabs = Vf(3) + Omega_block * rf
-                    rows(i,1,1) = tauf(1)*dAi(1,i,jc,kc) + tauf(4)*dAi(2,i,jc,kc) + tauf(5)*dAi(3,i,jc,kc)
-                    rows(i,2,1) = tauf(4)*dAi(1,i,jc,kc) + tauf(2)*dAi(2,i,jc,kc) + tauf(6)*dAi(3,i,jc,kc)
-                    rows(i,3,1) = (tauf(5)*dAi(1,i,jc,kc) + tauf(6)*dAi(2,i,jc,kc) + tauf(3)*dAi(3,i,jc,kc)) * rf
-                    wvisc(1) = Vf(1)*tauf(1) + Vf(2)*tauf(4) + Vabs*tauf(5)
-                    wvisc(2) = Vf(1)*tauf(4) + Vf(2)*tauf(2) + Vabs*tauf(6)
-                    wvisc(3) = Vf(1)*tauf(5) + Vf(2)*tauf(6) + Vabs*tauf(3)
-                    rows(i,4,1) = (wvisc(1)-qf(1))*dAi(1,i,jc,kc) &
-                                + (wvisc(2)-qf(2))*dAi(2,i,jc,kc) &
-                                + (wvisc(3)-qf(3))*dAi(3,i,jc,kc)
-                end do
+                ! Face corners (i,jc) and (i,jc+1) of node planes kc and kc+1.
+                call ember_visc_face_row(ni, tq(1,jc+1,1,ta), tq(2,jc+1,1,ta), ntq1, &
+                    vel(1,jc-jo,1,sm), vel(1,jc+1-jo,1,sm), vel(1,jc-jo,1,s0), &
+                    vel(1,jc+1-jo,1,s0), nvp, r(1,jc,kc), r(1,jc+1,kc), r(1,jc,kc+1), &
+                    r(1,jc+1,kc+1), dAi(1,1,jc,kc), Omega_block, rows(1,1,1), ni)
                 ! The i-face walls are one scalar call per row, so unlike the
                 ! row forms they can branch on the mask for free: a non-wall
                 ! face (mask 1) skips the wall law, and the blend it skips
@@ -1246,25 +1153,12 @@ contains
                     rows(ni,3,1) = wallni(jc,kc)*rows(ni,3,1) + wfac*wf(3)
                     rows(ni,4,1) = wallni(jc,kc)*rows(ni,4,1) + wfac*wf(4)
                 end if
-                ! Production's association, not merely its order: its j and
-                ! k accumulates are `fvisc = fvisc + hi - lo`, i.e. ((x + hi) - lo),
-                ! NOT x + (hi - lo). Grouping the differences instead re-rounds
-                ! and costs bitwise agreement (measured: ~1 ulp of the field
-                ! scale). Left-to-right, exactly as written below.
-                do i = 1, ni-1
-                    fvisc(i,jc,kc,1) = (rows(i+1,1,1) - rows(i,1,1)) &
-                                     + rows(i,1,sb) - rows(i,1,sa) &
-                                     + planes(i,jc,1,pb) - planes(i,jc,1,pa)
-                    fvisc(i,jc,kc,2) = (rows(i+1,2,1) - rows(i,2,1)) &
-                                     + rows(i,2,sb) - rows(i,2,sa) &
-                                     + planes(i,jc,2,pb) - planes(i,jc,2,pa)
-                    fvisc(i,jc,kc,3) = (rows(i+1,3,1) - rows(i,3,1)) &
-                                     + rows(i,3,sb) - rows(i,3,sa) &
-                                     + planes(i,jc,3,pb) - planes(i,jc,3,pa)
-                    fvisc(i,jc,kc,4) = (rows(i+1,4,1) - rows(i,4,1)) &
-                                     + rows(i,4,sb) - rows(i,4,sa) &
-                                     + planes(i,jc,4,pb) - planes(i,jc,4,pa)
-                end do
+                ! fvisc, in C (visc.c). Production's association, not merely
+                ! its order: its j and k accumulates are `fvisc = fvisc + hi -
+                ! lo`, i.e. ((x + hi) - lo), NOT x + (hi - lo); the C keeps it.
+                call ember_visc_accum(ni-1, rows(1,1,1), rows(1,1,sb), rows(1,1,sa), &
+                    ni, planes(1,jc,1,pb), planes(1,jc,1,pa), ni*nj, fvisc(1,jc,kc,1), &
+                    int(ni-1, c_int64_t)*(nj-1)*(nk-1))
             end if
             stmp = sa
             sa = sb
