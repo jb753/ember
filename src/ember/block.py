@@ -1994,15 +1994,15 @@ class Block(ember._struct.StructuredData):
         # broadcast" contract while skipping the cost when they already match.
         shape = self.shape
         # The arena is flat, so carve the nodal view this kernel writes.
+        # The kernel is pointwise, so it takes every input flat; order="F"
+        # ravels a contiguous input as a free view, as `nodal` is read below.
         nodal = util.carve_view(self.scratch, shape + (5,))
         ember.fortran.set_rho_u_vxrt_write(
-            util.bcast_if_needed(rho_nd, shape),
-            util.bcast_if_needed(u_nd, shape),
-            util.bcast_if_needed(Vx_nd, shape),
-            util.bcast_if_needed(Vr_nd, shape),
-            util.bcast_if_needed(Vt_nd, shape),
-            util.bcast_if_needed(r_nd, shape),
-            nodal,
+            *(
+                np.ravel(util.bcast_if_needed(a, shape), order="F")
+                for a in (rho_nd, u_nd, Vx_nd, Vr_nd, Vt_nd, r_nd)
+            ),
+            nodal.reshape(-1, 5, order="F"),
         )
         self._data[..., i0 : i0 + 5] = nodal
 
