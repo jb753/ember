@@ -1499,7 +1499,9 @@ class Grid(_LabelledList):
         sf : float, optional
             Implicit residual-smoothing (IRS) coefficient (epsilon). ``0`` (the
             default) disables IRS; ``> 0`` applies the exact factored-tridiagonal
-            smoother to each block via ``smooth_residual_tri_tiled``. IRS damps
+            smoother to each block: its i-solve inside ``set_residual``'s walk
+            and its j+k solves via ``smooth_residual_tri_jk``, or all three via
+            ``smooth_residual_tri_tiled`` on a block with a cusp. IRS damps
             high-frequency residual content so the explicit march tolerates a
             higher CFL; because it acts only on the residual (which vanishes at
             convergence) it does not change the steady-state solution. Per-block
@@ -1531,7 +1533,14 @@ class Grid(_LabelledList):
             # viscous pass, so it reuses the same span the tau/q volume had --
             # which is the point of the arena, and is safe only because the
             # two are never live together.
-            planes, rows = util.carve_view(block.scratch, (ni, njp, 5, 2), (ni, 5, 3))
+            # IRS: the i-solve runs inside set_residual's walk, on each
+            # panel layer while it is cached, unless the cusp correction (which
+            # changes dU after the walk) applies; then the smoother does it.
+            fuse_irs = sf > 0.0 and not (i_cusp_start > 0 and nk > 2)
+            nirs = ember.fortran.residual_irs_len(ni)
+            planes, rows, irs = util.carve_view(
+                block.scratch, (ni, njp, 5, 2), (ni, 5, 3), (nirs,)
+            )
             with _unlocked(block.residual_nd):
                 ember.fortran.set_residual(
                     cons=block.conserved_nd,
@@ -1556,7 +1565,9 @@ class Grid(_LabelledList):
                     ni=ni,
                     nj=nj,
                     nk=nk,
-                    tpool=util.omp_pool(ni * njp * 10 + ni * 15),
+                    sf_i=sf if fuse_irs else 0.0,
+                    irs=irs,
+                    tpool=util.omp_pool(ni * njp * 10 + ni * 15 + nirs),
                 )
                 if sf > 0.0:
                     # Exact factored-tridiagonal IRS (Jameson ADI): a direct
@@ -1566,7 +1577,12 @@ class Grid(_LabelledList):
                     # does not touch it and the march reuses it only after this
                     # returns.
                     nwork = 2 * ((ni - 1) + (nj - 1) + (nk - 1))
-                    ember.fortran.smooth_residual_tri_tiled(
+                    smoother = (
+                        ember.fortran.smooth_residual_tri_jk
+                        if fuse_irs
+                        else ember.fortran.smooth_residual_tri_tiled
+                    )
+                    smoother(
                         du=block.residual_nd,
                         sf=sf,
                         work=util.carve_view(block.scratch, (nwork,)),

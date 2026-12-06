@@ -3,7 +3,9 @@
  * Drop-in for residual.f90's residual_tile: same arguments, same rolling
  * buffers, same walk -- k-face planes for face rows jp0..jp1 in two slots,
  * j-face rows in two slots, the i-face row, then the dU row sum. Fortran
- * keeps set_residual's tiling, OpenMP and the cusp correction.
+ * keeps set_residual's tiling, OpenMP and the cusp correction. With
+ * irs_fuse set, each finished k-layer of the panel also gets the IRS
+ * i-solve (irs.c's ember_irs_iplane) while it is still cached.
  *
  * Every face, in every direction, is the same computation over its 4 corner
  * nodes {0, oa, ob, oa+ob} (node offsets from the face's first corner):
@@ -159,6 +161,10 @@ INLINE void face_one(const fields_t *f, int64_t node0, int64_t oa, int64_t ob,
     FACE(float, LDS, STS, da[0], da[1], da[2], w);
 }
 
+/* irs.c: the IRS i-solve of ncj contiguous i-lines. */
+void ember_irs_iplane(float *x, int32_t nci, int32_t ncj, float e, const float *cp,
+                      const float *minv, float *tile);
+
 void ember_residual_tile(const float *P, float poff, const float *r, const float *cons,
                          float om, const float *dAi, const float *dAj, const float *dAk,
                          const float *f_body,
@@ -167,7 +173,9 @@ void ember_residual_tile(const float *P, float poff, const float *r, const float
                          const float *wallk1, const float *wallnk,
                          float *dU, float *planes, float *rows,
                          int32_t jp0, int32_t jp1, int32_t k0, int32_t k1,
-                         int32_t njp, int32_t ni, int32_t nj, int32_t nk)
+                         int32_t njp, int32_t ni, int32_t nj, int32_t nk,
+                         int32_t irs_fuse, float e, const float *cp, const float *minv,
+                         float *itile)
 {
     const fields_t f = {cons, P, r, (int64_t)ni * nj * nk, poff, om};
     const int64_t nij = (int64_t)ni * nj;
@@ -230,6 +238,15 @@ void ember_residual_tile(const float *P, float poff, const float *r, const float
             ja = jb;
             jb = t;
         }
+        /* Fused IRS i-solve: every dU row of this layer's panel is final now
+         * and still cached, so smooth its i-lines here instead of in a
+         * separate pass over the whole volume (smooth_residual_tri_tiled
+         * then runs only its j+k solves). One component at a time: the
+         * panel's rows are contiguous in j only within a component. */
+        if (irs_fuse)
+            for (int32_t m = 0; m < 5; m++)
+                ember_irs_iplane(dU + (int64_t)(ni - 1) * (j0 + (int64_t)(nj - 1) * k) + ncu * m,
+                                 ni - 1, j1 - j0 + 1, e, cp, minv, itile);
         int32_t t = pa;
         pa = pb;
         pb = t;

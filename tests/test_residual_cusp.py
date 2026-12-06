@@ -59,6 +59,8 @@ def _run_residual(block, i_cusp, j_cusp=None):
         ni=ni,
         nj=nj,
         nk=nk,
+        sf_i=0.0,
+        irs=np.zeros(ember.fortran.residual_irs_len(ni), dtype=np.float32),
         tpool=util.omp_pool(ni * njp * 10 + ni * 15),
     )
     du.flags.writeable = False

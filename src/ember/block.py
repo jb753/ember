@@ -918,7 +918,10 @@ def _scratch_len(shape, n_levels=MAX_MG_LEVELS):
         faces + tq + visc_pr + transport,  # update_sources
         ni * nj * nk,  # update_primitive
         ni * nj * nk,  # update_timestep
-        ni * njp * 5 * 2 + ni * 5 * 3 + ni * nj * nk * 5,  # update_residual
+        ni * njp * 5 * 2
+        + ni * 5 * 3
+        + ember.fortran.residual_irs_len(ni)
+        + ni * nj * nk * 5,  # update_residual
         ni * nj * nk * 4,  # smooth
         mg + (ni - 1) * (nj - 1) * 6 * 2,  # scree/RK + multigrid
         (ni - 1) * (nj - 1) * (nk - 1) * 5 + (ni - 1),  # scree/RK, no multigrid
