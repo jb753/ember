@@ -1627,8 +1627,13 @@ class Grid(_LabelledList):
         # and re-lock at the end, so consumers (the residual kernels) only ever
         # see an immutable array.
         with _unlocked(*(block.F_body_nd for block in self)):
+            # set_visc_force ASSIGNS components 1-4 over every cell (its
+            # accumulate writes, it does not add), so zeroing them first would
+            # be a full write thrown away. Only the mass component, which no
+            # viscous term reaches but the SFD force adds into, needs it.
             for block in self:
-                util.par_fill(block.F_body_nd, 0.0)
+                fill = block.F_body_nd if inviscid else block.F_body_nd[..., 0]
+                util.par_fill(fill, 0.0)
 
             if not inviscid:
                 law = ember.block_util._wall_law_code(wall_law)
