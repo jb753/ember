@@ -65,9 +65,11 @@ static inline __attribute__((always_inline)) void tr8(__m256 r[8])
     r[7] = _mm256_permute2f128_ps(u3, u7, 0x31);
 }
 
-/* ng (1..4) groups of 8 lines starting at line pointer x0 (lines nci apart). */
-static void group_solve(float *x0, int32_t nci, int32_t ng, float e, const float *cp,
-                        const float *minv, float *tile)
+/* ng (1..4) groups of 8 lines, group g's first line at xg[g], its lines nci
+ * apart. The groups need not be adjacent: the fused residual tile hands in
+ * groups from different components to fill all four chains. */
+static void group_solve(float *const *xg0, int32_t nci, int32_t ng, float e,
+                        const float *cp, const float *minv, float *tile)
 {
     const int32_t nfull = nci & ~7;
     const __m256 ve = _mm256_set1_ps(e);
@@ -76,7 +78,7 @@ static void group_solve(float *x0, int32_t nci, int32_t ng, float e, const float
     /* Gather + forward sweep. */
     for (int32_t ib = 0; ib < nci; ib += 8) {
         for (int32_t g = 0; g < ng; g++) {
-            const float *xg = x0 + (int64_t)nci * 8 * g;
+            const float *xg = xg0[g];
             __m256 r[8];
             if (ib < nfull) {
                 for (int q = 0; q < 8; q++)
@@ -110,7 +112,7 @@ static void group_solve(float *x0, int32_t nci, int32_t ng, float e, const float
     for (int32_t ib = ilast; ib >= 0; ib -= 8) {
         const int32_t nii = ib < nfull ? 8 : nci - ib;
         for (int32_t g = 0; g < ng; g++) {
-            float *xg = x0 + (int64_t)nci * 8 * g;
+            float *xg = xg0[g];
             __m256 r[8];
             for (int32_t ii = nii - 1; ii >= 0; ii--) {
                 const int32_t i = ib + ii;
@@ -146,7 +148,10 @@ void ember_irs_iplane(float *x, int32_t nci, int32_t ncj, float e, const float *
         int32_t ng = (ncj - j) / 8;
         if (ng > BJ / 8)
             ng = BJ / 8;
-        group_solve(x + (int64_t)nci * j, nci, ng, e, cp, minv, tile);
+        float *xg[BJ / 8];
+        for (int32_t g = 0; g < ng; g++)
+            xg[g] = x + (int64_t)nci * (j + 8 * g);
+        group_solve(xg, nci, ng, e, cp, minv, tile);
         if (ng < BJ / 8) {
             j += 8 * ng;
             break;
@@ -155,4 +160,36 @@ void ember_irs_iplane(float *x, int32_t nci, int32_t ncj, float e, const float *
 #endif
     for (; j < ncj; j++)
         line_solve(x + (int64_t)nci * j, nci, e, cp, minv);
+}
+
+/* The i-lines of a panel layer across components: rows 0..nrow-1 of each of
+ * ncomp components, the rows of a component nci apart and the components
+ * cstride apart. Within one component a 16-row panel holds only two groups
+ * of 8, which leaves two of group_solve's four chains idle and the
+ * recurrence latency-bound; pooling the groups of every component keeps all
+ * four busy. Rows past the last whole group of a component are solved one
+ * line at a time. Same operations per line as ember_irs_iplane. */
+void ember_irs_panel(float *x, int64_t cstride, int32_t nci, int32_t nrow,
+                     int32_t ncomp, float e, const float *cp, const float *minv,
+                     float *tile)
+{
+    int32_t nfull = 0;
+#if EMBER_AVX
+    nfull = nrow & ~7;
+    float *xg[BJ / 8];
+    int32_t ng = 0;
+    for (int32_t m = 0; m < ncomp; m++)
+        for (int32_t j = 0; j < nfull; j += 8) {
+            xg[ng++] = x + cstride * m + (int64_t)nci * j;
+            if (ng == BJ / 8) {
+                group_solve(xg, nci, ng, e, cp, minv, tile);
+                ng = 0;
+            }
+        }
+    if (ng)
+        group_solve(xg, nci, ng, e, cp, minv, tile);
+#endif
+    for (int32_t m = 0; m < ncomp; m++)
+        for (int32_t j = nfull; j < nrow; j++)
+            line_solve(x + cstride * m + (int64_t)nci * j, nci, e, cp, minv);
 }
