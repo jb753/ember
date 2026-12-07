@@ -1029,6 +1029,19 @@ class Block(ember._struct.StructuredData):
             patch_collection = ember.collections.BlockPatchCollection(self)
             self._set_metadata_by_key("patches", patch_collection)
 
+    def __getstate__(self):
+        """Pickle state, recording whether this block owns its patch collection.
+
+        Neither the collection nor its patches pickle a reference to the block
+        (see :meth:`ember.collections.BlockPatchCollection.__getstate__`), so
+        which block they belong to is said here. A sliced view shares its
+        parent's metadata, collection included, and does not own it.
+        """
+        state = super().__getstate__()
+        patches = self._metadata.get("patches")
+        state["_owns_patches"] = patches is not None and patches._block is self
+        return state
+
     def __setstate__(self, state):
         """Restore pickled state, then attach the patches to this block again.
 
@@ -1037,11 +1050,19 @@ class Block(ember._struct.StructuredData):
         runs every patch has been fully unpickled, so attaching here is what
         brings a block back whole however it was unpickled or deep-copied.
         """
+        state = dict(state)
+        owns = state.pop("_owns_patches", None)
         super().__setstate__(state)
         patches = self._metadata.get("patches")
-        # A sliced view shares its parent's metadata, collection included; its
-        # patches belong to the parent and are attached there
-        if patches is not None and patches._block is self:
+        if patches is None:
+            return
+        # Pickled before ownership was recorded, the collection carried its
+        # block, so it says which block it belongs to itself
+        if owns is None:
+            owns = patches._block is self
+        # A view's patches belong to its parent and are attached there
+        if owns:
+            patches._block = self
             for patch in patches:
                 patch.attach_to_block(self)
 
@@ -2423,6 +2444,32 @@ class Block(ember._struct.StructuredData):
         patches.extend([patch.copy() for patch in self.patches])
         out._set_metadata_by_key("patches", patches)
 
+        return out
+
+    def empty(self, shape=()):
+        """Create a new uninitialised block with the same metadata and no patches.
+
+        Data all NaN and the other metadata shallow-copied, except that the
+        patch collection is the new block's own and empty. Patches describe the faces
+        of the block they were placed on, which a block of another shape does
+        not have, and a shallow copy of the metadata would otherwise hand the
+        new block the original's live collection: its patches then changed
+        with the new block's, and a pickle of the new block carried the
+        original.
+
+        Parameters
+        ----------
+        shape : tuple, optional
+            Shape of the new array. Defaults to scalar.
+
+        Returns
+        -------
+        Block
+            A new uninitialised block with copied metadata and no patches.
+
+        """
+        out = super().empty(shape)
+        out._metadata["patches"] = ember.collections.BlockPatchCollection(out)
         return out
 
     def masked(self, mask):

@@ -18,6 +18,12 @@ Test cases:
 - test_read_emb_round_trips: a grid through an EMB file comes back attached
 - test_failed_attach_leaves_patch_as_it_was: an attach that fails validation
   leaves the patch attached where it was
+- test_a_pickled_collection_does_not_carry_its_block: the patches alone, which
+  load back without a block
+- test_a_view_pickled_with_its_parent_shares_its_patches: the parent claims
+  the collection, whichever is unpickled first
+- test_an_empty_block_has_its_own_patches: no live collection is shared with
+  the block it was made from
 """
 
 import pickle
@@ -116,3 +122,48 @@ def test_failed_attach_leaves_patch_as_it_was():
 
     assert patch.block is block
     assert patch.block_view is view
+
+
+def test_a_pickled_collection_does_not_carry_its_block():
+    block = _block(shape=(30, 30, 30))
+    block.patches.extend([PeriodicPatch(k=0), PeriodicPatch(k=-1)])
+
+    data = pickle.dumps(block.patches)
+    restored = pickle.loads(data)
+
+    # Far smaller than the block's data, which a reference back would carry
+    assert len(data) < block._data.nbytes / 10
+    assert len(restored) == 2
+    assert restored._block is None
+    # And the live collection is still the block's
+    assert block.patches._block is block
+
+
+def test_a_view_pickled_with_its_parent_shares_its_patches():
+    block = _block()
+    block.patches.extend([PeriodicPatch(k=0), PeriodicPatch(k=-1)])
+    view = block[:, 0, :]
+
+    for pair in ((block, view), (view, block)):
+        restored = dict(zip(map(id, pair), pickle.loads(pickle.dumps(pair))))
+        parent, child = restored[id(block)], restored[id(view)]
+        assert child.patches is parent.patches
+        assert parent.patches._block is parent
+        _assert_attached(parent)
+
+
+def test_an_empty_block_has_its_own_patches():
+    block = _block()
+    block.patches.extend([PeriodicPatch(k=0), PeriodicPatch(k=-1)])
+
+    out = block.empty((3, 4))
+
+    assert out.patches is not block.patches
+    assert len(out.patches) == 0
+    assert out.patches._block is out
+    out.patches.clear()
+    assert len(block.patches) == 2
+    # So a pickle of it is its own data and loads back
+    restored = pickle.loads(pickle.dumps(out))
+    assert len(pickle.dumps(out)) < block._data.nbytes
+    assert restored.shape == (3, 4)

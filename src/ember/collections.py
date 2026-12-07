@@ -509,6 +509,19 @@ class BlockPatchCollection(_PatchTypeViews, _LabelledList):
         super().__init__()
         self._block = block
 
+    def __getstate__(self):
+        """Pickle the patches without their block.
+
+        The reference back would make a pickle of the collection carry the
+        whole block, and a cycle that unpickling entered from the collection
+        would leave half built. :meth:`ember.block.Block.__setstate__` points
+        the collection back at the block that owns it, so a pickled block
+        comes back whole while a pickled collection is only its patches.
+        """
+        state = self.__dict__.copy()
+        state["_block"] = None
+        return state
+
     def _with_items(self, items):
         """A collection of ``items`` on the same block, without re-attaching them."""
         result = BlockPatchCollection(self._block)

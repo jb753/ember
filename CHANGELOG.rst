@@ -10,6 +10,14 @@ public API without a deprecation period.
 0.6.1 (unreleased)
 ------------------
 
+* Fix ``Block.empty``, and so every cut, sharing the original block's live
+  patch collection: changing the new block's patches changed the original's,
+  and a pickle of the new block carried the whole original. The new block now
+  has its own, empty collection
+* Pickle a block's patch collection without its block, as each patch already
+  is, so a collection pickled on its own is only its patches and loads back.
+  ``Block`` records whether it owns its collection, and claims it when
+  unpickled; files written before this still read
 * Build the Fortran kernels with OpenMP by default, or with
   ``EMBER_OPENMP=0`` for the serial code. ember runs single-threaded unless
   ``OMP_NUM_THREADS`` is set, so several processes side by side do not
