@@ -1083,6 +1083,23 @@ the headline number, and where it lives.
   very nearly cancel (the viscous rows win ~0.8% of the step, the residual
   panel gives back ~0.5%). Quote the contended figure, and do not conclude
   from an idle-machine timing that a change did nothing.
+- **Whole step against the pre-OpenMP baseline** (2026-12-06; `a9262bb`
+  against `ce51524`, master just before the OpenMP merge, PR #38, built from
+  `git archive` with `SETUPTOOLS_SCM_PRETEND_VERSION` set and no
+  `-fopenmp`). 1M-cell duct (273x65x57), `n_stage=4`, `cfl=2.5`, other
+  solver defaults (the scree default diverges on this duct); 50 soft and 50
+  normal warm-up steps, then 60 timed steps, `OMP_NUM_THREADS=1`, builds
+  alternated launch by launch. Serial, pinned to core 0, 3 runs each:
+  **402.6 -> 336.6 ms/step (-16.4%, 1.20x)**, spread +-1 ms base and +-3 ms
+  now. 8 independent ranks on cores 0-7 (one socket), 3 launches each, 24
+  rank-runs: **499.4 -> 431.3 ms/step (-13.6%, 1.16x)**, spread +-2 ms for
+  both. The absolute gain is the same at both scales (~67 ms/step); the
+  contention slowdown went 1.24x -> 1.28x because there is less work for
+  it to divide. Unlike the entry above, this batch of changes (the C
+  residual tile, the viscous kernels in C, the fused scree/multigrid planes,
+  the fused IRS i-solve, the non-reflecting boundary face primitives and
+  the body-force fill) shows serially too: it cut work rather than only
+  traffic. Accuracy was not compared; both had only to not diverge.
 
 
 - **`set_residual` is ~45% `vgatherdps` under ifort**, spread evenly across
