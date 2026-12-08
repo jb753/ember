@@ -121,10 +121,17 @@ INLINE void face_run(const fields_t *f, int64_t node0, int64_t oa, int64_t ob,
     float *o4 = o3 + ostride, *o5 = o4 + ostride;
     int32_t i = 0;
     if (n >= 8) {
-        /* x, y, z of 8 faces from the 24 interleaved floats at da + 3i. */
-        const v8i mx0 = {0, 3, 6, 9, 12, 15, 0, 0}, mx1 = {0, 1, 2, 3, 4, 5, 10, 13};
-        const v8i my0 = {1, 4, 7, 10, 13, 0, 0, 0}, my1 = {0, 1, 2, 3, 4, 8, 11, 14};
-        const v8i mz0 = {2, 5, 8, 11, 14, 0, 0, 0}, mz1 = {0, 1, 2, 3, 4, 9, 12, 15};
+        /* x, y, z of 8 faces from the 24 interleaved floats at da + 3i.
+         * GCC takes the masks as vectors, clang only as literal indices. */
+#ifdef __clang__
+#define SHUF3(d0, d1, d2, a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7) \
+    __builtin_shufflevector(__builtin_shufflevector(d0, d1, a0, a1, a2, a3, a4, a5, a6, a7), \
+                            d2, b0, b1, b2, b3, b4, b5, b6, b7)
+#else
+#define SHUF3(d0, d1, d2, a0, a1, a2, a3, a4, a5, a6, a7, b0, b1, b2, b3, b4, b5, b6, b7) \
+    __builtin_shuffle(__builtin_shuffle(d0, d1, (v8i){a0, a1, a2, a3, a4, a5, a6, a7}), \
+                      d2, (v8i){b0, b1, b2, b3, b4, b5, b6, b7})
+#endif
         for (;;) {
             if (i + 8 > n)
                 i = n - 8; /* last vector overlaps the previous one */
@@ -133,9 +140,9 @@ INLINE void face_run(const fields_t *f, int64_t node0, int64_t oa, int64_t ob,
             if (wall)
                 w = LDV(wall + i);
             FACE(v8, LDV, STV,
-                 __builtin_shuffle(__builtin_shuffle(d0, d1, mx0), d2, mx1),
-                 __builtin_shuffle(__builtin_shuffle(d0, d1, my0), d2, my1),
-                 __builtin_shuffle(__builtin_shuffle(d0, d1, mz0), d2, mz1), w);
+                 SHUF3(d0, d1, d2, 0, 3, 6, 9, 12, 15, 0, 0, 0, 1, 2, 3, 4, 5, 10, 13),
+                 SHUF3(d0, d1, d2, 1, 4, 7, 10, 13, 0, 0, 0, 0, 1, 2, 3, 4, 8, 11, 14),
+                 SHUF3(d0, d1, d2, 2, 5, 8, 11, 14, 0, 0, 0, 0, 1, 2, 3, 4, 9, 12, 15), w);
             i += 8;
             if (i >= n)
                 break;
