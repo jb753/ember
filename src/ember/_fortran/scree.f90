@@ -13,7 +13,39 @@ module mg_plane_helpers
     implicit none
     private
     public :: mg_copy_plane, mg_scale_plane, mg_inject_plane
-    public :: mg_restrict_dt_plane, mg_restrict_q_plane
+    public :: ember_restrict_q_plane, ember_restrict_dt_plane, ember_fine_assemble
+
+    ! EXPERIMENT: the fine-grid plane kernels in C, see mg.c. Each takes one
+    ! contiguous plane (or plane pair) and is called from the threaded loops
+    ! below exactly as the Fortran plane helpers were.
+    interface
+        ! Level-1 restriction of q (denton = 0) or 2*r - h (denton /= 0).
+        subroutine ember_restrict_q_plane(r, h, raw, nfi, nfj, ldc, nib, njb, &
+                denton) bind(C, name="ember_restrict_q_plane")
+            use iso_c_binding, only: c_int32_t, c_float
+            real(c_float), intent(in) :: r(*), h(*)
+            real(c_float), intent(inout) :: raw(*)
+            integer(c_int32_t), value, intent(in) :: nfi, nfj, ldc, nib, njb, denton
+        end subroutine ember_restrict_q_plane
+        ! Level-1 dt restriction: sdt, sv and the harmonic-mean dtblk.
+        subroutine ember_restrict_dt_plane(vol, dtv, sdt, sv, dtblk, nfi, nfj, &
+                ldc, nib, njb) bind(C, name="ember_restrict_dt_plane")
+            use iso_c_binding, only: c_int32_t, c_float
+            real(c_float), intent(in) :: vol(*), dtv(*)
+            real(c_float), intent(inout) :: sdt(*), sv(*), dtblk(*)
+            integer(c_int32_t), value, intent(in) :: nfi, nfj, ldc, nib, njb
+        end subroutine ember_restrict_dt_plane
+        ! The scatter's increment plane: rb = scale*dt*q + injected src. mode 0:
+        ! q = r; 1: q = 2*r - h; 2: as 1, and roll h = r.
+        subroutine ember_fine_assemble(rb, dt, r, h, src, scale, nfi, nfj, nci, &
+                mode) bind(C, name="ember_fine_assemble")
+            use iso_c_binding, only: c_int32_t, c_float
+            real(c_float), intent(inout) :: rb(*), h(*)
+            real(c_float), intent(in) :: dt(*), r(*), src(*)
+            real(c_float), value, intent(in) :: scale
+            integer(c_int32_t), value, intent(in) :: nfi, nfj, nci, mode
+        end subroutine ember_fine_assemble
+    end interface
 
 contains
 
@@ -63,64 +95,6 @@ contains
             end do
         end do
     end subroutine mg_inject_plane
-
-    ! One coarse plane of the level-1 dt restriction: fine planes vol/dt_vol
-    ! (nfi, nfj, 2) -> coarse sdt/sv/dtblk (leading dim ldc). The summation
-    ! order is mg_restrict_levels' own.
-    subroutine mg_restrict_dt_plane(vol, dt_vol, sdt, sv, dtblk, &
-            nfi, nfj, ldc, nib, njb)
-        implicit none
-        !GCC$ ATTRIBUTES noinline :: mg_restrict_dt_plane
-        integer, intent(in) :: nfi, nfj, ldc, nib, njb
-        real, intent(in)    :: vol(nfi, nfj, 2), dt_vol(nfi, nfj, 2)
-        real, intent(inout) :: sdt(ldc, njb), sv(ldc, njb), dtblk(ldc, njb)
-        integer :: ib, jb, ii, jj, kk
-        real    :: s_dt, s_v
-        do jb = 1, njb
-            !DIR$ SIMD
-            do ib = 1, nib
-                s_dt = 0e0
-                s_v  = 0e0
-                do kk = 1, 2
-                    do jj = 2*jb-1, 2*jb
-                        do ii = 2*ib-1, 2*ib
-                            s_dt = s_dt + vol(ii,jj,kk)/dt_vol(ii,jj,kk)
-                            s_v  = s_v  + vol(ii,jj,kk)
-                        end do
-                    end do
-                end do
-                sdt(ib,jb)   = s_dt
-                sv (ib,jb)   = s_v
-                dtblk(ib,jb) = s_v / s_dt
-            end do
-        end do
-    end subroutine mg_restrict_dt_plane
-
-    ! One coarse plane of the level-1 residual restriction: fine planes q
-    ! (nfi, nfj, 2) -> coarse rawbuf (leading dim ldc).
-    subroutine mg_restrict_q_plane(q, rawbuf, nfi, nfj, ldc, nib, njb)
-        implicit none
-        !GCC$ ATTRIBUTES noinline :: mg_restrict_q_plane
-        integer, intent(in) :: nfi, nfj, ldc, nib, njb
-        real, intent(in)    :: q(nfi, nfj, 2)
-        real, intent(inout) :: rawbuf(ldc, njb)
-        integer :: ib, jb, ii, jj, kk
-        real    :: s
-        do jb = 1, njb
-            !DIR$ SIMD
-            do ib = 1, nib
-                s = 0e0
-                do kk = 1, 2
-                    do jj = 2*jb-1, 2*jb
-                        do ii = 2*ib-1, 2*ib
-                            s = s + q(ii,jj,kk)
-                        end do
-                    end do
-                end do
-                rawbuf(ib,jb) = s
-            end do
-        end do
-    end subroutine mg_restrict_q_plane
 
 end module mg_plane_helpers
 
@@ -467,9 +441,11 @@ end subroutine scree_roll_and_scatter
 ! ============================================================================
 ! Hierarchical-restriction + injection block-sum multigrid engine.
 !
-! Scheme-agnostic: operates on a single pre-formed fine quantity `q` (residual
-! for RK, 2*residual-store for scree), so it carries no `denton` branch. Called
-! only by the mg-*on* wrappers, so n_levels >= 1 always (no n_levels==0 path).
+! Scheme-agnostic past level 1: the fine quantity is the residual for RK and
+! 2*residual - store for scree, formed on the fly where the fine grid is read
+! (the level-1 restriction here and mg_fine_scatter), selected per call by
+! `denton`, so scree never materialises it. Called only by the mg-*on*
+! wrappers, so n_levels >= 1 always (no n_levels==0 path).
 ! IRS is the `smoother` dummy-procedure argument: smooth_residual_tri_tiled
 ! (Jameson IRS) or mg_smooth_noop (none) -- no `if (sf_irs)` anywhere in here.
 !
@@ -477,8 +453,9 @@ end subroutine scree_roll_and_scatter
 !   scree_plain     rk_plain      fine_term + scatter          (multigrid off)
 !   scree_mg_noirs  rk_mg_noirs   restrict(mg_smooth_noop) + collapse + scatter
 !   scree_mg_irs    rk_mg_irs     restrict(smooth_residual_tri_tiled) + ditto
-! scree wrappers form q in store (scree_form_q) and roll the history
-! (scree_roll); rk wrappers pass residual as q. Both multigrid-on wrappers
+! scree wrappers pass residual and store with denton = 1, and the scatter rolls
+! the history as it goes; rk wrappers pass residual twice with denton = 0. Both
+! multigrid-on wrappers
 ! scatter through the fused mg_fine_scatter, scree frozen-in-place
 ! (base = cons) and rk off the sub-stage snapshot (base = snapshot); the
 ! multigrid-off pair still materialises a full-volume increment.
@@ -502,8 +479,8 @@ end subroutine scree_roll_and_scatter
 ! targeted the fine NODES through geometry-derived weights. That scheme, its
 ! weight cache (Block.weight_mgrid) and the geometry ladder behind it are gone.
 ! ============================================================================
-subroutine mg_restrict_levels(q, dt_vol, vol, scale, fmgrid, expon_mgrid, &
-        sf_irs, n_levels, dtblk, rawbuf, sdt, sv, &
+subroutine mg_restrict_levels(q, hist, denton, dt_vol, vol, scale, fmgrid, &
+        expon_mgrid, sf_irs, n_levels, dtblk, rawbuf, sdt, sv, &
         corr_all, triw, smoother, &
         ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri)
 
@@ -515,6 +492,10 @@ subroutine mg_restrict_levels(q, dt_vol, vol, scale, fmgrid, expon_mgrid, &
     ! smooth_residual_tri_tiled for the IRS kernels, mg_smooth_noop for the plain ones.
     external :: smoother
     real, intent(in)    :: q(ni-1, nj-1, nk-1, np)
+    ! Denton history, read only when denton /= 0 (the fine quantity is then
+    ! 2*q - hist); RK passes q again.
+    real, intent(in)    :: hist(ni-1, nj-1, nk-1, np)
+    integer, intent(in) :: denton
     real, intent(in)    :: dt_vol(ni-1, nj-1, nk-1)
     real, intent(in)    :: vol(ni-1, nj-1, nk-1)
     real, intent(in)    :: scale, fmgrid, expon_mgrid, sf_irs
@@ -577,29 +558,25 @@ subroutine mg_restrict_levels(q, dt_vol, vol, scale, fmgrid, expon_mgrid, &
     ! over-drives the smallest cells in the block -- measured at up to 2.0x
     ! their own dt_vol on the clustered duct, against 1.01x on a uniform mesh.
     ! sdt therefore accumulates vol/dt_vol; sv still accumulates vol, and the
-    ! coarser levels reduce both accumulators exactly as before. ifort declines
-    ! to auto-vectorize the ib loop (remark #15541: "consider using SIMD
-    ! directive") because its body is a manual 8-corner scalar reduction with
-    ! stride-2 reads -- not an aliasing hazard (ib writes are all disjoint), so
-    ! !DIR$ SIMD is a safe hint. gfortran already vectorizes this loop
-    ! unaided.
-    ! (Per-plane body in mg_plane_helpers; see there for why it is out of line.)
+    ! coarser levels reduce both accumulators exactly as before.
+    ! (Per-plane body in mg.c: gfortran built the stride-2 pair sums from a
+    ! permute/blend network.)
     !$omp parallel do schedule(static) default(shared) &
     !$omp if(nib*njb*nkb >= MG_OMP_MIN)
     do kb = 1, nkb
-        call mg_restrict_dt_plane(vol(1,1,2*kb-1), dt_vol(1,1,2*kb-1), &
+        call ember_restrict_dt_plane(vol(1,1,2*kb-1), dt_vol(1,1,2*kb-1), &
             sdt(1,1,kb), sv(1,1,kb), dtblk(1,1,kb), ni-1, nj-1, nc1i, nib, njb)
     end do
     !$omp end parallel do
 
-    ! residual (fine quantity q) restriction from the fine grid into rawbuf.
-    ! Same ifort vectorization gap and rationale as the dt restriction above.
+    ! Fine quantity restriction from the fine grid into rawbuf: q, or the
+    ! Denton 2*q - hist formed as it is read.
     !$omp parallel do collapse(2) schedule(static) default(shared) &
     !$omp if(nib*njb*nkb >= MG_OMP_MIN)
     do ip = 1, np
         do kb = 1, nkb
-            call mg_restrict_q_plane(q(1,1,2*kb-1,ip), rawbuf(1,1,kb,ip), &
-                                     ni-1, nj-1, nc1i, nib, njb)
+            call ember_restrict_q_plane(q(1,1,2*kb-1,ip), hist(1,1,2*kb-1,ip), &
+                rawbuf(1,1,kb,ip), ni-1, nj-1, nc1i, nib, njb, denton)
         end do
     end do
     !$omp end parallel do
@@ -779,12 +756,13 @@ end subroutine mg_collapse_levels
 ! (term for term and in the same summation order as cell_to_node_generic), so
 ! the increment is still never materialised full-volume.
 !
-! src((i+1)/2, ...) repeats each coarse value across two fine cells. It reads
-! from an array an eighth the size, resident in cache, so even scalarised it is
-! cheap against the dt_vol and q streams it is added to.
+! src((i+1)/2, ...) repeats each coarse value across two fine cells. gfortran
+! read it with gathers, about a fifth of the serial scatter; the assembly is in
+! mg.c, which duplicates each coarse value across two lanes instead.
 subroutine mg_fine_scatter_tile(src, nci, ncj, nck, base, cons, &
-        scale, dt_vol, q, ni, nj, nk, np, rbuf, rfac, dampin, damp_shared, &
-        c0, c1, splane)
+        scale, dt_vol, q, hist, denton, ni, nj, nk, np, rbuf, rfac, dampin, &
+        damp_shared, c0, c1, splane)
+    use mg_plane_helpers, only: ember_fine_assemble
     implicit none
     ! NOINLINE, for the OpenMP build: see mg_plane_helpers. Inlined into
     ! mg_fine_scatter's parallel region, emit_kint/emit_kbnd's i loops go
@@ -799,6 +777,14 @@ subroutine mg_fine_scatter_tile(src, nci, ncj, nck, base, cons, &
     real, intent(in)    :: scale
     real, intent(in)    :: dt_vol(ni-1, nj-1, nk-1)
     real, intent(in)    :: q(ni-1, nj-1, nk-1, np)
+    ! Denton history (denton /= 0): the fine quantity is 2*q - hist, and each
+    ! owned cell plane but the last (c1) is rolled to hist = q as it is built.
+    ! Plane c1 is left for mg_fine_scatter to roll after the region, because
+    ! the next tile rebuilds it from the unrolled history. RK passes q again,
+    ! untouched with denton = 0. No INTENT: RK's q is its wrappers' INTENT(IN)
+    ! residual, which may be passed only because it is never written here.
+    real :: hist(ni-1, nj-1, nk-1, np)
+    integer, intent(in) :: denton
     real, intent(in)    :: base(ni, nj, nk, np)
     ! As in mg_prolong2x_fine_scatter: RK passes a snapshot distinct from cons,
     ! scree passes cons itself and the aliasing is benign (every node is read
@@ -815,7 +801,7 @@ subroutine mg_fine_scatter_tile(src, nci, ncj, nck, base, cons, &
     real, intent(inout) :: rfac(np)
     real,    intent(in) :: dampin
     real    :: s, r, v, a
-    integer :: i, j, ip, kc, kb, jb, cur, prev, sw, gp
+    integer :: i, j, ip, kc, kb, cur, prev, sw, gp, mode
 
     ! Plane c0-1 is rebuilt (not emitted, not summed) so this tile's first
     ! interior node plane sees the same pair of cell planes the serial walk
@@ -826,14 +812,17 @@ subroutine mg_fine_scatter_tile(src, nci, ncj, nck, base, cons, &
     prev = 3 - cur
     do kc = max(1, c0-1), c1
         kb = (kc+1)/2
+        ! EXPERIMENT: the assembly plane in C (mg.c), which duplicates the
+        ! injected coarse values in registers instead of gathering them.
+        mode = 0
+        if (denton /= 0) then
+            mode = 1
+            if (kc >= c0 .and. kc < c1) mode = 2
+        end if
         do ip = 1, np
-            do j = 1, nj-1
-                jb = (j+1)/2
-                do i = 1, ni-1
-                    rbuf(i,j,ip,cur) = scale*dt_vol(i,j,kc)*q(i,j,kc,ip) &
-                                     + src((i+1)/2, jb, kb, ip)
-                end do
-            end do
+            call ember_fine_assemble(rbuf(1,1,ip,cur), dt_vol(1,1,kc), &
+                q(1,1,kc,ip), hist(1,1,kc,ip), src(1,1,kb,ip), scale, &
+                ni-1, nj-1, nci, mode)
         end do
         ! The limiter is applied to rbuf HERE -- fine term plus injected coarse
         ! correction, which is exactly multall's STORE at 7710-7713. It must
@@ -996,8 +985,8 @@ end subroutine mg_fine_scatter_tile
 ! operands, and the limiter's per-plane sums are added up here in k order:
 ! bitwise the serial result at any thread count, limiter on or off.
 subroutine mg_fine_scatter(src, nci, ncj, nck, base, cons, &
-        scale, dt_vol, q, ni, nj, nk, np, rbuf, rfac, dampin, damp_shared, &
-        tpool, npool, ntp)
+        scale, dt_vol, q, hist, denton, ni, nj, nk, np, rbuf, rfac, dampin, &
+        damp_shared, tpool, npool, ntp)
     use omp_pool
     implicit none
     integer, intent(in) :: nci, ncj, nck, ni, nj, nk, np, damp_shared
@@ -1005,6 +994,10 @@ subroutine mg_fine_scatter(src, nci, ncj, nck, base, cons, &
     real, intent(in)    :: scale
     real, intent(in)    :: dt_vol(ni-1, nj-1, nk-1)
     real, intent(in)    :: q(ni-1, nj-1, nk-1, np)
+    ! Denton history: see mg_fine_scatter_tile. Rolled to q on exit when
+    ! denton /= 0, untouched otherwise (hence no INTENT, as in the tile).
+    real :: hist(ni-1, nj-1, nk-1, np)
+    integer, intent(in) :: denton
     real, intent(in)    :: base(ni, nj, nk, np)
     real, intent(inout) :: cons(ni, nj, nk, np)
     real, intent(inout) :: rbuf(ni-1, nj-1, np+1, 2)
@@ -1013,7 +1006,7 @@ subroutine mg_fine_scatter(src, nci, ncj, nck, base, cons, &
     integer, intent(in) :: npool, ntp
     real, intent(inout) :: tpool(npool, ntp)
     real    :: splane(np, nk-1), sum_abs(np)
-    integer :: nt, nch, c, c0, c1, tid, ip, kc
+    integer :: nt, nch, c, c0, c1, tid, ip, kc, i, j
 
     call pool_threads(npool, ntp, (ni-1)*(nj-1)*(np+1)*2, nt)
     call pool_nkchunk(1, nk-1, nt, 2, nch)
@@ -1025,15 +1018,30 @@ subroutine mg_fine_scatter(src, nci, ncj, nck, base, cons, &
         call pool_tid(tid)
         if (tid == 0) then
             call mg_fine_scatter_tile(src, nci, ncj, nck, base, cons, &
-                scale, dt_vol, q, ni, nj, nk, np, rbuf, rfac, dampin, damp_shared, &
-                c0, c1, splane)
+                scale, dt_vol, q, hist, denton, ni, nj, nk, np, rbuf, rfac, &
+                dampin, damp_shared, c0, c1, splane)
         else
             call mg_fine_scatter_tile(src, nci, ncj, nck, base, cons, &
-                scale, dt_vol, q, ni, nj, nk, np, tpool(1, tid), rfac, dampin, &
-                damp_shared, c0, c1, splane)
+                scale, dt_vol, q, hist, denton, ni, nj, nk, np, tpool(1, tid), &
+                rfac, dampin, damp_shared, c0, c1, splane)
         end if
     end do
     !$omp end parallel do
+
+    ! Roll each chunk's last cell plane, which the tiles leave for the next
+    ! chunk to rebuild from. One plane per chunk, so serial here.
+    if (denton /= 0) then
+        do c = 0, nch-1
+            call pool_krange(c, nch, nk-1, c0, c1)
+            do ip = 1, np
+                do j = 1, nj-1
+                    do i = 1, ni-1
+                        hist(i,j,c1,ip) = q(i,j,c1,ip)
+                    end do
+                end do
+            end do
+        end do
+    end if
 
     do ip = 1, np
         sum_abs(ip) = 0e0
@@ -1143,17 +1151,16 @@ subroutine scree_mg_irs(cons, residual, store, dt_vol, vol, cfl, &
     integer, intent(in) :: damp_shared
     external :: smooth_residual_tri_tiled
 
-    call scree_form_q(store, residual, ni, nj, nk, np)
-    call mg_restrict_levels(store, dt_vol, vol, cfl, fmgrid, expon_mgrid, sf_irs, &
+    call mg_restrict_levels(residual, store, 1, dt_vol, vol, cfl, fmgrid, &
+                       expon_mgrid, sf_irs, &
                        n_levels, dtblk, rawbuf, sdt, sv, corr_all, triw, &
                        smooth_residual_tri_tiled, &
                        ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri)
     call mg_collapse_levels(corr_all, n_levels, ni, nj, nk, np, n_corr)
     call mg_fine_scatter(corr_all(n_corr - nc1i*nc1j*nc1k*np + 1), &
                        nc1i, nc1j, nc1k, cons, cons, &
-                       cfl, dt_vol, store, ni, nj, nk, np, rbuf, rfac, dampin, &
-                       damp_shared, tpool, npool, ntp)
-    call scree_roll(residual, store, ni, nj, nk, np)
+                       cfl, dt_vol, residual, store, 1, ni, nj, nk, np, rbuf, rfac, &
+                       dampin, damp_shared, tpool, npool, ntp)
 end subroutine scree_mg_irs
 
 
@@ -1185,17 +1192,16 @@ subroutine scree_mg_noirs(cons, residual, store, dt_vol, vol, cfl, &
     integer, intent(in) :: damp_shared
     external :: mg_smooth_noop
 
-    call scree_form_q(store, residual, ni, nj, nk, np)
-    call mg_restrict_levels(store, dt_vol, vol, cfl, fmgrid, expon_mgrid, sf_irs, &
+    call mg_restrict_levels(residual, store, 1, dt_vol, vol, cfl, fmgrid, &
+                       expon_mgrid, sf_irs, &
                        n_levels, dtblk, rawbuf, sdt, sv, corr_all, triw, &
                        mg_smooth_noop, &
                        ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri)
     call mg_collapse_levels(corr_all, n_levels, ni, nj, nk, np, n_corr)
     call mg_fine_scatter(corr_all(n_corr - nc1i*nc1j*nc1k*np + 1), &
                        nc1i, nc1j, nc1k, cons, cons, &
-                       cfl, dt_vol, store, ni, nj, nk, np, rbuf, rfac, dampin, &
-                       damp_shared, tpool, npool, ntp)
-    call scree_roll(residual, store, ni, nj, nk, np)
+                       cfl, dt_vol, residual, store, 1, ni, nj, nk, np, rbuf, rfac, &
+                       dampin, damp_shared, tpool, npool, ntp)
 end subroutine scree_mg_noirs
 
 
@@ -1227,14 +1233,15 @@ subroutine rk_mg_irs(cons, snapshot, residual, dt_vol, vol, &
     integer, intent(in) :: damp_shared
     external :: smooth_residual_tri_tiled
 
-    call mg_restrict_levels(residual, dt_vol, vol, alpha*cfl, fmgrid, expon_mgrid, &
+    call mg_restrict_levels(residual, residual, 0, dt_vol, vol, alpha*cfl, fmgrid, &
+                       expon_mgrid, &
                        sf_irs, n_levels, dtblk, rawbuf, sdt, sv, corr_all, triw, &
                        smooth_residual_tri_tiled, &
                        ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri)
     call mg_collapse_levels(corr_all, n_levels, ni, nj, nk, np, n_corr)
     call mg_fine_scatter(corr_all(n_corr - nc1i*nc1j*nc1k*np + 1), &
                        nc1i, nc1j, nc1k, snapshot, cons, &
-                       alpha*cfl, dt_vol, residual, ni, nj, nk, np, rbuf, &
+                       alpha*cfl, dt_vol, residual, residual, 0, ni, nj, nk, np, rbuf, &
                        rfac, dampin, damp_shared, tpool, npool, ntp)
 end subroutine rk_mg_irs
 
@@ -1267,13 +1274,14 @@ subroutine rk_mg_noirs(cons, snapshot, residual, dt_vol, vol, &
     integer, intent(in) :: damp_shared
     external :: mg_smooth_noop
 
-    call mg_restrict_levels(residual, dt_vol, vol, alpha*cfl, fmgrid, expon_mgrid, &
+    call mg_restrict_levels(residual, residual, 0, dt_vol, vol, alpha*cfl, fmgrid, &
+                       expon_mgrid, &
                        sf_irs, n_levels, dtblk, rawbuf, sdt, sv, corr_all, triw, &
                        mg_smooth_noop, &
                        ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri)
     call mg_collapse_levels(corr_all, n_levels, ni, nj, nk, np, n_corr)
     call mg_fine_scatter(corr_all(n_corr - nc1i*nc1j*nc1k*np + 1), &
                        nc1i, nc1j, nc1k, snapshot, cons, &
-                       alpha*cfl, dt_vol, residual, ni, nj, nk, np, rbuf, &
+                       alpha*cfl, dt_vol, residual, residual, 0, ni, nj, nk, np, rbuf, &
                        rfac, dampin, damp_shared, tpool, npool, ntp)
 end subroutine rk_mg_noirs

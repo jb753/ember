@@ -877,8 +877,8 @@ def _scratch_len(shape, n_levels=MAX_MG_LEVELS):
     of what is live within a phase and the MAX across phases:
 
       update_sources   the six boundary tau/q face buffers + set_visc_force's
-                       rolling tau/q cell-plane pair, planes and rows + the
-                       nodal transport trio (mu, kappa, cp) both kernels read
+                       rolling tau/q pair, planes, rows and velocity planes
+                       + the nodal transport trio both kernels read
       update_primitive the nodal kinetic energy the kinematic kernel writes
                        and `ho` absorbs two lines later
       update_timestep  the nodal acoustic speed set_timestep_sources reads
@@ -908,7 +908,8 @@ def _scratch_len(shape, n_levels=MAX_MG_LEVELS):
     # grid.py pads the j extent when the component stride would be a whole page
     # multiple, so the k-accumulate's streams never 4K-alias. Size for the pad.
     njp = nj + 1 if (ni * nj) % 1024 == 0 else nj
-    visc_pr = ni * nj * 4 * 2 + ni * 4 * 3
+    njv = ember.fortran.visc_vel_rows(ni, nj)
+    visc_pr = ni * nj * 4 * 2 + ni * 4 * 3 + ni * njv * 3 * 3
     faces = sum(int(np.prod(sh)) for sh in _viscous_face_shapes(ni, nj, nk))
     tq = (ni + 1) * (nj + 1) * 9 * 2
     transport = ni * nj * nk * 3
@@ -917,7 +918,10 @@ def _scratch_len(shape, n_levels=MAX_MG_LEVELS):
         faces + tq + visc_pr + transport,  # update_sources
         ni * nj * nk,  # update_primitive
         ni * nj * nk,  # update_timestep
-        ni * njp * 5 * 2 + ni * 5 * 3 + ni * nj * nk * 5,  # update_residual
+        ni * njp * 5 * 2
+        + ni * 5 * 3
+        + ember.fortran.residual_irs_len(ni)
+        + ni * nj * nk * 5,  # update_residual
         ni * nj * nk * 4,  # smooth
         mg + (ni - 1) * (nj - 1) * 6 * 2,  # scree/RK + multigrid
         (ni - 1) * (nj - 1) * (nk - 1) * 5 + (ni - 1),  # scree/RK, no multigrid
@@ -927,9 +931,10 @@ def _scratch_len(shape, n_levels=MAX_MG_LEVELS):
 def _carve_viscous(block):
     """Everything ``update_sources`` needs from the arena, from one carve.
 
-    Returns ``(faces, tq, planes, rows, transport)``: the six boundary tau/q
-    face buffers, the rolling tau/q cell-plane pair, ``set_visc_force``'s
-    rolling face-flow planes and rows, and the nodal transport trio
+    Returns ``(faces, tq, planes, rows, vel, transport)``: the six boundary
+    tau/q face buffers, the rolling tau/q cell-plane pair, ``set_visc_force``'s
+    rolling face-flow planes and rows, its three rolling node-velocity planes
+    (one j panel deep), and the nodal transport trio
     ``(mu, kappa, cp)`` both viscous kernels read. This is the only place the
     viscous phase's arena layout is written down, and every caller that needs
     any part of it comes through here -- ``grid.update_sources``, the
@@ -949,15 +954,19 @@ def _carve_viscous(block):
     runs on, and not something the code can check.
     """
     ni, nj, nk = block.shape
+    # The node-velocity planes span one j panel, not the block: as many rows
+    # as set_visc_force's default panel reads (it narrows a wider one to fit).
+    njv = ember.fortran.visc_vel_rows(ni, nj)
     bufs = util.carve_view(
         block.scratch,
         *_viscous_face_shapes(ni, nj, nk),
         (ni + 1, nj + 1, 9, 2),
         (ni, nj, 4, 2),
         (ni, 4, 3),
+        (ni, njv, 3, 3),
         *((ni, nj, nk),) * 3,
     )
-    return tuple(bufs[:6]), bufs[6], bufs[7], bufs[8], tuple(bufs[9:])
+    return tuple(bufs[:6]), bufs[6], bufs[7], bufs[8], bufs[9], tuple(bufs[10:])
 
 
 class Block(ember._struct.StructuredData):
@@ -1020,6 +1029,19 @@ class Block(ember._struct.StructuredData):
             patch_collection = ember.collections.BlockPatchCollection(self)
             self._set_metadata_by_key("patches", patch_collection)
 
+    def __getstate__(self):
+        """Pickle state, recording whether this block owns its patch collection.
+
+        Neither the collection nor its patches pickle a reference to the block
+        (see :meth:`ember.collections.BlockPatchCollection.__getstate__`), so
+        which block they belong to is said here. A sliced view shares its
+        parent's metadata, collection included, and does not own it.
+        """
+        state = super().__getstate__()
+        patches = self._metadata.get("patches")
+        state["_owns_patches"] = patches is not None and patches._block is self
+        return state
+
     def __setstate__(self, state):
         """Restore pickled state, then attach the patches to this block again.
 
@@ -1028,11 +1050,19 @@ class Block(ember._struct.StructuredData):
         runs every patch has been fully unpickled, so attaching here is what
         brings a block back whole however it was unpickled or deep-copied.
         """
+        state = dict(state)
+        owns = state.pop("_owns_patches", None)
         super().__setstate__(state)
         patches = self._metadata.get("patches")
-        # A sliced view shares its parent's metadata, collection included; its
-        # patches belong to the parent and are attached there
-        if patches is not None and patches._block is self:
+        if patches is None:
+            return
+        # Pickled before ownership was recorded, the collection carried its
+        # block, so it says which block it belongs to itself
+        if owns is None:
+            owns = patches._block is self
+        # A view's patches belong to its parent and are attached there
+        if owns:
+            patches._block = self
             for patch in patches:
                 patch.attach_to_block(self)
 
@@ -1985,15 +2015,15 @@ class Block(ember._struct.StructuredData):
         # broadcast" contract while skipping the cost when they already match.
         shape = self.shape
         # The arena is flat, so carve the nodal view this kernel writes.
+        # The kernel is pointwise, so it takes every input flat; order="F"
+        # ravels a contiguous input as a free view, as `nodal` is read below.
         nodal = util.carve_view(self.scratch, shape + (5,))
         ember.fortran.set_rho_u_vxrt_write(
-            util.bcast_if_needed(rho_nd, shape),
-            util.bcast_if_needed(u_nd, shape),
-            util.bcast_if_needed(Vx_nd, shape),
-            util.bcast_if_needed(Vr_nd, shape),
-            util.bcast_if_needed(Vt_nd, shape),
-            util.bcast_if_needed(r_nd, shape),
-            nodal,
+            *(
+                np.ravel(util.bcast_if_needed(a, shape), order="F")
+                for a in (rho_nd, u_nd, Vx_nd, Vr_nd, Vt_nd, r_nd)
+            ),
+            nodal.reshape(-1, 5, order="F"),
         )
         self._data[..., i0 : i0 + 5] = nodal
 
@@ -2414,6 +2444,32 @@ class Block(ember._struct.StructuredData):
         patches.extend([patch.copy() for patch in self.patches])
         out._set_metadata_by_key("patches", patches)
 
+        return out
+
+    def empty(self, shape=()):
+        """Create a new uninitialised block with the same metadata and no patches.
+
+        Data all NaN and the other metadata shallow-copied, except that the
+        patch collection is the new block's own and empty. Patches describe the faces
+        of the block they were placed on, which a block of another shape does
+        not have, and a shallow copy of the metadata would otherwise hand the
+        new block the original's live collection: its patches then changed
+        with the new block's, and a pickle of the new block carried the
+        original.
+
+        Parameters
+        ----------
+        shape : tuple, optional
+            Shape of the new array. Defaults to scalar.
+
+        Returns
+        -------
+        Block
+            A new uninitialised block with copied metadata and no patches.
+
+        """
+        out = super().empty(shape)
+        out._metadata["patches"] = ember.collections.BlockPatchCollection(out)
         return out
 
     def masked(self, mask):

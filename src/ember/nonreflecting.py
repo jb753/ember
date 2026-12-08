@@ -1392,6 +1392,13 @@ class NonReflectingPatch(RevolutionPatch):
         # attach_to_block.
         self._recombine_dchic = None
         self._recombine_prim = None
+        # _recombine's inputs: the marched face's conserved variables gathered
+        # contiguous, and the internal energy, kinetic energy and pressure
+        # formed from them. Sized on attach, like the outputs.
+        self._recombine_cons = None
+        self._recombine_u = None
+        self._recombine_halfvsq = None
+        self._recombine_P = None
         # mask_out broadcast to the full span_dim-broadcast shape (matching
         # _ref["p2c"]/["prim"]) and cast to float32, so the fused kernel can
         # read it directly without a per-stage broadcast/copy. Refilled
@@ -1510,12 +1517,24 @@ class NonReflectingPatch(RevolutionPatch):
             if self.span_dim == 1
             else ember.fortran.nonreflecting_recombine_bcast_k
         )
+        # The marched face's primitives, without the block view's derived-
+        # property machinery: on a face this small its per-access overhead,
+        # not the arithmetic, was the cost. One gather makes the strided
+        # face contiguous for both kernels; the kinematics are fluid-agnostic
+        # and the pressure goes through the Fluid, as Block.update_primitive
+        # splits them. The recombine kernel forms the velocities itself.
+        cons = self._recombine_cons
+        np.copyto(cons, b.conserved_nd)
+        r = b.r_nd
+        u = self._recombine_u
+        ember.fortran.set_primitive_kinematic(
+            cons=cons, r=r, u=u, halfvsq=self._recombine_halfvsq
+        )
+        P = b.fluid.get_P(cons[..., 0], u, out=self._recombine_P)
         kernel(
-            b.rho_nd,
-            b.Vx_nd,
-            b.Vr_nd,
-            b.Vt_nd,
-            b.P_nd,
+            cons,
+            r,
+            P,
             self._prim_prev,
             ref["prim"],
             ref["p2c"],
@@ -1629,6 +1648,10 @@ class NonReflectingPatch(RevolutionPatch):
         self._ref_c2p_buf = _sized(self._ref_c2p_buf, (nspan, 5, 5))
         self._recombine_dchic = _sized(self._recombine_dchic, face)
         self._recombine_prim = _sized(self._recombine_prim, face)
+        self._recombine_cons = _sized(self._recombine_cons, face)
+        self._recombine_u = _sized(self._recombine_u, face[:-1])
+        self._recombine_halfvsq = _sized(self._recombine_halfvsq, face[:-1])
+        self._recombine_P = _sized(self._recombine_P, face[:-1])
 
     def attach_to_block_resampled(self, block, src):
         """Attach to a resampled ``block``, interpolating prescribed profiles.

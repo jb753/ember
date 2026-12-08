@@ -10,36 +10,29 @@ public API without a deprecation period.
 0.6.1 (unreleased)
 ------------------
 
-* Build the Fortran kernels with OpenMP by default, or with
-  ``EMBER_OPENMP=0`` for the serial code. ember runs single-threaded unless
-  ``OMP_NUM_THREADS`` is set, so several processes side by side do not
-  oversubscribe the machine; set it to thread the hot kernels, with results
-  bitwise identical at any thread count. At one thread the OpenMP build runs
-  as fast as the serial one
+* Fix ``Block.empty`` sharing the original block's patches by reference
+* Build the Fortran kernels with OpenMP by default, set
+  ``EMBER_OPENMP=0`` for the serial code. ember still runs single-threaded
+  unless   ``OMP_NUM_THREADS`` is set
 * Add ``kind="pchip"`` to ``util.interp1d``, a monotone piecewise cubic
   Hermite interpolant that does not overshoot the data
 * Drop reading of ``.emb`` files written before 0.4.4 (no ``fac_lam``
   column) and ``.cnv`` files written before 0.3.0 (``P_throttle`` column)
-* Fix ``Block`` setters to accept scalars and lists as documented, and
+* Fix some ``Block`` setters to accept scalars and lists as documented, and
   ``set_r`` to reject negative and non-finite radii as documented. ``Vt_rel``
   now raises on unset velocity like ``Vt``, and the Mach number properties
   are read-only like other derived quantities
 * Speed up ``set_iterative.set_ho_s_rhoVm_Vt_Beta``, and so
   ``average.mix_out`` with ``AR != 1``, with a safeguarded Newton solve on
-  density: several times faster for real fluids, and converging within a few
-  percent of sonic where it previously failed. Results change at float32
-  round-off, and a supersonic state within a few percent of the low-density
-  edge of a real fluid's fit box may now raise rather than converge
+  density
 * Fix fluid constructors to reject a non-positive ``Rgas_ref`` like
   ``rho_ref`` and ``V_ref``
 * Include cusp pairs in ``grid.connectivity.pair()``, which returned every
   other kind of patch pair but not cusps
 * Fix cusp patches to pair only with the opposite k face of their own
-  block, and raise for a block with a cusp on one k face only, which the
-  solver previously corrected across the wrong faces
+  block, and raise for a block with a cusp on one k face only
 * Fix ``NonMatchPatch`` not pairing between blocks whose axes are rotated
-  relative to one another, which failed with Unmatched for two of the six
-  orientations
+  relative to one another
 * Fix ``Grid.write_emb`` re-attaching every patch of the grid being written,
   which reset mixing planes' settled frame direction. Blocks and grids now
   pickle and deep-copy with their patches attached, and EMB files no longer
@@ -50,9 +43,7 @@ public API without a deprecation period.
   stagnation state they imply across a change of fluid, as ``set_Po_To``
   always has, rather than the enthalpy and entropy numbers, which a change of
   datum moved to a different state
-* Fix boundary-condition setters keeping a reference to the caller's array, so
-  that changing the array afterwards changed what a later change of fluid
-  converted
+* Fix boundary-condition setters keeping a reference to the caller's array
 * Fix ``InletPatch.set_Beta`` rejecting a bare one-dimensional spanwise profile,
   which the other setters accept, on a patch whose span is not its last axis
 * Refuse a bool as an index into ``Grid``, ``Block.patches`` and
@@ -68,9 +59,9 @@ public API without a deprecation period.
 * Fix ``block_util.concatenate`` moving the first block's patches onto the
   result rather than copying them, dropping the boundary conditions of the
   other blocks' patches, and stretching a patch whose limit along the joining
-  axis was given as a negative index over the blocks that followed it
+  axis was given as a negative index
 * Fix assigning a patch into ``Block.patches`` by index or existing label,
-  which neither attached it to the block nor checked it for overlaps as
+  which neither attached it to the block nor checked it for overlaps like
   ``append`` does
 
 .. _v0.6.0:

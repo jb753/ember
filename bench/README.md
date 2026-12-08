@@ -84,8 +84,9 @@ arm tested:
 | `split` | 97.550 | +110.5% |
 
 Ember's fused single-pass residual wins, and not narrowly. This is gfortran
-on a Haswell workstation, not the production ifort/Sapphire target -- see
-"Threats to validity" below.
+on a Haswell workstation, the same compiler family and `-march=haswell`
+baseline as the shipped wheels -- see "Threats to validity" below for what
+still does not transfer.
 
 ## What's in this directory
 
@@ -102,7 +103,7 @@ on a Haswell workstation, not the production ifort/Sapphire target -- see
 | `visc_arms.py` | The viscous counterpart (`--kernel viscpair`), timing the pair (`prod`) and each phase alone (`p1`, `k2`), plus a sweep of the fused walk's j-panel width (`jbw4`...`jbw4096`, production being `jbw_in=0`). There is no competing implementation left to gate against -- correctness lives in pytest now -- so its `check_pair` gates what the METHOD needs instead: every arm idempotent (the kernel this replaced was not: its entry pass scaled the tau/q halo in place, so rep n read rep n-1's), and every panel width bitwise identical, or the sweep is comparing different computations. |
 | `run_visc_baseline.sh` | Production `set_visc_force` over the size ladder in the 8-rank socket-contended regime, plus one producer point for the phase split. |
 | `run_so_ab.sh` | A/B of two or more BUILDS of the same production kernel, swapping `src/ember/fortran*.so` between launches. The instrument for changing production itself, where freezing a copy of the old kernel as an arm would put two near-duplicate bodies in one translation unit and have their inline budgets starve each other (Rule 9's +56% swing). Launch-outer, build-inner, so drift cannot alias onto one build; `bench_prod_baseline.py --label` records which build a row came from and the paired-within-launch analysis differences them inside a launch. Build each candidate with `make compile` and copy the `.so` aside first. |
-| `rk_arms.py` | The RK stage counterpart, for `advance_rk_stage_mg`'s kernels (`--kernel rk`). Its arms are CONFIGURATIONS of production rather than competing implementations: `rk` (`rk_mg_irs`, the solver defaults -- 3 coarse levels, coarse-IRS on), `rknoirs` (`rk_mg_noirs`, what `sf_resid=0` dispatches) and `rkplain` (`rk_plain`, the `n_levels=0` path), so the differences price the coarse smoother and the whole restrict/prolong machinery. They compute different things, so there is no cross-arm value gate; the gate is IDEMPOTENCE -- each kernel reads the frozen step-top snapshot and writes `cons`, so a repeated rep must reproduce the first bitwise or the reps are not timing one operation. Run standalone for that check. |
+| `rk_arms.py` | The RK stage counterpart, for `advance_rk_stage_mg`'s kernels (`--kernel rk`). Its arms are CONFIGURATIONS of production rather than competing implementations: `rk` (`rk_mg_irs`, the solver defaults -- 3 coarse levels, coarse-IRS on), `rknoirs` (`rk_mg_noirs`, what `sf_resid=0` dispatches) and `rkplain` (`rk_plain`, the `n_levels=0` path), so the differences price the coarse smoother and the whole restrict/prolong machinery. `scree`/`screenoirs`/`screeplain` are the same three for the Denton scheme (the history is seeded equal to the residual, a fixed point of form-q-then-roll, so its reps repeat), and the phase arms time the pieces: `formq`, `roll`, `collapse`, `scatter` (`mg_fine_scatter`) and `c2n` (`rk_plain`'s scatter). `mg_restrict_levels` has no arm -- f2py routes its `smoother` callback through Python -- so price the restriction as `rknoirs - scatter - collapse`. They compute different things, so there is no cross-arm value gate; the gate is IDEMPOTENCE -- each kernel reads the frozen step-top snapshot and writes `cons`, so a repeated rep must reproduce the first bitwise or the reps are not timing one operation. The scree arms and `collapse` accumulate in place by construction (`DRIFTING`), which is timing-neutral; the gate still checks them finite and subnormal-free. Run standalone for that check. |
 | `subroutines/` | The non-production Fortran arms themselves (see below) -- not compiled by default, only via `EMBER_BENCH_KERNELS`. |
 | `results/` | Tracked `.jsonl` result files from the corrected instrument (`bench_all_arms.jsonl`, `bench_prod_baseline.jsonl`, `bench_flagsweep_{serial,phase2}.jsonl`) plus wherever you point `--json`/`--out`/`RESULTS`/`OUT`. Untracked `.pdf`/`.npz` plots regenerate from the jsonl in seconds; don't commit them. |
 
@@ -291,14 +292,24 @@ cross-references still resolve.
 
 **Threats to validity -- state what does not transfer:**
 
-- Every number in this directory's history was measured on **gfortran on a
-  Haswell workstation**. Production runs **ifort on Sapphire Rapids**. A
-  ~2x loss under gfortran is a safe kill signal under any compiler; a
-  marginal (single-digit-percent) result is not, and several results in the
-  history below flipped sign between compilers or hardware generations
-  (AVX2 vs AVX-512 divide/gather cost, L1/L2 size, `-inline-factor` size
-  limits). Anything you plan to act on in production needs its own ifort/
-  Sapphire measurement using this same harness before you trust it there.
+- **Production is the gfortran build that ships as wheels**, OpenMP on
+  (`EMBER_OPENMP` defaults to 1): Linux x86_64 with gfortran 14.2.1 from the
+  manylinux_2_28 gcc-toolset, Windows x86_64 with MinGW-w64 gfortran 15.2,
+  macOS arm64 with Homebrew gfortran 16.2 (versions as of CI run
+  47532489278). Both x86 wheels use the portable `-march=haswell` baseline
+  (AVX2, no AVX-512), whatever CPU they end up on. `EMBER_COMPILER=ifort` is
+  a supported source build, not production.
+- Almost every number in this directory's history was measured on
+  **gfortran 14 on a Haswell workstation**, so the compiler family and ISA
+  baseline match the Linux wheel. What does not transfer: the Windows and
+  macOS compilers are newer GCCs with different codegen (see the arm64
+  thread-invariance drift), and the CPUs users run on have different L1/L2
+  sizes and bandwidth, which set several tuning constants above. A ~2x loss
+  is a safe kill signal anywhere; a single-digit-percent result is not.
+- Some entries below were measured under **ifort on Sapphire Rapids**, a
+  machine and compiler this project no longer ships for. They are kept as
+  ifort-specific records; several flipped sign against gfortran, so do not
+  carry their rankings over to production without a gfortran A/B.
 - The build-flag wins below (inline-budget pinning) are `setup.py` defaults
   already; re-verify they still hold before changing `GFORTRAN_FLAGS`.
 
@@ -358,6 +369,84 @@ the headline number, and where it lives.
 
 ### Adopted (shipped in production today)
 
+- **Node-velocity planes in `set_visc_force`** (`vel_plane`, `visc.c`'s
+  `ember_visc_stage1_vel`, `viscous.f90`). Every node's (Vx, Vr, Vt) was
+  formed ~20 times: at each of its 8 cells' corners in the producer's stage
+  1, and at 12 face corners in the three face loops, each time with a
+  reciprocal and Vt's divide by r. The walk now fills three rolling node
+  planes (k-1, k, k+1) once per node, over the panel's rows only, and stage 1
+  and the face loops read them; the face loops have no divides left. The
+  `set_residual` precedent against a velocity buffer does not apply: that
+  kernel is bandwidth-bound and the buffer was full-volume, while this one is
+  compute-bound and the planes stay in cache. 8 ranks, 1M cells, 6 launches
+  (`results/visc_velplane_ab_*_r8_1000000.jsonl`): **`set_visc_force`
+  -8.7%, the viscous pair -8.0%** -- the pair is now -15% against the
+  all-Fortran kernel. `fvisc` moves by a median 1e-8 and at most 3e-6 of the
+  field maximum; the boundary face buffers are bitwise unchanged (the
+  boundary producer still forms velocities from `cons`). The planes are
+  PANEL-sized, `ni x (jbw+3) x 3 x 3` (`visc_vel_rows`, the one place the
+  panel width reaches Python), and the kernel narrows a wider panel to fit
+  the buffer it is given. The arena cost is nil where `update_residual` binds
+  (the bench duct) but up to +3% on a 49^3 block and +12% on a 33x33x3 one:
+  there one panel already covers every row, so panel sizing saves nothing.
+  (Timed with full-j planes; the panel-sized indexing is the same arithmetic,
+  checked panel-invariant to the bit at 1 and 4 threads.)
+
+- **Viscous tau/q stage 1 in C** (`visc.c`, `viscous.f90`). `set_visc_force`
+  is compute-bound -- 66.3 ns/cell serial, 67.6 at 8 ranks -- and 42% of it
+  was the producer's stage-1 loop (cell metrics and Gauss velocity
+  gradients), which under gfortran reloaded about 77 array base pointers
+  from the stack per 8 cells, spilled 64 ymm values, and re-deinterleaved
+  the `(3, ...)` face areas through 90 `vpermd`/`vblendps` per 8 cells for
+  each of Vx, Vr and Vt. `ember_visc_stage1` deinterleaves each face once per
+  8 cells (the SSE 4x3 pattern per 128-bit lane), writes its 16 outputs to a
+  fixed-width row buffer so they share one base pointer, and takes ONE
+  reciprocal per corner, q = 1/(rho r), for all three velocities (1/rho =
+  q r, Vt = c4 q - Omega r): 8 divides a cell instead of 32. All three
+  producers call it -- the interior (`visc_force_tile`), the boundary rows
+  (`tau_q_rows`) and the boundary i-face cells (`tau_q_at_cell`, through the
+  scalar path) -- and stage 2 stays Fortran, the same text in all three.
+  Cross-build A/B, 1M cells, paired within launch
+  (`results/visc_c_*_1000000.jsonl`): `set_visc_force` **-10.9% serial,
+  -10.1% at 8 ranks**; the viscous pair -8.7% / -8.4% (moving the boundary
+  producer onto it cost `set_tau_q_faces` +4-5%, about 0.3 ns/cell of the
+  pair, for producers that agree). Not bitwise: the shared reciprocal moves
+  outputs by a median 5e-8 and at most 4e-5 of the field maximum, amplified
+  by cancellation in the gradients; with per-component divides the C matched
+  the Fortran to the bit on `mu_turb` and was only -4.5%. **The row buffer
+  must hold a whole row**: at 64 cells per chunk, stage 1 (C) and stage 2
+  (Fortran) alternated between their ~30 memory streams every 256 bytes,
+  load-pending stalls doubled and the kernel ran +27% SLOWER than the Fortran
+  it replaced; at 512 (`VISC_S1W`) it is the result above. Remaining in the
+  C loop: ~124 ymm stack references per 8 cells (about 50 vectors live).
+
+- **Multigrid stage: scree passes fused away, fine-grid planes in C**
+  (`mg.c`, `scree.f90`). A phase split of the stage (`rk_arms.py`, 1M
+  cells, `results/rk_phases_{serial,r8}_1000000.jsonl`) found scree's
+  `scree_form_q` and `scree_roll` -- two pure streaming passes -- were 35%
+  of the scree stage serially and 45% at 8 ranks, where they ran at the
+  socket's copy bandwidth (~45 GB/s). Now the fine quantity q = 2r - h is
+  formed where the fine grid is read (the level-1 restriction and the
+  scatter's assembly, `denton=1`), and the scatter rolls h = r as it builds
+  each owned plane. A tile leaves its last plane unrolled, because the next
+  chunk rebuilds it from the old history, and `mg_fine_scatter` rolls those
+  planes after the region; thread-invariance stays bitwise. Two serial
+  codegen problems went to C at the same time: gfortran built the level-1
+  restriction's stride-2 pair sums from a `vpermd`/`vshufps`/`vblendps`
+  network plus scalar adds (16% of the RK multigrid stage serially; now
+  vertical row adds, one `hadd` and a lane fix), and read the scatter's
+  injected coarse value with `vgatherdps` (about a fifth of the serial
+  scatter; now a 4-wide load and one `vpermps`). Cross-build A/B, 1M cells,
+  10 launches, paired within launch (`results/mgc_ab_*_1000000.jsonl`):
+  **scree -20.5% serial, -21.6% at 8 ranks; RK -8.3% serial, -0.5% at 8
+  ranks** (+/- 0.2-0.4% s.e.). The C restriction was predicted to be worth
+  3-5 ns/cell contended and gave nothing measurable: at 8 ranks the RK
+  stage is bandwidth-bound, and only the removed passes moved the contended
+  number. Not bitwise: the restriction sums in a different order (1e-7 of
+  scale on `cons`); the assembly keeps the Fortran codegen's operation
+  order, and the rolled history is bitwise. `scree_plain` (multigrid off)
+  still makes both passes.
+
 - **Out-of-line bodies for every OpenMP region** (`omp_pool.f90` header;
   `irs_jk_strip`, `mg_plane_helpers`, `mg_fine_scatter_tile`, `tau_q_rows`,
   `tau_q_icells`). The build is OpenMP by default, and a loop body written
@@ -397,9 +486,8 @@ the headline number, and where it lives.
   size as the kernel goes memory-bound (`results/ivdep_{c8,s1}_*.jsonl`; the
   2M contended point, -0.35%, is inside the +-0.4% launch-to-launch noise
   floor and is not leaned on). **This is a gfortran-only win** -- ifort was
-  already honouring `!DIR$`, so it is worth nothing on the production
-  compiler. Taken because it is free and bitwise, not because it moves
-  production.
+  already honouring `!DIR$` -- and gfortran is what the wheels are built
+  with, so it reaches production directly.
 
   28 alias-versioned loops remain (3 in `residual.f90`, 6 in `scree.f90`, 19
   in `viscous.f90`). They are a different proposition: none carries an
@@ -703,8 +791,8 @@ the headline number, and where it lives.
   here (it un-inlines exactly the helpers whose inlining is worth 53%).
   Probably gfortran-only: `INTEL_FLAGS` already carries
   `-inline-factor=10000`; diff `set_residual`'s fingerprint with and without
-  the pinned budgets on the production compiler before assuming this result
-  transfers.
+  the pinned budgets under ifort before assuming this result
+  transfers to an ifort build.
 - **Extract `wall_core` out of `wall_func`** (`viscous.f90`'s
   `viscous_helpers` module), so a new diagnostic (`wall_yplus`/
   `wall_yplus_iface/jface/kface`/`wall_yplus_field`, post-processing y+ for
@@ -741,6 +829,20 @@ the headline number, and where it lives.
   full-kernel-sized arms.
 
 ### Rejected or negative results worth remembering
+
+- **Viscous stage 1, two follow-ups to the C port** (`visc.c`, 8 ranks, 1M
+  cells, 6 launches, `results/visc_c_mixlen_ab_*_1000000.jsonl`). (1) Moving
+  the mixing length and laminar weight (two more 8-corner sums, over `wdist`
+  and `fac_lam`) into C stage 1 for all producers, to restore the boundary
+  producer's old stage-1 hoist: the interior got ~5 ns/cell slower -- two
+  more fields in a loop already short of registers -- against ~0.2 ns of
+  pair the hoist is worth. (2) Running partial blocks and single cells
+  through the vector body, via a padded local copy of their corners, so every
+  path does the same arithmetic: `set_tau_q_faces` +34%. Together the pair
+  went from 68.8 to 76.5 ns/cell, slower than the Fortran. Bitwise agreement
+  between the producers was the only gain, and is not a goal; it would also
+  have needed stage 2 in C, since the Fortran stage 2 compiles to exact
+  divides for single cells and to reciprocal estimates for rows.
 
 - **Component-first tau/q layout** (`(6,ni+1,...)` instead of
   `(ni+1,...,6)`). Looked +14% faster in an isolated 2-file build; **+42%
@@ -981,18 +1083,36 @@ the headline number, and where it lives.
   very nearly cancel (the viscous rows win ~0.8% of the step, the residual
   panel gives back ~0.5%). Quote the contended figure, and do not conclude
   from an idle-machine timing that a change did nothing.
+- **Whole step against the pre-OpenMP baseline** (2026-12-06; `a9262bb`
+  against `ce51524`, master just before the OpenMP merge, PR #38, built from
+  `git archive` with `SETUPTOOLS_SCM_PRETEND_VERSION` set and no
+  `-fopenmp`). 1M-cell duct (273x65x57), `n_stage=4`, `cfl=2.5`, other
+  solver defaults (the scree default diverges on this duct); 50 soft and 50
+  normal warm-up steps, then 60 timed steps, `OMP_NUM_THREADS=1`, builds
+  alternated launch by launch. Serial, pinned to core 0, 3 runs each:
+  **402.6 -> 336.6 ms/step (-16.4%, 1.20x)**, spread +-1 ms base and +-3 ms
+  now. 8 independent ranks on cores 0-7 (one socket), 3 launches each, 24
+  rank-runs: **499.4 -> 431.3 ms/step (-13.6%, 1.16x)**, spread +-2 ms for
+  both. The absolute gain is the same at both scales (~67 ms/step); the
+  contention slowdown went 1.24x -> 1.28x because there is less work for
+  it to divide. Unlike the entry above, this batch of changes (the C
+  residual tile, the viscous kernels in C, the fused scree/multigrid planes,
+  the fused IRS i-solve, the non-reflecting boundary face primitives and
+  the body-force fill) shows serially too: it cut work rather than only
+  traffic. Accuracy was not compared; both had only to not diverge.
 
 
 - **`set_residual` is ~45% `vgatherdps` under ifort**, spread evenly across
   all three face directions, inherent to the 4-corner-average pattern in
   `accum_corners` reading `vx(i,j,k)`/`vx(i,j+1,k)`/etc. This is present in
   the **current, unmodified production kernel**, not an artefact of any
-  rejected rewrite. No fix was found or is proposed; ifort's gather-based
-  vectorization, slow per-instruction as it is, still beats gfortran's fully
-  scalar version of the same loop by ~4.7x. Any future attempt to "fix" the
-  gathers needs an ifort A/B against *this* production baseline, not a
-  standalone harness or a gfortran baseline -- both have inverted rankings
-  on this exact kernel before.
+  rejected rewrite. ifort's gather-based vectorization, slow per-instruction
+  as it is, still beat gfortran's then fully scalar version of the same loop
+  by ~4.7x. **That gfortran half is stale**: the link-stage report of the
+  current wheel-flag build (gfortran 14, 2026-12-05) vectorizes all seven
+  face-flow row loops with 32-byte AVX2 vectors, with no alias versioning
+  and no gather instructions in any residual symbol -- the corner reads are
+  unit-stride in i, so gfortran needs none. Not a production lead.
 - **Production is memory-bandwidth-bound at production concurrency, not
   serially.** `set_residual` goes from ~9.5 ns/cell serial to ~24 ns/cell at
   100-rank saturation (~522 GB/s aggregate, close to this node's realistic

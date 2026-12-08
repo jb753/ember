@@ -16,11 +16,19 @@
 ! need one spans along i, which NonReflectingPatch._check_face refuses rather
 ! than mis-dispatching. Every boundary of a duct indexed along the flow is a
 ! face of constant i, which can only span along j or k.
+!
+! The marched state comes in as the conserved variables, not as primitives:
+! the velocities are kinematics, the same for every fluid, so they are
+! formed here per node, and only the pressure -- the one EOS-dependent
+! primitive -- is passed in, evaluated by the caller through its Fluid.
+! Vt is (rho*r*Vt / rho) / r, the order Block._vel_nd_uninit divides in.
 
-subroutine nonreflecting_recombine_bcast_j(rho, vx, vr, vt, p, prim_prev, &
+subroutine nonreflecting_recombine_bcast_j(cons, r, p, prim_prev, &
                                             ref_prim, p2c, c2p, mask_out, &
                                             dchic_out, prim_out, ni, nj, nk)
-    ! rho,vx,vr,vt,p : (ni,nj,nk)      marched primitive components
+    ! cons           : (ni,nj,nk,5)    marched conserved: rho, rhoVx, rhoVr, rhorVt, rhoe
+    ! r              : (ni,nj,nk)      radius
+    ! p              : (ni,nj,nk)      marched pressure, from the caller's Fluid
     ! prim_prev      : (ni,nj,nk,5)    patch's held incoming-characteristic state
     ! ref_prim       : (1,nj,1,5)      reference primitive, broadcast over i,k
     ! p2c, c2p       : (1,nj,1,5,5)    characteristic transforms, broadcast over i,k
@@ -31,7 +39,7 @@ subroutine nonreflecting_recombine_bcast_j(rho, vx, vr, vt, p, prim_prev, &
     implicit none
 
     integer, intent(in) :: ni, nj, nk
-    real, intent(in) :: rho(ni,nj,nk), vx(ni,nj,nk), vr(ni,nj,nk), vt(ni,nj,nk), p(ni,nj,nk)
+    real, intent(in) :: cons(ni,nj,nk,5), r(ni,nj,nk), p(ni,nj,nk)
     real, intent(in) :: prim_prev(ni,nj,nk,5)
     real, intent(in) :: ref_prim(1,nj,1,5)
     real, intent(in) :: p2c(1,nj,1,5,5)
@@ -46,20 +54,25 @@ subroutine nonreflecting_recombine_bcast_j(rho, vx, vr, vt, p, prim_prev, &
     real :: cp1, cp2, cp3, cp4, cp5
     real :: cm1, cm2, cm3, cm4, cm5
     real :: d1, d2, d3, d4, d5
+    real :: rho
 
+    ! j innermost: the face is one i-plane (ni = 1), so an i-inner loop is
+    ! one trip long and nothing vectorises; along j every operand is unit
+    ! stride (or, for the k-broadcast coefficients, invariant).
     do k = 1, nk
-        do j = 1, nj
-            do i = 1, ni
+        do i = 1, ni
+            do j = 1, nj
                 dp1 = prim_prev(i,j,k,1) - ref_prim(1,j,1,1)
                 dp2 = prim_prev(i,j,k,2) - ref_prim(1,j,1,2)
                 dp3 = prim_prev(i,j,k,3) - ref_prim(1,j,1,3)
                 dp4 = prim_prev(i,j,k,4) - ref_prim(1,j,1,4)
                 dp5 = prim_prev(i,j,k,5) - ref_prim(1,j,1,5)
 
-                dm1 = rho(i,j,k) - ref_prim(1,j,1,1)
-                dm2 = vx(i,j,k)  - ref_prim(1,j,1,2)
-                dm3 = vr(i,j,k)  - ref_prim(1,j,1,3)
-                dm4 = vt(i,j,k)  - ref_prim(1,j,1,4)
+                rho = cons(i,j,k,1)
+                dm1 = rho - ref_prim(1,j,1,1)
+                dm2 = cons(i,j,k,2) / rho - ref_prim(1,j,1,2)
+                dm3 = cons(i,j,k,3) / rho - ref_prim(1,j,1,3)
+                dm4 = cons(i,j,k,4) / rho / r(i,j,k) - ref_prim(1,j,1,4)
                 dm5 = p(i,j,k)   - ref_prim(1,j,1,5)
 
                 cp1 = p2c(1,j,1,1,1)*dp1 + p2c(1,j,1,1,2)*dp2 + p2c(1,j,1,1,3)*dp3 + p2c(1,j,1,1,4)*dp4 + p2c(1,j,1,1,5)*dp5
@@ -103,7 +116,7 @@ subroutine nonreflecting_recombine_bcast_j(rho, vx, vr, vt, p, prim_prev, &
 end subroutine nonreflecting_recombine_bcast_j
 
 
-subroutine nonreflecting_recombine_bcast_k(rho, vx, vr, vt, p, prim_prev, &
+subroutine nonreflecting_recombine_bcast_k(cons, r, p, prim_prev, &
                                             ref_prim, p2c, c2p, mask_out, &
                                             dchic_out, prim_out, ni, nj, nk)
     ! As nonreflecting_recombine_bcast_j, but the reference primitive, p2c,
@@ -113,7 +126,7 @@ subroutine nonreflecting_recombine_bcast_k(rho, vx, vr, vt, p, prim_prev, &
     implicit none
 
     integer, intent(in) :: ni, nj, nk
-    real, intent(in) :: rho(ni,nj,nk), vx(ni,nj,nk), vr(ni,nj,nk), vt(ni,nj,nk), p(ni,nj,nk)
+    real, intent(in) :: cons(ni,nj,nk,5), r(ni,nj,nk), p(ni,nj,nk)
     real, intent(in) :: prim_prev(ni,nj,nk,5)
     real, intent(in) :: ref_prim(1,1,nk,5)
     real, intent(in) :: p2c(1,1,nk,5,5)
@@ -128,20 +141,25 @@ subroutine nonreflecting_recombine_bcast_k(rho, vx, vr, vt, p, prim_prev, &
     real :: cp1, cp2, cp3, cp4, cp5
     real :: cm1, cm2, cm3, cm4, cm5
     real :: d1, d2, d3, d4, d5
+    real :: rho
 
+    ! j innermost: the face is one i-plane (ni = 1), so an i-inner loop is
+    ! one trip long and nothing vectorises; along j every operand is unit
+    ! stride (or, for the k-broadcast coefficients, invariant).
     do k = 1, nk
-        do j = 1, nj
-            do i = 1, ni
+        do i = 1, ni
+            do j = 1, nj
                 dp1 = prim_prev(i,j,k,1) - ref_prim(1,1,k,1)
                 dp2 = prim_prev(i,j,k,2) - ref_prim(1,1,k,2)
                 dp3 = prim_prev(i,j,k,3) - ref_prim(1,1,k,3)
                 dp4 = prim_prev(i,j,k,4) - ref_prim(1,1,k,4)
                 dp5 = prim_prev(i,j,k,5) - ref_prim(1,1,k,5)
 
-                dm1 = rho(i,j,k) - ref_prim(1,1,k,1)
-                dm2 = vx(i,j,k)  - ref_prim(1,1,k,2)
-                dm3 = vr(i,j,k)  - ref_prim(1,1,k,3)
-                dm4 = vt(i,j,k)  - ref_prim(1,1,k,4)
+                rho = cons(i,j,k,1)
+                dm1 = rho - ref_prim(1,1,k,1)
+                dm2 = cons(i,j,k,2) / rho - ref_prim(1,1,k,2)
+                dm3 = cons(i,j,k,3) / rho - ref_prim(1,1,k,3)
+                dm4 = cons(i,j,k,4) / rho / r(i,j,k) - ref_prim(1,1,k,4)
                 dm5 = p(i,j,k)   - ref_prim(1,1,k,5)
 
                 cp1 = p2c(1,1,k,1,1)*dp1 + p2c(1,1,k,1,2)*dp2 + p2c(1,1,k,1,3)*dp3 + p2c(1,1,k,1,4)*dp4 + p2c(1,1,k,1,5)*dp5

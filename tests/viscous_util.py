@@ -67,7 +67,7 @@ def run_visc_force(block, pr_turb, i_cusp=None, j_cusp=None, jbw=0):
 
     i_cusp_start, i_cusp_end = block.i_cusp if i_cusp is None else i_cusp
     j_cusp_start, j_cusp_end = block.j_cusp if j_cusp is None else j_cusp
-    faces, tq, planes, rows, transport = ember.block._carve_viscous(block)
+    faces, tq, planes, rows, vel, transport = ember.block._carve_viscous(block)
     ember.fortran.set_visc_force(
         cons=block.conserved_nd,
         vol=block.vol_nd,
@@ -94,10 +94,12 @@ def run_visc_force(block, pr_turb, i_cusp=None, j_cusp=None, jbw=0):
         tq=tq,
         planes=planes,
         rows=rows,
+        vel=vel,
         tpool=ember.util.omp_pool(
             (block.ni + 1) * (block.nj + 1) * 18
             + block.ni * block.nj * 8
             + block.ni * 12
+            + block.ni * vel.shape[1] * 9
         ),
         **block.ijk_wall_visc,
         **block.Omega_wall_nd,

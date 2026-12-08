@@ -2,7 +2,7 @@ module residual_helpers
     implicit none
     private
     public :: iface_flow_row, jface_flow_row, kface_flow_plane
-    public :: correct_cusp_kface_du, residual_tile
+    public :: correct_cusp_kface_du, residual_tile, ember_correct_cusp, ember_irs_iplane
     public :: irs_tri_coeffs, irs_gather_tile
     public :: irs_scatter_tile, irs_tile_solve, irs_jk_strips
     public :: IRS_BJ, IRS_TB, IRS_W, IRS_OMP_MIN
@@ -74,6 +74,47 @@ module residual_helpers
 
     ! OpenMP: cell count below which the IRS smoother stays serial.
     integer, parameter :: IRS_OMP_MIN = 8192
+
+    ! EXPERIMENT: the whole residual tile in C, see residual_tile.c.
+    interface
+        subroutine ember_residual_tile(P, P_offset, r, cons, Omega, dAi, dAj, dAk, &
+                f_body, walli1, wallni, wallj1, wallnj, wallk1, wallnk, dU, &
+                planes, rows, jp0, jp1, k0, k1, njp, ni, nj, nk, &
+                irs_fuse, e, cp, minv, itile) &
+                bind(C, name="ember_residual_tile")
+            use iso_c_binding, only: c_int32_t, c_float
+            real(c_float), intent(in) :: P(*), r(*), cons(*), dAi(*), dAj(*), dAk(*)
+            real(c_float), intent(in) :: f_body(*)
+            real(c_float), intent(in) :: walli1(*), wallni(*), wallj1(*), wallnj(*)
+            real(c_float), intent(in) :: wallk1(*), wallnk(*)
+            real(c_float), value, intent(in) :: P_offset, Omega
+            real(c_float), intent(inout) :: dU(*), planes(*), rows(*)
+            integer(c_int32_t), value, intent(in) :: jp0, jp1, k0, k1, njp, ni, nj, nk
+            integer(c_int32_t), value, intent(in) :: irs_fuse
+            real(c_float), value, intent(in) :: e
+            real(c_float), intent(in) :: cp(*), minv(*)
+            real(c_float), intent(inout) :: itile(*)
+        end subroutine ember_residual_tile
+        subroutine ember_correct_cusp(P, P_offset, r, cons, Omega, dAk, &
+                wallk1, wallnk, dU, ics, ice, jcs, jce, ni, nj, nk, scratch) &
+                bind(C, name="ember_correct_cusp")
+            use iso_c_binding, only: c_int32_t, c_float
+            real(c_float), intent(in) :: P(*), r(*), cons(*), dAk(*)
+            real(c_float), intent(in) :: wallk1(*), wallnk(*)
+            real(c_float), value, intent(in) :: P_offset, Omega
+            real(c_float), intent(inout) :: dU(*), scratch(*)
+            integer(c_int32_t), value, intent(in) :: ics, ice, jcs, jce, ni, nj, nk
+        end subroutine ember_correct_cusp
+        ! EXPERIMENT: the IRS i-solve of one (k, m) plane, see irs.c.
+        subroutine ember_irs_iplane(x, nci, ncj, e, cp, minv, tile) &
+                bind(C, name="ember_irs_iplane")
+            use iso_c_binding, only: c_int32_t, c_float
+            real(c_float), intent(inout) :: x(*), tile(*)
+            integer(c_int32_t), value, intent(in) :: nci, ncj
+            real(c_float), value, intent(in) :: e
+            real(c_float), intent(in) :: cp(*), minv(*)
+        end subroutine ember_irs_iplane
+    end interface
 
 contains
 
@@ -938,8 +979,12 @@ contains
         integer :: j, k
         real    :: mm, cc
 
-        if (ncj >= 2) then
-            do k = 1, nck
+        ! EXPERIMENT: plane k's k-forward step runs right after its j-solve,
+        ! while the plane is still in L1; only the k back substitution is a
+        ! separate pass. Same operations per element in the same order:
+        ! plane k is j-solved before its k step, and plane k-1 k-forwarded.
+        do k = 1, nck
+            if (ncj >= 2) then
                 call irs_line_scale(dU(i0,1,k,m), minvj(1), nw)
                 do j = 2, ncj
                     call irs_line_fwd(dU(i0,j,k,m), dU(i0,j-1,k,m), e, &
@@ -949,21 +994,23 @@ contains
                     call irs_line_back(dU(i0,j,k,m), dU(i0,j+1,k,m), &
                                        cpj(j), nw)
                 end do
-            end do
-        end if
+            end if
+            if (nck >= 2) then
+                mm = minvk(k)
+                if (k == 1) then
+                    do j = 1, ncj
+                        call irs_line_scale(dU(i0,j,1,m), mm, nw)
+                    end do
+                else
+                    do j = 1, ncj
+                        call irs_line_fwd(dU(i0,j,k,m), dU(i0,j,k-1,m), e, &
+                                          mm, nw)
+                    end do
+                end if
+            end if
+        end do
 
         if (nck >= 2) then
-            mm = minvk(1)
-            do j = 1, ncj
-                call irs_line_scale(dU(i0,j,1,m), mm, nw)
-            end do
-            do k = 2, nck
-                mm = minvk(k)
-                do j = 1, ncj
-                    call irs_line_fwd(dU(i0,j,k,m), dU(i0,j,k-1,m), e, &
-                                      mm, nw)
-                end do
-            end do
             do k = nck-1, 1, -1
                 cc = cpk(k)
                 do j = 1, ncj
@@ -981,8 +1028,17 @@ contains
     ! that the rolling k-face plane is primed with face k0 rather than face 1.
     subroutine residual_tile(P, P_offset, r, cons, Omega, dAi, dAj, dAk, &
             f_body, walli1, wallni, wallj1, wallnj, wallk1, wallnk, dU, &
-            planes, rows, jp0, jp1, k0, k1, njp, ni, nj, nk)
+            planes, rows, jp0, jp1, k0, k1, njp, ni, nj, nk, &
+            irs_fuse, e, cp, minv, itile)
+        use iso_c_binding, only: c_int32_t
         integer, intent(in) :: jp0, jp1, k0, k1, njp, ni, nj, nk
+        ! IRS i-solve fused into the tile when irs_fuse /= 0: coefficient e,
+        ! i-direction Thomas factors cp/minv (nci each) and an
+        ! IRS_BJ*(ni-1) transpose pad. All ignored when irs_fuse == 0.
+        integer, intent(in) :: irs_fuse
+        real, intent(in) :: e
+        real, intent(in) :: cp(*), minv(*)
+        real, intent(inout) :: itile(*)
         real, intent(in) :: cons(ni, nj, nk, 5)
         real, intent(in) :: P(ni, nj, nk)
         real, intent(in) :: P_offset
@@ -1001,46 +1057,13 @@ contains
         real, intent(inout) :: dU(ni-1, nj-1, nk-1, 5)
         real, intent(inout) :: planes(ni, njp, 5, 2)
         real, intent(inout) :: rows(ni, 5, 3)
-        integer :: i, j, k, m, ja, jb, pa, pb, stmp
 
-        ! Face k sits in slot 1 for odd k, as in a walk from k = 1: the slots
-        ! differ in alignment, which under -Ofast can change the last bit.
-        pa = 1 + mod(k0 - 1, 2)
-        pb = 3 - pa
-        call kface_flow_plane(P, P_offset, r, cons, &
-                              Omega, dAk, wallk1, wallnk, planes(:,:,:,pa), &
-                              k0, jp0, jp1, njp, ni, nj, nk)
-        do k = k0, k1
-            ja = 2
-            jb = 3
-            call jface_flow_row(P, P_offset, r, cons, &
-                                Omega, dAj, wallj1, wallnj, rows(:,:,ja), &
-                                jp0, k, ni, nj, nk)
-            call kface_flow_plane(P, P_offset, r, cons, &
-                                  Omega, dAk, wallk1, wallnk, planes(:,:,:,pb), &
-                                  k+1, jp0, jp1, njp, ni, nj, nk)
-            do j = jp0, jp1
-                call iface_flow_row(P, P_offset, r, cons, &
-                                    Omega, dAi, walli1(j,k), wallni(j,k), &
-                                    rows(:,:,1), j, k, ni, nj, nk)
-                call jface_flow_row(P, P_offset, r, cons, &
-                                    Omega, dAj, wallj1, wallnj, rows(:,:,jb), &
-                                    j+1, k, ni, nj, nk)
-                do m = 1, 5
-                do i = 1, ni-1
-                    dU(i,j,k,m) = rows(i,m,1) - rows(i+1,m,1) + f_body(i,j,k,m) &
-                                + rows(i,m,ja) - rows(i,m,jb) &
-                                + planes(i,j,m,pa) - planes(i,j,m,pb)
-                end do
-                end do
-                stmp = ja
-                ja = jb
-                jb = stmp
-            end do
-            stmp = pa
-            pa = pb
-            pb = stmp
-        end do
+        call ember_residual_tile(P, P_offset, r, cons, Omega, dAi, dAj, dAk, &
+            f_body, walli1, wallni, wallj1, wallnj, wallk1, wallnk, dU, &
+            planes, rows, int(jp0, c_int32_t), int(jp1, c_int32_t), &
+            int(k0, c_int32_t), int(k1, c_int32_t), int(njp, c_int32_t), &
+            int(ni, c_int32_t), int(nj, c_int32_t), int(nk, c_int32_t), &
+            int(irs_fuse, c_int32_t), e, cp, minv, itile)
     end subroutine residual_tile
 
 end module residual_helpers
@@ -1093,11 +1116,13 @@ subroutine set_residual( &
     i_cusp_start, i_cusp_end, &
     j_cusp_start, j_cusp_end, &
     kb, njp, ni, nj, nk, &
+    sf_i, irs, nirs, &
     tpool, npool, ntp &
     )
 
     use residual_helpers
     use omp_pool
+    use iso_c_binding, only: c_int32_t
 
     implicit none
 
@@ -1132,11 +1157,20 @@ subroutine set_residual( &
     real, intent(inout) :: planes(ni, njp, 5, 2)
     real, intent(inout) :: rows(ni, 5, 3)
     integer, intent(in) :: kb, njp, ni, nj, nk
-    ! Per-thread copies of planes/rows for threads 1.. (see omp_pool.f90).
+    ! IRS i-solve fused into the walk (see "Fused IRS i-solve" below):
+    ! sf_i > 0 turns it on, and the caller then runs only the j+k half of the
+    ! smoother (smooth_residual_tri_jk). irs is [cpi | minvi | thread 0's
+    ! transpose pad], residual_irs_len(ni) floats; nirs is its length.
+    real, intent(in) :: sf_i
+    integer, intent(in) :: nirs
+    real, intent(inout) :: irs(nirs)
+    ! Per-thread copies of planes/rows (and the IRS pad when fused) for
+    ! threads 1.. (see omp_pool.f90).
     integer, intent(in) :: npool, ntp
     real, intent(inout) :: tpool(npool, ntp)
 
     integer :: jbw, npanel, nch, ntile, t, ip, ic, jp0, jp1, k0, k1, nt, tid, nplane
+    integer :: nci, fuse, nrow
 
     ! ===== j-panel over the k walk =====
     ! What the walk CARRIES from one k to the next is the rolling k-face
@@ -1167,8 +1201,24 @@ subroutine set_residual( &
     ! planes/rows; the others take a column of omp_pool (see omp_pool.f90).
     ! The kb slab loop of the serial walk was a pure re-nesting of k and is
     ! gone (kb is still accepted and ignored).
+    ! ===== Fused IRS i-solve =====
+    ! Every dU row (j, k, m) is written once, complete over i, by exactly
+    ! one tile, and that row is one i-line of the IRS i-solve. So the tile
+    ! solves its panel's i-lines layer by layer while they are still in
+    ! cache, and the smoother's separate i pass -- a full read and write of
+    ! dU -- goes. The cusp correction below changes dU after the walk, so
+    ! the caller must not fuse when it applies (it would smooth before the
+    ! correction); nci = 1 has no i-solve to fuse.
+    nci = ni-1
+    fuse = 0
+    if (sf_i > 0.0e0 .and. nci >= 2) then
+        fuse = 1
+        call irs_tri_coeffs(sf_i, nci, irs(1:nci), irs(nci+1:2*nci))
+    end if
+
     nplane = ni*njp*5*2
-    call pool_threads(npool, ntp, nplane + ni*5*3, nt)
+    nrow = ni*5*3
+    call pool_threads(npool, ntp, nplane + nrow + fuse*IRS_BJ*nci, nt)
     call pool_nkchunk(npanel, nk-1, nt, 4, nch)
     ntile = npanel * nch
 
@@ -1186,11 +1236,13 @@ subroutine set_residual( &
         if (tid == 0) then
             call residual_tile(P, P_offset, r, cons, Omega, dAi, dAj, dAk, &
                 f_body, walli1, wallni, wallj1, wallnj, wallk1, wallnk, dU, &
-                planes, rows, jp0, jp1, k0, k1, njp, ni, nj, nk)
+                planes, rows, jp0, jp1, k0, k1, njp, ni, nj, nk, &
+                fuse, sf_i, irs(1), irs(nci+1), irs(2*nci+1))
         else
             call residual_tile(P, P_offset, r, cons, Omega, dAi, dAj, dAk, &
                 f_body, walli1, wallni, wallj1, wallnj, wallk1, wallnk, dU, &
-                tpool(1, tid), tpool(nplane+1, tid), jp0, jp1, k0, k1, njp, ni, nj, nk)
+                tpool(1, tid), tpool(nplane+1, tid), jp0, jp1, k0, k1, njp, ni, nj, nk, &
+                fuse, sf_i, irs(1), irs(nci+1), tpool(nplane+nrow+1, tid))
         end if
     end do
     !$omp end parallel do
@@ -1199,10 +1251,15 @@ subroutine set_residual( &
     ! a deferred O(surface) correction to dU after the sweep. nk=2 (the two
     ! seam cells coincide) is not supported.
     if (i_cusp_start > 0 .and. nk > 2) then
-        call correct_cusp_kface_du(P, P_offset, r, cons, &
-                                   Omega, dAk, wallk1, wallnk, dU, &
-                                   i_cusp_start, i_cusp_end, &
-                                   j_cusp_start, j_cusp_end, ni, nj, nk)
+        ! EXPERIMENT: the C correction, recomputing the raw seam fluxes
+        ! with the tile's own face routine. Thread 0's planes are idle now
+        ! and hold its four seam rows (20*(ni-1) floats).
+        call ember_correct_cusp(P, P_offset, r, cons, Omega, dAk, &
+                                wallk1, wallnk, dU, &
+                                int(i_cusp_start, c_int32_t), int(i_cusp_end, c_int32_t), &
+                                int(j_cusp_start, c_int32_t), int(j_cusp_end, c_int32_t), &
+                                int(ni, c_int32_t), int(nj, c_int32_t), int(nk, c_int32_t), &
+                                planes)
     end if
 
 end subroutine set_residual
@@ -1256,19 +1313,54 @@ end subroutine set_residual
 ! elements (e.g. a leading slice of block.scratch via util.carve_view).
 ! =====================================================================
 subroutine smooth_residual_tri_tiled(dU, sf, work, ni, nj, nk)
-
-    use residual_helpers
-    use omp_pool
-
     implicit none
-
     integer, intent(in) :: ni, nj, nk
     real, intent(in)    :: sf
     real, intent(inout) :: dU(ni-1, nj-1, nk-1, 5)
     ! 2*((ni-1)+(nj-1)+(nk-1)), flattened so f2py can parse the dimension.
     real, intent(inout) :: work(2*ni + 2*nj + 2*nk - 6)
+    call smooth_residual_tri_core(dU, sf, work, ni, nj, nk, 1)
+end subroutine smooth_residual_tri_tiled
 
-    integer :: k, m, nci, ncj, nck, j0, nb, nt, w
+
+! The j+k half of smooth_residual_tri_tiled, for a dU whose i-lines
+! set_residual has already solved (its sf_i > 0).
+subroutine smooth_residual_tri_jk(dU, sf, work, ni, nj, nk)
+    implicit none
+    integer, intent(in) :: ni, nj, nk
+    real, intent(in)    :: sf
+    real, intent(inout) :: dU(ni-1, nj-1, nk-1, 5)
+    real, intent(inout) :: work(2*ni + 2*nj + 2*nk - 6)
+    call smooth_residual_tri_core(dU, sf, work, ni, nj, nk, 0)
+end subroutine smooth_residual_tri_jk
+
+
+! Length of set_residual's irs argument: the i-direction Thomas factors
+! (2*(ni-1)) and thread 0's IRS_BJ*(ni-1) transpose pad. Also the extra
+! per-thread omp_pool column a fused walk needs, less the 2*(ni-1).
+subroutine residual_irs_len(ni, nirs)
+    use residual_helpers, only: IRS_BJ
+    implicit none
+    integer, intent(in) :: ni
+    integer, intent(out) :: nirs
+    nirs = (2 + IRS_BJ) * max(ni-1, 1)
+end subroutine residual_irs_len
+
+
+subroutine smooth_residual_tri_core(dU, sf, work, ni, nj, nk, do_i)
+
+    use residual_helpers
+    use omp_pool
+    use iso_c_binding, only: c_int32_t
+
+    implicit none
+
+    integer, intent(in) :: ni, nj, nk, do_i
+    real, intent(in)    :: sf
+    real, intent(inout) :: dU(ni-1, nj-1, nk-1, 5)
+    real, intent(inout) :: work(2*ni + 2*nj + 2*nk - 6)
+
+    integer :: k, m, nci, ncj, nck, nt, w
     integer :: bcpi, bmii, bcpj, bmij, bcpk, bmik
     real    :: tile(IRS_BJ, ni-1)           ! (lane, i) transposed i-solve pad
 
@@ -1304,24 +1396,17 @@ subroutine smooth_residual_tri_tiled(dU, sf, work, ni, nj, nk)
     w = IRS_W
     if (nt > 1) w = max(16, min(IRS_W, 8 * ((5*nci) / (3*nt*8))))
 
-    !$omp parallel default(shared) private(m, k, j0, nb, tile) &
+    !$omp parallel default(shared) private(m, k, tile) &
     !$omp if(nci*ncj*nck >= IRS_OMP_MIN)
-    if (nci >= 2) then
+    if (nci >= 2 .and. do_i /= 0) then
         ! k outer: each thread owns a k range, as in the other threaded
         ! kernels, so pages stay on the node that touches them.
         !$omp do collapse(2) schedule(static)
         do k = 1, nck
         do m = 1, 5
-        do j0 = 1, ncj, IRS_BJ
-            nb = min(IRS_BJ, ncj - j0 + 1)
-            ! dU(:, j0:j0+nb-1, k, m) is contiguous with leading dimension
-            ! nci, so it binds to a (nci, nb) dummy by sequence association --
-            ! no array temporary, and the block kernels see plain 2D arrays.
-            call irs_gather_tile(dU(1,j0,k,m), tile, IRS_BJ, nci, nb)
-            call irs_tile_solve(tile, IRS_BJ, sf, work(bcpi+1:bcpi+nci), &
-                                work(bmii+1:bmii+nci), nci, nb)
-            call irs_scatter_tile(dU(1,j0,k,m), tile, IRS_BJ, nci, nb)
-        end do
+            ! EXPERIMENT: the whole plane's i-solve in C (irs.c).
+            call ember_irs_iplane(dU(1,1,k,m), int(nci, c_int32_t), int(ncj, c_int32_t), &
+                                  sf, work(bcpi+1), work(bmii+1), tile)
         end do
         end do
         !$omp end do
@@ -1333,4 +1418,4 @@ subroutine smooth_residual_tri_tiled(dU, sf, work, ni, nj, nk)
                        nci, ncj, nck, w)
     !$omp end parallel
 
-end subroutine smooth_residual_tri_tiled
+end subroutine smooth_residual_tri_core
