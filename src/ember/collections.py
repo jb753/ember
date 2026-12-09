@@ -1,24 +1,41 @@
-"""Collection classes for managing groups of objects with labels and type-based access.
+"""Labelled collections of blocks and patches.
 
-This module provides specialized collection classes that extend Python's standard list
-functionality with support for label-based indexing and type-filtered access. An internal
-abstract base class enables collections where items can be accessed both by numeric index and
-by unique string labels, with automatic validation of label uniqueness. The PatchList subclass
-adds type-based filtering allowing easy access to subsets of patches by their class (e.g., all
-InletPatch objects or all PeriodicPatch objects). These collections provide convenient,
-intuitive syntax for managing structured CFD data such as blocks, patches, and boundary
-conditions while maintaining strict validation to prevent configuration errors in multi-block
-grid setups.
+These are lists whose items can also be reached by a unique string label, as
+:class:`~ember.grid.Grid` reaches its blocks. The patch collections add views
+of the patches by type, such as all the inlets:
+:class:`BlockPatchCollection` holds one block's patches, and
+:class:`GridPatchCollection` is a read-only view of every block's at once.
 """
 
 import logging
-from abc import ABC
+import numbers
 
 logger = logging.getLogger(__name__)
 
 
-class _LabelledList(ABC):
-    """Abstract base class for collections with label-based access.
+def _is_index(key):
+    """Whether ``key`` is an integer index, Python or numpy; a bool is refused.
+
+    A bool is an int to Python, but nobody means ``True`` as item 1, and a list
+    of them reads as a mask, so it raises rather than indexing quietly.
+    """
+    if isinstance(key, bool):
+        raise TypeError(f"{key!r} is a bool, not an index")
+    return isinstance(key, numbers.Integral)
+
+
+def _of_type(patches, name):
+    """The patches that are instances of ``ember.patch.<name>``, in order."""
+    # ember.patch imports this module back, through the patch modules and
+    # ember.block, so the lookup is made at call time.
+    import ember.patch  # noqa: PLC0415
+
+    cls = getattr(ember.patch, name)
+    return [p for p in patches if isinstance(p, cls)]
+
+
+class _LabelledList:
+    """Base class for collections with label-based access.
 
     Provides a standard interface for collections that support both numeric
     indexing and string-based label access. Items in the collection can have
@@ -28,26 +45,15 @@ class _LabelledList(ABC):
 
     """
 
-    def __init__(self, items=None, item_class=None):
+    def __init__(self, items=None):
         """Initialize with optional list of items.
 
         Parameters
         ----------
         items : list, optional
             Initial list of items to add to the collection.
-        item_class : class, optional
-            Class type for items in the collection.
-            If not provided and items exist, will be inferred from first item.
         """
         self._items = items or []
-
-        # Save the item class type
-        if item_class is not None:
-            self._item_class = item_class
-        elif self._items:
-            self._item_class = type(self._items[0])
-        else:
-            self._item_class = None
 
         # If items were provided, validate labels for uniqueness
         if items:
@@ -104,17 +110,12 @@ class _LabelledList(ABC):
             Single item (for int/str key) or new collection instance (for slice/tuple).
         """
         if isinstance(key, slice):
-            # Return new instance with sliced items
-            sliced_items = self._items[key]
-            return self.__class__(sliced_items)
+            return self._with_items(self._items[key])
 
-        elif isinstance(key, (list, tuple)) and all(isinstance(k, int) for k in key):
-            # Handle index tuple: collection[[0, 2, 4]]
-            selected_items = [self._items[i] for i in key]
-            return self.__class__(selected_items)
+        elif isinstance(key, (list, tuple)) and all(_is_index(k) for k in key):
+            return self._with_items([self._items[i] for i in key])
 
-        elif isinstance(key, int):
-            # Single item by numeric index
+        elif _is_index(key):
             return self._items[key]
 
         elif isinstance(key, str):
@@ -128,6 +129,10 @@ class _LabelledList(ABC):
             raise TypeError(
                 f"Invalid key type: {type(key)}. Expected int, str, slice, or sequence of int."
             )
+
+    def _with_items(self, items):
+        """A new collection of the same kind holding ``items``."""
+        return self.__class__(items)
 
     def __setitem__(self, index, item):
         """Set item at index or by label, or insert new item if label doesn't exist.
@@ -184,8 +189,7 @@ class _LabelledList(ABC):
             # Use append to leverage existing validation and overlap checking
             self.append(item)
         else:
-            # Numeric indexing
-            if not isinstance(index, int):
+            if not _is_index(index):
                 raise TypeError("Index must be int or str")
             if not (-len(self._items) <= index < len(self._items)):
                 raise IndexError("Collection index out of range")
@@ -212,8 +216,7 @@ class _LabelledList(ABC):
                     return
             raise KeyError(f"No item found with label '{index}'")
         else:
-            # Numeric indexing
-            if not isinstance(index, int):
+            if not _is_index(index):
                 raise TypeError("Index must be int or str")
             if not (-len(self._items) <= index < len(self._items)):
                 raise IndexError("Collection index out of range")
@@ -377,7 +380,111 @@ class _LabelledList(ABC):
         return [item.label for item in self._items]
 
 
-class BlockPatchCollection(_LabelledList):
+class _PatchTypeViews:
+    """Lists of a collection's patches by type, as plain lists in order.
+
+    A subclass supplies the patches by iteration.
+    """
+
+    @property
+    def cooling(self):
+        """All :py:class:`~ember.patch.CoolingPatch` objects."""
+        return _of_type(self, "CoolingPatch")
+
+    @property
+    def cusp(self):
+        """All :py:class:`~ember.patch.CuspPatch` objects."""
+        return _of_type(self, "CuspPatch")
+
+    @property
+    def inlet(self):
+        """All :py:class:`~ember.patch.InletPatch` objects.
+
+        The inflow side of a mixing plane is not one of these: it shares the
+        characteristic base class but is driven by a cross-plane exchange
+        rather than a prescribed inflow state, and is a sibling type rather
+        than a subclass; see :py:attr:`mixing`.
+        """
+        return _of_type(self, "InletPatch")
+
+    @property
+    def inviscid(self):
+        """All :py:class:`~ember.patch.InviscidPatch` objects."""
+        return _of_type(self, "InviscidPatch")
+
+    @property
+    def mixing(self):
+        """All :py:class:`~ember.patch.MixingPatch` objects.
+
+        Both sides of a mixing plane, inflow and outflow.
+        """
+        return _of_type(self, "MixingPatch")
+
+    @property
+    def notwall(self):
+        """All :py:class:`~ember.patch.NotWallPatch` objects.
+
+        The collapsed faces of a degenerate block, which are in
+        :py:attr:`permeable` because that is where a face is told from a wall,
+        and are listed separately here because they are the one member of that
+        set nothing flows through.
+        """
+        return _of_type(self, "NotWallPatch")
+
+    @property
+    def outlet(self):
+        """All :py:class:`~ember.patch.OutletPatch` objects.
+
+        The outflow side of a mixing plane is not one of these: it shares the
+        characteristic base class but is driven by a cross-plane exchange
+        rather than a prescribed exit pressure, and is a sibling type rather
+        than a subclass; see :py:attr:`mixing`.
+        """
+        return _of_type(self, "OutletPatch")
+
+    @property
+    def periodic(self):
+        """All :py:class:`~ember.patch.PeriodicPatch` objects."""
+        return _of_type(self, "PeriodicPatch")
+
+    @property
+    def permeable(self):
+        """Patches through which flow passes (non-wall faces).
+
+        Includes :py:class:`~ember.patch.InletPatch`,
+        :py:class:`~ember.patch.OutletPatch`,
+        :py:class:`~ember.patch.PeriodicPatch`,
+        :py:class:`~ember.patch.MixingPatch`,
+        :py:class:`~ember.patch.NonMatchPatch`, and
+        :py:class:`~ember.patch.CuspPatch`.
+        Used to identify which boundary faces are not solid walls when
+        computing block boundary fluxes.
+        """
+        return _of_type(self, "PERMEABLE_TYPES")
+
+    @property
+    def probe(self):
+        """All :py:class:`~ember.patch.ProbePatch` objects."""
+        return _of_type(self, "ProbePatch")
+
+    @property
+    def rotating(self):
+        """All :py:class:`~ember.patch.RotatingPatch` objects."""
+        return _of_type(self, "RotatingPatch")
+
+    @property
+    def slip(self):
+        """Patches that impose no friction (permeable faces and inviscid walls).
+
+        Union of :py:attr:`permeable` and
+        :py:class:`~ember.patch.InviscidPatch`.
+        Used when applying viscous wall functions: faces in this set are
+        treated as frictionless so no friction is applied at those boundaries.
+        """
+        return _of_type(self, "SLIP_TYPES")
+
+
+class BlockPatchCollection(_PatchTypeViews, _LabelledList):
     """Stores the boundary condition patches for a single :py:class:`~ember.block.Block`.
 
     Holds a reference to the parent block and provides the standard collection
@@ -399,25 +506,27 @@ class BlockPatchCollection(_LabelledList):
         block : :py:class:`~ember.block.Block`
             The block whose boundary conditions this collection manages.
         """
-        # patch.py imports this module back, so this import must stay lazy
-        # to avoid a circular import.
-        from ember.patch import Patch  # noqa: PLC0415
-
-        super().__init__(item_class=Patch)
+        super().__init__()
         self._block = block
 
-    def __getitem__(self, key):
-        """Get patch by index, label, or slice, preserving block reference on slices."""
-        if isinstance(key, (slice, list, tuple)) and not isinstance(key, str):
-            items = (
-                self._items[key]
-                if isinstance(key, slice)
-                else [self._items[i] for i in key]
-            )
-            result = BlockPatchCollection(self._block)
-            result._items = items
-            return result
-        return super().__getitem__(key)
+    def __getstate__(self):
+        """Pickle the patches without their block.
+
+        The reference back would make a pickle of the collection carry the
+        whole block, and a cycle that unpickling entered from the collection
+        would leave half built. :meth:`ember.block.Block.__setstate__` points
+        the collection back at the block that owns it, so a pickled block
+        comes back whole while a pickled collection is only its patches.
+        """
+        state = self.__dict__.copy()
+        state["_block"] = None
+        return state
+
+    def _with_items(self, items):
+        """A collection of ``items`` on the same block, without re-attaching them."""
+        result = BlockPatchCollection(self._block)
+        result._items = items
+        return result
 
     def _patches_overlap(self, patch1, patch2):
         """Check if two patches of the same type overlap in 3D space."""
@@ -481,179 +590,61 @@ class BlockPatchCollection(_LabelledList):
         logger.debug("Patches overlap.")
         return True
 
-    def append(self, patch):
-        """Attach patch to the block, validate limits and overlaps, then add."""
+    def _attach_checked(self, patch, others):
+        """Attach ``patch`` to the block and raise if it overlaps any of ``others``."""
         patch.attach_to_block(self._block)
-
-        for existing_patch in self._items:
-            if self._patches_overlap(patch, existing_patch):
+        for existing in others:
+            if self._patches_overlap(patch, existing):
                 raise ValueError(
-                    f"Patch of type {type(patch).__name__} overlaps with existing patch "
-                    f"(new: {patch._ijk_lim.flatten()}, existing: {existing_patch._ijk_lim.flatten()})"
+                    f"Patch of type {type(patch).__name__} overlaps with existing "
+                    f"patch (new: {patch._ijk_lim.flatten()}, "
+                    f"existing: {existing._ijk_lim.flatten()})"
                 )
 
+    def __setitem__(self, index, patch):
+        """Attach patch to the block, validate limits and overlaps, then replace.
+
+        The patch being replaced is not counted as an overlap. A label that no
+        patch holds yet appends, through :meth:`append`.
+        """
+        if isinstance(index, str):
+            pos = next((i for i, p in enumerate(self._items) if p.label == index), None)
+        elif _is_index(index) and -len(self) <= index < len(self):
+            pos = index % len(self)
+        else:
+            pos = None
+        if pos is not None:
+            self._attach_checked(
+                patch, (p for i, p in enumerate(self._items) if i != pos)
+            )
+        super().__setitem__(index, patch)
+
+    def append(self, patch):
+        """Attach patch to the block, validate limits and overlaps, then add."""
+        self._attach_checked(patch, self._items)
         super().append(patch)
 
     def extend(self, patches):
         """Attach each patch to the block, validate limits and overlaps, then add all."""
-        for patch in patches:
-            patch.attach_to_block(self._block)
-
         for i, patch in enumerate(patches):
-            for existing_patch in self._items:
-                if self._patches_overlap(patch, existing_patch):
-                    raise ValueError(
-                        f"Patch of type {type(patch).__name__} overlaps with existing patch "
-                        f"(new: {patch._ijk_lim.flatten()}, existing: {existing_patch._ijk_lim.flatten()})"
-                    )
-
+            self._attach_checked(patch, self._items)
             for j in range(i):
                 if self._patches_overlap(patch, patches[j]):
                     raise ValueError(
-                        f"Patch of type {type(patch).__name__} overlaps with another patch in the same batch "
-                        f"(patch {i}: {patch._ijk_lim.flatten()}, patch {j}: {patches[j]._ijk_lim.flatten()})"
+                        f"Patch of type {type(patch).__name__} overlaps with another "
+                        f"patch in the same batch (patch {i}: "
+                        f"{patch._ijk_lim.flatten()}, patch {j}: "
+                        f"{patches[j]._ijk_lim.flatten()})"
                     )
-
         super().extend(patches)
 
     def insert(self, index, patch):
         """Attach patch to the block, validate limits and overlaps, then insert at index."""
-        patch.attach_to_block(self._block)
-
-        for existing_patch in self._items:
-            if self._patches_overlap(patch, existing_patch):
-                raise ValueError(
-                    f"Patch of type {type(patch).__name__} overlaps with existing patch "
-                    f"(new: {patch._ijk_lim.flatten()}, existing: {existing_patch._ijk_lim.flatten()})"
-                )
-
+        self._attach_checked(patch, self._items)
         super().insert(index, patch)
 
-    @property
-    def cooling(self):
-        """All :py:class:`~ember.patch.CoolingPatch` objects."""
-        from ember.patch import CoolingPatch  # noqa: PLC0415 - avoid circular import
 
-        return [p for p in self._items if isinstance(p, CoolingPatch)]
-
-    @property
-    def cusp(self):
-        """All :py:class:`~ember.patch.CuspPatch` objects."""
-        import ember.patch  # noqa: PLC0415 - avoid circular import
-
-        return [p for p in self._items if isinstance(p, ember.patch.CuspPatch)]
-
-    @property
-    def inlet(self):
-        """All :py:class:`~ember.patch.InletPatch` objects.
-
-        The inflow side of a mixing plane is not one of these: it shares the
-        characteristic base class but is driven by a cross-plane exchange
-        rather than a prescribed inflow state, and is a sibling type rather
-        than a subclass; see :py:attr:`mixing`.
-        """
-        from ember.patch import InletPatch  # noqa: PLC0415 - avoid circular import
-
-        return [p for p in self._items if isinstance(p, InletPatch)]
-
-    @property
-    def inviscid(self):
-        """All :py:class:`~ember.patch.InviscidPatch` objects."""
-        from ember.patch import InviscidPatch  # noqa: PLC0415 - avoid circular import
-
-        return [p for p in self._items if isinstance(p, InviscidPatch)]
-
-    @property
-    def mixing(self):
-        """All :py:class:`~ember.patch.MixingPatch` objects.
-
-        Both sides of a mixing plane, inflow and outflow.
-        """
-        from ember.patch import MixingPatch  # noqa: PLC0415 - avoid circular import
-
-        return [p for p in self._items if isinstance(p, MixingPatch)]
-
-    @property
-    def notwall(self):
-        """All :py:class:`~ember.patch.NotWallPatch` objects.
-
-        The collapsed faces of a degenerate block, which are in
-        :py:attr:`permeable` because that is where a face is told from a wall,
-        and are listed separately here because they are the one member of that
-        set nothing flows through.
-        """
-        from ember.patch import NotWallPatch  # noqa: PLC0415 - avoid circular import
-
-        return [p for p in self._items if isinstance(p, NotWallPatch)]
-
-    @property
-    def outlet(self):
-        """All :py:class:`~ember.patch.OutletPatch` objects.
-
-        The outflow side of a mixing plane is not one of these: it shares the
-        characteristic base class but is driven by a cross-plane exchange
-        rather than a prescribed exit pressure, and is a sibling type rather
-        than a subclass; see :py:attr:`mixing`.
-        """
-        from ember.patch import OutletPatch  # noqa: PLC0415 - avoid circular import
-
-        return [p for p in self._items if isinstance(p, OutletPatch)]
-
-    @property
-    def periodic(self):
-        """All :py:class:`~ember.patch.PeriodicPatch` objects."""
-        from ember.patch import PeriodicPatch  # noqa: PLC0415 - avoid circular import
-
-        return [p for p in self._items if isinstance(p, PeriodicPatch)]
-
-    @property
-    def permeable(self):
-        """Patches through which flow passes (non-wall faces).
-
-        Includes :py:class:`~ember.patch.InletPatch`,
-        :py:class:`~ember.patch.OutletPatch`,
-        :py:class:`~ember.patch.PeriodicPatch`,
-        :py:class:`~ember.patch.MixingPatch`,
-        :py:class:`~ember.patch.NonMatchPatch`, and
-        :py:class:`~ember.patch.CuspPatch`.
-        Used to identify which boundary faces are not solid walls when
-        computing block boundary fluxes.
-        """
-        import ember.patch  # noqa: PLC0415 - avoid circular import
-
-        return [p for p in self._items if isinstance(p, ember.patch.PERMEABLE_TYPES)]
-
-    @property
-    def probe(self):
-        """All :py:class:`~ember.patch.ProbePatch` objects."""
-        from ember.patch import ProbePatch  # noqa: PLC0415 - avoid circular import
-
-        return [p for p in self._items if isinstance(p, ProbePatch)]
-
-    @property
-    def rotating(self):
-        """All :py:class:`~ember.patch.RotatingPatch` objects."""
-        from ember.patch import RotatingPatch  # noqa: PLC0415 - avoid circular import
-
-        return [p for p in self._items if isinstance(p, RotatingPatch)]
-
-    @property
-    def slip(self):
-        """Patches that impose no friction (permeable faces and inviscid walls).
-
-        Union of :py:attr:`permeable` and
-        :py:class:`~ember.patch.InviscidPatch`.
-        Used when applying viscous wall functions: faces in this set are
-        treated as frictionless so no friction is applied at those boundaries.
-        """
-        import ember.patch  # noqa: PLC0415 - avoid circular import
-
-        return [p for p in self._items if isinstance(p, ember.patch.SLIP_TYPES)]
-
-    # BlockPatchCollection-specific methods
-
-
-class GridPatchCollection:
+class GridPatchCollection(_PatchTypeViews):
     """Read-only aggregate view of all patches across every block in a :py:class:`~ember.grid.Grid`.
 
     Holds a reference to the parent grid and presents all per-block patches as
@@ -676,13 +667,6 @@ class GridPatchCollection:
         """
         self._grid = grid
 
-    def _get_all_patches(self):
-        """Get flattened list of all patches from all blocks."""
-        all_patches = []
-        for block in self._grid:
-            all_patches.extend(block.patches)
-        return all_patches
-
     def __len__(self):
         """Return total number of patches across all blocks."""
         return sum(len(block.patches) for block in self._grid)
@@ -690,45 +674,22 @@ class GridPatchCollection:
     def __iter__(self):
         """Iterate over all patches from all blocks."""
         for block in self._grid:
-            for patch in block.patches:
-                yield patch
+            yield from block.patches
 
     def __getitem__(self, index):
         """Get patch by numeric index or slice (no string access)."""
         if isinstance(index, slice):
-            # Handle slice access by getting all patches first
-            all_patches = self._get_all_patches()
-            return all_patches[index]
-        elif isinstance(index, int):
-            # Handle negative indices by converting to positive
-            total_patches = len(self)
-            if index < 0:
-                index = total_patches + index
-
-            # Check bounds after conversion
-            if index < 0 or index >= total_patches:
-                raise IndexError("patch index out of range")
-
-            # Handle single index access efficiently
-            current_index = 0
-            for block in self._grid:
-                block_patch_count = len(block.patches)
-                if current_index <= index < current_index + block_patch_count:
-                    # Index is in this block
-                    local_index = index - current_index
-                    return block.patches[local_index]
-                current_index += block_patch_count
-            # Should not reach here after bounds check
-            raise IndexError("patch index out of range")
-        else:
-            raise TypeError("Index must be int or slice (string access not supported)")
+            return list(self)[index]
+        if _is_index(index):
+            try:
+                return list(self)[index]
+            except IndexError:
+                raise IndexError("patch index out of range") from None
+        raise TypeError("Index must be int or slice (string access not supported)")
 
     def __contains__(self, patch):
         """Check if patch object is in any block."""
-        for block in self._grid:
-            if patch in block.patches:
-                return True
-        return False
+        return any(patch in block.patches for block in self._grid)
 
     def __repr__(self):
         """String representation of grid patch collection."""
@@ -742,61 +703,3 @@ class GridPatchCollection:
             f"periodic={periodic_count}, inlet={inlet_count}, "
             f"outlet={outlet_count})"
         )
-
-    @property
-    def cooling(self):
-        """Return all cooling patches from all blocks."""
-        cooling_patches = []
-        for block in self._grid:
-            cooling_patches.extend(block.patches.cooling)
-        return cooling_patches
-
-    @property
-    def inlet(self):
-        """Return all inlet patches from all blocks."""
-        inlet_patches = []
-        for block in self._grid:
-            inlet_patches.extend(block.patches.inlet)
-        return inlet_patches
-
-    @property
-    def mixing(self):
-        """Return both sides of every mixing plane, from all blocks."""
-        mixing_patches = []
-        for block in self._grid:
-            mixing_patches.extend(block.patches.mixing)
-        return mixing_patches
-
-    @property
-    def outlet(self):
-        """Return all outlet patches from all blocks."""
-        outlet_patches = []
-        for block in self._grid:
-            outlet_patches.extend(block.patches.outlet)
-        return outlet_patches
-
-    @property
-    def periodic(self):
-        """Return all periodic patches from all blocks."""
-        periodic_patches = []
-        for block in self._grid:
-            periodic_patches.extend(block.patches.periodic)
-        return periodic_patches
-
-    @property
-    def probe(self):
-        """Return all probe patches from all blocks."""
-        probe_patches = []
-        for block in self._grid:
-            probe_patches.extend(block.patches.probe)
-        return probe_patches
-
-    @property
-    def rotating(self):
-        """Return all rotating patches from all blocks."""
-        rotating_patches = []
-        for block in self._grid:
-            rotating_patches.extend(block.patches.rotating)
-        return rotating_patches
-
-    # Read-only collection interface

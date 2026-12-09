@@ -98,6 +98,7 @@ nitpick_ignore = [
     # Objects that do not yet have a documentation page. Remove an entry once
     # the corresponding module gains an autodoc page so the link resolves.
     ("py:class", "ember.collections._LabelledList"),
+    ("py:class", "ember.collections._PatchTypeViews"),
     ("py:meth", "ember._struct.StructuredData.__init__"),
     # Documented on the private base, which has no page of its own; Block.flat
     # points readers at it for the ordering rules.

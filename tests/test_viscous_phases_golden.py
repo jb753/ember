@@ -218,7 +218,7 @@ def _run_phase2(jbw=0, mu=None, kappa=None):
     j_cusp_start, j_cusp_end = block.j_cusp
     # One carve for the whole viscous phase: every buffer below reaches this
     # one call, so carving them together is what makes them disjoint.
-    faces, tq, planes, rows, transport = ember.block._carve_viscous(block)
+    faces, tq, planes, rows, vel, transport = ember.block._carve_viscous(block)
     ember.fortran.set_visc_force(
         cons=block.conserved_nd,
         vol=block.vol_nd,
@@ -245,6 +245,13 @@ def _run_phase2(jbw=0, mu=None, kappa=None):
         tq=tq,
         planes=planes,
         rows=rows,
+        vel=vel,
+        tpool=ember.util.omp_pool(
+            (block.ni + 1) * (block.nj + 1) * 18
+            + block.ni * block.nj * 8
+            + block.ni * 12
+            + block.ni * vel.shape[1] * 9
+        ),
         **block.ijk_wall_visc,
         **block.Omega_wall_nd,
         i_cusp_start=i_cusp_start,

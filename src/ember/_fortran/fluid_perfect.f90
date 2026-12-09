@@ -30,7 +30,7 @@ subroutine set_P_h_T_perfect( &
     real, intent (in)    :: cv, T_dtm, Rgas, gamma
     real, intent (inout) :: P(n), h(n), T(n)
 
-    integer :: i
+    integer :: i, ib
     real :: Ti, h_offset
 
     ! Loop-invariant part of the enthalpy datum offset.
@@ -40,11 +40,19 @@ subroutine set_P_h_T_perfect( &
     !   get_T:  u/cv, then + T_dtm
     !   get_P:  (u/cv + T_dtm), then * rho, then * Rgas
     !   get_h:  gamma*u, then + T_dtm*Rgas
-    do i = 1, n
+    ! OpenMP: threads take whole 4096-element blocks. Chunk boundaries are
+    ! where a vectorised loop switches between its vector body and its scalar
+    ! remainder, which round differently under -Ofast; on aligned block
+    ! boundaries the split is the same at any thread count, so the result is.
+    !$omp parallel do schedule(static) default(shared) private(i, Ti) if(n >= 32768)
+    do ib = 1, n, 4096
+    do i = ib, min(ib + 4095, n)
         Ti = u(i) / cv + T_dtm
         T(i) = Ti
         P(i) = Ti * rho(i) * Rgas
         h(i) = gamma * u(i) + h_offset
     end do
+    end do
+    !$omp end parallel do
 
 end subroutine set_P_h_T_perfect

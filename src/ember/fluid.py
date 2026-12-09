@@ -287,7 +287,7 @@ class Fluid(ABC):
         """Return a constant broadcast to the shape of (rho_nd, u_nd)."""
         if out is None:
             return util.full(np.broadcast(rho_nd, u_nd).shape, value)
-        out[...] = value
+        util.par_fill(out, value)
         return out
 
     @classmethod
@@ -715,9 +715,6 @@ class PerfectFluid(Fluid):
             raise ValueError(f"T_dtm={T_dtm} must be positive.")
         if P_dtm <= 0.0:
             raise ValueError(f"P_dtm={P_dtm} must be positive.")
-
-        # Derived dimensional
-        self._cv = self._cp / self._gamma
 
         # Nondim stored properties
         self._cp_nd = self._cp / self.Rgas_ref

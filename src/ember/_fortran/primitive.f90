@@ -44,6 +44,7 @@ subroutine set_primitive_kinematic( &
     ! Divisions written out rather than hoisted into a reciprocal, matching
     ! what the viscous kernels do at their own corners; -freciprocal-math
     ! lets the compiler make that transformation itself if it pays.
+    !$omp parallel do schedule(static) default(shared) private(i, j, rho, Vx, Vr, Vt, hv)
     do k = 1, nk
     do j = 1, nj
     do i = 1, ni
@@ -59,5 +60,6 @@ subroutine set_primitive_kinematic( &
     end do
     end do
     end do
+    !$omp end parallel do
 
 end subroutine set_primitive_kinematic

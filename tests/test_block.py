@@ -240,7 +240,8 @@ def test_set_rho_u_conserves_velocity(block):
     rhorVt = rho_initial * block.r * Vt_initial
 
     # Set internal energy for initial temperature of 300K
-    u_initial = block.fluid._cv * (300.0 - block.fluid.T_dtm)
+    cv = block.fluid.get_cv(1.0, 1.0)
+    u_initial = cv * (300.0 - block.fluid.T_dtm)
     halfVsq = 0.5 * (Vx_initial**2 + Vr_initial**2 + Vt_initial**2)
     e_initial = u_initial + halfVsq
     rhoe = rho_initial * e_initial
@@ -256,7 +257,7 @@ def test_set_rho_u_conserves_velocity(block):
 
     # New density and internal energy (different temperature)
     rho_new = np.full(block.shape, 0.8, dtype=np.float32)
-    u_new = block.fluid._cv * (400.0 - block.fluid.T_dtm)  # 400K temperature
+    u_new = cv * (400.0 - block.fluid.T_dtm)  # 400K temperature
 
     # Apply the method we're testing
     block.set_rho_u(rho_new, u_new)

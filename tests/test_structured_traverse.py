@@ -298,10 +298,19 @@ def test_theta_leaning_more_than_a_pitch():
     assert (np.diff(r[:, 0]) > 0).all()
 
 
-def test_a_blade_is_refused():
+def test_a_blade_leaves_one_sheet_short_of_a_pitch():
+    # One piece of fluid either side of what the grid leaves out is still one
+    # structured sheet: it ends on the faces it leaves
     block = _block([0.0, 1.0], [0.0, 0.8 * PITCH])
-    with pytest.raises(ValueError, match="close round the pitch"):
-        ember.cut.structured_traverse(block, [[0.5, 0.4], [0.5, 1.1]])
+    sheet = ember.cut.structured_traverse(block, [[0.5, 0.4], [0.5, 1.1]])
+    t = np.asarray(sheet.t, float)
+    np.testing.assert_allclose(t[:, -1] - t[:, 0], 0.8 * PITCH, rtol=1e-5)
+
+
+def test_a_sheet_short_of_a_pitch_is_not_untwisted():
+    block = _block([0.0, 1.0], [0.0, 0.8 * PITCH])
+    with pytest.raises(ValueError, match="untwist=0"):
+        ember.cut.structured_traverse(block, [[0.5, 0.4], [0.5, 1.1]], untwist=2)
 
 
 def test_a_cut_that_misses_is_refused():
@@ -534,6 +543,9 @@ def test_an_unsnapped_ragged_grid_is_refused():
     blocks[2].set_x(x)
     with pytest.raises(ValueError, match="snap_periodic"):
         ember.cut.structured_traverse(blocks, [[0.4, 0.4], [0.6, 1.1]])
+    # Nor taken for a solid in the gap it leaves, and dropped
+    with pytest.raises(ValueError, match="snap_periodic"):
+        ember.cut.structured_multiblock(blocks, [[0.4, 0.4], [0.6, 1.1]])
 
 
 def _with(block, x=None, r=None, t=None):
@@ -570,11 +582,12 @@ def test_multiblock_ends_on_the_faces_of_an_h_mesh_blade():
     # A passage 0.8 of a pitch wide, walls on both k faces: the blade
     block = _block([0.0, 1.0], [0.0, 0.8 * PITCH], (5, 6, 9), ct=0.0)
     xr_cut = [[0.5, 0.4], [0.5, 1.1]]
-    with pytest.raises(ValueError, match="close round the pitch"):
-        ember.cut.structured_traverse(block, xr_cut)
+    sheet = ember.cut.structured_traverse(block, xr_cut)
     cut = ember.cut.structured_multiblock(block, xr_cut)
 
+    # One piece, so the traverse is that piece
     assert len(cut) == 1 and cut[0].shape == (6, 9)
+    np.testing.assert_array_equal(sheet._data, cut[0]._data)
     t = np.asarray(cut[0].t, float)
     np.testing.assert_allclose(t[:, -1] - t[:, 0], 0.8 * PITCH, rtol=1e-5)
     _assert_linear(cut[0])
@@ -624,7 +637,8 @@ def test_multiblock_returns_a_tip_gap_block_of_its_own():
         passage.patches.append(PeriodicPatch(i=(0, -1), j=(4, -1), k=k))
         tip.patches.append(PeriodicPatch(i=(0, -1), j=(0, -1), k=k))
     xr_cut = [[0.5, 0.4], [0.5, 1.1]]
-    with pytest.raises(ValueError, match="spanwise nodes"):
+    # Two pieces cannot be one sheet
+    with pytest.raises(ValueError, match="2 structured pieces"):
         ember.cut.structured_traverse([passage, tip], xr_cut)
     cut = ember.cut.structured_multiblock([passage, tip], xr_cut)
 

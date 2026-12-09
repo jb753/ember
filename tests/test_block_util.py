@@ -880,6 +880,55 @@ class TestConcatenatePatches:
         assert result.patches[1]._ijk_lim[1, 0] == -1  # j unchanged (constant dim)
         assert result.patches[1]._ijk_lim[1, 1] == -1  # j unchanged (constant dim)
 
+    def test_inputs_keep_their_own_patches(self, block1, block2):
+        """The result holds copies; each input's patches stay on that input."""
+        patch1 = ember.patch.InviscidPatch(i=(0, 2), j=0, k=(0, 4))
+        patch2 = ember.patch.CoolingPatch(i=(0, 4), j=0, k=(0, 4))
+        block1.patches.append(patch1)
+        block2.patches.append(patch2)
+
+        result = ember.block_util.concatenate(block1, block2, axis=0)
+
+        assert list(block1.patches) == [patch1] and patch1.block is block1
+        assert list(block2.patches) == [patch2] and patch2.block is block2
+        for patch in result.patches:
+            assert patch not in (patch1, patch2)
+            assert patch.block is result
+
+    def test_patch_settings_carried(self, block1, block2):
+        """Each block's patches keep their boundary conditions in the result."""
+        patch1 = ember.patch.RotatingPatch(i=(0, -1), j=0, k=(0, -1))
+        patch2 = ember.patch.RotatingPatch(i=(0, -1), j=0, k=(0, -1))
+        block1.patches.append(patch1)
+        block2.patches.append(patch2)
+        patch1.set_Omega(123.0)
+        patch2.set_Omega(456.0)
+
+        result = ember.block_util.concatenate(block1, block2, axis=0)
+
+        assert [p.Omega for p in result.patches] == [123.0, 456.0]
+
+    @pytest.mark.parametrize("axis", [0, 1])
+    def test_negative_indices_along_axis_keep_their_extent(self, block1, block2, axis):
+        """A negative index along the join axis keeps meaning its own block's end.
+
+        Block1's ``-1`` would otherwise be read against the joined block and
+        stretch the patch over block2's half.
+        """
+        if axis == 1:
+            block2 = block1.copy()
+        n1 = block1.shape[axis]
+        n2 = block2.shape[axis]
+        lim = dict(i=(0, -1), j=(0, -1), k=0)
+        block1.patches.append(ember.patch.InviscidPatch(**lim))
+        block2.patches.append(ember.patch.InviscidPatch(**lim))
+
+        result = ember.block_util.concatenate(block1, block2, axis=axis)
+
+        first, second = (p.ijk_lim_abs[axis] for p in result.patches)
+        np.testing.assert_array_equal(first, [0, n1 - 1])
+        np.testing.assert_array_equal(second, [n1, n1 + n2 - 1])
+
 
 class TestConcatenateData:
     """Test data integrity during concatenation."""

@@ -26,6 +26,8 @@
 # Usage: bench/run_prod_baseline.sh [launches] [nranks] [ncell] [reps]
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# Random environment padding per rank per launch: see layout_pad.sh.
+source bench/layout_pad.sh
 
 LAUNCHES="${1:-10}"
 NRANKS="${2:-16}"
@@ -74,7 +76,7 @@ for ((L = 0; L < LAUNCHES; L++)); do
     BARRIER="ember-baseline-$$-$L"
     pids=()
     for ((rk = 0; rk < NRANKS; rk++)); do
-        EMBER_BENCH_RANK=$rk EMBER_BARRIER="$BARRIER" \
+        EMBER_LAYOUT_PAD="$(layout_pad)" EMBER_BENCH_RANK=$rk EMBER_BARRIER="$BARRIER" \
             taskset -c "${CPU_LIST[$rk]}" uv run python bench/bench_prod_baseline.py \
             --nranks "$NRANKS" --ncell "$NCELL" --reps "$REPS" --arm "$ARM" \
             --kernel "$KERNEL" "${PERIODIC_ARGS[@]}" \

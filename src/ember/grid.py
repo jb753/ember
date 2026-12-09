@@ -253,7 +253,7 @@ class Grid(_LabelledList):
         blocks : list, optional
             Initial list of blocks to add to the grid.
         """
-        super().__init__(blocks, item_class=ember.block.Block)
+        super().__init__(blocks)
 
         self.config = None
         self._connectivity = None
@@ -1285,6 +1285,10 @@ class Grid(_LabelledList):
                     sf4=sf4,
                     sf2=sf2,
                     xs=util.carve_view(block.scratch, (ni, nj, kr)),
+                    # Threaded path: one k-range of planes per thread. Sized
+                    # for one thread's worth of all of them; pages a thread
+                    # never reaches are never touched.
+                    tpool=util.omp_pool(ni * nj * nk),
                 )
 
     def snap_periodic(self):
@@ -1495,7 +1499,9 @@ class Grid(_LabelledList):
         sf : float, optional
             Implicit residual-smoothing (IRS) coefficient (epsilon). ``0`` (the
             default) disables IRS; ``> 0`` applies the exact factored-tridiagonal
-            smoother to each block via ``smooth_residual_tri_tiled``. IRS damps
+            smoother to each block: its i-solve inside ``set_residual``'s walk
+            and its j+k solves via ``smooth_residual_tri_jk``, or all three via
+            ``smooth_residual_tri_tiled`` on a block with a cusp. IRS damps
             high-frequency residual content so the explicit march tolerates a
             higher CFL; because it acts only on the residual (which vanishes at
             convergence) it does not change the steady-state solution. Per-block
@@ -1527,7 +1533,14 @@ class Grid(_LabelledList):
             # viscous pass, so it reuses the same span the tau/q volume had --
             # which is the point of the arena, and is safe only because the
             # two are never live together.
-            planes, rows = util.carve_view(block.scratch, (ni, njp, 5, 2), (ni, 5, 3))
+            # IRS: the i-solve runs inside set_residual's walk, on each
+            # panel layer while it is cached, unless the cusp correction (which
+            # changes dU after the walk) applies; then the smoother does it.
+            fuse_irs = sf > 0.0 and not (i_cusp_start > 0 and nk > 2)
+            nirs = ember.fortran.residual_irs_len(ni)
+            planes, rows, irs = util.carve_view(
+                block.scratch, (ni, njp, 5, 2), (ni, 5, 3), (nirs,)
+            )
             with _unlocked(block.residual_nd):
                 ember.fortran.set_residual(
                     cons=block.conserved_nd,
@@ -1552,6 +1565,9 @@ class Grid(_LabelledList):
                     ni=ni,
                     nj=nj,
                     nk=nk,
+                    sf_i=sf if fuse_irs else 0.0,
+                    irs=irs,
+                    tpool=util.omp_pool(ni * njp * 10 + ni * 15 + nirs),
                 )
                 if sf > 0.0:
                     # Exact factored-tridiagonal IRS (Jameson ADI): a direct
@@ -1561,7 +1577,12 @@ class Grid(_LabelledList):
                     # does not touch it and the march reuses it only after this
                     # returns.
                     nwork = 2 * ((ni - 1) + (nj - 1) + (nk - 1))
-                    ember.fortran.smooth_residual_tri_tiled(
+                    smoother = (
+                        ember.fortran.smooth_residual_tri_jk
+                        if fuse_irs
+                        else ember.fortran.smooth_residual_tri_tiled
+                    )
+                    smoother(
                         du=block.residual_nd,
                         sf=sf,
                         work=util.carve_view(block.scratch, (nwork,)),
@@ -1606,8 +1627,13 @@ class Grid(_LabelledList):
         # and re-lock at the end, so consumers (the residual kernels) only ever
         # see an immutable array.
         with _unlocked(*(block.F_body_nd for block in self)):
+            # set_visc_force ASSIGNS components 1-4 over every cell (its
+            # accumulate writes, it does not add), so zeroing them first would
+            # be a full write thrown away. Only the mass component, which no
+            # viscous term reaches but the SFD force adds into, needs it.
             for block in self:
-                block.F_body_nd.fill(0.0)
+                fill = block.F_body_nd if inviscid else block.F_body_nd[..., 0]
+                util.par_fill(fill, 0.0)
 
             if not inviscid:
                 law = ember.block_util._wall_law_code(wall_law)
@@ -1631,7 +1657,9 @@ class Grid(_LabelledList):
                     # read back there -- across the seam exchange, exactly as the
                     # face buffers are -- from the one carve that owns the viscous
                     # layout (see ember.block._carve_viscous).
-                    faces, _, _, _, (mu, kappa, cp) = ember.block._carve_viscous(block)
+                    faces, _, _, _, _, (mu, kappa, cp) = ember.block._carve_viscous(
+                        block
+                    )
                     block._fill_transport_nd(mu=mu, kappa=kappa, cp=cp)
                     ember.fortran.set_tau_q_faces(
                         cons=block.conserved_nd,
@@ -1678,7 +1706,7 @@ class Grid(_LabelledList):
                     # them disjoint.
                     # The transport trio comes back out of the same carve that
                     # the boundary phase filled it through.
-                    faces, tq, planes, rows, (mu, kappa, cp) = (
+                    faces, tq, planes, rows, vel, (mu, kappa, cp) = (
                         ember.block._carve_viscous(block)
                     )
                     # mu_turb is a data-row field the public property serves
@@ -1714,6 +1742,13 @@ class Grid(_LabelledList):
                         tq=tq,
                         planes=planes,
                         rows=rows,
+                        vel=vel,
+                        tpool=util.omp_pool(
+                            (block.ni + 1) * (block.nj + 1) * 18
+                            + block.ni * block.nj * 8
+                            + block.ni * 12
+                            + block.ni * vel.shape[1] * 9
+                        ),
                         **block.ijk_wall_visc,
                         **block.Omega_wall_nd,
                         i_cusp_start=i_cusp_start,

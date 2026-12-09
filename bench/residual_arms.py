@@ -28,13 +28,22 @@ import ember.fortran as F
 from ember import util
 from ember.cases import build_duct_grid
 
-ARMS = ("prod", "padnjp", "alias4k")
+ARMS = ("prod", "padnjp", "alias4k", "irs_split", "irs_fused")
+
+# IRS coefficient for the two residual+IRS arms: the Solver default sf_resid.
+SF_IRS = 1.0
 
 # Arm name -> entry point in the .so. Not variant KERNELS: production's kernel,
 # called with a different j-extent on its rolling k-face plane buffer. njp is a
 # runtime argument, so all three are the same machine code and the comparison
 # isolates the buffer's address layout from codegen entirely. See build_kwargs.
 ENTRY = {name: "set_residual" for name in ARMS}
+
+# The two residual+IRS arms time what Grid.update_residual(sf) does to one
+# block: set_residual, then the smoother. irs_split smooths in a separate
+# pass (smooth_residual_tri_tiled, as on a cusped block); irs_fused solves
+# the i-lines inside set_residual's walk and runs only the j+k pass after.
+# Same build, same machine code: only a runtime flag picks the path.
 
 
 # This box: 20 MB L3 per socket. 48 MB is comfortably past it even when a
@@ -94,7 +103,10 @@ def build_kwargs(b):
     njp = nj + 1 if (ni * nj) % 1024 == 0 else nj
 
     # Production's 5-wide rolling buffers, carved as grid.py carves them.
-    planes5, rows5 = util.carve_view(b.scratch, (ni, njp, 5, 2), (ni, 5, 3))
+    nirs = F.residual_irs_len(ni)
+    planes5, rows5, irs = util.carve_view(
+        b.scratch, (ni, njp, 5, 2), (ni, 5, 3), (nirs,)
+    )
     assert planes5.flags["F_CONTIGUOUS"] and not planes5.flags["OWNDATA"]
 
     common = dict(
@@ -116,6 +128,9 @@ def build_kwargs(b):
         ni=ni,
         nj=nj,
         nk=nk,
+        sf_i=0.0,
+        irs=irs,
+        tpool=util.omp_pool(ni * njp * 10 + ni * 15 + nirs),
     )
     # The two njp arms, which ask whether production's conditional pad rule
     # (grid.py: pad by one j-row iff ni*nj is a multiple of 1024, so the ten
@@ -140,6 +155,8 @@ def build_kwargs(b):
         prod=dict(planes=planes5, rows=rows5, kb=nk - 1),
         padnjp=dict(planes=planes_pad, rows=rows_pad, kb=nk - 1, njp=njp_pad),
         alias4k=dict(planes=planes_alias, rows=rows_alias, kb=nk - 1, njp=njp_alias),
+        irs_split=dict(planes=planes5, rows=rows5, kb=nk - 1),
+        irs_fused=dict(planes=planes5, rows=rows5, kb=nk - 1, sf_i=SF_IRS),
     )
     return common, private
 
@@ -154,7 +171,26 @@ def callers(b, du, active_arms=ARMS):
         if fn is None:
             continue
         kw = dict(common, **private[name], du=du)
-        out[name] = lambda fn=fn, kw=kw: fn(**kw)
+        if name in ("irs_split", "irs_fused"):
+            # The smoother's coefficient vectors from a standalone buffer: the
+            # head of the arena is where set_residual's planes live.
+            ni, nj, nk = b.shape
+            skw = dict(
+                du=du,
+                sf=SF_IRS,
+                work=np.zeros(2 * (ni + nj + nk - 3), dtype=np.float32),
+                ni=ni,
+                nj=nj,
+                nk=nk,
+            )
+            smooth = (
+                F.smooth_residual_tri_jk
+                if name == "irs_fused"
+                else F.smooth_residual_tri_tiled
+            )
+            out[name] = lambda fn=fn, kw=kw, sm=smooth, skw=skw: (fn(**kw), sm(**skw))
+        else:
+            out[name] = lambda fn=fn, kw=kw: fn(**kw)
     return out
 
 
@@ -186,20 +222,28 @@ def swirl(b):
 
 
 def check_correctness(b, du, ref, active_arms=ARMS):
-    """Compare each arm against production on identical input.
+    """Compare each arm against its reference on identical input.
 
-    dU is intent(inout) but every element is assigned before it is read, so no
-    input restore is needed between arms -- `ref` only exists to prove that.
+    The reference is production for the set_residual arms and irs_split for
+    irs_fused. dU is intent(inout) but every element is assigned before it is
+    read, so no input restore is needed between arms -- `ref` only exists to
+    prove that.
     """
     results = {}
     fns = callers(b, du, active_arms)
-    du[...] = ref
-    fns["prod"]()
-    base = np.array(du, copy=True)
-    scale = float(np.abs(base).max())
+    if "irs_fused" in fns:
+        fns.setdefault("irs_split", callers(b, du, ("irs_split",))["irs_split"])
+    bases = {}
+    for refarm in ("prod", "irs_split"):
+        if refarm in fns:
+            du[...] = ref
+            fns[refarm]()
+            bases[refarm] = np.array(du, copy=True)
     for name, fn in fns.items():
-        if name == "prod":
+        if name in ("prod", "irs_split"):
             continue
+        base = bases["irs_split" if name == "irs_fused" else "prod"]
+        scale = float(np.abs(base).max())
         du[...] = ref
         fn()
         got = np.array(du, copy=True)

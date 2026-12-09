@@ -45,6 +45,7 @@ import numpy as np
 
 import ember.block
 import ember.block_util
+from ember import util
 import ember.fortran as F
 
 from residual_arms import build_case, swirl  # noqa: F401  (re-export)
@@ -89,7 +90,7 @@ def _k2_kwargs(b):
     Every buffer it takes from the arena comes from ONE `_carve_viscous`, which
     is what makes them disjoint -- carving them apart would overlap them.
     """
-    faces, tq, planes, rows, transport = ember.block._carve_viscous(b)
+    faces, tq, planes, rows, vel, transport = ember.block._carve_viscous(b)
     b.F_body_nd.flags.writeable = True
     return dict(
         cons=b.conserved_nd,
@@ -117,6 +118,13 @@ def _k2_kwargs(b):
         tq=tq,
         planes=planes,
         rows=rows,
+        vel=vel,
+        tpool=util.omp_pool(
+            (b.ni + 1) * (b.nj + 1) * 18
+            + b.ni * b.nj * 8
+            + b.ni * 12
+            + b.ni * vel.shape[1] * 9
+        ),
         **b.ijk_wall_visc,
         **b.Omega_wall_nd,
         i_cusp_start=b.i_cusp[0],
@@ -172,6 +180,14 @@ def callers_pair(grid, b):
     }
     for jbw in PANEL_WIDTHS:
         kw = dict(kw_k2, jbw_in=jbw)
+        # The arena's node-velocity planes fit the default panel and the
+        # kernel narrows a wider one to fit, so a wider arm brings its own.
+        njv = min(b.nj, jbw + 3)
+        if njv > kw_k2["vel"].shape[1]:
+            kw["vel"] = np.zeros((b.ni, njv, 3, 3), dtype=np.float32, order="F")
+            kw["tpool"] = util.omp_pool(
+                (b.ni + 1) * (b.nj + 1) * 18 + b.ni * b.nj * 8 + b.ni * 12 + b.ni * njv * 9
+            )
         out[f"jbw{jbw}"] = lambda kw=kw: k2(**kw)
     return out
 

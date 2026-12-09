@@ -775,8 +775,6 @@ def test_physical_properties_ref_independent():
     assert len(checked) > 10, f"Too few properties checked ({len(checked)}): {checked}"
 
 
-if __name__ == "__main__":
-    pytest.main([__file__])
 """Tests for Block.set_Po_To_Ma_rel_Alpha_rel_Beta method.
 
 Test cases:
@@ -1540,10 +1538,6 @@ def test_setter_non_broadcastable_shape_rejected(setter_name):
         func(block, **{**base, arg: bad})
 
 
-if __name__ == "__main__":
-    pytest.main([__file__])
-
-
 @pytest.mark.parametrize("Mam", [0.5, 0.95, 0.99, 1.01, 1.05, 1.3, 2.0])
 @pytest.mark.parametrize("fluid_kind", ["perfect", "real"])
 def test_set_ho_s_rhoVm_Vt_Beta_round_trip_both_branches(fluid_kind, Mam):
@@ -1662,3 +1656,139 @@ def test_set_ho_s_rhoVm_Vt_Beta_branch_per_element(fluid_kind):
     )
     np.testing.assert_allclose(block.Vm, ref.Vm, rtol=3e-5)
     np.testing.assert_allclose(block.P, ref.P, rtol=3e-5)
+
+
+# ============================================================================
+# The fixed-point setters recover a known state, in either frame and fluid
+# ============================================================================
+
+
+def _round_trip_ref(fluid_kind):
+    """A rotating reference state with swirl and pitch, and an empty twin.
+
+    The real gas is the fitted van der Waals gas the Newton setter tests use,
+    at a density inside its fit box.
+    """
+    from conftest import VanDerWaals, fit_real_fluid
+
+    if fluid_kind == "perfect":
+        fluid = ember.fluid.PerfectFluid(cp=1005.0, gamma=1.4, mu=1e-5, Pr=0.72)
+    else:
+        fluid = fit_real_fluid(VanDerWaals(), (1.0, 150.0), (3.0e5, 5.0e5))
+
+    blocks = []
+    for _ in range(2):
+        block = ember.block.Block(shape=(3,))
+        block.set_fluid(fluid)
+        block.set_x(np.zeros(3))
+        block.set_r(np.array([0.6, 0.8, 1.0]))
+        block.set_t(np.zeros(3))
+        block.set_Omega(400.0)
+        blocks.append(block)
+    ref, block = blocks
+
+    if fluid_kind == "perfect":
+        ref.set_P_T(np.full(3, 1e5), np.full(3, 300.0))
+    else:
+        ref.set_rho_u(np.full(3, 25.0), np.zeros(3))
+    a = ref.a
+    ref.set_Vx(np.array([0.3, 0.5, 0.7]) * a)
+    ref.set_Vr(0.1 * a)
+    ref.set_Vt(np.array([0.4, 0.3, 0.2]) * a)
+    return ref, block
+
+
+def _round_trip_args(ref, setter_name):
+    """The inputs each fixed-point setter takes, read off the reference state."""
+    return {
+        "set_ho_s_Ma_Alpha_Beta": (ref.ho, ref.s, ref.Ma, ref.Alpha, ref.Beta),
+        "set_ho_s_rhoVm_Alpha_Beta": (
+            ref.ho,
+            ref.s,
+            ref.rho * ref.Vm,
+            ref.Alpha,
+            ref.Beta,
+        ),
+        "set_I_s_Ma_rel_Alpha_rel_Beta": (
+            ref.I,
+            ref.s,
+            ref.Ma_rel,
+            ref.Alpha_rel,
+            ref.Beta,
+        ),
+        "set_Po_To_Ma_rel_Alpha_rel_Beta": (
+            ref.Po,
+            ref.To,
+            ref.Ma_rel,
+            ref.Alpha_rel,
+            ref.Beta,
+        ),
+    }[setter_name]
+
+
+_FIXED_POINT_SETTERS = (
+    "set_ho_s_Ma_Alpha_Beta",
+    "set_ho_s_rhoVm_Alpha_Beta",
+    "set_I_s_Ma_rel_Alpha_rel_Beta",
+    "set_Po_To_Ma_rel_Alpha_rel_Beta",
+)
+
+
+@pytest.mark.parametrize("fluid_kind", ["perfect", "real"])
+@pytest.mark.parametrize("setter_name", _FIXED_POINT_SETTERS)
+def test_fixed_point_setter_round_trip(setter_name, fluid_kind):
+    """A state's own inputs to each setter give that state back.
+
+    The block rotates, so the relative-frame setters see a blade speed that
+    varies along it, and the absolute-frame ones must ignore it.
+    """
+    ref, block = _round_trip_ref(fluid_kind)
+    func = getattr(ember.set_iterative, setter_name)
+    func(block, *_round_trip_args(ref, setter_name))
+
+    np.testing.assert_allclose(block.rho, ref.rho, rtol=1e-4)
+    np.testing.assert_allclose(block.s, ref.s, rtol=0, atol=1e-3 * float(ref.cp.max()))
+    a = float(ref.a.max())
+    for name in ("Vx", "Vr", "Vt"):
+        np.testing.assert_allclose(
+            getattr(block, name), getattr(ref, name), rtol=0, atol=1e-4 * a
+        )
+
+
+@pytest.mark.parametrize("setter_name", _FIXED_POINT_SETTERS)
+def test_fixed_point_setter_raises_without_converging(setter_name):
+    """A setter that runs out of iterations raises rather than returning."""
+    ref, block = _round_trip_ref("perfect")
+    func = getattr(ember.set_iterative, setter_name)
+    with pytest.raises(RuntimeError, match="did not converge"):
+        func(block, *_round_trip_args(ref, setter_name), max_iter=1)
+
+
+@pytest.mark.parametrize(
+    "setter_name",
+    ["set_I_s_Ma_rel_Alpha_rel_Beta", "set_Po_To_Ma_rel_Alpha_rel_Beta"],
+)
+def test_relative_setter_requires_radius(setter_name):
+    """Both relative-frame setters need the radius for the blade speed."""
+    ref, _ = _round_trip_ref("perfect")
+    block = ember.block.Block(shape=(3,))
+    block.set_fluid(ref.fluid)
+    func = getattr(ember.set_iterative, setter_name)
+    with pytest.raises(ValueError, match=r"Radial coordinates \(r\)"):
+        func(block, *_round_trip_args(ref, setter_name))
+
+
+@pytest.mark.parametrize("bad", [0.0, -1.0, np.nan, np.inf])
+@pytest.mark.parametrize("which", ["Po", "To"])
+def test_set_Po_To_Ma_rel_rejects_bad_stagnation_state(which, bad):
+    """Stagnation pressure and temperature must be positive and finite."""
+    ref, block = _round_trip_ref("perfect")
+    Po, To, Ma_rel, Alpha_rel, Beta = _round_trip_args(
+        ref, "set_Po_To_Ma_rel_Alpha_rel_Beta"
+    )
+    kwargs = dict(Po=Po, To=To)
+    kwargs[which] = np.where(np.arange(3) == 1, bad, kwargs[which])
+    with pytest.raises(ValueError, match="positive and finite"):
+        ember.set_iterative.set_Po_To_Ma_rel_Alpha_rel_Beta(
+            block, **kwargs, Ma_rel=Ma_rel, Alpha_rel=Alpha_rel, Beta=Beta
+        )

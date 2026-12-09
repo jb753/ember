@@ -37,7 +37,7 @@ def _phase_buffers(block):
     """Every buffer, grouped by the phase it is live in."""
     ni, nj, nk = block.shape
     njp = nj + 1 if (ni * nj) % 1024 == 0 else nj
-    faces, tq, planes, rows, transport = ember.block._carve_viscous(block)
+    faces, tq, planes, rows, vel, transport = ember.block._carve_viscous(block)
 
     tmp_shape = (ni - 1, nj - 1, nk - 1, 5)
     mg_shapes = ember.solver.mg_coarse_shapes(ni, nj, nk, MAX_MG_LEVELS)
@@ -48,7 +48,7 @@ def _phase_buffers(block):
     mg_on = util.carve_view(block.scratch, (ni - 1, nj - 1, 6, 2), *mg_shapes)
 
     return {
-        "update_sources": [*faces, tq, planes, rows, *transport],
+        "update_sources": [*faces, tq, planes, rows, vel, *transport],
         "update_timestep": [util.carve_view(block.scratch, block.shape)],
         "update_residual": list(
             util.carve_view(block.scratch, (ni, njp, 5, 2), (ni, 5, 3))
@@ -109,8 +109,8 @@ def test_viscous_views_are_stable_and_inside_the_arena(shape):
             face_a.__array_interface__["data"][0]
             == (face_b.__array_interface__["data"][0])
         )
-    faces, tq, planes, rows, transport = ember.block._carve_viscous(block)
-    for buf in (*block.tau_q_faces, tq, planes, rows, *transport):
+    faces, tq, planes, rows, vel, transport = ember.block._carve_viscous(block)
+    for buf in (*block.tau_q_faces, tq, planes, rows, vel, *transport):
         assert np.shares_memory(block.scratch, buf)
 
 
@@ -150,7 +150,7 @@ def test_no_phase_needs_a_volume_of_tau_q():
     """
     ni, nj, nk = 273, 65, 57
     block = ember.block.Block(shape=(ni, nj, nk))
-    faces, tq, _, _, _ = ember.block._carve_viscous(block)
+    faces, tq, _, _, _, _ = ember.block._carve_viscous(block)
     kept = sum(b.size for b in (*faces, tq))
     # An order of magnitude under the volume it replaced, not a few percent.
     assert kept < 0.25 * (ni + 1) * (nj + 1) * (nk + 1) * 9
@@ -172,8 +172,8 @@ def test_degenerate_block_raises_rather_than_overlapping():
 def test_real_grid_carves_cleanly():
     """End to end on an assembled grid, not a bare Block."""
     block = build_duct_grid(300_000)[0]
-    faces, tq, planes, rows, transport = ember.block._carve_viscous(block)
-    bufs = [*faces, tq, planes, rows, *transport]
+    faces, tq, planes, rows, vel, transport = ember.block._carve_viscous(block)
+    bufs = [*faces, tq, planes, rows, vel, *transport]
     for a in range(len(bufs)):
         for b in range(a + 1, len(bufs)):
             assert not np.shares_memory(bufs[a], bufs[b])

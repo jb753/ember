@@ -46,6 +46,7 @@ Post-processing and I/O
 """
 
 import logging
+import numbers
 
 import numpy as np
 
@@ -73,6 +74,10 @@ def _wall_law_code(wall_law):
 
 def concatenate(*blocks, axis=0):
     """Concatenate multiple blocks along a specified axis.
+
+    The patches of every block are copied onto the result with their boundary
+    conditions, so the input blocks keep their own. A patch on a face where two
+    blocks meet is refused.
 
     Parameters
     ----------
@@ -110,105 +115,46 @@ def concatenate(*blocks, axis=0):
 
 
 def _concatenate_two_blocks(block1, block2, axis=0):
-    """Private helper to concatenate exactly two blocks along a specified axis.
+    """Join two blocks along ``axis``; see :func:`concatenate`.
 
-    Parameters
-    ----------
-    block1 : Block
-        First block to concatenate
-    block2 : Block
-        Second block to concatenate
-    axis : int, optional
-        Axis along which to concatenate (0, 1, or 2), default 0
-
-    Returns
-    -------
-    Block
-        New block containing concatenated data
-
-    Raises
-    ------
-    ValueError
-        If blocks have incompatible working fluids, incompatible shapes,
-        or patches on concatenation interfaces
+    The result takes ``block1``'s metadata, which ``block2``'s must match bar
+    label, rotation and blade count, and the faster of the two frames. Each
+    block's patches are copied onto it, so both inputs keep their own, with
+    their limits along ``axis`` made absolute against their own block and
+    shifted past ``block1`` for ``block2``'s.
     """
-    # Check that shapes are compatible for concatenation
-    shape1 = block1.shape
-    shape2 = block2.shape
-
-    if axis < 0 or axis >= len(shape1):
+    shape1, shape2 = block1.shape, block2.shape
+    if not 0 <= axis < len(shape1):
         raise ValueError(f"Invalid axis {axis} for shapes {shape1}")
+    if any(n1 != n2 for d, (n1, n2) in enumerate(zip(shape1, shape2)) if d != axis):
+        raise ValueError(
+            f"Incompatible shapes for concatenation: {shape1} and {shape2} "
+            f"along axis {axis}"
+        )
+    _check_metadata_matches(block1, block2)
 
-    # Check all dimensions except concatenation axis match
-    for i in range(len(shape1)):
-        if i != axis and shape1[i] != shape2[i]:
-            raise ValueError(
-                f"Incompatible shapes for concatenation: {shape1} and {shape2} along axis {axis}"
-            )
+    # The faces that meet, the last of block1 and the first of block2
+    interface = [
+        [
+            p
+            for p in block.patches
+            if p.const_dim == axis and p.ijk_lim_abs[axis, 0] == n
+        ]
+        for block, n in ((block1, shape1[axis] - 1), (block2, 0))
+    ]
+    if any(interface):
+        msg = "Cannot concatenate blocks with patches on concatenation interface:"
+        for name, patches in zip(("Block1", "Block2"), interface):
+            if patches:
+                msg += f"\n  {name} interface patches: {[str(p) for p in patches]}"
+        raise ValueError(msg)
 
-    # Calculate new shape
-    new_shape = list(shape1)
-    new_shape[axis] = shape1[axis] + shape2[axis]
-    new_shape = tuple(new_shape)
-
-    # Create new block with concatenated shape
-    result = Block(shape=new_shape)
-
-    # Copy metadata from first block (prioritize block1 properties)
+    shape = list(shape1)
+    shape[axis] += shape2[axis]
+    result = Block(shape=tuple(shape))
     for key, value in block1._metadata.items():
-        if key != "patches":  # Handle patches separately
+        if key != "patches":
             result._set_metadata_by_key(key, value)
-
-    # Check for metadata mismatches and error
-    for key in block1._metadata:
-        if key in ["patches", "label", "Omega", "Nb"]:
-            continue
-        if key in block2._metadata:
-            value1 = block1._metadata[key]
-            value2 = block2._metadata[key]
-
-            # Handle different types of comparisons
-            if isinstance(value1, np.ndarray) and isinstance(value2, np.ndarray):
-                if not np.array_equal(value1, value2):
-                    raise ValueError(
-                        f"Metadata mismatch for '{key}': block1={value1}, block2={value2}"
-                    )
-            elif isinstance(value1, (int, float, np.number)) and isinstance(
-                value2, (int, float, np.number)
-            ):
-                if not np.allclose(value1, value2, rtol=1e-10):
-                    raise ValueError(
-                        f"Metadata mismatch for '{key}': block1={value1}, block2={value2}"
-                    )
-            elif value1 != value2:
-                raise ValueError(
-                    f"Metadata mismatch for '{key}': block1={value1}, block2={value2}"
-                )
-
-    # Error about metadata keys that exist in only one block
-    keys1 = set(block1._metadata.keys()) - {"patches"}
-    keys2 = set(block2._metadata.keys()) - {"patches"}
-    only_in_block1 = keys1 - keys2
-    only_in_block2 = keys2 - keys1
-
-    if only_in_block1:
-        raise ValueError(f"Metadata keys {only_in_block1} exist only in block1")
-    if only_in_block2:
-        raise ValueError(f"Metadata keys {only_in_block2} exist only in block2")
-
-    # Concatenate data arrays
-    data1 = block1._data
-    data2 = block2._data
-    result._data = np.concatenate([data1, data2], axis=axis)
-
-    # Mark all data keys as initialized if they were in both blocks
-    for key in block1._data_keys:
-        if block1._versions[key] and block2._versions[key]:
-            result._versions[key] = 1
-
-    # Handle patches with proper index adjustment
-    result._metadata["patches"] = ember.collections.BlockPatchCollection(result)
-
     # The faster frame of the two, and only when they have one: inventing a
     # zero for blocks that never set it would leave the result with a key its
     # inputs lack, and joining it to a third such block would then be refused.
@@ -216,87 +162,42 @@ def _concatenate_two_blocks(block1, block2, axis=0):
     if Omega:
         result._metadata["Omega"] = max(Omega, key=abs)
 
-    axis_offset = block1.shape[axis]
+    result._data = np.concatenate([block1._data, block2._data], axis=axis)
+    for key in block1._data_keys:
+        if block1._versions[key] and block2._versions[key]:
+            result._versions[key] = 1
 
-    def is_interface_patch(
-        patch, block_shape, concatenation_axis, is_second_block=False
-    ):
-        """Check if patch lies on the concatenation interface."""
-        const_dim = patch.const_dim
-
-        if const_dim != concatenation_axis:
-            return False  # Not on concatenation face
-
-        # Get absolute limits for the constant dimension
-        const_index = patch.ijk_lim_abs[const_dim, 0]  # Since it's constant, start==end
-
-        if is_second_block:
-            # For block2: interface is at index 0 of concatenation axis
-            return const_index == 0
-        else:
-            # For block1: interface is at last index of concatenation axis
-            return const_index == block_shape[const_dim] - 1
-
-    def adjust_patch_indices(patch, axis_offset, concatenation_axis, block2_shape):
-        """Create new patch with adjusted indices for block2."""
-        # Get the original limits
-        i_lim = patch._ijk_lim[0].copy()
-        j_lim = patch._ijk_lim[1].copy()
-        k_lim = patch._ijk_lim[2].copy()
-
-        # Convert negative indices to positive for the concatenation axis
-        # before applying the offset
-        if concatenation_axis == 0:
-            # Convert negative i indices to positive using block2 shape
-            i_lim = np.where(i_lim < 0, block2_shape[0] + i_lim, i_lim)
-            # Then add the axis offset
-            i_lim = i_lim + axis_offset
-        elif concatenation_axis == 1:
-            # Convert negative j indices to positive using block2 shape
-            j_lim = np.where(j_lim < 0, block2_shape[1] + j_lim, j_lim)
-            # Then add the axis offset
-            j_lim = j_lim + axis_offset
-        elif concatenation_axis == 2:
-            # Convert negative k indices to positive using block2 shape
-            k_lim = np.where(k_lim < 0, block2_shape[2] + k_lim, k_lim)
-            # Then add the axis offset
-            k_lim = k_lim + axis_offset
-
-        new_patch = type(patch)(i=i_lim, j=j_lim, k=k_lim, label=patch.label)
-
-        return new_patch
-
-    # Check for interface patches and raise error if found
-    interface_patches_block1 = []
-    interface_patches_block2 = []
-
-    for patch in block1.patches:
-        if is_interface_patch(patch, block1.shape, axis, is_second_block=False):
-            interface_patches_block1.append(patch)
-
-    for patch in block2.patches:
-        if is_interface_patch(patch, block2.shape, axis, is_second_block=True):
-            interface_patches_block2.append(patch)
-
-    if interface_patches_block1 or interface_patches_block2:
-        error_msg = "Cannot concatenate blocks with patches on concatenation interface:"
-        if interface_patches_block1:
-            error_msg += f"\n  Block1 interface patches: {[str(p) for p in interface_patches_block1]}"
-        if interface_patches_block2:
-            error_msg += f"\n  Block2 interface patches: {[str(p) for p in interface_patches_block2]}"
-        raise ValueError(error_msg)
-
-    # Add patches from block1 (no interface patches present)
-    for patch in block1.patches:
-        result.patches.append(patch)
-
-    # Add adjusted patches from block2 (no interface patches present)
-    for patch in block2.patches:
-        adjusted_patch = adjust_patch_indices(patch, axis_offset, axis, block2.shape)
-        adjusted_patch.attach_to_block(result)  # Update to new block
-        result.patches.append(adjusted_patch)
-
+    copies = []
+    for block, offset in ((block1, 0), (block2, shape1[axis])):
+        for patch in block.patches:
+            copy = patch.copy()
+            copy._set_lim(axis, tuple(int(n) + offset for n in patch.ijk_lim_abs[axis]))
+            copies.append(copy)
+    result._metadata["patches"] = ember.collections.BlockPatchCollection(result)
+    result.patches.extend(copies)
     return result
+
+
+def _check_metadata_matches(block1, block2):
+    """Raise unless two blocks carry the same metadata, bar label, Omega and Nb."""
+    keys1 = set(block1._metadata) - {"patches"}
+    keys2 = set(block2._metadata) - {"patches"}
+    for key in sorted(keys1 & keys2 - {"label", "Omega", "Nb"}):
+        value1, value2 = block1._metadata[key], block2._metadata[key]
+        if isinstance(value1, np.ndarray) and isinstance(value2, np.ndarray):
+            same = np.array_equal(value1, value2)
+        elif isinstance(value1, numbers.Number) and isinstance(value2, numbers.Number):
+            same = np.allclose(value1, value2, rtol=1e-10)
+        else:
+            same = value1 == value2
+        if not same:
+            raise ValueError(
+                f"Metadata mismatch for '{key}': block1={value1}, block2={value2}"
+            )
+    if keys1 - keys2:
+        raise ValueError(f"Metadata keys {keys1 - keys2} exist only in block1")
+    if keys2 - keys1:
+        raise ValueError(f"Metadata keys {keys2 - keys1} exist only in block2")
 
 
 def _rotate_meridional(block, rot):

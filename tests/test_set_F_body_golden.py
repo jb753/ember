@@ -145,6 +145,44 @@ def test_set_F_body_matches_golden(region, inviscid):
     np.testing.assert_allclose(actual, expected, rtol=1e-4, atol=atol)
 
 
+def _duct(periodic_k):
+    from ember.cases import build_duct_grid  # noqa: PLC0415 - only this test
+
+    grid = build_duct_grid(100_000, periodic_k=periodic_k)
+    grid.update_cached_conserved()
+    return grid
+
+
+STALE_GRIDS = {
+    "periodic": lambda: _build_grid()[0],
+    "duct": lambda: _duct(None),
+    "duct_hmesh": lambda: _duct("hmesh"),
+}
+
+
+@pytest.mark.parametrize("inviscid", [False, True])
+@pytest.mark.parametrize("kind", list(STALE_GRIDS))
+def test_update_sources_leaves_nothing_stale(kind, inviscid):
+    """update_sources rebuilds every element of F_body, whatever it held.
+
+    The viscous pass zeroes only the mass component and relies on
+    set_visc_force ASSIGNING the other four over every cell. A cell the
+    viscous walk missed would keep whatever the buffer held before, so the
+    buffer is poisoned with NaN and the result must match a fresh build.
+    """
+    grid = STALE_GRIDS[kind]()
+    grid.update_sources(inviscid=inviscid)
+    fresh = [np.array(b.F_body_nd) for b in grid]
+    for b in grid:
+        f = b.F_body_nd
+        f.flags.writeable = True
+        f[...] = np.nan
+        f.flags.writeable = False
+    grid.update_sources(inviscid=inviscid)
+    for b, want in zip(grid, fresh):
+        np.testing.assert_array_equal(b.F_body_nd, want)
+
+
 if __name__ == "__main__":
     goldens = {key: _assemble(inviscid) for inviscid, key in GOLDEN_KEYS.items()}
     GOLDEN_FILE.parent.mkdir(parents=True, exist_ok=True)

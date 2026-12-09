@@ -20,7 +20,6 @@ Test cases:
 - test_error_handling_out_of_bounds: Error handling for out-of-bounds indices
 - test_error_handling_invalid_label: Error handling for non-existent labels
 - test_empty_grid_slicing: Slicing operations on empty grid
-- test_slice_preserves_item_class: Sliced collections preserve item_class
 - test_comprehensive_slice_scenarios: Comprehensive slice scenarios
 - TestPatchRelaxationFactor: Inlet/mixing patches carry their own rf attribute
 - TestApplyBconds: Grid.apply_bconds applies all BCs using patch rf
@@ -240,14 +239,6 @@ class TestLabelledListSlicing:
         # Out of bounds should still raise errors
         with pytest.raises(IndexError):
             _ = empty_grid[0]
-
-    def test_slice_preserves_item_class(self, sample_grid):
-        """Test that sliced collections preserve item_class through Grid constructor."""
-        subset = sample_grid[1:3]
-
-        # The item class should be preserved (Grid sets it to Block in constructor)
-        # Both original and subset should have the same item class
-        assert subset._item_class is sample_grid._item_class
 
     def test_comprehensive_slice_scenarios(self, sample_grid):
         """Test comprehensive slice scenarios to ensure robustness."""
@@ -500,6 +491,39 @@ class TestGridPatchCollectionIndexing:
         with pytest.raises(TypeError, match="Index must be int or slice"):
             _ = self.grid_patches[["patch1"]]
 
+    def test_bool_index_refused(self):
+        """A bool is refused as an index, alone or in a list, by every collection.
+
+        It is an int to Python, so ``[True, False]`` would otherwise pick items
+        1 and 0 rather than act as the mask it looks like.
+        """
+        patches = self.block1.patches
+        for collection, key in (
+            (self.grid_patches, True),
+            (patches, False),
+            (patches, [True, False, True]),
+            (self.grid, True),
+        ):
+            with pytest.raises(TypeError, match="bool"):
+                _ = collection[key]
+        with pytest.raises(TypeError, match="bool"):
+            patches[True] = self.patch1
+        with pytest.raises(TypeError, match="bool"):
+            del patches[True]
+        assert len(patches) == 3
+
+    def test_numpy_integer_index(self):
+        """A numpy integer indexes like a Python one, alone or in a list."""
+        patches = self.block1.patches
+        assert self.grid_patches[np.int64(3)] is self.patch4
+        assert self.grid_patches[np.intp(-1)] is self.patch5
+        assert patches[np.int32(1)] is self.patch2
+        assert list(patches[[np.int64(2), 0]]) == [self.patch3, self.patch1]
+        assert self.grid[np.int64(1)] is self.block2
+        patches[np.int64(1)] = self.patch2
+        del patches[np.int64(2)]
+        assert list(patches) == [self.patch1, self.patch2]
+
 
 class TestGridPatchCollectionTypeAccess:
     """Test patch type property access (periodic, inlet, outlet)."""
@@ -541,6 +565,29 @@ class TestGridPatchCollectionTypeAccess:
 
         self.grid = Grid([self.block1, self.block2])
         self.grid_patches = self.grid.patches
+
+    def test_every_type_property_joins_the_blocks(self):
+        """Each type property of the grid lists the blocks' own, in block order."""
+        names = (
+            "cooling",
+            "cusp",
+            "inlet",
+            "inviscid",
+            "mixing",
+            "notwall",
+            "outlet",
+            "periodic",
+            "permeable",
+            "probe",
+            "rotating",
+            "slip",
+        )
+        for name in names:
+            expected = getattr(self.block1.patches, name) + getattr(
+                self.block2.patches, name
+            )
+            assert getattr(self.grid_patches, name) == expected, name
+        assert len(self.grid_patches.permeable) == 5
 
     def test_periodic_patches_property(self):
         """Test accessing periodic patches across all blocks."""

@@ -745,7 +745,11 @@ def unstructured(grid, xr_cut):
 
 
 def structured_traverse(grid, xr_cut, factor=1, untwist=0):
-    r"""Cut a blade-free traverse plane into one structured sheet.
+    r"""Cut a traverse plane into one structured sheet.
+
+    The one piece of :func:`structured_multiblock`, or an error where the cut
+    is several. Usually the sheet runs once round the pitch; where a blade or
+    other solid lies across it, it ends on the solid's faces, short of a pitch.
 
     The sheet is built from the grid's own lines rather than resampled. Where
     one family of a block's grid lines each crosses the cut the same number of
@@ -753,25 +757,20 @@ def structured_traverse(grid, xr_cut, factor=1, untwist=0):
     sheet is a linear interpolation along one grid edge, exactly as the
     nodes of :func:`unstructured` are. These exact patches are joined across
     interfaces and periodic faces. Between them, where the cut crosses the
-    grid lines only part-way, as it does near an O-grid's nose, the sheet is
-    filled from the cut's triangles along rows that start and end on the
-    exact nodes either side. With no exact patch at all, as where an inclined
-    cut crosses one block near the hub and the next near the casing, each
-    spanwise surface crossed cleanly round the pitch gives an exact row on
-    the grid lines of the row below; one crossed part-way, at the interface,
-    is cut alone and interpolated round the pitch between its neighbours.
-    Failing that, the sheet is filled between two copies of the periodic
-    seam. The sheet runs once round the pitch.
+    grid lines only part-way, as near an O-grid's nose, the sheet is filled
+    from the cut's triangles along rows that start and end on the exact nodes
+    either side. With no exact patch at all, as where an inclined cut crosses
+    one block near the hub and the next near the casing, each spanwise
+    surface crossed cleanly round the pitch gives an exact row; one crossed
+    part-way is interpolated round the pitch between its neighbours. Failing
+    that, the sheet is filled between two copies of the periodic seam.
 
     Axis 0 of the result runs from hub to casing and axis 1 up in
-    :math:`\theta`, with the last column the first a pitch on. Rows follow the
-    grid's own spanwise surfaces, so they lie at constant :math:`(x, r)` only
-    where those surfaces are surfaces of revolution, and the spacing in
-    :math:`\theta` follows the grid's. Grid lines twisted round the annulus
-    twist the sheet's columns with them; `untwist` instead slides every row
-    round to start at the hub's first :math:`\theta`, keeping its own spacing,
-    so the boundary columns lie at constant :math:`\theta` and the others
-    nearly so, with the data interpolated along each row.
+    :math:`\theta`, with the last column the first a pitch on where the sheet
+    runs round the pitch. Rows follow the grid's own spanwise surfaces, so
+    they lie at constant :math:`(x, r)` only where those surfaces are
+    surfaces of revolution, and columns twist with the grid lines unless
+    `untwist` slides them straight.
 
     The grid's periodic pairs must coincide exactly, as
     :meth:`ember.grid.Grid.snap_periodic` makes them: nodes are matched by
@@ -793,7 +792,8 @@ def structured_traverse(grid, xr_cut, factor=1, untwist=0):
         data interpolated by monotone cubics. That costs accuracy where a flow
         feature twists with the grid lines, as near a leading edge, whose
         resolution the straight columns no longer follow: 2 is a reasonable
-        choice for a plot. Zero, the default, keeps every node exact.
+        choice for a plot. Zero, the default, keeps every node exact. Only a
+        sheet that runs round the pitch can be slid.
 
     Returns
     -------
@@ -803,14 +803,21 @@ def structured_traverse(grid, xr_cut, factor=1, untwist=0):
     Raises
     ------
     ValueError
-        If the cut misses the grid; meets a blade, tip gap or other solid, so
-        does not close round the pitch or leaves a boundary that is not an
-        endwall; crosses blocks of different blade counts; or meets grid
-        pieces with different numbers of spanwise nodes.
+        If the cut misses the grid, or what it crosses is not one structured
+        sheet: it falls into several pieces, as either side of a blade inside
+        an O-grid, or over a tip gap meshed in blocks of its own; or it
+        crosses blocks of different blade counts. Also if `untwist` is asked
+        of a sheet short of a pitch.
     """
     if isinstance(grid, Block):
         grid = [grid]
-    return ember._traverse.traverse(grid, xr_cut, factor, untwist)
+    pieces = ember._traverse.multiblock(grid, xr_cut, factor, untwist)
+    if len(pieces) != 1:
+        raise ValueError(
+            f"The cut is {len(pieces)} structured pieces, not one: "
+            "structured_multiblock returns each of them."
+        )
+    return pieces[0]
 
 
 def structured_multiblock(grid, xr_cut, factor=1):
