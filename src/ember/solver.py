@@ -596,18 +596,14 @@ class Solver(BaseSolver):
         rather than after a march has been paid for.
 
         An unknown :attr:`wall_law` is caught here for the same reason, and so
-        is an :attr:`n_step_dt` that would skip SFD filter updates.
+        is an :attr:`n_step_dt` below one. An :attr:`n_step_dt` that would
+        skip SFD filter updates is only caught when the solver runs (see
+        :meth:`_check_sfd_cadence`), so a stored config with that combination
+        can still be read back.
         """
         ember.block_util._wall_law_code(self.wall_law)
         if self.n_step_dt < 1:
             raise ValueError(f"n_step_dt must be >= 1, got {self.n_step_dt}.")
-        if self.n_step_dt > 1 and self.gain_filt != 0.0:
-            raise ValueError(
-                f"n_step_dt={self.n_step_dt} with gain_filt={self.gain_filt}: the "
-                "SFD filter advances in the time step pass, once per step, so "
-                "skipping that pass would stretch its time constant. Pass "
-                "n_step_dt=1 to use SFD."
-            )
         if self.n_step_avg < 0:
             raise ValueError(f"n_step_avg must be >= 0, got {self.n_step_avg}.")
         if self.n_step_avg > self.n_step:
@@ -617,11 +613,22 @@ class Solver(BaseSolver):
                 "averaged solution would come back scaled by n_step/n_step_avg."
             )
 
+    def _check_sfd_cadence(self):
+        """Raise if :attr:`n_step_dt` would skip SFD filter updates."""
+        if self.n_step_dt > 1 and self.gain_filt != 0.0:
+            raise ValueError(
+                f"n_step_dt={self.n_step_dt} with gain_filt={self.gain_filt}: the "
+                "SFD filter advances in the time step pass, once per step, so "
+                "skipping that pass would stretch its time constant. Pass "
+                "n_step_dt=1 to use SFD."
+            )
+
     def run(self, grid):
         """Drive ``grid`` through ``n_step`` steps in place; return the history.
 
         The public :class:`BaseSolver` entry point for the stage-by-stage march.
         """
+        self._check_sfd_cadence()
         return _run(grid, self)
 
     def run_fmg(self, grid):
@@ -631,6 +638,7 @@ class Solver(BaseSolver):
         Not part of the :class:`BaseSolver` contract (plugins have no FMG
         analogue).
         """
+        self._check_sfd_cadence()
         return _run_fmg(grid, self)
 
     def soft(self):
