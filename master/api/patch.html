@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Patch &#8212; ember 0.6.1.dev26+ge0a080a11 documentation</title>
+    <title>Patch &#8212; ember 0.6.1.dev65+g900512f8c documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=c6a7f847"></script>
+    <script src="../_static/documentation_options.js?v=fe0a2c97"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -38,7 +38,7 @@
 
 
 
-<p class="blurb">Version 0.6.1.dev26+ge0a080a11</p>
+<p class="blurb">Version 0.6.1.dev65+g900512f8c</p>
 
 
 
@@ -490,8 +490,9 @@ this method to implement their specific matching criteria.</p>
 the original and is not attached to any block. Attach it to a block via
 <code class="docutils literal notranslate"><span class="pre">block.patches.append(copy)</span></code> before using geometry-dependent properties.</p>
 <p>Boundary condition parameters (e.g. stagnation conditions on an inlet,
-static pressure on an outlet) are copied; any cached solver state that
-depends on block geometry is not.</p>
+static pressure on an outlet) are copied; state derived from the block
+geometry is rebuilt on attach instead, and the solver’s memory of
+earlier steps is not carried, bar an outlet throttle’s controller.</p>
 </dd></dl>
 
 <dl class="py method">
@@ -967,14 +968,13 @@ the characteristic state it is still solving on.</p>
 <dd><p>Attach to a block, validate the boundary plane and build the transform.</p>
 <p>Safe to call repeatedly; a target of the right shape survives
 re-attachment, and one of the wrong shape is rebuilt at the new shape
-rather than silently misread – every prescribed row by re-running the
-setter that filled it, the rest by re-seeding. Replay is at the
-original arguments, so a prescribed spanwise profile reaches the setter
-at the length it was set on and is refused if the span station count
-has moved. Going onto a coarser grid, as the multigrid hierarchy and
-<a class="reference internal" href="block_util.html#ember.block_util.resample" title="ember.block_util.resample"><code class="xref py py-func docutils literal notranslate"><span class="pre">resample()</span></code></a> do it, therefore goes through
-<a class="reference internal" href="#ember.patch.NonReflectingPatch.attach_to_block_resampled" title="ember.patch.NonReflectingPatch.attach_to_block_resampled"><code class="xref py py-meth docutils literal notranslate"><span class="pre">attach_to_block_resampled()</span></code></a>, which interpolates those profiles
-onto the new stations first.</p>
+rather than silently misread, converted again from what the setters
+kept. That is kept as the caller gave it, so a prescribed spanwise
+profile is still at the length it was set on and is refused if the
+span station count has moved. Going onto a coarser grid, as the
+multigrid hierarchy and <a class="reference internal" href="block_util.html#ember.block_util.resample" title="ember.block_util.resample"><code class="xref py py-func docutils literal notranslate"><span class="pre">resample()</span></code></a> do it,
+therefore goes through <a class="reference internal" href="#ember.patch.NonReflectingPatch.attach_to_block_resampled" title="ember.patch.NonReflectingPatch.attach_to_block_resampled"><code class="xref py py-meth docutils literal notranslate"><span class="pre">attach_to_block_resampled()</span></code></a>, which
+interpolates those profiles onto the new stations first.</p>
 </dd></dl>
 
 <dl class="py method">
@@ -2089,7 +2089,7 @@ data of its own.</p>
 <dl class="py class">
 <dt class="sig sig-object py" id="ember.patch.BlockPatchCollection">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">patch.</span></span><span class="sig-name descname"><span class="pre">BlockPatchCollection</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">block</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/collections.html#BlockPatchCollection"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.patch.BlockPatchCollection" title="Link to this definition">¶</a></dt>
-<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">_LabelledList</span></code></p>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">_PatchTypeViews</span></code>, <code class="xref py py-class docutils literal notranslate"><span class="pre">_LabelledList</span></code></p>
 <p>Initialise with a reference to the parent block.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -2114,6 +2114,12 @@ data of its own.</p>
 <dd><p>Attach patch to the block, validate limits and overlaps, then insert at index.</p>
 </dd></dl>
 
+<dl class="py method">
+<dt class="sig sig-object py" id="ember.patch.BlockPatchCollection.clear">
+<span class="sig-name descname"><span class="pre">clear</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#ember.patch.BlockPatchCollection.clear" title="Link to this definition">¶</a></dt>
+<dd><p>Remove all items from collection.</p>
+</dd></dl>
+
 <dl class="py property">
 <dt class="sig sig-object py" id="ember.patch.BlockPatchCollection.cooling">
 <span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">cooling</span></span><a class="headerlink" href="#ember.patch.BlockPatchCollection.cooling" title="Link to this definition">¶</a></dt>
@@ -2124,6 +2130,27 @@ data of its own.</p>
 <dt class="sig sig-object py" id="ember.patch.BlockPatchCollection.cusp">
 <span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">cusp</span></span><a class="headerlink" href="#ember.patch.BlockPatchCollection.cusp" title="Link to this definition">¶</a></dt>
 <dd><p>All <a class="reference internal" href="#ember.patch.CuspPatch" title="ember.patch.CuspPatch"><code class="xref py py-class docutils literal notranslate"><span class="pre">CuspPatch</span></code></a> objects.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="ember.patch.BlockPatchCollection.index">
+<span class="sig-name descname"><span class="pre">index</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">item</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">start</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stop</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#ember.patch.BlockPatchCollection.index" title="Link to this definition">¶</a></dt>
+<dd><p>Return index of first occurrence of item.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>item</strong> (<em>Any</em>) – Item to find.</p></li>
+<li><p><strong>start</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em>, </em><em>optional</em>) – Start index for search.</p></li>
+<li><p><strong>stop</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em>, </em><em>optional</em>) – Stop index for search.</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>Index of the item.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)">int</a></p>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py property">
@@ -2140,6 +2167,21 @@ than a subclass; see <a class="reference internal" href="#ember.patch.BlockPatch
 <dt class="sig sig-object py" id="ember.patch.BlockPatchCollection.inviscid">
 <span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">inviscid</span></span><a class="headerlink" href="#ember.patch.BlockPatchCollection.inviscid" title="Link to this definition">¶</a></dt>
 <dd><p>All <a class="reference internal" href="#ember.patch.InviscidPatch" title="ember.patch.InviscidPatch"><code class="xref py py-class docutils literal notranslate"><span class="pre">InviscidPatch</span></code></a> objects.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="ember.patch.BlockPatchCollection.labels">
+<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">labels</span></span><a class="headerlink" href="#ember.patch.BlockPatchCollection.labels" title="Link to this definition">¶</a></dt>
+<dd><p>List of item labels, in order, including <code class="docutils literal notranslate"><span class="pre">None</span></code> for unlabelled items.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Returns<span class="colon">:</span></dt>
+<dd class="field-odd"><p>The <code class="docutils literal notranslate"><span class="pre">label</span></code> of each item in the collection. Entries are <code class="docutils literal notranslate"><span class="pre">None</span></code>
+where an item has no label.</p>
+</dd>
+<dt class="field-even">Return type<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)">list</a></p>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py property">
@@ -2189,10 +2231,38 @@ Used to identify which boundary faces are not solid walls when
 computing block boundary fluxes.</p>
 </dd></dl>
 
+<dl class="py method">
+<dt class="sig sig-object py" id="ember.patch.BlockPatchCollection.pop">
+<span class="sig-name descname"><span class="pre">pop</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">index</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">-1</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#ember.patch.BlockPatchCollection.pop" title="Link to this definition">¶</a></dt>
+<dd><p>Remove and return item at index (default last).</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>index</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em>, </em><em>optional</em>) – Index of item to remove and return. Default is -1 (last item).</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>The removed item.</p>
+</dd>
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Any</p>
+</dd>
+</dl>
+</dd></dl>
+
 <dl class="py property">
 <dt class="sig sig-object py" id="ember.patch.BlockPatchCollection.probe">
 <span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">probe</span></span><a class="headerlink" href="#ember.patch.BlockPatchCollection.probe" title="Link to this definition">¶</a></dt>
 <dd><p>All <a class="reference internal" href="#ember.patch.ProbePatch" title="ember.patch.ProbePatch"><code class="xref py py-class docutils literal notranslate"><span class="pre">ProbePatch</span></code></a> objects.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="ember.patch.BlockPatchCollection.remove">
+<span class="sig-name descname"><span class="pre">remove</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">item</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#ember.patch.BlockPatchCollection.remove" title="Link to this definition">¶</a></dt>
+<dd><p>Remove first occurrence of item.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>item</strong> (<em>Any</em>) – Item to remove.</p>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py property">
@@ -2211,130 +2281,18 @@ Used when applying viscous wall functions: faces in this set are
 treated as frictionless so no friction is applied at those boundaries.</p>
 </dd></dl>
 
-<dl class="py method">
-<dt class="sig sig-object py" id="ember.patch.BlockPatchCollection.clear">
-<span class="sig-name descname"><span class="pre">clear</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#ember.patch.BlockPatchCollection.clear" title="Link to this definition">¶</a></dt>
-<dd><p>Remove all items from collection.</p>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="ember.patch.BlockPatchCollection.index">
-<span class="sig-name descname"><span class="pre">index</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">item</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">start</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stop</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#ember.patch.BlockPatchCollection.index" title="Link to this definition">¶</a></dt>
-<dd><p>Return index of first occurrence of item.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>item</strong> (<em>Any</em>) – Item to find.</p></li>
-<li><p><strong>start</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em>, </em><em>optional</em>) – Start index for search.</p></li>
-<li><p><strong>stop</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em>, </em><em>optional</em>) – Stop index for search.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>Index of the item.</p>
-</dd>
-<dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)">int</a></p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py property">
-<dt class="sig sig-object py" id="ember.patch.BlockPatchCollection.labels">
-<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">labels</span></span><a class="headerlink" href="#ember.patch.BlockPatchCollection.labels" title="Link to this definition">¶</a></dt>
-<dd><p>List of item labels, in order, including <code class="docutils literal notranslate"><span class="pre">None</span></code> for unlabelled items.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Returns<span class="colon">:</span></dt>
-<dd class="field-odd"><p>The <code class="docutils literal notranslate"><span class="pre">label</span></code> of each item in the collection. Entries are <code class="docutils literal notranslate"><span class="pre">None</span></code>
-where an item has no label.</p>
-</dd>
-<dt class="field-even">Return type<span class="colon">:</span></dt>
-<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)">list</a></p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="ember.patch.BlockPatchCollection.pop">
-<span class="sig-name descname"><span class="pre">pop</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">index</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">-1</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#ember.patch.BlockPatchCollection.pop" title="Link to this definition">¶</a></dt>
-<dd><p>Remove and return item at index (default last).</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>index</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em>, </em><em>optional</em>) – Index of item to remove and return. Default is -1 (last item).</p>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>The removed item.</p>
-</dd>
-<dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p>Any</p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="ember.patch.BlockPatchCollection.remove">
-<span class="sig-name descname"><span class="pre">remove</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">item</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#ember.patch.BlockPatchCollection.remove" title="Link to this definition">¶</a></dt>
-<dd><p>Remove first occurrence of item.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>item</strong> (<em>Any</em>) – Item to remove.</p>
-</dd>
-</dl>
-</dd></dl>
-
 </dd></dl>
 
 <dl class="py class">
 <dt class="sig sig-object py" id="ember.patch.GridPatchCollection">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">patch.</span></span><span class="sig-name descname"><span class="pre">GridPatchCollection</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">grid</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/collections.html#GridPatchCollection"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.patch.GridPatchCollection" title="Link to this definition">¶</a></dt>
-<dd><p>Bases: <a class="reference external" href="https://docs.python.org/3/builtins/functions.html#object" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></a></p>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">_PatchTypeViews</span></code></p>
 <p>Initialise with a reference to the parent grid.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><p><strong>grid</strong> (<a class="reference internal" href="grid.html#ember.grid.Grid" title="ember.grid.Grid"><code class="xref py py-class docutils literal notranslate"><span class="pre">Grid</span></code></a>) – The grid whose block patch collections this view aggregates.</p>
 </dd>
 </dl>
-<dl class="py property">
-<dt class="sig sig-object py" id="ember.patch.GridPatchCollection.cooling">
-<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">cooling</span></span><a class="headerlink" href="#ember.patch.GridPatchCollection.cooling" title="Link to this definition">¶</a></dt>
-<dd><p>Return all cooling patches from all blocks.</p>
-</dd></dl>
-
-<dl class="py property">
-<dt class="sig sig-object py" id="ember.patch.GridPatchCollection.inlet">
-<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">inlet</span></span><a class="headerlink" href="#ember.patch.GridPatchCollection.inlet" title="Link to this definition">¶</a></dt>
-<dd><p>Return all inlet patches from all blocks.</p>
-</dd></dl>
-
-<dl class="py property">
-<dt class="sig sig-object py" id="ember.patch.GridPatchCollection.mixing">
-<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">mixing</span></span><a class="headerlink" href="#ember.patch.GridPatchCollection.mixing" title="Link to this definition">¶</a></dt>
-<dd><p>Return both sides of every mixing plane, from all blocks.</p>
-</dd></dl>
-
-<dl class="py property">
-<dt class="sig sig-object py" id="ember.patch.GridPatchCollection.outlet">
-<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">outlet</span></span><a class="headerlink" href="#ember.patch.GridPatchCollection.outlet" title="Link to this definition">¶</a></dt>
-<dd><p>Return all outlet patches from all blocks.</p>
-</dd></dl>
-
-<dl class="py property">
-<dt class="sig sig-object py" id="ember.patch.GridPatchCollection.periodic">
-<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">periodic</span></span><a class="headerlink" href="#ember.patch.GridPatchCollection.periodic" title="Link to this definition">¶</a></dt>
-<dd><p>Return all periodic patches from all blocks.</p>
-</dd></dl>
-
-<dl class="py property">
-<dt class="sig sig-object py" id="ember.patch.GridPatchCollection.probe">
-<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">probe</span></span><a class="headerlink" href="#ember.patch.GridPatchCollection.probe" title="Link to this definition">¶</a></dt>
-<dd><p>Return all probe patches from all blocks.</p>
-</dd></dl>
-
-<dl class="py property">
-<dt class="sig sig-object py" id="ember.patch.GridPatchCollection.rotating">
-<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">rotating</span></span><a class="headerlink" href="#ember.patch.GridPatchCollection.rotating" title="Link to this definition">¶</a></dt>
-<dd><p>Return all rotating patches from all blocks.</p>
-</dd></dl>
-
 </dd></dl>
 
 </section>

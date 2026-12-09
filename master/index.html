@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>ember &#8212; ember 0.6.1.dev26+ge0a080a11 documentation</title>
+    <title>ember &#8212; ember 0.6.1.dev65+g900512f8c documentation</title>
     <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="_static/documentation_options.js?v=c6a7f847"></script>
+    <script src="_static/documentation_options.js?v=fe0a2c97"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/sg-tags.js?v=d80f6fa4"></script>
@@ -36,7 +36,7 @@
 
 
 
-<p class="blurb">Version 0.6.1.dev26+ge0a080a11</p>
+<p class="blurb">Version 0.6.1.dev65+g900512f8c</p>
 
 
 
@@ -364,6 +364,7 @@ interface, while the heavy computations run through compiled Fortran for speed.<
 <li class="toctree-l3"><a class="reference internal" href="api/block.html#ember.block.Block.get_Mas_rel"><code class="docutils literal notranslate"><span class="pre">get_Mas_rel()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="api/block.html#ember.block.Block.get_Vs_rel"><code class="docutils literal notranslate"><span class="pre">get_Vs_rel()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="api/block.html#ember.block.Block.copy"><code class="docutils literal notranslate"><span class="pre">copy()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="api/block.html#ember.block.Block.empty"><code class="docutils literal notranslate"><span class="pre">empty()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="api/block.html#ember.block.Block.masked"><code class="docutils literal notranslate"><span class="pre">masked()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="api/block.html#ember.block.Block.memory_usage"><code class="docutils literal notranslate"><span class="pre">memory_usage()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="api/block.html#ember.block.Block.update_cached_conserved"><code class="docutils literal notranslate"><span class="pre">update_cached_conserved()</span></code></a></li>
@@ -503,7 +504,6 @@ interface, while the heavy computations run through compiled Fortran for speed.<
 <li class="toctree-l3"><a class="reference internal" href="api/block.html#ember.block.Block.T"><code class="docutils literal notranslate"><span class="pre">T</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="api/block.html#ember.block.Block.__getitem__"><code class="docutils literal notranslate"><span class="pre">__getitem__()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="api/block.html#ember.block.Block.clear_cache"><code class="docutils literal notranslate"><span class="pre">clear_cache()</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="api/block.html#ember.block.Block.empty"><code class="docutils literal notranslate"><span class="pre">empty()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="api/block.html#ember.block.Block.flip"><code class="docutils literal notranslate"><span class="pre">flip()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="api/block.html#ember.block.Block.freeze"><code class="docutils literal notranslate"><span class="pre">freeze()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="api/block.html#ember.block.Block.frozen"><code class="docutils literal notranslate"><span class="pre">frozen</span></code></a></li>
@@ -866,6 +866,9 @@ interface, while the heavy computations run through compiled Fortran for speed.<
 <li class="toctree-l2"><a class="reference internal" href="api/util.html#ember.util.full"><code class="docutils literal notranslate"><span class="pre">full()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="api/util.html#ember.util.allocate_or_reuse"><code class="docutils literal notranslate"><span class="pre">allocate_or_reuse()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="api/util.html#ember.util.bcast_if_needed"><code class="docutils literal notranslate"><span class="pre">bcast_if_needed()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/util.html#ember.util.omp_pool"><code class="docutils literal notranslate"><span class="pre">omp_pool()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/util.html#ember.util.par_fill"><code class="docutils literal notranslate"><span class="pre">par_fill()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="api/util.html#ember.util.par_copy"><code class="docutils literal notranslate"><span class="pre">par_copy()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="api/util.html#ember.util.carve_view"><code class="docutils literal notranslate"><span class="pre">carve_view()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="api/util.html#ember.util.rss_bytes"><code class="docutils literal notranslate"><span class="pre">rss_bytes()</span></code></a></li>
 <li class="toctree-l2"><a class="reference internal" href="api/util.html#ember.util.meshgrid3"><code class="docutils literal notranslate"><span class="pre">meshgrid3()</span></code></a></li>

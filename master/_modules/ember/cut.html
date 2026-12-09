@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.cut &#8212; ember 0.6.1.dev26+ge0a080a11 documentation</title>
+    <title>ember.cut &#8212; ember 0.6.1.dev65+g900512f8c documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -12,7 +12,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=c6a7f847"></script>
+    <script src="../../_static/documentation_options.js?v=fe0a2c97"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +34,7 @@
 
 
 
-<p class="blurb">Version 0.6.1.dev26+ge0a080a11</p>
+<p class="blurb">Version 0.6.1.dev65+g900512f8c</p>
 
 
 
@@ -910,7 +910,11 @@
 <div class="viewcode-block" id="structured_traverse">
 <a class="viewcode-back" href="../../api/cut.html#ember.cut.structured_traverse">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">structured_traverse</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">xr_cut</span><span class="p">,</span> <span class="n">factor</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">untwist</span><span class="o">=</span><span class="mi">0</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Cut a blade-free traverse plane into one structured sheet.</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Cut a traverse plane into one structured sheet.</span>
+
+<span class="sd">    The one piece of :func:`structured_multiblock`, or an error where the cut</span>
+<span class="sd">    is several. Usually the sheet runs once round the pitch; where a blade or</span>
+<span class="sd">    other solid lies across it, it ends on the solid&#39;s faces, short of a pitch.</span>
 
 <span class="sd">    The sheet is built from the grid&#39;s own lines rather than resampled. Where</span>
 <span class="sd">    one family of a block&#39;s grid lines each crosses the cut the same number of</span>
@@ -918,25 +922,20 @@
 <span class="sd">    sheet is a linear interpolation along one grid edge, exactly as the</span>
 <span class="sd">    nodes of :func:`unstructured` are. These exact patches are joined across</span>
 <span class="sd">    interfaces and periodic faces. Between them, where the cut crosses the</span>
-<span class="sd">    grid lines only part-way, as it does near an O-grid&#39;s nose, the sheet is</span>
-<span class="sd">    filled from the cut&#39;s triangles along rows that start and end on the</span>
-<span class="sd">    exact nodes either side. With no exact patch at all, as where an inclined</span>
-<span class="sd">    cut crosses one block near the hub and the next near the casing, each</span>
-<span class="sd">    spanwise surface crossed cleanly round the pitch gives an exact row on</span>
-<span class="sd">    the grid lines of the row below; one crossed part-way, at the interface,</span>
-<span class="sd">    is cut alone and interpolated round the pitch between its neighbours.</span>
-<span class="sd">    Failing that, the sheet is filled between two copies of the periodic</span>
-<span class="sd">    seam. The sheet runs once round the pitch.</span>
+<span class="sd">    grid lines only part-way, as near an O-grid&#39;s nose, the sheet is filled</span>
+<span class="sd">    from the cut&#39;s triangles along rows that start and end on the exact nodes</span>
+<span class="sd">    either side. With no exact patch at all, as where an inclined cut crosses</span>
+<span class="sd">    one block near the hub and the next near the casing, each spanwise</span>
+<span class="sd">    surface crossed cleanly round the pitch gives an exact row; one crossed</span>
+<span class="sd">    part-way is interpolated round the pitch between its neighbours. Failing</span>
+<span class="sd">    that, the sheet is filled between two copies of the periodic seam.</span>
 
 <span class="sd">    Axis 0 of the result runs from hub to casing and axis 1 up in</span>
-<span class="sd">    :math:`\theta`, with the last column the first a pitch on. Rows follow the</span>
-<span class="sd">    grid&#39;s own spanwise surfaces, so they lie at constant :math:`(x, r)` only</span>
-<span class="sd">    where those surfaces are surfaces of revolution, and the spacing in</span>
-<span class="sd">    :math:`\theta` follows the grid&#39;s. Grid lines twisted round the annulus</span>
-<span class="sd">    twist the sheet&#39;s columns with them; `untwist` instead slides every row</span>
-<span class="sd">    round to start at the hub&#39;s first :math:`\theta`, keeping its own spacing,</span>
-<span class="sd">    so the boundary columns lie at constant :math:`\theta` and the others</span>
-<span class="sd">    nearly so, with the data interpolated along each row.</span>
+<span class="sd">    :math:`\theta`, with the last column the first a pitch on where the sheet</span>
+<span class="sd">    runs round the pitch. Rows follow the grid&#39;s own spanwise surfaces, so</span>
+<span class="sd">    they lie at constant :math:`(x, r)` only where those surfaces are</span>
+<span class="sd">    surfaces of revolution, and columns twist with the grid lines unless</span>
+<span class="sd">    `untwist` slides them straight.</span>
 
 <span class="sd">    The grid&#39;s periodic pairs must coincide exactly, as</span>
 <span class="sd">    :meth:`ember.grid.Grid.snap_periodic` makes them: nodes are matched by</span>
@@ -958,7 +957,8 @@
 <span class="sd">        data interpolated by monotone cubics. That costs accuracy where a flow</span>
 <span class="sd">        feature twists with the grid lines, as near a leading edge, whose</span>
 <span class="sd">        resolution the straight columns no longer follow: 2 is a reasonable</span>
-<span class="sd">        choice for a plot. Zero, the default, keeps every node exact.</span>
+<span class="sd">        choice for a plot. Zero, the default, keeps every node exact. Only a</span>
+<span class="sd">        sheet that runs round the pitch can be slid.</span>
 
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
@@ -968,14 +968,21 @@
 <span class="sd">    Raises</span>
 <span class="sd">    ------</span>
 <span class="sd">    ValueError</span>
-<span class="sd">        If the cut misses the grid; meets a blade, tip gap or other solid, so</span>
-<span class="sd">        does not close round the pitch or leaves a boundary that is not an</span>
-<span class="sd">        endwall; crosses blocks of different blade counts; or meets grid</span>
-<span class="sd">        pieces with different numbers of spanwise nodes.</span>
+<span class="sd">        If the cut misses the grid, or what it crosses is not one structured</span>
+<span class="sd">        sheet: it falls into several pieces, as either side of a blade inside</span>
+<span class="sd">        an O-grid, or over a tip gap meshed in blocks of its own; or it</span>
+<span class="sd">        crosses blocks of different blade counts. Also if `untwist` is asked</span>
+<span class="sd">        of a sheet short of a pitch.</span>
 <span class="sd">    &quot;&quot;&quot;</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">Block</span><span class="p">):</span>
         <span class="n">grid</span> <span class="o">=</span> <span class="p">[</span><span class="n">grid</span><span class="p">]</span>
-    <span class="k">return</span> <span class="n">ember</span><span class="o">.</span><span class="n">_traverse</span><span class="o">.</span><span class="n">traverse</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">xr_cut</span><span class="p">,</span> <span class="n">factor</span><span class="p">,</span> <span class="n">untwist</span><span class="p">)</span></div>
+    <span class="n">pieces</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">_traverse</span><span class="o">.</span><span class="n">multiblock</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">xr_cut</span><span class="p">,</span> <span class="n">factor</span><span class="p">,</span> <span class="n">untwist</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">pieces</span><span class="p">)</span> <span class="o">!=</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">&quot;The cut is </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">pieces</span><span class="p">)</span><span class="si">}</span><span class="s2"> structured pieces, not one: &quot;</span>
+            <span class="s2">&quot;structured_multiblock returns each of them.&quot;</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="n">pieces</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span></div>
 
 
 

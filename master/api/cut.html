@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Cutting &#8212; ember 0.6.1.dev26+ge0a080a11 documentation</title>
+    <title>Cutting &#8212; ember 0.6.1.dev65+g900512f8c documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=c6a7f847"></script>
+    <script src="../_static/documentation_options.js?v=fe0a2c97"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -38,7 +38,7 @@
 
 
 
-<p class="blurb">Version 0.6.1.dev26+ge0a080a11</p>
+<p class="blurb">Version 0.6.1.dev65+g900512f8c</p>
 
 
 
@@ -244,31 +244,29 @@ per block.</p>
 <dl class="py function">
 <dt class="sig sig-object py" id="ember.cut.structured_traverse">
 <span class="sig-prename descclassname"><span class="pre">cut.</span></span><span class="sig-name descname"><span class="pre">structured_traverse</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">grid</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">xr_cut</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">factor</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">untwist</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/cut.html#structured_traverse"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.cut.structured_traverse" title="Link to this definition">¶</a></dt>
-<dd><p>Cut a blade-free traverse plane into one structured sheet.</p>
+<dd><p>Cut a traverse plane into one structured sheet.</p>
+<p>The one piece of <a class="reference internal" href="#ember.cut.structured_multiblock" title="ember.cut.structured_multiblock"><code class="xref py py-func docutils literal notranslate"><span class="pre">structured_multiblock()</span></code></a>, or an error where the cut
+is several. Usually the sheet runs once round the pitch; where a blade or
+other solid lies across it, it ends on the solid’s faces, short of a pitch.</p>
 <p>The sheet is built from the grid’s own lines rather than resampled. Where
 one family of a block’s grid lines each crosses the cut the same number of
 times, or a run of them crosses once from hub to casing, each node of the
 sheet is a linear interpolation along one grid edge, exactly as the
 nodes of <a class="reference internal" href="#ember.cut.unstructured" title="ember.cut.unstructured"><code class="xref py py-func docutils literal notranslate"><span class="pre">unstructured()</span></code></a> are. These exact patches are joined across
 interfaces and periodic faces. Between them, where the cut crosses the
-grid lines only part-way, as it does near an O-grid’s nose, the sheet is
-filled from the cut’s triangles along rows that start and end on the
-exact nodes either side. With no exact patch at all, as where an inclined
-cut crosses one block near the hub and the next near the casing, each
-spanwise surface crossed cleanly round the pitch gives an exact row on
-the grid lines of the row below; one crossed part-way, at the interface,
-is cut alone and interpolated round the pitch between its neighbours.
-Failing that, the sheet is filled between two copies of the periodic
-seam. The sheet runs once round the pitch.</p>
+grid lines only part-way, as near an O-grid’s nose, the sheet is filled
+from the cut’s triangles along rows that start and end on the exact nodes
+either side. With no exact patch at all, as where an inclined cut crosses
+one block near the hub and the next near the casing, each spanwise
+surface crossed cleanly round the pitch gives an exact row; one crossed
+part-way is interpolated round the pitch between its neighbours. Failing
+that, the sheet is filled between two copies of the periodic seam.</p>
 <p>Axis 0 of the result runs from hub to casing and axis 1 up in
-<span class="math notranslate nohighlight">\(\theta\)</span>, with the last column the first a pitch on. Rows follow the
-grid’s own spanwise surfaces, so they lie at constant <span class="math notranslate nohighlight">\((x, r)\)</span> only
-where those surfaces are surfaces of revolution, and the spacing in
-<span class="math notranslate nohighlight">\(\theta\)</span> follows the grid’s. Grid lines twisted round the annulus
-twist the sheet’s columns with them; <cite>untwist</cite> instead slides every row
-round to start at the hub’s first <span class="math notranslate nohighlight">\(\theta\)</span>, keeping its own spacing,
-so the boundary columns lie at constant <span class="math notranslate nohighlight">\(\theta\)</span> and the others
-nearly so, with the data interpolated along each row.</p>
+<span class="math notranslate nohighlight">\(\theta\)</span>, with the last column the first a pitch on where the sheet
+runs round the pitch. Rows follow the grid’s own spanwise surfaces, so
+they lie at constant <span class="math notranslate nohighlight">\((x, r)\)</span> only where those surfaces are
+surfaces of revolution, and columns twist with the grid lines unless
+<cite>untwist</cite> slides them straight.</p>
 <p>The grid’s periodic pairs must coincide exactly, as
 <a class="reference internal" href="grid.html#ember.grid.Grid.snap_periodic" title="ember.grid.Grid.snap_periodic"><code class="xref py py-meth docutils literal notranslate"><span class="pre">ember.grid.Grid.snap_periodic()</span></code></a> makes them: nodes are matched by
 position, to within a few single precision steps.</p>
@@ -285,7 +283,8 @@ exact patches and rows are the grid’s own lines and are not refined.</p></li>
 data interpolated by monotone cubics. That costs accuracy where a flow
 feature twists with the grid lines, as near a leading edge, whose
 resolution the straight columns no longer follow: 2 is a reasonable
-choice for a plot. Zero, the default, keeps every node exact.</p></li>
+choice for a plot. Zero, the default, keeps every node exact. Only a
+sheet that runs round the pitch can be slid.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
@@ -295,10 +294,11 @@ choice for a plot. Zero, the default, keeps every node exact.</p></li>
 <dd class="field-odd"><p><a class="reference internal" href="block.html#ember.block.Block" title="ember.block.Block">Block</a></p>
 </dd>
 <dt class="field-even">Raises<span class="colon">:</span></dt>
-<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><strong>ValueError</strong></a> – If the cut misses the grid; meets a blade, tip gap or other solid, so
-    does not close round the pitch or leaves a boundary that is not an
-    endwall; crosses blocks of different blade counts; or meets grid
-    pieces with different numbers of spanwise nodes.</p>
+<dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><strong>ValueError</strong></a> – If the cut misses the grid, or what it crosses is not one structured
+    sheet: it falls into several pieces, as either side of a blade inside
+    an O-grid, or over a tip gap meshed in blocks of its own; or it
+    crosses blocks of different blade counts. Also if <cite>untwist</cite> is asked
+    of a sheet short of a pitch.</p>
 </dd>
 </dl>
 </dd></dl>

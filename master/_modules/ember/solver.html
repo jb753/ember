@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.solver &#8212; ember 0.6.1.dev26+ge0a080a11 documentation</title>
+    <title>ember.solver &#8212; ember 0.6.1.dev65+g900512f8c documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -12,7 +12,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=c6a7f847"></script>
+    <script src="../../_static/documentation_options.js?v=fe0a2c97"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +34,7 @@
 
 
 
-<p class="blurb">Version 0.6.1.dev26+ge0a080a11</p>
+<p class="blurb">Version 0.6.1.dev65+g900512f8c</p>
 
 
 
@@ -956,6 +956,7 @@
                 <span class="n">dampin</span><span class="o">=</span><span class="n">dampin</span><span class="p">,</span>
                 <span class="n">damp_shared</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">damp_shared</span><span class="p">),</span>
                 <span class="o">**</span><span class="nb">dict</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="n">MG_COARSE_NAMES</span><span class="p">,</span> <span class="n">mg_bufs</span><span class="p">)),</span>
+                <span class="n">tpool</span><span class="o">=</span><span class="n">util</span><span class="o">.</span><span class="n">omp_pool</span><span class="p">((</span><span class="n">ni</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="o">*</span> <span class="p">(</span><span class="n">nj</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="o">*</span> <span class="mi">12</span><span class="p">),</span>
             <span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="c1"># Multigrid off: fine term only, no coarse scratch. Forms</span>
@@ -1120,6 +1121,7 @@
                 <span class="n">dampin</span><span class="o">=</span><span class="n">dampin</span><span class="p">,</span>
                 <span class="n">damp_shared</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">damp_shared</span><span class="p">),</span>
                 <span class="o">**</span><span class="nb">dict</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="n">MG_COARSE_NAMES</span><span class="p">,</span> <span class="n">mg_bufs</span><span class="p">)),</span>
+                <span class="n">tpool</span><span class="o">=</span><span class="n">util</span><span class="o">.</span><span class="n">omp_pool</span><span class="p">((</span><span class="n">ni</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="o">*</span> <span class="p">(</span><span class="n">nj</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="o">*</span> <span class="mi">12</span><span class="p">),</span>
             <span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="c1"># Multigrid off: plain Jameson RK fine-term stage, no coarse scratch.</span>
@@ -1152,7 +1154,7 @@
     <span class="c1"># off this frozen snapshot. Smoothing is not applied here -- Grid.smooth runs</span>
     <span class="c1"># once on the post-step state, shared with the scree path.</span>
     <span class="k">for</span> <span class="n">block</span> <span class="ow">in</span> <span class="n">grid</span><span class="p">:</span>
-        <span class="n">block</span><span class="o">.</span><span class="n">store</span><span class="p">[</span><span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">conserved_nd</span>
+        <span class="n">util</span><span class="o">.</span><span class="n">par_copy</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">store</span><span class="p">,</span> <span class="n">block</span><span class="o">.</span><span class="n">conserved_nd</span><span class="p">)</span>
     <span class="k">for</span> <span class="n">i_stage</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">conf</span><span class="o">.</span><span class="n">n_stage</span><span class="p">):</span>
         <span class="c1"># Stage coefficient alpha_k = 1/(n_stage - k); the final stage takes</span>
         <span class="c1"># the full step. advance_rk_stage_mg marches off the snapshot and folds</span>

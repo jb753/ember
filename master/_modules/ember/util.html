@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.util &#8212; ember 0.6.1.dev26+ge0a080a11 documentation</title>
+    <title>ember.util &#8212; ember 0.6.1.dev65+g900512f8c documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -12,7 +12,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=c6a7f847"></script>
+    <script src="../../_static/documentation_options.js?v=fe0a2c97"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +34,7 @@
 
 
 
-<p class="blurb">Version 0.6.1.dev26+ge0a080a11</p>
+<p class="blurb">Version 0.6.1.dev65+g900512f8c</p>
 
 
 
@@ -271,6 +271,7 @@
 <span class="sd">   interp1d</span>
 <span class="sd">&quot;&quot;&quot;</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
@@ -617,6 +618,92 @@
     <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="s2">&quot;shape&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="o">==</span> <span class="n">shape</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">a</span>
     <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">broadcast_to</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">shape</span><span class="p">)</span></div>
+
+
+
+<span class="c1"># One thread unless the user asks for more. The kernels are built with OpenMP,</span>
+<span class="c1"># and left to itself libgomp would start one thread per core in EVERY ember</span>
+<span class="c1"># process -- oversubscribing the machine as soon as several run side by side</span>
+<span class="c1"># (a sweep, a batch of jobs). OMP_NUM_THREADS, when set, is respected as is.</span>
+<span class="c1"># Set here rather than in the environment because libgomp has already read</span>
+<span class="c1"># the environment by the time ember.fortran is imported. It applies to</span>
+<span class="c1"># regions started from the importing thread; ember called from another Python</span>
+<span class="c1"># thread falls back to libgomp&#39;s own default.</span>
+<span class="k">if</span> <span class="ow">not</span> <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">&quot;OMP_NUM_THREADS&quot;</span><span class="p">,</span> <span class="s2">&quot;&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">():</span>
+    <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">omp_pool</span><span class="o">.</span><span class="n">pool_set_nthreads</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
+
+
+<span class="n">_OMP_POOL</span> <span class="o">=</span> <span class="kc">None</span>
+
+
+<div class="viewcode-block" id="omp_pool">
+<a class="viewcode-back" href="../../api/util.html#ember.util.omp_pool">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">omp_pool</span><span class="p">(</span><span class="n">n</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;Per-thread scratch for the threaded (EXPERIMENTAL OpenMP) kernels.</span>
+
+<span class="sd">    The rolling-buffer kernels walk one tile per thread, and each thread past</span>
+<span class="sd">    the first needs its own copy of the scratch the caller hands thread 0.</span>
+<span class="sd">    This returns a float32 ``(n, nt)`` Fortran-ordered array for that, one</span>
+<span class="sd">    per process and grow-only, so after the first step nothing is allocated.</span>
+<span class="sd">    Never zeroed: pages are first touched by the thread that owns a column,</span>
+<span class="sd">    which places them on its own NUMA node. In a serial build (or at one</span>
+<span class="sd">    thread) it is a ``(n, 1)`` dummy the kernels never read.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="k">global</span> <span class="n">_OMP_POOL</span>
+    <span class="n">nt</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">omp_pool</span><span class="o">.</span><span class="n">pool_nthreads</span><span class="p">()</span>
+    <span class="c1"># One column per thread: most kernels give thread 0 the caller&#39;s own</span>
+    <span class="c1"># buffer and use columns 1.., but smooth3d_const&#39;s threaded path needs</span>
+    <span class="c1"># one for every thread.</span>
+    <span class="n">ncol</span> <span class="o">=</span> <span class="n">nt</span>
+    <span class="k">if</span> <span class="n">nt</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="n">n</span> <span class="o">=</span> <span class="mi">1</span>
+    <span class="k">if</span> <span class="n">_OMP_POOL</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">_OMP_POOL</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">&lt;</span> <span class="n">n</span> <span class="ow">or</span> <span class="n">_OMP_POOL</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">&lt;</span> <span class="n">ncol</span><span class="p">:</span>
+        <span class="n">_OMP_POOL</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">((</span><span class="n">n</span><span class="p">,</span> <span class="n">ncol</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">&quot;F&quot;</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">_OMP_POOL</span></div>
+
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_flat_f32</span><span class="p">(</span><span class="n">a</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;``a`` as a 1-D float32 view if it is one contiguous block, else None.&quot;&quot;&quot;</span>
+    <span class="k">if</span> <span class="n">a</span><span class="o">.</span><span class="n">dtype</span> <span class="o">!=</span> <span class="n">np</span><span class="o">.</span><span class="n">float32</span> <span class="ow">or</span> <span class="ow">not</span> <span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">flags</span><span class="o">.</span><span class="n">f_contiguous</span> <span class="ow">or</span> <span class="n">a</span><span class="o">.</span><span class="n">flags</span><span class="o">.</span><span class="n">c_contiguous</span><span class="p">):</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">return</span> <span class="n">a</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">&quot;F&quot;</span> <span class="k">if</span> <span class="n">a</span><span class="o">.</span><span class="n">flags</span><span class="o">.</span><span class="n">f_contiguous</span> <span class="k">else</span> <span class="s2">&quot;C&quot;</span><span class="p">)</span>
+
+
+<div class="viewcode-block" id="par_fill">
+<a class="viewcode-back" href="../../api/util.html#ember.util.par_fill">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">par_fill</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">value</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;``a[...] = value``, threaded when ``a`` is contiguous float32.</span>
+
+<span class="sd">    EXPERIMENTAL (OpenMP): the full-volume fills of a timestep are memory</span>
+<span class="sd">    bound, and numpy runs them on one core. Exact, so identical to numpy.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">flat</span> <span class="o">=</span> <span class="n">_flat_f32</span><span class="p">(</span><span class="n">a</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">flat</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">np</span><span class="o">.</span><span class="n">ndim</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="n">a</span><span class="p">[</span><span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="n">value</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">omp_pool</span><span class="o">.</span><span class="n">omp_fill</span><span class="p">(</span><span class="n">flat</span><span class="p">,</span> <span class="n">value</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="par_copy">
+<a class="viewcode-back" href="../../api/util.html#ember.util.par_copy">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">par_copy</span><span class="p">(</span><span class="n">dst</span><span class="p">,</span> <span class="n">src</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">&quot;&quot;&quot;``dst[...] = src`` for same-layout contiguous float32, threaded.</span>
+
+<span class="sd">    EXPERIMENTAL (OpenMP); see :func:`par_fill`. Falls back to numpy for</span>
+<span class="sd">    anything else, broadcasting included.</span>
+<span class="sd">    &quot;&quot;&quot;</span>
+    <span class="n">fd</span><span class="p">,</span> <span class="n">fs</span> <span class="o">=</span> <span class="n">_flat_f32</span><span class="p">(</span><span class="n">dst</span><span class="p">),</span> <span class="n">_flat_f32</span><span class="p">(</span><span class="n">src</span><span class="p">)</span>
+    <span class="k">if</span> <span class="p">(</span>
+        <span class="n">fd</span> <span class="ow">is</span> <span class="kc">None</span>
+        <span class="ow">or</span> <span class="n">fs</span> <span class="ow">is</span> <span class="kc">None</span>
+        <span class="ow">or</span> <span class="n">dst</span><span class="o">.</span><span class="n">shape</span> <span class="o">!=</span> <span class="n">src</span><span class="o">.</span><span class="n">shape</span>
+        <span class="ow">or</span> <span class="n">dst</span><span class="o">.</span><span class="n">flags</span><span class="o">.</span><span class="n">f_contiguous</span> <span class="o">!=</span> <span class="n">src</span><span class="o">.</span><span class="n">flags</span><span class="o">.</span><span class="n">f_contiguous</span>
+    <span class="p">):</span>
+        <span class="n">dst</span><span class="p">[</span><span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="n">src</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">omp_pool</span><span class="o">.</span><span class="n">omp_copy</span><span class="p">(</span><span class="n">fs</span><span class="p">,</span> <span class="n">fd</span><span class="p">)</span></div>
 
 
 
