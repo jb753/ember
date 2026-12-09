@@ -210,9 +210,10 @@ jobs:
           failed=""
           for v in $PYTHONS; do
             echo "::group::Python $v"
-            # venv layout is Scripts/ on Windows even under Git Bash.
+            # venv layout is Scripts/ on Windows even under Git Bash, and uv
+            # needs the .exe spelled out to resolve the interpreter path.
             if [ "$RUNNER_OS" = "Windows" ]; then
-              py="venv-$v/Scripts/python"
+              py="venv-$v/Scripts/python.exe"
             else
               py="venv-$v/bin/python"
             fi
