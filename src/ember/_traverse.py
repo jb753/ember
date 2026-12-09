@@ -1200,18 +1200,6 @@ def _finish(tmpl, sheet, ix, pitch, untwist):
     return out
 
 
-def _wedge(Ld, Rd, ix, pitch, tol):
-    """Whether two sides coincide in x and r, row by row, with the second
-    between nought and a pitch on in theta: a solid between them, as an
-    H-mesh's blade or cusp leaves."""
-    if Ld.shape != Rd.shape:
-        return False
-    if np.abs(Ld[:, ix[:2]] - Rd[:, ix[:2]]).max() > 4 * tol[0]:
-        return False
-    dt = (Rd[:, ix[2]].astype(float) - Ld[:, ix[2]].astype(float)) / pitch
-    return bool(np.all(dt > -1e-6) and np.all(dt < 1.0))
-
-
 def _spans(piece, a, b, ix, pitch, tol):
     """Whether a piece has sides on both `a` and `b`, any way round."""
     sides = [v for S in _sides(piece) for v in (S, S[::-1])]
@@ -1233,14 +1221,14 @@ def _across(Ld, Rd, extra, sc, ix, pitch, tol):
     return any(_spans(e, a, b, ix, pitch, tol) for e in extra)
 
 
-def multiblock(grid, xr_cut, factor=1):
+def multiblock(grid, xr_cut, factor=1, untwist=0):
     """The cut through every blade row of `grid` that it meets, as a list of
     2D sheets: see :func:`_row_multiblock`, which cuts one row."""
     rows = grid.rows if isinstance(grid, ember.grid.Grid) else [grid]
     sheets, missed = [], None
     for row in rows:
         try:
-            sheets += _row_multiblock(row, xr_cut, factor)
+            sheets += _row_multiblock(row, xr_cut, factor, untwist)
         except ValueError as exc:
             if "does not cross" not in str(exc):
                 raise
@@ -1315,7 +1303,18 @@ def _along_span(grid, xr_ext, dists):
     return (patches, tmpl) if patches else None
 
 
-def _row_multiblock(grid, xr_cut, factor=1):
+def _short_of_a_pitch(sheets, untwist):
+    """`sheets`, unless they are one sheet short of a pitch and `untwist` is
+    asked of it, which cannot be: there is no pitch to slide its rows round."""
+    if untwist and len(sheets) == 1:
+        raise ValueError(
+            "The cut ends on solid faces short of a pitch, so its rows cannot "
+            "be slid round it: cut with untwist=0."
+        )
+    return sheets
+
+
+def _row_multiblock(grid, xr_cut, factor=1, untwist=0):
     """The cut through `grid` as a list of 2D sheets, from the grid's lines.
 
     One sheet where traverse makes one. Otherwise its pieces: the exact
@@ -1324,11 +1323,17 @@ def _row_multiblock(grid, xr_cut, factor=1):
     sheets of their own. The rest are ordered round the pitch, and the gap
     after each is joined where the sides match, left where the solid lies
     across it, and filled from the triangles of the ragged blocks otherwise,
-    as traverse fills a hole. A solid lies across a gap whose sides coincide
-    in x and r with theta apart, as at an H-mesh blade or cusp, or whose
-    sides are both on solid faces, as either side of a blade inside an
-    O-grid, but for the rows a separate piece spans, as over a blade's tip.
+    as traverse fills a hole. A solid lies across a gap whose sides are both
+    on solid faces, as at an H-mesh blade or cusp or either side of a blade
+    inside an O-grid, but for the rows a separate piece spans, as over a
+    blade's tip. Told by the faces rather than by where the sides lie: a
+    gap left by periodic faces that do not match lies just as a solid's
+    would, and is refused rather than dropped.
     The chains are split into sheets at each solid.
+
+    `untwist` slides the rows of a sheet that runs round the pitch, as
+    traverse does; one sheet short of a pitch is then refused, and several
+    sheets are returned unslid.
     """
     xr_cut = np.asarray(xr_cut, dtype=float)
     xr_ext = ember.cut._extend_ends(xr_cut, ember.cut._CUT_EXTEND)
@@ -1343,7 +1348,9 @@ def _row_multiblock(grid, xr_cut, factor=1):
         xr_nd = np.ascontiguousarray(xr_ext / tmpl.L_ref)
         chains = stitch(patches, ix, pitch)[0] if len(patches) > 1 else patches
         chains = [_orientation(c, ix, xr_nd, pitch) for c in chains]
-        return [_finish(tmpl, c, ix, pitch, 0) for c in chains]
+        return _short_of_a_pitch(
+            [_finish(tmpl, c, ix, pitch, 0) for c in chains], untwist
+        )
 
     # The crossings of every block the cut reaches, and how each is crossed
     touched, cache, statuses = [], {}, []
@@ -1365,7 +1372,7 @@ def _row_multiblock(grid, xr_cut, factor=1):
     refused = None
     if any(s != "span" for s in statuses):
         try:
-            return [traverse(grid, xr_cut, factor, 0, cache)]
+            return [traverse(grid, xr_cut, factor, untwist, cache)]
         except ValueError as exc:
             refused = exc
 
@@ -1392,7 +1399,9 @@ def _row_multiblock(grid, xr_cut, factor=1):
     # With every block crossed cleanly there is nothing to fill: the chains,
     # each exact, are the cut, however they lie
     if not ragged:
-        return [_finish(tmpl, c[0][..., :sc], ix, pitch, 0) for c in chains]
+        return _short_of_a_pitch(
+            [_finish(tmpl, c[0][..., :sc], ix, pitch, 0) for c in chains], untwist
+        )
     tri = _triangles(ragged, xr_ext, ix, pitch, xr_nd)
 
     n_main = max(c[0].shape[0] for c in chains)
@@ -1414,9 +1423,7 @@ def _row_multiblock(grid, xr_cut, factor=1):
         R = _side(nxt[0], nxt[1], nxt[2], 0, shift, pitch, ix)
         if _side_match(L["d"], R["d"], ix, pitch, tol) is not None:
             gaps.append(None)
-        elif _wedge(L["d"], R["d"], ix, pitch, tol) or _across(
-            L["d"], R["d"], extra, sc, ix, pitch, tol
-        ):
+        elif _across(L["d"], R["d"], extra, sc, ix, pitch, tol):
             gaps.append("solid")
         elif tri is None:
             raise ValueError(
@@ -1448,4 +1455,9 @@ def _row_multiblock(grid, xr_cut, factor=1):
         first = order[0][0][:, :1].copy()
         first[..., ix[2]] += F32(pitch)
         sheets.append(np.concatenate(pieces + [first], axis=1))
-    return [_finish(tmpl, s[..., :sc], ix, pitch, 0) for s in sheets + extra]
+        # The one sheet round the pitch, which can be slid round it
+        closed = _finish(tmpl, sheets[0][..., :sc], ix, pitch, untwist)
+        return [closed] + [_finish(tmpl, s[..., :sc], ix, pitch, 0) for s in extra]
+    return _short_of_a_pitch(
+        [_finish(tmpl, s[..., :sc], ix, pitch, 0) for s in sheets + extra], untwist
+    )

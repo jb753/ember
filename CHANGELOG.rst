@@ -63,6 +63,12 @@ public API without a deprecation period.
 * Fix assigning a patch into ``Block.patches`` by index or existing label,
   which neither attached it to the block nor checked it for overlaps like
   ``append`` does
+* ``cut.structured_traverse`` returns the one sheet either side of a blade or
+  other solid, ending on its faces short of a pitch, rather than raising; it
+  raises where the cut is several structured pieces, and for ``untwist`` on a
+  sheet short of a pitch
+* Fix ``cut.structured_multiblock`` taking the gap left by unsnapped periodic
+  faces for a solid and dropping it, rather than raising
 
 .. _v0.6.0:
 
