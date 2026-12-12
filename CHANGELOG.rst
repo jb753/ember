@@ -10,6 +10,9 @@ public API without a deprecation period.
 0.6.1 (unreleased)
 ------------------
 
+* Change the default ``Solver.expon_mgrid`` from 1.414 to 2, so that each
+  multigrid level adds the same gain to a smooth mode rather than the
+  coarsest adding the most; set 1.414 to keep the old behaviour
 * Fix ``Block.empty`` sharing the original block's patches by reference
 * Build the Fortran kernels with OpenMP by default, set
   ``EMBER_OPENMP=0`` for the serial code. ember still runs single-threaded

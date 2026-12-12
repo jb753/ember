@@ -192,8 +192,11 @@ two knobs:
 - :attr:`~Solver.fac_mgrid` -- scaling on the coarse correction; 0 also
   disables multigrid.
 - :attr:`~Solver.expon_mgrid` -- base of the per-level geometric decay applied
-  on top of ``fac_mgrid``, so successively coarser levels are damped further
-  (``coef_l ~ expon_mgrid**-(l-1)``).
+  on top of ``fac_mgrid`` (``coef_l ~ expon_mgrid**-(l-1)``). The block sum
+  gathers ``b**3`` cells against a ``1/b**2`` coefficient, so a smooth mode
+  gains ``fac_mgrid * b * expon_mgrid**-(l-1)`` from level ``l``, ``b = 2**l``:
+  at the default 2 every level adds the same, above 2 coarser levels add less,
+  and below 2 they add more.
 
 :attr:`~Solver.sf_resid` additionally drives implicit residual smoothing
 (Jameson IRS) on the fine-grid residual via
@@ -517,9 +520,11 @@ class Solver(BaseSolver):
     """Scaling factor on multigrid corrections. Honored by both integrators
     (:func:`scree_step` and :func:`rk_step`)."""
 
-    expon_mgrid: float = 1.414
+    expon_mgrid: float = 2.0
     """Base of the per-level multigrid decay, ``coef_l ~ expon_mgrid**-(l-1)``.
-    Honored by both integrators (:func:`scree_step` and :func:`rk_step`)."""
+    At 2 each level adds the same gain, ``2 * fac_mgrid``, to a smooth mode;
+    below 2 the coarsest level adds the most. Honored by both integrators
+    (:func:`scree_step` and :func:`rk_step`)."""
 
     dampin: float = 0.0
     """Negative-feedback change limiter (multall's ``DAMP``); 0 disables it.
