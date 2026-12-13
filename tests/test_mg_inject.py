@@ -258,6 +258,7 @@ def _dense_restriction(nc, np_):
             cons=Z(ni, nj, nk, np_),
             snapshot=Z(ni, nj, nk, np_),
             residual=residual,
+            qc=residual,
             dt_vol=ones3,
             vol=ones3,
             alpha=1.0,
@@ -277,6 +278,8 @@ def _dense_restriction(nc, np_):
             rfac=Z(np_),
             dampin=0.0,
             damp_shared=0,
+            wmg=ones3,
+            use_wmg=0,
         )
         rows.append(corr_all.reshape(nc, nc, nc, np_, order="F")[..., 0].ravel("F"))
     return np.stack(rows, axis=1)

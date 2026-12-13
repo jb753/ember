@@ -313,6 +313,7 @@ allocated.
 """
 
 import logging
+import os
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, replace
 
@@ -320,6 +321,8 @@ import ember
 from ember import util
 from ember.convergence_history import ConvergenceHistory
 from ember.grid import DivergenceError
+
+import numpy as np
 
 logger = logging.getLogger(__name__)
 
@@ -851,6 +854,158 @@ def mg_coarse_shapes(ni, nj, nk, n_levels):
     )
 
 
+# PROTOTYPE: cells left out of the multigrid coarse sums. "wall" leaves out
+# every cell with a wall face, "wall+seam" those with a periodic or
+# non-matching face too; unset, none. The kernel sums a copy of the residual
+# with those cells zeroed and takes its fine term, and its limiter, from the
+# whole residual.
+MG_MASK = os.environ.get("EMBER_MG_MASK", "")
+
+# PROTOTYPE: sensor-weighted multigrid (_fortran/mg_sensor.f90). EMBER_MG_SENSOR=s0
+# weights the residual entering the coarse sums, and the coarse correction
+# injected back, by w = 1/(1 + (s/s0)**p) per cell, s the JST pressure sensor's
+# largest value over the cell's cube at the block's deepest level. Refreshed every
+# EMBER_MG_SENSOR_EVERY steps (default 10) into arrays kept on each block.
+# Unset or 0, off. RK integrator only.
+MG_SENSOR = float(os.environ.get("EMBER_MG_SENSOR", "0") or 0.0)
+MG_SENSOR_EVERY = int(os.environ.get("EMBER_MG_SENSOR_EVERY", "10") or 10)
+# Exponent p of the weight; lower is a gentler roll-off.
+MG_SENSOR_POW = float(os.environ.get("EMBER_MG_SENSOR_POW", "2") or 2.0)
+# Level whose cubes the sensor is maximised over. Unset: the block's own
+# multigrid depth, so the damped region matches the cube the coarsest
+# correction is summed over; a number caps it at that level instead.
+MG_SENSOR_CUBE = int(os.environ.get("EMBER_MG_SENSOR_CUBE", "0") or 0)
+# Widen each damped region by this many cubes in every direction; 0, none.
+MG_SENSOR_DILATE = int(os.environ.get("EMBER_MG_SENSOR_DILATE", "0") or 0)
+_MG_SENSOR_STEPS = 0
+
+
+def _mg_sensor_update(grid, n_levels):
+    """Refresh every multigrid block's sensor weights; return (damped, cells)."""
+    nlow = ncell = 0
+    for block in grid:
+        depth = min(n_levels, block.n_levels_max)
+        if depth <= 0:
+            continue
+        if getattr(block, "_mg_w", None) is None:
+            block._mg_w = np.ones(block.shape_cell, dtype=np.float32, order="F")
+            block._mg_qbuf = np.zeros(
+                tuple(block.shape_cell) + (5,), dtype=np.float32, order="F"
+            )
+        nlow += int(
+            ember.fortran.mg_sensor_weight(
+                p=block.P_nd,
+                w=block._mg_w,
+                s0=MG_SENSOR,
+                b=2 ** (min(MG_SENSOR_CUBE, depth) if MG_SENSOR_CUBE > 0 else depth),
+                ndil=MG_SENSOR_DILATE,
+                pw=MG_SENSOR_POW,
+            )
+        )
+        ncell += block._mg_w.size
+    return nlow, ncell
+
+
+# PROTOTYPE: hold wall-node velocity tangent to the wall (_fortran/wall_tangent.f90)
+# after each RK stage. EMBER_WALL_TANGENT=all on every wall node, =edge only
+# where two or more walls meet; unset, off.
+WALL_TANGENT = os.environ.get("EMBER_WALL_TANGENT", "")
+
+
+def _wall_tangent_setup(block):
+    """Wall nodes of `block` and their orthonormal wall normals, cached.
+
+    Each family of wall faces (i, j, k) touching a node gives one normal, the
+    normalised sum of those faces' area vectors, in (x, r, theta) components.
+    Returns 1-based node indices (3, nw), normals (3, 3, nw) and their count
+    per node (nw,), Fortran-ordered for the kernel.
+    """
+    cached = getattr(block, "_wall_tangent_cache", None)
+    if cached is not None:
+        return cached
+    ni, nj, nk = block.shape
+    walls = block._get_face_wall_arrays()
+    areas = (block.dAi_nd, block.dAj_nd, block.dAk_nd)
+    sums = []
+    for d, (wall, dA) in enumerate(zip(walls, areas)):
+        A = np.asarray(dA, dtype=np.float64) * (np.asarray(wall) == 0)
+        S = np.zeros((3, ni, nj, nk))
+        others = [e for e in range(3) if e != d]
+        for o0 in (0, 1):
+            for o1 in (0, 1):
+                sl = [slice(None)] * 4
+                for e, o in zip(others, (o0, o1)):
+                    n = (ni, nj, nk)[e]
+                    sl[1 + e] = slice(o, n - 1 + o)
+                S[tuple(sl)] += A
+        sums.append(S)
+    norms = [np.linalg.norm(S, axis=0) for S in sums]
+    count = sum((nrm > 0).astype(int) for nrm in norms)
+    need = 2 if WALL_TANGENT == "edge" else 1
+    idx = np.argwhere(count >= need)
+    nw = len(idx)
+    nrm_out = np.zeros((3, 3, nw), dtype=np.float32, order="F")
+    nm = np.zeros(nw, dtype=np.int32)
+    for w, (i, j, k) in enumerate(idx):
+        basis = []
+        for S, nrm in zip(sums, norms):
+            if nrm[i, j, k] <= 0:
+                continue
+            v = S[:, i, j, k] / nrm[i, j, k]
+            for b in basis:
+                v = v - np.dot(v, b) * b
+            if np.linalg.norm(v) > 0.2:
+                basis.append(v / np.linalg.norm(v))
+        nm[w] = len(basis)
+        for a, b in enumerate(basis):
+            nrm_out[:, a, w] = b
+    ijk = np.asfortranarray((idx + 1).T.astype(np.int32))
+    block._wall_tangent_cache = (ijk, nrm_out, nm)
+    logger.info(f"wall tangent ({WALL_TANGENT}): {nw} nodes in block {block.label}")
+    return block._wall_tangent_cache
+
+
+def _apply_wall_tangent(grid):
+    for block in grid:
+        ijk, nrm, nm = _wall_tangent_setup(block)
+        if nm.size:
+            ember.fortran.wall_tangent(
+                cons=block.conserved_nd,
+                r=block.r_nd,
+                ijk=ijk,
+                nrm=nrm,
+                nm=nm,
+                omega=float(np.mean(block.Omega_nd)),
+            )
+
+
+def _mg_mask(block):
+    """Cells of `block` (ni-1, nj-1, nk-1) left out of the coarse sums,
+    cached on the block."""
+    cached = getattr(block, "_mg_mask_cache", None)
+    if cached is not None:
+        return cached
+    if MG_MASK == "wall+seam":
+        free = [
+            p
+            for p in block.patches.permeable
+            if not isinstance(p, (ember.patch.PeriodicPatch, ember.patch.NonMatchPatch))
+        ]
+    else:
+        free = block.patches.permeable
+    iw, jw, kw = block._get_face_wall_arrays(free)
+    wall = (
+        (iw[:-1] == 0)
+        | (iw[1:] == 0)
+        | (jw[:, :-1] == 0)
+        | (jw[:, 1:] == 0)
+        | (kw[:, :, :-1] == 0)
+        | (kw[:, :, 1:] == 0)
+    )
+    block._mg_mask_cache = wall
+    return wall
+
+
 def advance_rk_stage_mg(
     grid,
     alpha,
@@ -917,10 +1072,21 @@ def advance_rk_stage_mg(
             kernel = (
                 ember.fortran.rk_mg_irs if sf_irs > 0.0 else ember.fortran.rk_mg_noirs
             )
+            qc = block.residual_nd
+            wmg, use_wmg = block.dt_vol_nd, 0
+            if MG_SENSOR > 0.0 and getattr(block, "_mg_w", None) is not None:
+                np.multiply(
+                    block.residual_nd, block._mg_w[..., None], out=block._mg_qbuf
+                )
+                qc, wmg, use_wmg = block._mg_qbuf, block._mg_w, 1
+            if MG_MASK:
+                qc = np.array(qc, copy=True, order="F")
+                qc[_mg_mask(block)] = 0.0
             kernel(
                 cons=block.conserved_nd,
                 snapshot=block.store,
                 residual=block.residual_nd,
+                qc=qc,
                 dt_vol=block.dt_vol_nd,
                 vol=block.vol_nd,
                 alpha=alpha,
@@ -933,6 +1099,8 @@ def advance_rk_stage_mg(
                 rfac=block.damp_rfac,
                 dampin=dampin,
                 damp_shared=int(damp_shared),
+                wmg=wmg,
+                use_wmg=use_wmg,
                 **dict(zip(MG_COARSE_NAMES, mg_bufs)),
                 tpool=util.omp_pool((ni - 1) * (nj - 1) * 12),
             )
@@ -963,6 +1131,18 @@ def rk_step(grid, conf):
     # caller's residual build did not touch conserved_nd); every stage marches
     # off this frozen snapshot. Smoothing is not applied here -- Grid.smooth runs
     # once on the post-step state, shared with the scree path.
+    # PROTOTYPE: refresh the multigrid sensor weights every MG_SENSOR_EVERY
+    # steps, from the step-top pressure.
+    if MG_SENSOR > 0.0 and conf.n_levels > 0 and conf.fac_mgrid > 0.0:
+        global _MG_SENSOR_STEPS
+        if _MG_SENSOR_STEPS % MG_SENSOR_EVERY == 0:
+            nlow, ncell = _mg_sensor_update(grid, conf.n_levels)
+            if _MG_SENSOR_STEPS % 100 == 0:
+                logger.info(
+                    f"MG sensor: {100 * nlow / max(ncell, 1):.2f}% of multigrid "
+                    f"cells weighted below 0.5"
+                )
+        _MG_SENSOR_STEPS += 1
     for block in grid:
         util.par_copy(block.store, block.conserved_nd)
     for i_stage in range(conf.n_stage):
@@ -986,6 +1166,8 @@ def rk_step(grid, conf):
             dampin=conf.dampin,
             damp_shared=conf.damp_shared,
         )
+        if WALL_TANGENT:
+            _apply_wall_tangent(grid)
         grid.update_cached_conserved()
         grid.apply_bconds()
         # The residual just feeds the next stage's advance. The final stage has

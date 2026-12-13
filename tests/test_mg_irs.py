@@ -75,6 +75,7 @@ def _run(
         cons=cons,
         snapshot=snapshot,
         residual=residual,
+        qc=residual,
         dt_vol=dt_vol,
         vol=vol,
         alpha=1.0,
@@ -94,6 +95,8 @@ def _run(
         rfac=Z(NP),
         dampin=0.0,
         damp_shared=0,
+        wmg=dt_vol,
+        use_wmg=0,
     )
     return cons
 

@@ -761,7 +761,7 @@ end subroutine mg_collapse_levels
 ! mg.c, which duplicates each coarse value across two lanes instead.
 subroutine mg_fine_scatter_tile(src, nci, ncj, nck, base, cons, &
         scale, dt_vol, q, hist, denton, ni, nj, nk, np, rbuf, rfac, dampin, &
-        damp_shared, c0, c1, splane)
+        damp_shared, c0, c1, splane, wmg, use_wmg)
     use mg_plane_helpers, only: ember_fine_assemble
     implicit none
     ! NOINLINE, for the OpenMP build: see mg_plane_helpers. Inlined into
@@ -802,6 +802,10 @@ subroutine mg_fine_scatter_tile(src, nci, ncj, nck, base, cons, &
     real,    intent(in) :: dampin
     real    :: s, r, v, a
     integer :: i, j, ip, kc, kb, cur, prev, sw, gp, mode
+    ! PROTOTYPE sensor-weighted multigrid (mg_sensor.f90): per-cell weight on
+    ! the injected coarse correction, applied when use_wmg /= 0 (RK only).
+    real, intent(in)    :: wmg(ni-1, nj-1, nk-1)
+    integer, intent(in) :: use_wmg
 
     ! Plane c0-1 is rebuilt (not emitted, not summed) so this tile's first
     ! interior node plane sees the same pair of cell planes the serial walk
@@ -824,6 +828,19 @@ subroutine mg_fine_scatter_tile(src, nci, ncj, nck, base, cons, &
                 q(1,1,kc,ip), hist(1,1,kc,ip), src(1,1,kb,ip), scale, &
                 ni-1, nj-1, nci, mode)
         end do
+        ! PROTOTYPE: keep the fine term, scale the injected coarse part by the
+        ! cell's sensor weight. RK only (denton == 0), where the fine term is
+        ! scale*dt_vol*q. Skipped when off, so the march is unchanged.
+        if (use_wmg /= 0 .and. denton == 0) then
+            do ip = 1, np
+                do j = 1, nj-1
+                    do i = 1, ni-1
+                        v = scale * dt_vol(i,j,kc) * q(i,j,kc,ip)
+                        rbuf(i,j,ip,cur) = v + wmg(i,j,kc) * (rbuf(i,j,ip,cur) - v)
+                    end do
+                end do
+            end do
+        end if
         ! The limiter is applied to rbuf HERE -- fine term plus injected coarse
         ! correction, which is exactly multall's STORE at 7710-7713. It must
         ! land before the emits below, because emit_kint reads both the plane
@@ -986,9 +1003,12 @@ end subroutine mg_fine_scatter_tile
 ! bitwise the serial result at any thread count, limiter on or off.
 subroutine mg_fine_scatter(src, nci, ncj, nck, base, cons, &
         scale, dt_vol, q, hist, denton, ni, nj, nk, np, rbuf, rfac, dampin, &
-        damp_shared, tpool, npool, ntp)
+        damp_shared, tpool, npool, ntp, wmg, use_wmg)
     use omp_pool
     implicit none
+    ! PROTOTYPE sensor weight on the injected coarse correction, to the tiles.
+    real, intent(in)    :: wmg(ni-1, nj-1, nk-1)
+    integer, intent(in) :: use_wmg
     integer, intent(in) :: nci, ncj, nck, ni, nj, nk, np, damp_shared
     real, intent(in)    :: src(nci, ncj, nck, np)
     real, intent(in)    :: scale
@@ -1019,11 +1039,11 @@ subroutine mg_fine_scatter(src, nci, ncj, nck, base, cons, &
         if (tid == 0) then
             call mg_fine_scatter_tile(src, nci, ncj, nck, base, cons, &
                 scale, dt_vol, q, hist, denton, ni, nj, nk, np, rbuf, rfac, &
-                dampin, damp_shared, c0, c1, splane)
+                dampin, damp_shared, c0, c1, splane, wmg, use_wmg)
         else
             call mg_fine_scatter_tile(src, nci, ncj, nck, base, cons, &
                 scale, dt_vol, q, hist, denton, ni, nj, nk, np, tpool(1, tid), &
-                rfac, dampin, damp_shared, c0, c1, splane)
+                rfac, dampin, damp_shared, c0, c1, splane, wmg, use_wmg)
         end if
     end do
     !$omp end parallel do
@@ -1160,7 +1180,7 @@ subroutine scree_mg_irs(cons, residual, store, dt_vol, vol, cfl, &
     call mg_fine_scatter(corr_all(n_corr - nc1i*nc1j*nc1k*np + 1), &
                        nc1i, nc1j, nc1k, cons, cons, &
                        cfl, dt_vol, residual, store, 1, ni, nj, nk, np, rbuf, rfac, &
-                       dampin, damp_shared, tpool, npool, ntp)
+                       dampin, damp_shared, tpool, npool, ntp, dt_vol, 0)
 end subroutine scree_mg_irs
 
 
@@ -1201,14 +1221,14 @@ subroutine scree_mg_noirs(cons, residual, store, dt_vol, vol, cfl, &
     call mg_fine_scatter(corr_all(n_corr - nc1i*nc1j*nc1k*np + 1), &
                        nc1i, nc1j, nc1k, cons, cons, &
                        cfl, dt_vol, residual, store, 1, ni, nj, nk, np, rbuf, rfac, &
-                       dampin, damp_shared, tpool, npool, ntp)
+                       dampin, damp_shared, tpool, npool, ntp, dt_vol, 0)
 end subroutine scree_mg_noirs
 
 
 ! RK stage, multigrid on, coarse-level IRS. q = residual (passed directly).
-subroutine rk_mg_irs(cons, snapshot, residual, dt_vol, vol, &
+subroutine rk_mg_irs(cons, snapshot, residual, qc, dt_vol, vol, &
         alpha, cfl, fmgrid, expon_mgrid, sf_irs, n_levels, rbuf, dtblk, &
-        rawbuf, sdt, sv, corr_all, triw, rfac, dampin, damp_shared, &
+        rawbuf, sdt, sv, corr_all, triw, rfac, dampin, damp_shared, wmg, use_wmg, &
         ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri, tpool, npool, ntp)
     implicit none
     integer, intent(in) :: npool, ntp
@@ -1216,6 +1236,14 @@ subroutine rk_mg_irs(cons, snapshot, residual, dt_vol, vol, &
     integer, intent(in) :: ni, nj, nk, np, n_levels, nc1i, nc1j, nc1k
     integer, intent(in) :: n_corr, n_tri
     real,    intent(in) :: residual(ni-1, nj-1, nk-1, np)
+    ! The residual the coarse levels sum: `residual` itself, or it with the
+    ! cells left out of the coarse sums zeroed. The fine term and the
+    ! limiter always take `residual`.
+    real,    intent(in) :: qc(ni-1, nj-1, nk-1, np)
+    ! PROTOTYPE sensor-weighted multigrid: per-cell weight on the injected
+    ! coarse correction, used when use_wmg /= 0 (qc carries it into the sums).
+    real,    intent(in) :: wmg(ni-1, nj-1, nk-1)
+    integer, intent(in) :: use_wmg
     real,    intent(in) :: dt_vol(ni-1, nj-1, nk-1)
     real,    intent(in) :: vol(ni-1, nj-1, nk-1)
     real,    intent(in) :: alpha, cfl, fmgrid, expon_mgrid, sf_irs
@@ -1233,7 +1261,7 @@ subroutine rk_mg_irs(cons, snapshot, residual, dt_vol, vol, &
     integer, intent(in) :: damp_shared
     external :: smooth_residual_tri_tiled
 
-    call mg_restrict_levels(residual, residual, 0, dt_vol, vol, alpha*cfl, fmgrid, &
+    call mg_restrict_levels(qc, qc, 0, dt_vol, vol, alpha*cfl, fmgrid, &
                        expon_mgrid, &
                        sf_irs, n_levels, dtblk, rawbuf, sdt, sv, corr_all, triw, &
                        smooth_residual_tri_tiled, &
@@ -1242,14 +1270,14 @@ subroutine rk_mg_irs(cons, snapshot, residual, dt_vol, vol, &
     call mg_fine_scatter(corr_all(n_corr - nc1i*nc1j*nc1k*np + 1), &
                        nc1i, nc1j, nc1k, snapshot, cons, &
                        alpha*cfl, dt_vol, residual, residual, 0, ni, nj, nk, np, rbuf, &
-                       rfac, dampin, damp_shared, tpool, npool, ntp)
+                       rfac, dampin, damp_shared, tpool, npool, ntp, wmg, use_wmg)
 end subroutine rk_mg_irs
 
 
 ! RK stage, multigrid on, no smoothing. q = residual (passed directly).
-subroutine rk_mg_noirs(cons, snapshot, residual, dt_vol, vol, &
+subroutine rk_mg_noirs(cons, snapshot, residual, qc, dt_vol, vol, &
         alpha, cfl, fmgrid, expon_mgrid, sf_irs, n_levels, rbuf, dtblk, &
-        rawbuf, sdt, sv, corr_all, triw, rfac, dampin, damp_shared, &
+        rawbuf, sdt, sv, corr_all, triw, rfac, dampin, damp_shared, wmg, use_wmg, &
         ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri, tpool, npool, ntp)
     implicit none
     integer, intent(in) :: npool, ntp
@@ -1257,6 +1285,14 @@ subroutine rk_mg_noirs(cons, snapshot, residual, dt_vol, vol, &
     integer, intent(in) :: ni, nj, nk, np, n_levels, nc1i, nc1j, nc1k
     integer, intent(in) :: n_corr, n_tri
     real,    intent(in) :: residual(ni-1, nj-1, nk-1, np)
+    ! The residual the coarse levels sum: `residual` itself, or it with the
+    ! cells left out of the coarse sums zeroed. The fine term and the
+    ! limiter always take `residual`.
+    real,    intent(in) :: qc(ni-1, nj-1, nk-1, np)
+    ! PROTOTYPE sensor-weighted multigrid: per-cell weight on the injected
+    ! coarse correction, used when use_wmg /= 0 (qc carries it into the sums).
+    real,    intent(in) :: wmg(ni-1, nj-1, nk-1)
+    integer, intent(in) :: use_wmg
     real,    intent(in) :: dt_vol(ni-1, nj-1, nk-1)
     real,    intent(in) :: vol(ni-1, nj-1, nk-1)
     real,    intent(in) :: alpha, cfl, fmgrid, expon_mgrid, sf_irs
@@ -1274,7 +1310,7 @@ subroutine rk_mg_noirs(cons, snapshot, residual, dt_vol, vol, &
     integer, intent(in) :: damp_shared
     external :: mg_smooth_noop
 
-    call mg_restrict_levels(residual, residual, 0, dt_vol, vol, alpha*cfl, fmgrid, &
+    call mg_restrict_levels(qc, qc, 0, dt_vol, vol, alpha*cfl, fmgrid, &
                        expon_mgrid, &
                        sf_irs, n_levels, dtblk, rawbuf, sdt, sv, corr_all, triw, &
                        mg_smooth_noop, &
@@ -1283,5 +1319,5 @@ subroutine rk_mg_noirs(cons, snapshot, residual, dt_vol, vol, &
     call mg_fine_scatter(corr_all(n_corr - nc1i*nc1j*nc1k*np + 1), &
                        nc1i, nc1j, nc1k, snapshot, cons, &
                        alpha*cfl, dt_vol, residual, residual, 0, ni, nj, nk, np, rbuf, &
-                       rfac, dampin, damp_shared, tpool, npool, ntp)
+                       rfac, dampin, damp_shared, tpool, npool, ntp, wmg, use_wmg)
 end subroutine rk_mg_noirs
