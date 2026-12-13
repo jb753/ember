@@ -1,0 +1,762 @@
+# Multigrid divergence on the OH radial compressor
+
+2026-12-13. turbigen's `examples/radial_compressor.yaml` at commit 5893178
+(branch `cusp-cap-radial-datum`): PR_tt 2.0, Ma1_rel 0.6, 9 blades, OHP mesh
+with a tip gap, round trailing edge, RK march (`n_stage: 4`). The multigrid
+prototypes named here are on this branch (`mg-sensor-prototypes`), each off
+unless its environment variable is set.
+
+The runs are in turbigen's `runs/mgcap`, which is gitignored and so only on the
+machine they ran on: `<case>.out` is each console log, `<case>/` its run
+directory (diverged runs keep `grid.emb`), and `capped_run.py` the wrapper the
+per-block depth caps used. The duct scripts and the offline analyses were in
+a session scratchpad and are not kept.
+
+## Summary
+
+- With the config's settings (`dampin` 10, `fac_mgrid` 0.2) the OH compressor
+  does not converge with multigrid at either depth: at 2 levels it diverges at
+  step 895, at 3 levels at step 542. With multigrid off it converges, on the
+  current trailing edge and on a blunt one.
+- The divergences start at two places: the hub corner of the round trailing
+  edge, and the blade tip over the inducer leading edge (the tip edge, the tip
+  gap and the casing above). Both are where the flow expands hard round a
+  convex edge, and usually a single node goes to non-positive pressure.
+- It is not a start-up transient: restarts from converged fields diverge too,
+  about twice as late.
+- Ruled out as causes: misaligned coarse cells across block interfaces (duct
+  tests and per-block depth caps), wall-node velocity (tangency prototype), a
+  single bad coarse increment (positivity cap prototype), over-driving of small
+  cells by the coarse time step (ratio at or below 1 at the sites), CFL (an
+  earlier session's CFL 3 runs fail at the same corner), and edge resolution or
+  shape (finer or blunter edges move the failure to the other corner).
+- The H mesh, with the same design and solver settings, converges at 3 levels.
+  Most likely because it has neither feature: a capped cusp instead of a round
+  trailing edge, and a zero-thickness tip with no tip face. Not yet tested
+  directly.
+- `dampin` 10 to 3 converges at 2 and 3 levels with a config change only, but
+  stalls at about 6e-8 and is not acceptable for production.
+- A sensor-weighted multigrid (ember prototype `EMBER_MG_SENSOR`): the JST
+  pressure sensor, maximised over each cube at the block's deepest level,
+  scales down both the residual entering the coarse sums and the correction
+  injected back. With s0 0.00125, p 1 it runs 3 levels at the default `dampin`
+  10 for 6000 steps without diverging, but past step 3000 a slow mode grows at
+  the round trailing edge and in the tip gap (the saved, time-averaged field is
+  still as converged as no multigrid's).
+- The sensor plus `sf2` 0.4 runs 3 levels stably for 6000 steps at the default
+  `dampin` 10: the residual flat at the no-multigrid floor (1.39e-8 against
+  1.36e-8), mass flow settled 1000 steps sooner than without multigrid, and
+  eta_tt, PR_tt and loss unchanged within the run-to-run spread. Either change
+  alone fails. Shown on this case only.
+- Other prototypes that did not help: leaving wall cells out of the coarse sums
+  (moves the failure), the positivity cap (reverted), separate fine and coarse
+  limiters (slightly worse, removed), wall-node tangency.
+
+## 1. Coarse cells across block interfaces: duct tests
+
+Ember's multigrid is a per-block Denton block sum: coarse cells are counted
+from each block's own origin, no coarse correction crosses a patch, and a block
+coarsens only as deep as its cell counts divide by two
+(`Block.n_levels_max`). Two whole blocks butted together therefore always
+share a coarse-cell line at their interface; misalignment only happens where
+one face carries several patches with edges off the `2**L` lattice. On the OH
+mesh that is the main O block's outer face (patch edges at i = 26, 66, 122,
+162) and the tip-gap blocks; the H mesh is one block with every patch edge on
+the 8-cell lattice.
+
+Two scripts (not kept) isolate it, with the compressor's
+solver settings:
+
+- `mg_duct.py`: straight duct 104 x 32 x 32, Mach 0.5, split spanwise into a
+  whole-length block A and B0 | B1 | B2, with B1 aligned or 4 cells off A's
+  level-3 lattice.
+- `mg_slab.py`: duct 104 x 40 x 32 with a tanh shear layer (Mach 0.75 to
+  0.25) and an 8-cell slab block in it, whole-length, aligned, or 4 cells off.
+  At 3 levels one coarse cell fills the slab's height, as in the tip gap.
+
+| sheared slab duct | steps to 1e-7 (L0/L2/L3) | final residual (L0/L2/L3) |
+|---|---|---|
+| one block | 250 / 200 / 200 | 2.47e-8 / 2.45e-8 / 2.45e-8 |
+| slab, whole length | 250 / 200 / 200 | 2.79e-8 / 2.75e-8 / 2.75e-8 |
+| slab, aligned cuts | 250 / 200 / 200 | 3.30e-8 / 3.21e-8 / 3.21e-8 |
+| slab, offset cuts | 250 / 200 / 200 | 3.48e-8 / 3.40e-8 / 3.40e-8 |
+
+No run diverged. Multigrid shifts every layout by the same 2 to 3%; misaligned
+coarse cells, a thin block and neighbours at different depths have no effect
+on it. More blocks raise the residual floor, but equally with multigrid off.
+
+## 2. Which blocks: per-block depth caps on the compressor
+
+`capped_run.py` wraps `turbigen run`, capping chosen blocks' multigrid depth
+through `MG_CAP` (it patches `Block.n_levels_max`; ember unchanged). All runs at
+`n_levels: 3` unless every block is capped.
+
+| case | held to 2 levels | diverged at | where |
+|---|---|---|---|
+| base | none | 542 | `row0_tipO` i=110 j=8 k=0: casing over the tip edge |
+| tipO2 | `row0_tipO` | 586 | `row0_O` i=108 j=96 k=1: casing over the tip edge |
+| O2 | `row0_O` | 853 | `row0_O` i=203 j=0 k=0: hub, trailing edge |
+| only_tipO3 | all but `row0_tipO` | 897 | `row0_O` i=203 j=0 k=0 |
+| all2 | all | 895 | `row0_O` i=203 j=0 k=0 |
+| plainL2 | (n_levels 2, no wrapper) | 895 | `row0_O` i=203 j=0 k=0 |
+
+plainL2 reproduces all2 to the digit (min P_nd -0.1985), so the wrapper is
+exact. Two separate failures: at any depth, the hub corner of the trailing
+edge; with level 3 in the main or tip-gap O block, earlier, at the tip over
+the leading edge. The 3-level failure sits beside patch edges that are on the
+lattice.
+
+## 3. The hub corner at the trailing edge
+
+`row0_O` i = 203 is the apex of the round trailing edge at the hub
+(r = 220.8 mm). Its radius of curvature is 0.40 mm there, covered by about
+12 nodes 110 to 140 um apart.
+
+At step 895 (plainL2) the hub section is still loaded at the trailing edge:
+2.4 bar on one side against 1.3 bar on the other, where mid-span has 1.6 bar on
+both. The flow wraps round the edge at Ma_rel 1.4 to 1.7, the corner node
+reaches -0.07 bar and T = -82 K. Its velocity is 555 m/s, 547 m/s of it
+pointing into the blade; one node up the span 275 m/s, on the flank 0.5 m/s.
+Ember's walls are Denton style: wall faces carry no mass flux, but nothing holds
+a wall node's own velocity tangent to the wall.
+
+The stationary diffuser hub starts at r = 279.7 mm, well downstream, and is not
+involved.
+
+A blunter trailing edge (`TE_ratio`, trailing edge over maximum thickness):
+
+| run | TE_ratio | hub TE radius | diverged at | where |
+|---|---|---|---|---|
+| plainL2 | 0.35 | 0.40 mm | 895 | hub, trailing edge |
+| te07 | 0.7 | 0.81 mm | 725 | `row0_O` i=108 j=88 k=0: tip edge at the leading edge |
+| te10 | 1.0 | 1.20 mm | 851 | `row0_tipO` i=114 j=0-1: tip face at the leading edge |
+
+At TE_ratio 0.7 the hub trailing edge peaks at Ma_rel 0.83 with 0.43 bar
+minimum: cured. Both blunt runs then fail at the tip leading edge instead,
+somewhat sooner, perhaps through the operating point moving with the thicker
+blade (not checked).
+
+## 4. The tip over the inducer leading edge
+
+On te10 the nose at the tip has a 0.32 mm radius at `row0_O` i = 104,
+covered by about 9 nodes 68 to 110 um apart (`ds_LE: 0.005` halves the
+default spacing there). The flow arriving at the tip is already at Ma_rel 1.0
+to 1.2, by design: the committed config's comment noted Ma1_rel 0.55 left the
+leading edge near sonic at the tip, and this design has 0.6. Round the nose it
+over-expands to Ma_rel 2.1 to 2.4 on the blade face, 4.7 at the casing above the
+tip edge, and 4.2 on the tip face inside the gap, at 6 to 10 kPa. Every
+leading-edge failure is on that tip edge or beside it.
+
+## 5. Why OH differs from H
+
+The H run (capped cusp, 3 levels) converged on the same design: PR_tt 2.115,
+eta_tt 0.936, peak Ma_rel 1.78 within 2 mm of the tip leading edge. The H mesh
+has neither failure site:
+
+1. A capped cusp trailing edge gives no round edge for the hub flow to wrap
+   round.
+2. Its tip gap is the two blade faces made periodic with each other over
+   j = 64 to 72: a zero-thickness tip, with no tip face and no convex edge
+   along the nose. OH resolves a real tip face meeting the nose at 90 degrees.
+
+Both OH failure sites are convex corners where two walls meet, carrying a
+supersonic expansion.
+
+## 6. Why multigrid differs from no multigrid
+
+| run | levels | result | PR_tt | eta_tt | tip LE peak Ma_rel |
+|---|---|---|---|---|---|
+| L0 (TE_ratio 0.35) | 0 | converged | 2.125 | 0.951 | |
+| te10L0 (TE_ratio 1.0) | 0 | converged | 2.123 | 0.949 | 1.45 |
+| te10 | 2 | diverged at 851 | | | 6.3 |
+| H, cap3_L3 | 3 | converged | 2.115 | 0.936 | 1.78 |
+
+The fine march handles both sites. Multigrid's residuals instead climb from
+step 500 (2 levels: 1.2e-7 at 500 to 2.3e-7 at 800) until a node goes
+negative.
+
+Not over-driving of small cells: on damp3's converged field the cube's
+volume-weighted harmonic-mean dt/vol over each cell's own is 0.34 to 1.0 at
+level 3 at the three failure sites in `row0_O` (block-wide p99 1.8, max 2.7),
+so those cells are if anything under-driven; only the tip face inside the gap
+reaches 1.43. Weighting the injected correction by each cell's own time step
+would not help.
+
+The kernel (`mg_restrict_levels`, `mg_fine_scatter_tile` in ember's
+`scree.f90`) sums the fine residuals over each `2**L` cube, multiplies by the
+cube's volume-weighted harmonic mean time step and
+`fac_mgrid / b**2 * expon_mgrid**-(L-1)`, and adds the same conserved
+increment to every cell in the cube. For a smooth error each level adds 0.4 of
+a fine step (1.8 times in all at 2 levels, 2.2 at 3). At the tip nose a level-2
+cube is 0.3 to 0.45 mm and a level-3 cube 0.6 to 0.9 mm, against a nose about
+1 mm round: the correction spreads the one-signed residual of the whole
+expansion evenly, wall-corner nodes included. The `dampin` limiter clips each
+increment against the block's mean increment, and knows nothing of how much
+internal energy the node has left. The deeper the level, the bigger the cube
+and the sooner it fails.
+
+## 7. Making the correction safer
+
+### Config-only checks (2 levels, current trailing edge)
+
+| run | change | result |
+|---|---|---|
+| fac01 | `fac_mgrid` 0.2 to 0.1 | converged: PR_tt 2.107, eta_tt 0.949, mdot 5.006, Alpha2_rel -62.1, final residuals 5.2e-8 to 1.0e-7 |
+| damp3 | `dampin` 10 to 3 | converged: PR_tt 2.111, eta_tt 0.949, mdot 5.005 (target 5.0), Alpha2_rel -62.0, final residuals 2.6e-8 to 5.6e-8 |
+| maskwall | `EMBER_MG_MASK=wall`: wall cells left out of the coarse sums (an earlier uncommitted prototype in ember) | diverged at 1080 (unmasked: 895). The hub trailing edge survived; the tip over the leading edge failed instead, over a region (`row0_O` i 100-119, j 81-96, k 0-8, 780 nodes, min P_nd -338) rather than one node |
+
+### Config-only checks at 3 levels
+
+| run | change | result |
+|---|---|---|
+| damp3L3 | `dampin` 10 to 3 | converged: PR_tt 2.113, eta_tt 0.949, mdot 5.034, Alpha2_rel -62.1, final residuals 3.1e-8 to 5.9e-8 |
+| fac01L3 | `fac_mgrid` 0.2 to 0.1 | diverged at 1588 (default 3 levels: 542), hub trailing edge `row0_O` i=205 |
+
+`dampin: 3` is enough for the OH compressor at 3 levels, with no ember
+change. Halving the correction only delays the failure.
+
+### Convergence with `dampin` 3
+
+Energy residual in the main march:
+
+| step | L0, no multigrid | damp3, 2 levels | damp3L3, 3 levels |
+|---|---|---|---|
+| 500 | 7.3e-8 | 9.9e-8 | 9.5e-8 |
+| 1000 | 3.4e-8 | 6.1e-8 | 9.0e-8 |
+| 1900 | 1.9e-8 | 5.6e-8 | 5.9e-8 |
+
+Stable, but the local residual stalls three times higher than with no
+multigrid. Where multigrid does help is the global mass flow: both `dampin` 3
+runs settle on the 5.0 kg/s target, while L0's reported mass flow is 3% low.
+That figure is taken from L0's field averaged over its last 500 steps, while
+it was still settling: the throttle's own error was -0.5% at step 1900.
+
+### Positivity cap on the coarse part (ember prototype, reverted)
+
+Was in `../ember` as `mg_pos.f90`, `mg_pos_state.c` and edits to the scatter
+tile and `solver.py`; removed after these runs, leaving ember as it was.
+
+- `EMBER_MG_POS=alpha` turns it on (RK only, perfect fluid only); unset, the
+  kernel skips the pass and the march is unchanged (ember's multigrid tests
+  pass; the slab duct reproduces its residual to the digit).
+- After each cell's increment is assembled, and before `dampin`, it splits off
+  the fine part (`scale * dt_vol * q`) and keeps the largest fraction of the
+  coarse part, from 1 halving to 1/16 and then 0, that leaves every one of the
+  cell's eight nodes with density and rho (u + cv T_dtm), proportional to
+  pressure, at least alpha of their present values. ember's u is measured from
+  a datum, hence the cv T_dtm. That quantity is concave in the conserved
+  variables, so a node's averaged increment, and any further scaling by
+  `dampin`, keep the bound.
+- Node radii (`block.r_nd`), alpha and the offset are kernel arguments; nothing
+  is allocated or copied per step. Every 100 steps the solver logs how many
+  cell-stage corrections it cut.
+
+| run | levels | result | cells capped |
+|---|---|---|---|
+| posL2 | 2 | diverged at 894, hub trailing edge `row0_O` i=203 (uncapped: 895, same node) | 39 to 1157 per 100 steps |
+| posL3 | 3 | diverged at 593, tip face past the leading edge `row0_tipO` i=107 (uncapped: 542) | 111 rising to 17,606 per 100 steps |
+
+The cap does not rescue either depth. At 2 levels it changes almost nothing,
+so no single coarse increment takes a node through zero: the corner state
+degrades over hundreds of steps until a step the cap permits finishes it. At
+3 levels the cap fires ever more often as the instability grows round it. What
+does work is weakening multigrid everywhere (`dampin` 3, `fac_mgrid` 0.1),
+which changes how the march evolves near the corners rather than the size of
+one step.
+
+### Separate limiters for the fine and coarse parts (ember prototype)
+
+`EMBER_DAMPIN_COARSE=d` (RK only; removed from `../ember` after these
+runs): the fine part
+of each cell's increment soft-clipped at `dampin` times the block mean
+increment, the coarse part at d times it, each by its own factor.
+
+| run | levels | fine / coarse limit | diverged at | where |
+|---|---|---|---|---|
+| splitL2 | 2 | 10 / 3 | 936 (default: 895) | `row0_O` i=110 j=88 k=0: tip edge at the leading edge |
+| splitL3 | 3 | 10 / 3 | 499 (default: 542) | `row0_O` i=3 j=0 k=0: hub, trailing edge |
+
+No help, and slightly worse at 3 levels. Where the fine and coarse parts have
+opposite signs the single limiter sees a small total and leaves it, but the
+split clips the coarse part and passes the fine part, so the net increment
+grows. Near convergence the coarse correction often does oppose the fine term.
+`dampin` 3 works by clipping the combined increment where the two add.
+
+### Transient or steady? Restarts from converged fields
+
+Restarted from the converged no-multigrid field (`L0/restart.npz`), default
+settings (`dampin` 10, `fac_mgrid` 0.2):
+
+| run | levels | diverged at | where |
+|---|---|---|---|
+| rsL2 | 2 | 1653 (cold start: 895) | `row0_O` i=113 j=96 k=0: casing corner over the tip, leading edge |
+| rsL3 | 3 | 1069 (cold start: 542) | `row0_O` i=110 j=96 k=0: casing corner over the tip, leading edge |
+| d10fromd3 | 2, from the converged damp3 field | 1817 | `row0_O` i=109-111 j=96 k=0-2: casing corner over the tip, leading edge |
+
+At default settings the converged OH solution is unstable under multigrid at
+both depths: a converged start only roughly doubles the time to failure. From
+a converged start the tip leading edge goes first even at 2 levels; the hub
+trailing edge only wins from a cold start. `dampin` 3 and `fac_mgrid` 0.1 are
+therefore stability fixes at 2 levels, not just a way through the start.
+
+### Mesh refinement round the edges
+
+| run | mesh | start | levels | diverged at | where |
+|---|---|---|---|---|---|
+| tf5L2, tf5L3 | `mesh.tune.turn_fine` 10 to 5 (tip nose 9 to 19 nodes, hub TE 10 to 12, 0.77 to 0.99 M cells) | cold | 2, 3 | 92, in the soft start | `row0_O` i=249/256 j=73-74: round trailing edge at 75% span |
+| tf5rsL3 | `turn_fine` 5 | converged L0 field | 3 | 1050 (default mesh: 1069) | `row0_O` i=249-250/256 j=1-3: trailing edge near the hub |
+| dsle25L3 | `ds_LE` 0.005 to 0.0025 | cold | 3 | 542, as base | as base |
+
+`ds_LE` 0.0025 makes a mesh identical to 0.005: at a tight edge `turn_fine`
+sets the spacing, so there is no setting that refines the leading edge alone.
+Doubling the nodes round the tip nose stops the tip leading-edge failure, and
+the instability moves to the round trailing edge, which `turn_fine` 5 also
+sharpens (measured hub radius 0.42 to 0.25 mm) so far that the cold start
+fails there without multigrid. As with the blunt trailing edge, curing one
+corner hands the failure to the other: resolution is not the root cause.
+
+### Wall-node tangency (ember prototype)
+
+`EMBER_WALL_TANGENT=all|edge` (uncommitted in `../ember`,
+`_fortran/wall_tangent.f90` and `solver.py`): after each RK stage, before
+the boundary conditions, remove the momentum component along each adjacent
+wall's normal at wall nodes, in the block's rotating frame, holding internal
+energy. Normals come from the wall faces' area vectors, one per face family,
+orthonormalised, so a two-wall edge keeps only velocity along the edge. Node
+lists and normals are built once per block. `edge` acts only where two or more
+walls meet (209 nodes, all in `row0_O`).
+
+| run | mode | levels | diverged at | where |
+|---|---|---|---|---|
+| wtedgeL3 | edge | 3 | 542 (default: 542) | `row0_tipH` i=1 j=8 k=15: casing over the tip gap |
+| wtallL3 | all | 3 | 553 (default: 542) | `row0_tipO` i=113 j=0 k=7: tip face past the leading edge |
+
+No help. With every wall node held tangent the tip still goes at the same
+step, so the velocity into the wall at the hub corner was a symptom, not the
+cause, and the tip instability is not a wall-node effect.
+
+### Where multigrid goes unstable, and a sensor for it
+
+Ground truth from the restarts that started converged and diverged (rsL3,
+rsL2, d10fromd3), against the converged L0 field on the same mesh. A plain
+pressure difference is dominated by the operating point moving (multigrid
+runs report the target mass flow, L0 reports 3% less), so the measure is the growth
+of node-to-node roughness, the JST pressure sensor
+|P+ - 2P + P-| / (P+ + 2P + P-):
+
+| block | nodes roughened (rsL3 / rsL2 / d10fromd3) | where |
+|---|---|---|
+| `row0_tipO` | 23% / 25% / 24% | round the leading edge, i 90-121 |
+| `row0_tipH` | 5.5% / 6.9% / 7.5% | its start, i 1-4 |
+| `row0_O` | about 3% | full span, round the leading edge or the trailing-edge wrap |
+| others | under 0.25% | |
+
+Zone tests, multigrid off only in the tip-gap blocks (`MG_CAP=row0_tipO=0,row0_tipH=0`):
+
+| run | levels | diverged at | where |
+|---|---|---|---|
+| tip0L3 | 3 | 565 (default: 542) | `row0_O` i=106 j=88 k=0: tip edge at the leading edge |
+| tip0L2 | 2 | 809 (default: 895) | `row0_O` i=0/208 j=0 k=0: hub, trailing edge |
+
+So the sensor must cover the tip gap, the main O block's tip edge round the
+leading edge, and the hub trailing-edge corner. On the converged L0 field the
+JST sensor, taken as its largest over each level-2 cube, does: at 0.005 it
+flags 3% of the domain, 90% of the cubes at the tip edge round the leading
+edge, 76% at the hub trailing edge, 58% round the leading edge in the tip gap.
+Pointwise it is a poor predictor (top 5% of nodes cover under half the
+roughened ones); at cube level it is selective.
+
+### Sensor-weighted multigrid (ember prototype)
+
+`EMBER_MG_SENSOR=s0` (uncommitted in `../ember`: `_fortran/mg_sensor.f90`,
+the scatter tile and RK kernels in `scree.f90`, `solver.py`, and the two
+kernel tests' arguments). Per cell, the JST sensor's largest value over its 8
+nodes and then over its cube gives w = 1/(1 + (s/s0)**p); the residual
+entering the coarse sums and the coarse correction injected back are both
+multiplied by w. For the runs in this subsection p = 2 and the cube is the
+level-2 one; later options are the exponent (`EMBER_MG_SENSOR_POW`), the cube's
+level (`EMBER_MG_SENSOR_CUBE`, now defaulting to the block's deepest level)
+and widening the damped region (`EMBER_MG_SENSOR_DILATE`). Weights refreshed every `EMBER_MG_SENSOR_EVERY` steps
+(default 10) into arrays allocated once per block; nothing allocated per step;
+off, the march is unchanged. On the converged L0 field at s0 = 0.005 it damps
+3.6% of cells below 0.5 (42% of `row0_tipO`, 6.9% of `row0_O`).
+
+| run | levels | result | PR_tt | eta_tt | mdot | residual at 500 / 1000 / 1900 | cells damped below 0.5 |
+|---|---|---|---|---|---|---|---|
+| sensL2 | 2 | converged, 2000 steps | 2.109 | 0.949 | 5.026 | 1.1e-7 / 1.1e-7 / 1.1e-7 | about 24% |
+| sensL3 | 3 | converged, 2000 steps | 2.106 | 0.948 | 5.052 | 1.4e-7 / 2.8e-7 / 3.5e-7 | 7% rising to 33% |
+
+The first runs to finish with multigrid on and the default `dampin` 10, but
+not truly converging: sensL2 stalls, sensL3 creeps up while the damped
+fraction grows.
+
+Weights computed once from the soft-start solution and frozen
+(`EMBER_MG_SENSOR_EVERY` very large) are worse, which suggests the growing damped
+region was not the sensor feeding on itself but the sensor following an
+instability that really spread, without damping it hard enough:
+
+| run | levels | result | residual at 500 / 1000 / 1900 |
+|---|---|---|---|
+| frzL2 | 2 | finished 2000 steps, PR_tt 2.109, eta_tt 0.948, mdot 5.032 | 1.1e-7 / 1.3e-7 / 5.2e-7 |
+| frzL3 | 3 | diverged at 891, hub trailing edge `row0_O` i=2-4 | |
+
+Stronger damping, s0 halved to 0.0025 (weights refreshed every 10 steps). On
+the converged L0 field this damps 7.7% of cells below 0.5 (13% of `row0_O`,
+56% of `row0_tipO`; hub trailing edge mean w 0.19, tip edge at the leading
+edge 0.02):
+
+| run | levels | result | PR_tt | eta_tt | mdot | residual at 500 / 1000 / 1500 / 1900 | cells damped below 0.5 |
+|---|---|---|---|---|---|---|---|
+| s25L2 | 2 | finished 2000 steps | 2.111 | 0.949 | 5.008 | 9.2e-8 / 5.3e-8 / 6.2e-8 / 5.6e-8 | 46% after the soft start, settling at about 19% |
+| s25L3 | 3 | finished 2000 steps | 2.111 | 0.949 | 5.021 | 1.0e-7 / 7.7e-8 / 9.6e-8 / 1.3e-7 | 46%, falling to 23%, creeping back to 29% |
+| L0 (for comparison) | 0 | converged | 2.125 | 0.951 | 4.853 | 7.3e-8 / 3.4e-8 / 2.2e-8 / 1.9e-8 | |
+
+At 2 levels this is stable with the default `dampin` 10, plateauing where
+`dampin` 3 did (about 5.6e-8), but by damping about a fifth of the domain. At
+3 levels the residual falls to step 1000 and then drifts back up as the damped
+region grows again. Neither beats no multigrid on the residual; both hold the
+mass flow target. The damped fraction peaks right after the soft start, so the
+early main march is the roughest stretch.
+
+Wall time is not comparable with the other runs: these shared the machine
+with two more runs for part of the march (about 20 minutes instead of 11).
+
+Dilating the damped region by one cube in every direction
+(`EMBER_MG_SENSOR_DILATE=1`, s0 = 0.005; on the converged L0 field 10.5% of
+cells damped, 21% of `row0_O`, 90% of `row0_tipO`, hub trailing edge mean w
+0.12):
+
+| run | levels | result | PR_tt | eta_tt | mdot | residual at 500 / 1000 / 1500 / 1900 | cells damped below 0.5 |
+|---|---|---|---|---|---|---|---|
+| dilL2 | 2 | finished 2000 steps | 2.112 | 0.949 | 5.010 | 1.1e-7 / 6.4e-8 / 6.0e-8 / 7.3e-8 | 44%, settling at about 19-22% |
+| dilL3 | 3 | finished 2000 steps | 2.110 | 0.949 | 5.018 | 1.1e-7 / 1.4e-7 / 1.8e-7 / 2.5e-7 | 44%, falling to 27%, rising to 39% |
+
+No better than s0 = 0.0025 without dilation: 2 levels plateaus at about
+6-7e-8, 3 levels drifts up while the damped region grows. Damping wherever the
+sensor fires stabilises 2 levels but does not let either depth converge below
+the plateau, and at 3 levels it chases an instability that keeps spreading.
+
+A gentler roll-off, w = 1/(1 + (s/s0)**p) with p = 1 instead of 2
+(`EMBER_MG_SENSOR_POW=1`, s0 = 0.0025). On the converged L0 field the same
+7.7% of cells fall below 0.5, but 64% are below 0.9 instead of 27% (mean w
+0.80 against 0.88), while the corners keep a little more (hub trailing edge
+0.29, tip edge at the leading edge 0.07):
+
+| run | p | levels | PR_tt | eta_tt | mdot | residual at 500 / 1000 / 1500 / 1900 | cells damped below 0.5 |
+|---|---|---|---|---|---|---|---|
+| p1L2 | 1 | 2 | 2.112 | 0.949 | 5.000 | 1.0e-7 / 4.6e-8 / 3.8e-8 / 3.1e-8 | 46% falling steadily to 13% |
+| p1L3 | 1 | 3 | 2.111 | 0.949 | 5.015 | 1.1e-7 / 6.7e-8 / 7.0e-8 / 7.3e-8 | 46%, settling at 20-23% |
+| s25L2 | 2 | 2 | 2.111 | 0.949 | 5.008 | 9.2e-8 / 5.3e-8 / 6.2e-8 / 5.6e-8 | settling at about 19% |
+| s25L3 | 2 | 3 | 2.111 | 0.949 | 5.021 | 1.0e-7 / 7.7e-8 / 9.6e-8 / 1.3e-7 | creeping to 29% |
+| p05L2 | 0.5 | 2 | 2.112 | 0.949 | 4.984 | 1.0e-7 / 4.7e-8 / 3.4e-8 / 2.5e-8 | 45% falling steadily to 11% |
+| p05L3 | 0.5 | 3 | 2.110 | 0.949 | 5.005 | 1.1e-7 / 7.2e-8 / 7.8e-8 / 6.1e-8 | 46%, settling at about 20% |
+
+The best multigrid runs so far. At 2 levels the residual keeps falling
+(3.1e-8 at step 1900, still above no multigrid's 1.9e-8) while the damped
+region shrinks, and the mass flow lands exactly on target. At 3 levels it no
+longer drifts up but holds at about 7e-8 with a steady damped fraction. Both
+at the default `dampin` 10.
+
+p = 0.5 continues the trend (on the converged L0 field 97% of cells below
+0.9, mean w 0.69; corners 0.38 and 0.20): 2 levels reaches 2.5e-8 at step
+1900, still falling and the closest yet to no multigrid's 1.9e-8, and 3 levels
+edges down to 6.1e-8. A gentler roll-off is better for the residual. As p falls
+the weight tends to a uniform 0.5 everywhere; since it scales both the
+restricted residual and the injected correction, that is a quarter of the
+coarse correction, like `fac_mgrid` 0.05 (untested; 0.1 alone diverged at 3
+levels). p = 0.5 keeps much stronger damping at the corners than elsewhere.
+
+### Tuning the sensor at 3 levels
+
+All at 3 levels, default `dampin` 10, cold start. Weights on the converged L0
+field, then the run:
+
+| run | s0 | p | L0 field: below 0.5 / mean w / hub TE / tip LE | residual at 500 / 1000 / 1500 / 1900 | fall 500 to 1900 | damped at steps 100 / 900 / 1900 | mdot error under 0.5% from | Po_out within 1% from |
+|---|---|---|---|---|---|---|---|---|
+| p05L3 | 0.0025 | 0.5 | 7.7% / 0.69 / 0.38 / 0.20 | 1.1e-7 / 7.2e-8 / 7.8e-8 / 6.1e-8 | 1.7x | 46 / 20 / 20% | 1500 | 1200 |
+| t3C | 0.0025 | 0.25 | 7.7% / 0.61 / 0.44 / 0.33 | 1.2e-7 / 6.0e-8 / 5.8e-8 / 5.5e-8 | 2.1x | 45 / 20 / 17% | 1600 | 1300 |
+| t3A | 0.00125 | 0.5 | 18% / 0.62 / 0.30 / 0.15 | 1.1e-7 / 5.8e-8 / 3.1e-8 / 2.6e-8 | 4.2x | 68 / 38 / 25% | 1600 | 1300 |
+| t3B | 0.00125 | 1 | 18% / 0.70 / 0.18 / 0.04 | 1.0e-7 / 4.6e-8 / 2.5e-8 / 2.0e-8 | 5.1x | 68 / 36 / 24% | 1600 | 1300 |
+| t3D | 0.000625 | 0.5 | 37% / 0.55 / 0.24 / 0.11 | 9.7e-8 / 4.9e-8 / 2.5e-8 / 1.9e-8 | 5.1x | 85 / 59 / 42% | 1700 | 1400 |
+| L0, no multigrid | | | | 7.3e-8 / 3.4e-8 / 2.2e-8 / 1.9e-8 | 3.9x | | never | 1600 |
+| damp3L3 | | | | 9.5e-8 / 9.0e-8 / 6.6e-8 / 5.9e-8 | 1.6x | | 1400 | 1000 |
+
+PR_tt 2.109 to 2.114 and eta_tt 0.949 to 0.950 throughout. A lower
+threshold fixes 3 levels: t3B (s0 0.00125, p 1) and t3D (s0 0.000625, p 0.5)
+bring the residual down to no multigrid's level (2.0e-8 and 1.9e-8 at step
+1900, falling 5 times over the march, faster than no multigrid's 3.9). The
+damping has to bite hard at the corners: t3C, which leaves them the most
+(0.44 and 0.33), stalls. The price is the global speed-up: the more of the
+domain is damped, the closer settling gets to no multigrid (t3D, damping 42%
+at the end, needs 1700 steps for the mass flow, against 1500 for p05L3, 1400
+for `dampin` 3, and never within 0.5% without). t3B is the best balance: the
+residual of no multigrid, mass flow settled by 1600, Po_out by 1300, and a
+damped fraction falling to 24%.
+
+### t3B's settings at 2 levels, and for longer at 3
+
+| run | levels | steps | PR_tt | eta_tt | mdot | residual at 500 / 1000 / 1500 / 1900 | fall | damped at 100 / 900 / 1900 | mdot error under 0.5% from | Po_out within 1% from |
+|---|---|---|---|---|---|---|---|---|---|---|
+| t3BL2 | 2 | 2000 | 2.115 | 0.950 | 4.975 | 1.0e-7 / 4.0e-8 / 2.5e-8 / 1.9e-8 | 5.3x | 68 / 34 / 21% | 1700 | 1400 |
+| p05L2 (for comparison) | 2 | 2000 | 2.112 | 0.949 | 4.984 | 1.0e-7 / 4.7e-8 / 3.4e-8 / 2.5e-8 | 4.2x | 45 / 18 / 11% | 1600 | 1300 |
+
+At 2 levels the same trade-off as at 3: the no-multigrid residual, 100 steps
+slower to settle than p05L2.
+
+t3Blong, 3 levels for 4000 steps:
+
+| main-march step | 500 | 1000 | 1500 | 2000 | 2500 | 3000 | 3500 | 3900 |
+|---|---|---|---|---|---|---|---|---|
+| residual | 1.0e-7 | 4.6e-8 | 2.5e-8 | 2.0e-8 | 2.7e-8 | 3.4e-8 | 4.8e-8 | 5.3e-8 |
+| damped below 0.5 (logged 100 steps earlier) | 51% | 36% | 26% | 24% | 28% | 32% | 35% | 40% |
+| mdot error | | -2.0% | -0.6% | +0.3% | +0.1% | -0.1% | 0.0% | 0.0% |
+
+The first 2000 steps reproduce t3B; after that the residual turns and climbs
+back to 5.3e-8 while the damped region grows to 40%. The global answer is
+unaffected (mass flow on target, PR_tt 2.118, eta_tt 0.950) and it does not
+diverge within 4000 steps, but at 3 levels the sensor delays the instability
+rather than removing it. The 2-level runs have not been run past 2000 steps.
+
+### 3 levels, 4000 steps: targeting the coarsest level
+
+All on top of t3B (s0 0.00125, p 1), default `dampin` 10, cold start, 8
+threads each, four at once:
+
+| run | change from t3B | residual at 1000 / 2000 / 2500 / 3000 / 3500 / 3900 | damped at 900 / 1900 / 2900 / 3900 | PR_tt | eta_tt | mdot |
+|---|---|---|---|---|---|---|---|---|
+| t3Blong | none | 4.6e-8 / 2.0e-8 / 2.7e-8 / 3.4e-8 / 4.8e-8 / 5.3e-8 | 36 / 24 / 32 / 40% | 2.118 | 0.950 | 5.000 |
+| t3E | `expon_mgrid` 3 | 4.1e-8 / 1.8e-8 / 1.5e-8 / 1.6e-8 / 1.8e-8 / 2.1e-8 | 34 / 21 / 21 / 25% | 2.124 | 0.950 | 4.994 |
+| t3F | `expon_mgrid` 4 | 4.0e-8 / 1.7e-8 / 1.5e-8 / 1.4e-8 / 1.6e-8 / 1.7e-8 | 33 / 21 / 20 / 23% | 2.126 | 0.950 | 4.993 |
+| t3G | sensor over level-3 cubes (`EMBER_MG_SENSOR_CUBE=3`) | 4.8e-8 / 2.0e-8 / 1.5e-8 / 1.4e-8 / 1.4e-8 / 1.5e-8 | 49 / 36 / 32 / 33% | 2.127 | 0.951 | 4.999 |
+| t3H | s0 halved to 0.000625 | 4.0e-8 / 1.7e-8 / 1.5e-8 / 1.6e-8 / 1.8e-8 / 1.9e-8 | 56 / 40 / 40 / 44% | 2.124 | 0.950 | 4.993 |
+
+All four beat t3B past step 2000: the residual reaches about 1.4e-8 to 1.5e-8
+and stays within a factor of 1.5 of its minimum to step 3900, where t3B
+climbed 2.7 times. t3G is the closest to stable: 1.38e-8 at 3000, 1.45e-8 at
+3900, with a steady damped fraction of about 32%. t3F (`expon_mgrid` 4) is
+next and damps the least (20-23%). E and H turn up more after step 3000. Sizing
+the sensor's cube to the coarsest level, or weakening that level, is what
+matters at 3 levels; a stronger threshold alone helps less. A slight upward
+drift remains in every run.
+
+t3G for 6000 steps (`t3Glong`; the sensor's cube now defaults to the
+block's deepest level, so this is t3G's setting with no override):
+
+| main-march step | 1000 | 2000 | 3000 | 4000 | 5000 | 5500 | 5900 |
+|---|---|---|---|---|---|---|---|
+| residual | 4.8e-8 | 2.0e-8 | 1.4e-8 | 1.5e-8 | 1.7e-8 | 1.9e-8 | 2.0e-8 |
+| damped below 0.5 | | 36% (1900) | 32% | 33% | 35% | | 38% |
+
+It reproduces t3G to step 4000 and does not diverge. PR_tt 2.123, eta_tt
+0.950 and mass flow 5.001 hold, but the logged residual creeps up 40% from
+step 3000 to the end while the damped region grows.
+
+A no-multigrid reference run as long (`L0long`, cfl 4, 6000 steps; same
+operating point, mdot 5.006, PR_tt 2.128, eta_tt 0.950) flattens at 1.36e-8
+from step 4000. The two cross at step 3500:
+
+| main-march step | 2000 | 3000 | 3500 | 4000 | 4500 | 5000 | 5900 |
+|---|---|---|---|---|---|---|---|
+| L0long, no multigrid | 1.9e-8 | 1.5e-8 | 1.4e-8 | 1.35e-8 | 1.36e-8 | 1.36e-8 | 1.36e-8 |
+| t3Glong | 2.0e-8 | 1.4e-8 | 1.4e-8 | 1.5e-8 | 1.6e-8 | 1.7e-8 | 2.0e-8 |
+
+But the creep is in the instantaneous state only. ember replaces the final
+field by its average over the last `n_step_avg` steps (500 here), and that is
+what is saved and reported. Evaluated on the saved fields, t3G's residual
+equals the reference's: total energy residual ratio 1.00, every block within
+a few per cent. So past step 3000 multigrid adds a small unsteady wobble on a
+mean flow that is as converged as without it, not a drift to a worse solution.
+The roughness t3G keeps over the reference sits deep inside damped cubes (all
+eight surrounding cells weighted about 0.02), at the main O block's trailing
+edge (i 202-205) and round the leading edge in the tip gap: regions marching
+without multigrid, moved by the flow around them. The logged residual is
+therefore a poor gauge of convergence here; it measures the wobble. It grew
+about 40% from step 3000 to 5900, and whether it levels off over much longer
+marches is not known.
+
+Restarted from t3G's converged (averaged) field with the same settings,
+`n_step_avg` 1 so the saved field is instantaneous, and no soft start
+(`snapG`, 4000 steps):
+
+| step | 1000 | 2000 | 3000 | 3500 | 3900 |
+|---|---|---|---|---|---|
+| snapG, from the converged mean | 1.54e-8 | 1.36e-8 | 1.36e-8 | 1.41e-8 | 1.46e-8 |
+| t3Glong, cold start | 4.8e-8 | 2.0e-8 | 1.38e-8 | 1.41e-8 | 1.45e-8 |
+
+It sits exactly on the no-multigrid floor to step 3000, then the creep returns
+at the same rate as in t3G's own run (PR_tt 2.127, eta_tt 0.950, mdot on
+target). So the converged state is weakly unstable under this setting: the
+kick of switching multigrid back on takes about 3000 steps to grow to where
+it shows, as the creep in t3G also began about 3000 steps in.
+
+The disturbance itself, snapG's instantaneous field at step 4000 minus t3G's
+converged mean, |dP|/P: median 4.5e-4 over the mesh, up to 8.6e-2. The top
+0.5% of nodes:
+
+| block | nodes | where | weight of the surrounding cells |
+|---|---|---|---|
+| `row0_O` | 3666 (1.1%) | the trailing edge, i 201-203, full span, next to the blade | median 0.05, 8% above 0.5 |
+| `row0_tipO` | 507 (3.0%) | the tip gap near the leading edge (i 107) and the trailing edge (i 204-205) | median 0.02 |
+| `row0_tipH` | 70 (0.4%) | its start | median 0.11 |
+
+It grows where the sensor has already cut multigrid to a few per cent, so
+multigrid is not driving it locally. An untested hypothesis: the wake of the
+round trailing edge and the tip leakage are close to physically unstable; the
+plain pseudo-time march damps them with its small local steps, and multigrid's
+larger effective step in the cells round them lets a weak mode (something like
+shedding from the blunt edge) grow. That would explain why every fix moves the
+failure between the same two features, and why the H mesh, with a cusp and no
+tip face, is free of it.
+
+For reference, the axial turbine sweep in `../ember-paper/sweep3` runs
+`n_levels: 3` throughout (all 5150 configs), on H meshes, with `expon_mgrid`
+2, `fac_mgrid` 0.2, `cfl` 4 and `dampin` 25: 3 levels is the production
+setting there, with a looser limiter than this case's 10.
+
+### More second-order smoothing (`sf2`)
+
+The JST sensor that the multigrid sensor uses also drives `adaptive_smoothing`,
+so raising `sf2` adds dissipation in the same places. The config's comment keeps
+`sf2 * cfl` well under 1.5; 0.4 at cfl 4 is 1.6 (the axial turbine sweep runs
+0.5 at cfl 4).
+
+| run | sf2 | sensor | levels | steps | result |
+|---|---|---|---|---|---|
+| sf03L3 | 0.3 | off | 3 | 4000 | diverged at 586 (sf2 0.2: 542), `row0_O` i=112-113 j=88: tip edge |
+| sf04L3 | 0.4 | off | 3 | 4000 | diverged at 586, the same node |
+| sf04L2 | 0.4 | off | 2 | 2000 | diverged at 1275 (sf2 0.2: 895), `row0_O` i=201-202 j=0: hub trailing edge |
+| sf04G | 0.4 | t3G (s0 0.00125, p 1) | 3 | 4000 | finished: PR_tt 2.131, eta_tt 0.9505, mdot 5.002 |
+
+| main-march step | 1000 | 2000 | 3000 | 3500 | 3900 |
+|---|---|---|---|---|---|
+| t3Glong (sf2 0.2) | 4.8e-8 | 2.0e-8 | 1.38e-8 | 1.41e-8 | 1.45e-8 |
+| sf04G (sf2 0.4) | 4.8e-8 | 1.9e-8 | 1.41e-8 | 1.39e-8 | 1.39e-8 |
+| L0long, no multigrid | 3.4e-8 | 1.9e-8 | 1.48e-8 | 1.39e-8 | 1.35e-8 (4000) |
+
+On its own, more smoothing only delays the failure at either depth. With the
+sensor it holds the logged residual flat at the no-multigrid floor.
+
+The same for 6000 steps (`sf04Glong`), against the two other 6000-step runs:
+
+| main-march step | 3000 | 4000 | 5000 | 5500 | 5900 |
+|---|---|---|---|---|---|
+| L0long, no multigrid | 1.48e-8 | 1.35e-8 | 1.36e-8 | 1.36e-8 | 1.36e-8 |
+| t3Glong, sensor, sf2 0.2 | 1.38e-8 | 1.48e-8 | 1.73e-8 | 1.89e-8 | 1.98e-8 |
+| sf04Glong, sensor, sf2 0.4 | 1.41e-8 | 1.39e-8 | 1.39e-8 | 1.39e-8 | 1.39e-8 |
+
+| run | eta_tt | PR_tt | Ys | mdot | mdot error under 0.5% from | Po_out within 1% of final from |
+|---|---|---|---|---|---|---|
+| L0long | 0.9503 | 2.128 | 0.05043 | 5.006 | 2600 | 1500 |
+| t3Glong | 0.9504 | 2.123 | 0.05026 | 5.001 | 1600 | 1200 |
+| sf04Glong | 0.9505 | 2.131 | 0.05033 | 5.004 | 1600 | 1200 |
+
+sf04Glong holds the instantaneous residual flat at 1.39e-8, within 2% of no
+multigrid, from step 4000 to the end, with a steady damped fraction of 31%:
+the slow creep is gone. It keeps multigrid's speed-up (mass flow within 0.5%
+1000 steps sooner than without) and the answer is unchanged within the
+run-to-run spread. The sensor stops the fast instability at the corners, which
+smoothing alone cannot; the extra smoothing damps the slow mode at the round
+trailing edge and in the tip gap that the sensor alone lets grow. eta_tt does
+not move measurably with `sf2` (0.9505 for both at 4000 steps, Ys +0.2%, the
+size of the run-to-run spread).
+
+### Settling speed of the global quantities
+
+Steps of the main march until a quantity stays within a band (from the
+100-step log summaries; `err` is the throttle's mass flow error against the
+target):
+
+| run | mdot error under 1% | under 0.5% | Po_out within 1% of final | psi within 1% | zeta within 2% |
+|---|---|---|---|---|---|
+| L0, no multigrid | 1800 | never | 1600 | 1600 | 1800 |
+| te10L0, no multigrid | 1800 | 1800 | 1600 | 1600 | 1800 |
+| damp3L3 | 1200 | 1400 | 1000 | 1000 | 1300 |
+| s25L3 | 1200 | 1400 | 1100 | 1100 | 1500 |
+| p1L3 | 1300 | 1500 | 1200 | 1200 | 1500 |
+| p1L2 | 1400 | 1600 | 1300 | 1200 | 1600 |
+| p05L3 | 1400 | 1500 | 1200 | 1200 | 1500 |
+| p05L2 | 1400 | 1600 | 1300 | 1300 | 1600 |
+| s25L2, dilL2, sensL2, fac01 | 1300-1400 | 1400-1600 | 1100-1300 | 1100-1200 | 1400-1500 |
+
+Every multigrid variant settles the global quantities in about 1000 to 1400
+steps against 1600 to 1800 without: 25 to 35% fewer steps, at about the same
+wall time per step (11.3 to 11.7 minutes for 2000 steps, two runs at a time).
+The sensor variants are within 100 to 200 steps of `dampin` 3, so p = 1 at 3
+levels keeps most of its speed-up with the default limiter. Like for like at
+6000 steps: L0long gets its mass flow error under 0.5% from step 2600 and
+Po_out within 1% of final from 1500; t3Glong from 1600 and 1200. The throttle
+behaves the same in short and long runs (L0 and L0long have identical error
+histories to step 1900). At 0.2% bands
+every run settles only in its last few hundred steps, the throttle still
+trimming the exit pressure, so the comparison needs the looser bands above.
+
+### Against the H mesh
+
+The H runs from the previous session (`rc_h.yaml`: the same design and
+solver settings, an H mesh with a capped cusp trailing edge; the session
+scratchpad's `cap3` and `cap3_L3`). Residual levels are not comparable between
+the meshes, their cells differing in size and number, but their rate of fall
+and the settling steps are.
+
+| run | residual at 500 / 1000 / 1500 / 1900 | fall 500 to 1900 | mdot error under 0.5% from | Po_out within 1% from | zeta within 2% from | wall time, 2000 steps |
+|---|---|---|---|---|---|---|
+| H, 2 levels | 1.9e-8 / 7.7e-9 / 4.4e-9 / 2.8e-9 | 6.8x | 1500 | 1300 | 1700 | 51.4 min |
+| H, 3 levels | 2.0e-8 / 7.5e-9 / 4.4e-9 / 2.6e-9 | 7.7x | 1400 | 1100 | 1500 | 51.6 min |
+| OH, no multigrid (L0) | 7.3e-8 / 3.4e-8 / 2.2e-8 / 1.9e-8 | 3.9x | never | 1600 | 1800 | 11.3 min |
+| OH, sensor p 0.5 s0 0.0025, 2 levels (p05L2) | 1.0e-7 / 4.7e-8 / 3.4e-8 / 2.5e-8 | 4.2x | 1600 | 1300 | 1600 | 11.7 min |
+| OH, sensor p 1 s0 0.00125, 3 levels (t3B) | 1.0e-7 / 4.6e-8 / 2.5e-8 / 2.0e-8 | 5.1x | 1600 | 1300 | not computed | 13.8 min, shared |
+| OH, `dampin` 3, 3 levels (damp3L3) | 9.5e-8 / 9.0e-8 / 6.6e-8 / 5.9e-8 | 1.6x | 1400 | 1000 | 1300 | 10.1 min |
+
+The H mesh has about 3.2 million nodes against the OH mesh's 0.85 million, at
+a similar cost per node per step (0.40 against 0.33 us), so a step costs about
+four times as much. With the sensor, OH settles the global quantities within
+100 to 200 steps of H at the same depth, at about a quarter of the cost, but
+its residual still falls more slowly (5.1 times over the main march at best,
+against H's 7.7). Wall times are only indicative: the OH runs shared the
+machine two or four at a time, and how the H runs were threaded was not
+recorded, so the cost per node per step is the fairer comparison.
+
+### Lower CFL (an earlier session)
+
+Tried on 12 December in another session (its scratchpad
+`/tmp/claude-1000/s/267242520645/scratchpad`), same design and OH mesh type:
+
+| run | levels | cfl | result |
+|---|---|---|---|
+| rc_var3/L_cfl3, rc_datum4 | 3 | 3 | diverged at 337, `row0_O` i=114 j=95: casing over the tip at the leading edge |
+| rc_datum5, rc_var4/N0_control | 3 | 3 | diverged at 395, `row0_O` i=116 j=96: the same |
+| rc_var4/N6_lev2 | 2 | 3 | converged, 800 steps |
+| rc_var4/N5_nomg (three, to 5000 steps) | off | 3 | converged |
+
+Lowering the CFL to 3 does not stabilise 3 levels: it fails at the same tip
+corner, sooner. So the CFL penalty that ember's `docs/dev/mg_stability.md`
+measures on a clustered duct (a streamwise-uniform wall mode) is not what fails
+here; the OH instability starts locally at the convex corners.
+
+## Open
+
+- In progress: `H6000` (the H mesh at 3 levels for 6000 steps, to see whether
+  H also develops a late wobble).
+- Before the sensor plus `sf2` 0.4 could be a default: other cases (the H mesh,
+  the 3-level axial turbine sweep, where multigrid already works), the config
+  comment's limit of 1.5 on `sf2 * cfl` (0.4 at cfl 4 is 1.6), and the sensor
+  made a proper solver setting with tests rather than environment variables.
+- What drives the late wobble at 3 levels with the sensor is not known. It is
+  a slowly growing disturbance at the round trailing edge and in the tip gap,
+  where multigrid is already mostly off; the hypothesis above (a weakly
+  unstable physical mode released by multigrid's larger effective step nearby)
+  is untested. The throttle is unlikely (mass flow error 0.000 throughout).
+- The H mesh with a round trailing edge at 3 levels would test directly whether
+  the OH features are what makes the difference.
+- `dampin` 3 is not acceptable for production. Why it stalls at 6e-8, mapped on
+  damp3L3's converged field: the two corners hold under 0.1% of the energy
+  residual, but the limiter clips them hard every step (increments 120 to 258
+  times the block mean). The residual left is in `row0_TE` (40%), `row0_Pout`
+  (23%) and `row0_O` (21%), the largest cells on the hub at the downstream end
+  of `row0_Pout`, r = 268 to 278 mm, just before the hub stops rotating at
+  r = 279.7 mm, with increments 26 times the mean.
+- In `../ember`, uncommitted: the `EMBER_MG_MASK` prototype from an earlier
+  session, and the `EMBER_WALL_TANGENT` and `EMBER_MG_SENSOR` prototypes from
+  this one. The positivity cap and the split limiter were removed.
+- `examples/radial_compressor.yaml` is unchanged: `n_levels: 2`, `dampin` 10,
+  with the comment that three levels diverge.
