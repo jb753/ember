@@ -185,7 +185,8 @@ two knobs:
 
 - :attr:`~Solver.n_levels` -- number of coarse levels; 0 disables
   multigrid. A block whose cell counts are not all multiples of the coarsest
-  block size ``2**n_levels`` runs with as many levels as they divide into,
+  block size ``2**n_levels``, or that would hold fewer than two coarsest
+  blocks across, runs with as many levels as it can,
   :attr:`~ember.block.Block.n_levels_max`; :meth:`Solver.run` logs which.
   :meth:`Solver.run_fmg`, which halves every block ``n_levels`` times, refuses
   such a grid.
@@ -1364,10 +1365,10 @@ def _validate_mg(grid, n_levels, strict=False):
             raise ValueError(
                 f"Block {i_block} has {cells} cells but multigrid "
                 f"n_levels={n_levels} needs every count a multiple of the "
-                f"coarsest block size {b_coarse}."
+                f"coarsest block size {b_coarse}, and at least two of them."
             )
         logger.info(
-            f"Block {i_block} has {cells} cells, which divide into "
+            f"Block {i_block} has {cells} cells, which take "
             f"{block.n_levels_max} multigrid levels, not the {n_levels} asked "
             f"for; it runs with {block.n_levels_max}."
         )

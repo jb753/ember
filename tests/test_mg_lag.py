@@ -332,12 +332,12 @@ def test_lag_holds_a_converged_state(converged_duct, integrator):
     The state is scree's fixed point and not exactly converged, so multigrid
     off moves a little, further for RK, which converges to its own. Measured
     against that movement, the lag ends 0.2 to 0.3 of it away from where
-    multigrid off ends, at 2 levels and 3, and plain multigrid 13 to 16 times
-    it away.
+    multigrid off ends, at 1 level and 2, and plain multigrid 13 to 16 times
+    it away. The duct is 8 cells across, so it takes 2 levels at most.
     """
     u0, off = _march(converged_duct, n_levels=0, fac_mgrid=0.0, **integrator)
     scale = _rms(off - u0)
-    for n_levels in (2, 3):
+    for n_levels in (1, 2):
         _, lag = _march(converged_duct, lag_mgrid=True, n_levels=n_levels, **integrator)
         assert _rms(lag - off) < 0.6 * scale
     _, plain = _march(converged_duct, **integrator)
