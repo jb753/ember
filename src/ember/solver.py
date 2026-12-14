@@ -447,6 +447,18 @@ class Solver(BaseSolver):
     sensor, and on the temperature sensor too unless :attr:`sf2_T` says
     otherwise."""
 
+    sf2_max: float = float("inf")
+    """Cap on the local second-order factor of the adaptive smoother.
+
+    With :attr:`adaptive_smoothing` the factor at a node, per direction, is
+    the JST sensor times :attr:`sf2` times :attr:`cfl`, and the sensor reaches
+    1 at a sharp enough feature. The smoother then amplifies a node-to-node
+    wiggle once a factor passes 0.5 at a block face, or once the three
+    directions' factors sum past 1 inside a block. A cap below those keeps a
+    raised :attr:`sf2` from turning on the march where the sensor fires
+    hardest. Unbounded by default, which leaves the smoother unchanged. Read
+    only when :attr:`adaptive_smoothing` is set."""
+
     sf2_T: float | None = None
     """Weight on the temperature limb of the adaptive sensor.
 
@@ -1440,6 +1452,7 @@ def _run(grid, conf):
             conf.sf2 * conf.cfl,
             adaptive=conf.adaptive_smoothing,
             sf2_T=None if conf.sf2_T is None else conf.sf2_T * conf.cfl,
+            sf2_max=conf.sf2_max,
         )
         _log_rss("step %d after smooth", i_step)
 

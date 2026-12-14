@@ -456,11 +456,16 @@ subroutine smooth3d_adaptive( &
         x, P, T, &
         sf4, sf2P, sf2T, &
         sf2n, dx, &
-        ni, nj, nk, np &
+        ni, nj, nk, np, s2max &
     )
 
     integer, intent(in)    :: ni, nj, nk, np
     real,    intent(in)    :: sf4, sf2P, sf2T
+    ! Cap on the local second-order factor, the sensor-scaled sf2n below, in
+    ! the units the passes use it in. Left at its default it never binds and
+    ! the smoother is unchanged to the bit.
+    real,    intent(in)    :: s2max
+!f2py real optional, intent(in) :: s2max = 1e30
     real,    intent(inout) :: x(ni, nj, nk, np)
     real,    intent(in)    :: P(ni, nj, nk)
     real,    intent(in)    :: T(ni, nj, nk)
@@ -483,6 +488,11 @@ subroutine smooth3d_adaptive( &
     sf2n = 0e0
     call accumulate_curvature_sensor(P, sf2P, sf2n, ni, nj, nk)
     call accumulate_curvature_sensor(T, sf2T, sf2n, ni, nj, nk)
+    ! The sensor reaches 1 at a sharp enough feature, so sf2n can reach the
+    ! weight itself. A row amplifies a node-to-node wiggle once its factor
+    ! passes 0.5 at a block face (the m = 1 row multiplies it by 1 - 4 s2) or
+    ! once the three directions sum past 1 inside: cap it below both.
+    sf2n = min(sf2n, s2max)
 
     ! ================================================================
     ! Step B: three separable passes into dx, then apply

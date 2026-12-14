@@ -203,7 +203,7 @@ and the sooner it fails.
 |---|---|---|
 | fac01 | `fac_mgrid` 0.2 to 0.1 | converged: PR_tt 2.107, eta_tt 0.949, mdot 5.006, Alpha2_rel -62.1, final residuals 5.2e-8 to 1.0e-7 |
 | damp3 | `dampin` 10 to 3 | converged: PR_tt 2.111, eta_tt 0.949, mdot 5.005 (target 5.0), Alpha2_rel -62.0, final residuals 2.6e-8 to 5.6e-8 |
-| maskwall | `EMBER_MG_MASK=wall`: wall cells left out of the coarse sums (an earlier uncommitted prototype in ember) | diverged at 1080 (unmasked: 895). The hub trailing edge survived; the tip over the leading edge failed instead, over a region (`row0_O` i 100-119, j 81-96, k 0-8, 780 nodes, min P_nd -338) rather than one node |
+| maskwall | `EMBER_MG_MASK=wall`: wall cells left out of the coarse sums (a prototype from an earlier session) | diverged at 1080 (unmasked: 895). The hub trailing edge survived; the tip over the leading edge failed instead, over a region (`row0_O` i 100-119, j 81-96, k 0-8, 780 nodes, min P_nd -338) rather than one node |
 
 ### Config-only checks at 3 levels
 
@@ -317,7 +317,7 @@ corner hands the failure to the other: resolution is not the root cause.
 
 ### Wall-node tangency (ember prototype)
 
-`EMBER_WALL_TANGENT=all|edge` (uncommitted in `../ember`,
+`EMBER_WALL_TANGENT=all|edge` (`mg-sensor-prototypes`,
 `_fortran/wall_tangent.f90` and `solver.py`): after each RK stage, before
 the boundary conditions, remove the momentum component along each adjacent
 wall's normal at wall nodes, in the block's rotating frame, holding internal
@@ -368,7 +368,7 @@ roughened ones); at cube level it is selective.
 
 ### Sensor-weighted multigrid (ember prototype)
 
-`EMBER_MG_SENSOR=s0` (uncommitted in `../ember`: `_fortran/mg_sensor.f90`,
+`EMBER_MG_SENSOR=s0` (`mg-sensor-prototypes`: `_fortran/mg_sensor.f90`,
 the scatter tile and RK kernels in `scree.f90`, `solver.py`, and the two
 kernel tests' arguments). Per cell, the JST sensor's largest value over its 8
 nodes and then over its cube gives w = 1/(1 + (s/s0)**p); the residual
@@ -660,6 +660,112 @@ trailing edge and in the tip gap that the sensor alone lets grow. eta_tt does
 not move measurably with `sf2` (0.9505 for both at 4000 steps, Ys +0.2%, the
 size of the run-to-run spread).
 
+### Limiter and gain with the sensor and sf2 0.4
+
+All with the sensor (s0 0.00125, p 1), `sf2` 0.4, 3 levels, 6000 steps, 4
+threads each:
+
+| run | dampin | fac_mgrid | residual at 3000 / 4000 / 5000 / 5900 | mdot error under 0.5% from | Po_out within 1% from | eta_tt | PR_tt | Ys |
+|---|---|---|---|---|---|---|---|---|
+| L0long, no multigrid | 10 | | 1.48e-8 / 1.35e-8 / 1.36e-8 / 1.36e-8 | 2600 | 1500 | 0.9503 | 2.128 | 0.0504 |
+| sf04Glong | 10 | 0.2 | 1.41e-8 / 1.39e-8 / 1.39e-8 / 1.39e-8 | 1600 | 1200 | 0.9505 | 2.131 | 0.0503 |
+| d25 | 25 | 0.2 | 1.75e-8 / 1.83e-8 / 1.63e-8 / 1.51e-8 | 1500 | 1100 | 0.9505 | 2.127 | 0.0502 |
+| d25f04 | 25 | 0.4 | 3.2e-8 / 5.3e-8 / 5.5e-8 / 4.6e-8 | 1400 | 1100 | 0.9502 | 2.122 | 0.0504 |
+| f04 | 10 | 0.4 | 9.3e-8 / 8.6e-8 / 9.8e-8 / 1.1e-7 | 1500 | 1200 | 0.9499 | 2.122 | 0.0507 |
+
+`dampin` 25 is a reasonable alternative to 10: slightly faster settling, the
+same eta_tt, a residual that wanders more and ends a little higher (1.5e-8,
+still falling). `fac_mgrid` 0.4 does not pay: settling improves by only 100 to
+200 steps, and with either limiter the march sits in a persistent oscillation
+at 3 to 8 times the converged residual; f04 also moves eta_tt down slightly.
+`damp_shared` is on in every run here, as the config sets it.
+
+### The H mesh for 6000 steps
+
+`H6000` (`rc_h.yaml`, 3 levels, default settings, no sensor):
+
+| step | 2000 | 3000 | 4000 | 4500 | 5000 | 5500 | 5900 |
+|---|---|---|---|---|---|---|---|
+| residual | 2.5e-9 | 1.8e-9 | 1.59e-9 | 1.74e-9 | 1.78e-9 | 1.86e-9 | 1.84e-9 |
+
+It too turns up after step 4000, about 17%, but levels off over the last 1000
+steps, where t3G on the OH mesh rose 43% from step 3000 and was still rising:
+a much weaker form of the same thing, saturating. Its answer differs from the
+OH mesh's by more than any solver setting moved it: eta_tt 0.937, PR_tt 2.122,
+Ys 0.0646, mdot 4.998, against sf04Glong's 0.9505, 2.131, 0.0503 and 5.004.
+That is a mesh effect (cusp against round trailing edge, zero-thickness tip
+against a real one, resolution), not checked against anything else here.
+
+### Tuning selective frequency damping (SFD)
+
+Fixed for every run: OH radial compressor, 3 levels, cfl 4, `fac_mgrid` 0.2,
+`dampin` 25, `sf2` 0.5 with `sf2_max` 0.3, the sensor at s0 0.001 and p 1,
+`n_step_dt` 1 (which SFD needs; the control has it too), 6000 steps, 4 threads
+each. Only `gain_filt` and `delta_filt` vary. Scored by `sfd_score.py`.
+
+Round 1:
+
+| run | gain_filt | delta_filt | residual at 1000 | first under 2e-8 | mdot within 0.5% from | Po_out within 1% from | final residual | eta_tt | Ys |
+|---|---|---|---|---|---|---|---|---|---|
+| L0long, no multigrid | | | 3.4e-8 | 1600 | 2600 | 1500 | 1.36e-8 | 0.9503 | 0.0504 |
+| sfd_g0, control | 0 | | 3.7e-8 | 1600 | 1600 | 1200 | 1.33e-8 | 0.9505 | 0.0503 |
+| sfd_g05d01 | 0.5 | 0.1 | 2.3e-8 | 1300 | 1600 | 1200 | 1.33e-8 | 0.9505 | 0.0503 |
+| sfd_g1d01 | 1 | 0.1 | 2.0e-8 | 1100 | 1600 | 1300 | 1.33e-8 | 0.9505 | 0.0503 |
+| sfd_g2d01 | 2 | 0.1 | 1.9e-8 | 1000 | 1800 | 1400 | 1.32e-8 | 0.9505 | 0.0503 |
+| sfd_g1d03 | 1 | 0.3 | 2.0e-8 | 1000 | 1800 | 1400 | 1.32e-8 | 0.9507 | 0.0501 |
+| sfd_g05d1 | 0.5 | 1 | 2.2e-8 | 1100 | 1900 | 1500 | 1.32e-8 | 0.9512 | 0.0496 |
+| sfd_g1d1 | 1 | 1 | 2.1e-8 | 1100 | 2200 | 1900 | 1.32e-8 | 0.9519 | 0.0489 |
+| sfd_g2d1 | 2 | 1 | 2.0e-8 | 1000 | 2900 | 2800 | 1.21e-8 | 0.9532 | 0.0476 |
+
+- These base settings are stable on their own: the control holds 1.33e-8
+  from step 4000 with no creep, and settles the global quantities as fast as
+  any SFD run.
+- A wide filter changes the answer: at `delta_filt` 1, eta_tt rises with the
+  gain from 0.9505 to 0.9532 and Ys falls from 0.0503 to 0.0476, while mass
+  flow settles later (to step 2900). A slow filter lags the flow, so its force
+  never dies away within the run. The narrow filter (0.1) leaves the answer at
+  the control's values exactly.
+- With the narrow filter SFD speeds the residual's early fall (2e-8 at step
+  1100 at gain 1, against 1600) without changing global settling; gain 2 is
+  faster locally, slower globally.
+
+Round 2, narrower filters and higher gains (same fixed settings):
+
+| run | gain_filt | delta_filt | first under 2e-8 | mdot within 0.5% from | Po_out within 1% from |
+|---|---|---|---|---|---|
+| sfd_g1d005 | 1 | 0.05 | 1100 | 1600 | 1200 |
+| sfd_g2d003 | 2 | 0.03 | 1100 | 1600 | 1200 |
+| sfd_g1d003 | 1 | 0.03 | 1200 | 1600 | 1200 |
+| sfd_g15d01 | 1.5 | 0.1 | 1000 | 1700 | 1300 |
+| sfd_g2d005 | 2 | 0.05 | 1000 | 1700 | 1300 |
+| sfd_g4d003 | 4 | 0.03 | 1100 | 1700 | 1300 |
+| sfd_g4d005 | 4 | 0.05 | 1000 | 1800 | 1400 |
+| sfd_g4d01 | 4 | 0.1 | 1100 | 2000 | 1600 |
+
+Every narrow-filter run, both rounds, gives the same answer (eta_tt 0.9505,
+PR_tt 2.129, Ys 0.0503) and the same floor (1.33e-8, no creep). The optimum is
+flat: gains 1 to 2 with widths 0.03 to 0.1 lie within 100 steps, the logging
+resolution. More gain, or a wider filter, slows the mass flow; gain 4 at 0.1
+is the worst of these.
+
+Tuned: `gain_filt` 1, `delta_filt` 0.05 (with `n_step_dt` 1, which SFD
+needs). The residual reaches 2e-8 by step 1100 against 1600 without SFD, with
+no loss in global settling and an unchanged answer.
+
+Cost, from two 1500-step runs side by side at 4 threads each (`time_dt5`, the
+base without SFD at the config's `n_step_dt` 5, and `time_sfd`, the tuned
+setting): about 0.307 against 0.325 us per node per step, so SFD costs about 6%
+more per step, from refreshing the time step and filter every step.
+`n_step_dt` 5 or 1 makes no difference to the base's convergence (residual
+9.75e-8 against 9.84e-8 at step 500), and `time_sfd` reproduces `sfd_g1d005`
+to every digit.
+
+So in wall time: to a residual of 2e-8 the tuned SFD is about 27% faster
+(1100 steps at 1.06 against 1600 at 1.00); to settled performance (mass flow
+within 0.5%, exit pressure within 1%) it takes the same steps and so about 6%
+longer. With these base settings SFD is not needed for stability; it pays only
+where convergence is judged on the residual.
+
 ### Settling speed of the global quantities
 
 Steps of the main march until a quantity stays within a band (from the
@@ -718,8 +824,8 @@ recorded, so the cost per node per step is the fairer comparison.
 
 ### Lower CFL (an earlier session)
 
-Tried on 12 December in another session (its scratchpad
-`/tmp/claude-1000/s/267242520645/scratchpad`), same design and OH mesh type:
+Tried on 12 December in another session, whose scratchpad is not kept,
+on the same design and OH mesh type:
 
 | run | levels | cfl | result |
 |---|---|---|---|
@@ -735,17 +841,25 @@ here; the OH instability starts locally at the convex corners.
 
 ## Open
 
-- In progress: `H6000` (the H mesh at 3 levels for 6000 steps, to see whether
-  H also develops a late wobble).
-- Before the sensor plus `sf2` 0.4 could be a default: other cases (the H mesh,
-  the 3-level axial turbine sweep, where multigrid already works), the config
-  comment's limit of 1.5 on `sf2 * cfl` (0.4 at cfl 4 is 1.6), and the sensor
-  made a proper solver setting with tests rather than environment variables.
-- What drives the late wobble at 3 levels with the sensor is not known. It is
-  a slowly growing disturbance at the round trailing edge and in the tip gap,
-  where multigrid is already mostly off; the hypothesis above (a weakly
-  unstable physical mode released by multigrid's larger effective step nearby)
-  is untested. The throttle is unlikely (mass flow error 0.000 throughout).
+- `Solver.sf2_max` (default infinity, so off): a cap on the adaptive
+  smoother's local second-order factor, `sf2 * cfl * sensor`, which can reach
+  `sf2 * cfl` where the sensor saturates, past the 0.5 at which the smoother's
+  block-face rows amplify. Uncommitted on `mg-sensor-prototypes`. Its own test
+  (`cap03G`, `cap03d25`: sf04Glong and d25 with `sf2_max` 0.3) was stopped at
+  step 1100 to 1200, matching the uncapped runs to that point (4.84e-8 and
+  3.74e-8 at step 1000); the SFD base uses it and is stable, but no run
+  isolates what the cap alone does over 6000 steps.
+- Before the SFD base could be a default: other cases (the H mesh, the
+  3-level axial turbine sweep, where multigrid already works), the config
+  comment's limit of 1.5 on `sf2 * cfl` (0.5 at cfl 4 is 2.0, though capped
+  locally at 0.3), and the sensor made a proper solver setting with tests
+  rather than environment variables.
+- What drives the late wobble at 3 levels with the sensor and default `sf2` is
+  not known. It is a slowly growing disturbance at the round trailing edge and
+  in the tip gap, where multigrid is already mostly off; the hypothesis above
+  (a weakly unstable physical mode released by multigrid's larger effective
+  step nearby) is untested. The throttle is unlikely (mass flow error 0.000
+  throughout).
 - The H mesh with a round trailing edge at 3 levels would test directly whether
   the OH features are what makes the difference.
 - `dampin` 3 is not acceptable for production. Why it stalls at 6e-8, mapped on
@@ -755,8 +869,8 @@ here; the OH instability starts locally at the convex corners.
   (23%) and `row0_O` (21%), the largest cells on the hub at the downstream end
   of `row0_Pout`, r = 268 to 278 mm, just before the hub stops rotating at
   r = 279.7 mm, with increments 26 times the mean.
-- In `../ember`, uncommitted: the `EMBER_MG_MASK` prototype from an earlier
-  session, and the `EMBER_WALL_TANGENT` and `EMBER_MG_SENSOR` prototypes from
-  this one. The positivity cap and the split limiter were removed.
+- The `EMBER_MG_MASK`, `EMBER_WALL_TANGENT` and `EMBER_MG_SENSOR` prototypes
+  are on `mg-sensor-prototypes`, each off unless its variable is set. The
+  positivity cap and the split limiter were removed.
 - `examples/radial_compressor.yaml` is unchanged: `n_levels: 2`, `dampin` 10,
   with the comment that three levels diverge.
