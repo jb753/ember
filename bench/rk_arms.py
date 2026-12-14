@@ -158,11 +158,11 @@ def build_kwargs(b):
     for key in ("snapshot", "alpha"):
         scree_plain.pop(key)
     private = dict(
-        rk=dict(mg, sf_irs=SF_IRS, qc=b.residual_nd, wmg=b.dt_vol_nd, use_wmg=0),
+        rk=dict(mg, sf_irs=SF_IRS, qc=b.residual_nd, w1=mg["dtblk"], use_w1=0),
         # rk_mg_noirs still takes sf_irs in its signature (it passes the
         # no-op smoother to the shared engine), so the argument is present
         # and inert rather than absent.
-        rknoirs=dict(mg, sf_irs=SF_IRS, qc=b.residual_nd, wmg=b.dt_vol_nd, use_wmg=0),
+        rknoirs=dict(mg, sf_irs=SF_IRS, qc=b.residual_nd, w1=mg["dtblk"], use_w1=0),
         # The plain path takes a full-volume increment instead of the rolling
         # pair, and none of the coarse scratch.
         rkplain=dict(common, **_plain_scratch(b)),

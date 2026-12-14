@@ -899,22 +899,27 @@ def _mg_sensor_update(grid, n_levels):
         depth = min(n_levels, block.n_levels_max)
         if depth <= 0:
             continue
-        if getattr(block, "_mg_w", None) is None:
-            block._mg_w = np.ones(block.shape_cell, dtype=np.float32, order="F")
-            block._mg_qbuf = np.zeros(
-                tuple(block.shape_cell) + (5,), dtype=np.float32, order="F"
+        b = 2 ** (min(MG_SENSOR_CUBE, depth) if MG_SENSOR_CUBE > 0 else depth)
+        if getattr(block, "_mg_w1", None) is None:
+            # The weight per level-1 cell, which the RK kernels take, and the
+            # cube maxima the sensor kernel parks between its passes.
+            nc = [(n - 1) // 2 for n in block.shape]
+            block._mg_w1 = np.ones(nc, dtype=np.float32, order="F")
+            block._mg_cube = np.zeros(
+                [(n - 1) // b for n in block.shape], dtype=np.float32, order="F"
             )
         nlow += int(
-            ember.fortran.mg_sensor_weight(
+            ember.fortran.mg_sensor_weight1(
                 p=block.P_nd,
-                w=block._mg_w,
+                w1=block._mg_w1,
+                cube=block._mg_cube,
                 s0=MG_SENSOR,
-                b=2 ** (min(MG_SENSOR_CUBE, depth) if MG_SENSOR_CUBE > 0 else depth),
+                b=b,
                 ndil=MG_SENSOR_DILATE,
                 pw=MG_SENSOR_POW,
             )
         )
-        ncell += block._mg_w.size
+        ncell += 8 * block._mg_w1.size
     return nlow, ncell
 
 
@@ -1084,13 +1089,13 @@ def advance_rk_stage_mg(
             kernel = (
                 ember.fortran.rk_mg_irs if sf_irs > 0.0 else ember.fortran.rk_mg_noirs
             )
+            mg_kw = dict(zip(MG_COARSE_NAMES, mg_bufs))
             qc = block.residual_nd
-            wmg, use_wmg = block.dt_vol_nd, 0
-            if MG_SENSOR > 0.0 and getattr(block, "_mg_w", None) is not None:
-                np.multiply(
-                    block.residual_nd, block._mg_w[..., None], out=block._mg_qbuf
-                )
-                qc, wmg, use_wmg = block._mg_qbuf, block._mg_w, 1
+            # The sensor weight per level-1 cell, or any array of that shape
+            # with use_w1 = 0, when it is off.
+            w1, use_w1 = mg_kw["dtblk"], 0
+            if MG_SENSOR > 0.0 and getattr(block, "_mg_w1", None) is not None:
+                w1, use_w1 = block._mg_w1, 1
             if MG_MASK:
                 qc = np.array(qc, copy=True, order="F")
                 qc[_mg_mask(block)] = 0.0
@@ -1111,9 +1116,9 @@ def advance_rk_stage_mg(
                 rfac=block.damp_rfac,
                 dampin=dampin,
                 damp_shared=int(damp_shared),
-                wmg=wmg,
-                use_wmg=use_wmg,
-                **dict(zip(MG_COARSE_NAMES, mg_bufs)),
+                w1=w1,
+                use_w1=use_w1,
+                **mg_kw,
                 tpool=util.omp_pool((ni - 1) * (nj - 1) * 12),
             )
         else:

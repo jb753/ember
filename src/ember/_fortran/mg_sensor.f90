@@ -136,3 +136,99 @@ contains
     end subroutine node_sensor
 
 end subroutine mg_sensor_weight
+
+
+
+! PROTOTYPE: mg_sensor_weight, written straight into the weight per level-1
+! cell, w1, that the RK kernels take. A cube of b**3 cells spans the
+! (b+1)**3 nodes its cells touch, so its maximum is taken over those nodes
+! directly: each node's sensor is evaluated (1 + 1/b)**3 times on average,
+! not 8. cube holds the cube maxima between the passes (persistent, no
+! allocation). The weight per cube fills its (b/2)**3 level-1 cells; level-1
+! cells outside every whole cube are left as they are. nlow returns the fine
+! cells below 0.5.
+subroutine mg_sensor_weight1(P, w1, cube, s0, pw, b, ndil, nlow, &
+        ni, nj, nk, nc1i, nc1j, nc1k, nbi, nbj, nbk)
+    implicit none
+    integer, intent(in) :: ni, nj, nk, nc1i, nc1j, nc1k, nbi, nbj, nbk, b, ndil
+    real, intent(in)    :: P(ni, nj, nk), s0, pw
+    real, intent(inout) :: w1(nc1i, nc1j, nc1k)
+    real, intent(inout) :: cube(nbi, nbj, nbk)
+    integer, intent(out) :: nlow
+    integer :: i, j, k, ib, jb, kb, h
+    real :: smax, s, num, den, x
+
+    !$omp parallel do collapse(2) schedule(static) default(shared) &
+    !$omp private(ib, jb, kb, i, j, k, smax, num, den) if(nbi*nbj*nbk >= 64)
+    do kb = 1, nbk
+        do jb = 1, nbj
+            do ib = 1, nbi
+                smax = 0e0
+                do k = (kb-1)*b + 1, kb*b + 1
+                    do j = (jb-1)*b + 1, jb*b + 1
+                        do i = (ib-1)*b + 1, ib*b + 1
+                            if (i > 1 .and. i < ni) then
+                                num = abs(P(i+1,j,k) - 2e0*P(i,j,k) + P(i-1,j,k))
+                                den = P(i+1,j,k) + 2e0*P(i,j,k) + P(i-1,j,k)
+                                smax = max(smax, num / den)
+                            end if
+                            if (j > 1 .and. j < nj) then
+                                num = abs(P(i,j+1,k) - 2e0*P(i,j,k) + P(i,j-1,k))
+                                den = P(i,j+1,k) + 2e0*P(i,j,k) + P(i,j-1,k)
+                                smax = max(smax, num / den)
+                            end if
+                            if (k > 1 .and. k < nk) then
+                                num = abs(P(i,j,k+1) - 2e0*P(i,j,k) + P(i,j,k-1))
+                                den = P(i,j,k+1) + 2e0*P(i,j,k) + P(i,j,k-1)
+                                smax = max(smax, num / den)
+                            end if
+                        end do
+                    end do
+                end do
+                cube(ib, jb, kb) = smax
+            end do
+        end do
+    end do
+    !$omp end parallel do
+
+    h = b / 2
+    nlow = 0
+    !$omp parallel do collapse(2) schedule(static) default(shared) &
+    !$omp private(ib, jb, kb, i, j, k, s, x) reduction(+:nlow) &
+    !$omp if(nbi*nbj*nbk >= 64)
+    do kb = 1, nbk
+        do jb = 1, nbj
+            do ib = 1, nbi
+                if (ndil > 0) then
+                    s = 0e0
+                    do k = max(1, kb-ndil), min(nbk, kb+ndil)
+                        do j = max(1, jb-ndil), min(nbj, jb+ndil)
+                            do i = max(1, ib-ndil), min(nbi, ib+ndil)
+                                s = max(s, cube(i, j, k))
+                            end do
+                        end do
+                    end do
+                else
+                    s = cube(ib, jb, kb)
+                end if
+                x = s / s0
+                if (pw == 1e0) then
+                    s = 1e0 / (1e0 + x)
+                else if (pw == 2e0) then
+                    s = 1e0 / (1e0 + x*x)
+                else
+                    s = 1e0 / (1e0 + x**pw)
+                end if
+                if (s < 0.5e0) nlow = nlow + b*b*b
+                do k = (kb-1)*h + 1, kb*h
+                    do j = (jb-1)*h + 1, jb*h
+                        do i = (ib-1)*h + 1, ib*h
+                            w1(i, j, k) = s
+                        end do
+                    end do
+                end do
+            end do
+        end do
+    end do
+    !$omp end parallel do
+end subroutine mg_sensor_weight1
