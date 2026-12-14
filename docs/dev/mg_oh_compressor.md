@@ -815,6 +815,9 @@ steps, 4 threads each). The sensor's cube is then the 2-level cube.
 100 steps: it reads about 0.926 where the post-processed value is 0.9505
 (different stations and averaging), so only its changes are compared; the step
 given is the first after which it stays within the band of its final value.
+The log prints the exit To to 0.1 K, about 0.0012 in eta_tt, so the 0.0005
+column is mostly that rounding; the loss in `conv.cnv` (next section) is the
+better measure.
 
 | run | levels | s0 | p | fac_mgrid | cells weighted below 0.5 | residual at 1000 / 3000 / 5900 | mdot within 0.5% from | Po_out within 1% from | eta flat to 0.002 / 0.0005 from | PR_tt | eta_tt |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -840,7 +843,78 @@ given is the first after which it stays within the band of its final value.
   40% fewer) and for a tight eta_tt tolerance; to 0.002 in eta_tt it is
   about 25% fewer steps. Per-step costs logged in these runs (0.31 to 0.40 us
   per node per step, with several jobs sharing the machine) are too noisy to
-  separate 2 levels from 3 or from no multigrid.
+  separate 2 levels from 3 or from no multigrid. L0long also differs from the
+  multigrid runs in `sf2`, `sf2_max` and `dampin`; the next section has a
+  matched pair.
+
+### Settling measured on the loss, and the throttle
+
+`conv.cnv` (`ember.convergence_history.ConvergenceHistory.read_cnv`) holds the
+entropy rise `zeta` every 100 steps at full precision. Here 1 - eta_tt is
+about 0.074, so a relative change b in zeta is about 0.074 b in eta_tt; bands
+below are quoted as that eta_tt equivalent. On the loss the runs above give,
+to 0.002 / 0.001 / 0.0005 in eta_tt:
+
+| run | loss settled from | swing after step 3000 |
+|---|---|---|
+| L0long, no multigrid | 2100 / 2300 / 4200 | 0.0009 |
+| L2s002p1 | 1500 / 1700 / 3000 | 0.00045 |
+| L2base | 1600 / 1800 / 3200 | 0.0006 |
+| dt5long, 3 levels | 1700 / 1900 / 3300 | 0.0007 |
+
+The late wander is not unsteadiness (the residual is flat). At a fixed exit
+pressure (no throttle) loss and mass flow creep monotonically onto their final
+values, a slow global mode decaying over several hundred steps; at 2 levels it
+starts about 3 times smaller and is gone about 1000 steps sooner:
+
+| step | 2000 | 2500 | 3000 | 3500 | 4000 | 4500 | 5000 |
+|---|---|---|---|---|---|---|---|
+| fixPL0, loss as eta_tt | -0.0033 | -0.0015 | -0.0008 | -0.0006 | -0.0004 | -0.0002 | -0.0001 |
+| fixPL2, loss as eta_tt | -0.0010 | -0.0006 | -0.0004 | -0.0002 | -0.0001 | 0 | 0 |
+
+With the throttle, its integral chases that mode and overshoots: the
+example's gains (Kp 0.25, Ki 0.005) give L0long an exit-pressure swing of
+570 Pa at a period of about 3000 steps. Gains and outlet condition, 6000
+steps, L2 = L2s002p1's settings, L0 = L0long's:
+
+| outlet | levels | loss to 0.001 / 0.0005 | loss swing after 3000 | mdot within 0.1% | trim swing after 3000 |
+|---|---|---|---|---|---|
+| Kp 0.25, Ki 0.005 (example) | 0 | 2300 / 4200 | 0.0009 | 4300 | 568 Pa |
+| | 2 | 1700 / 3000 | 0.00045 | 2500 | 126 Pa |
+| Kp 0.5, Ki 0.002 (ember default) | 0 | 2400 / 2600 | 0.0005 | 4400 | 662 Pa |
+| | 2 | 1800 / 1900 | 0.0004 | 3300 | 146 Pa |
+| Kp 0.5, Ki 0.001 | 0 | 2400 / 2600 | 0.0002 | 4100 | 359 Pa |
+| | 2 | 1700 / 1800 | 0.0002 | 3100 | 26 Pa |
+| fixed, `DP_adjust` 0.1116 | 0 | 2900 / 3800 | 0.0008 | 3000 | |
+| | 2 | 2100 / 2800 | 0.0004 | 1800 | |
+
+- Ki 0.001 cuts the late swing 2 to 5 times. Without multigrid the throttle
+  still swings 360 Pa, the mode it fights being slower.
+- A fixed exit pressure is slower for the loss: the throttle drives the
+  operating point rather than waiting for the mode to decay. (At the same
+  pressure L0 ends at 4.999 kg/s, L2 at 5.004.)
+
+Matched pair (`cleanL0`, `cleanL2`): the same `cfl` 4, `n_step_dt` 5,
+`sf2` 0.5, `sf2_max` 0.3, `dampin` 25 and throttle Kp 0.5, Ki 0.001; L2 adds
+`n_levels` 2 and `mg_sensor` 0.002, p 1. Run together, pinned to cores 0-3
+and 4-7, nothing else on the machine:
+
+| | no multigrid | 2 levels | fewer steps |
+|---|---|---|---|
+| loss to 0.002 / 0.001 / 0.0005 | 2000 / 2200 / 2300 | 1500 / 1700 / 1800 | 25% / 23% / 22% |
+| mdot within 0.5% / 0.1% | 3000 / 3900 | 1200 / 3100 | 60% / 21% |
+| trim swing after 3000 | 243 Pa | 26 Pa | |
+| PR_tt, eta_tt, mdot | 2.1283, 0.9504, 5.0056 | 2.1286, 0.9506, 5.0041 | |
+| us per node per step, median (range) | 0.320 (0.297-0.331) | 0.296 (0.289-0.302) | |
+| wall time, 6000 steps | 26.6 min | 24.5 min | |
+
+cleanL2 reproduces the loss history of the same settings run earlier
+(`thrL2_p05i001`) exactly. Matching the smoothing moved the no-multigrid loss
+most of the way to the multigrid one. The per-step cost putting 2 levels 8%
+under no multigrid is provisional: the no-multigrid run had core 0, which
+also takes the system's interrupts; a swapped-core check is still to do. On
+these numbers 2 levels reaches a settled eta_tt in about 25% less wall time
+and a settled mass flow in up to 60% less.
 
 ### Settling speed of the global quantities
 
@@ -920,7 +994,7 @@ here; the OH instability starts locally at the convex corners.
 - `Solver.sf2_max` (default infinity, so off): a cap on the adaptive
   smoother's local second-order factor, `sf2 * cfl * sensor`, which can reach
   `sf2 * cfl` where the sensor saturates, past the 0.5 at which the smoother's
-  block-face rows amplify. Uncommitted on `mg-sensor-prototypes`. Its own test
+  block-face rows amplify. On `mg-sensor-prototypes`. Its own test
   (`cap03G`, `cap03d25`: sf04Glong and d25 with `sf2_max` 0.3) was stopped at
   step 1100 to 1200, matching the uncapped runs to that point (4.84e-8 and
   3.74e-8 at step 1000); the SFD base uses it and is stable, but no run
@@ -928,8 +1002,7 @@ here; the OH instability starts locally at the convex corners.
 - Before the SFD base could be a default: other cases (the H mesh, the
   3-level axial turbine sweep, where multigrid already works), the config
   comment's limit of 1.5 on `sf2 * cfl` (0.5 at cfl 4 is 2.0, though capped
-  locally at 0.3), and the sensor made a proper solver setting with tests
-  rather than environment variables.
+  locally at 0.3). The sensor is now `Solver.mg_sensor`, with tests.
 - What drives the late wobble at 3 levels with the sensor and default `sf2` is
   not known. It is a slowly growing disturbance at the round trailing edge and
   in the tip gap, where multigrid is already mostly off; the hypothesis above
@@ -949,4 +1022,8 @@ here; the OH instability starts locally at the convex corners.
   `EMBER_WALL_TANGENT` prototypes did not help and were removed, as were the
   positivity cap and the split limiter.
 - `examples/radial_compressor.yaml` is unchanged: `n_levels: 2`, `dampin` 10,
-  with the comment that three levels diverge.
+  throttle Kp 0.25, Ki 0.005, with the comment that three levels diverge. The
+  runs here point to the L2s002p1 settings (`mg_sensor` 0.002, `sf2` 0.5,
+  `sf2_max` 0.3, `dampin` 25, `n_step_dt` 5) and throttle Kp 0.5, Ki 0.001.
+- The per-step cost of 2 levels against none on a quiet machine with the
+  cores swapped (see the matched pair above).
