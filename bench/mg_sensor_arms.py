@@ -84,10 +84,10 @@ def arms(b, kw, w, qbuf, s0):
     cube = np.zeros([(n - 1) // bb for n in b.shape], dtype=np.float32, order="F")
 
     def off():
-        ember.fortran.rk_mg_irs(qc=b.residual_nd, w1=kw["dtblk"], use_w1=0, **kw)
+        ember.fortran.rk_mg_irs(w1=kw["dtblk"], use_w1=0, **kw)
 
     def sens():
-        ember.fortran.rk_mg_irs(qc=b.residual_nd, w1=w1, use_w1=1, **kw)
+        ember.fortran.rk_mg_irs(w1=w1, use_w1=1, **kw)
 
     def upd():
         ember.fortran.mg_sensor_weight(

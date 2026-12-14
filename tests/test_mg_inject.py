@@ -258,7 +258,6 @@ def _dense_restriction(nc, np_):
             cons=Z(ni, nj, nk, np_),
             snapshot=Z(ni, nj, nk, np_),
             residual=residual,
-            qc=residual,
             dt_vol=ones3,
             vol=ones3,
             alpha=1.0,

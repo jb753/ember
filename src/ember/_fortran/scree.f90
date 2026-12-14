@@ -1243,7 +1243,7 @@ end subroutine scree_mg_noirs
 
 
 ! RK stage, multigrid on, coarse-level IRS. q = residual (passed directly).
-subroutine rk_mg_irs(cons, snapshot, residual, qc, dt_vol, vol, &
+subroutine rk_mg_irs(cons, snapshot, residual, dt_vol, vol, &
         alpha, cfl, fmgrid, expon_mgrid, sf_irs, n_levels, rbuf, dtblk, &
         rawbuf, sdt, sv, corr_all, triw, rfac, dampin, damp_shared, w1, use_w1, &
         ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri, tpool, npool, ntp)
@@ -1253,10 +1253,6 @@ subroutine rk_mg_irs(cons, snapshot, residual, qc, dt_vol, vol, &
     integer, intent(in) :: ni, nj, nk, np, n_levels, nc1i, nc1j, nc1k
     integer, intent(in) :: n_corr, n_tri
     real,    intent(in) :: residual(ni-1, nj-1, nk-1, np)
-    ! The residual the coarse levels sum: `residual` itself, or it with the
-    ! cells left out of the coarse sums zeroed. The fine term and the
-    ! limiter always take `residual`.
-    real,    intent(in) :: qc(ni-1, nj-1, nk-1, np)
     ! PROTOTYPE sensor-weighted multigrid: with use_w1 /= 0, the sensor
     ! weight per level-1 cell scales the level-1 sums and the collapsed
     ! correction injected back (mg_restrict_levels, mg_weight_corr).
@@ -1279,7 +1275,7 @@ subroutine rk_mg_irs(cons, snapshot, residual, qc, dt_vol, vol, &
     integer, intent(in) :: damp_shared
     external :: smooth_residual_tri_tiled
 
-    call mg_restrict_levels(qc, qc, 0, dt_vol, vol, alpha*cfl, fmgrid, &
+    call mg_restrict_levels(residual, residual, 0, dt_vol, vol, alpha*cfl, fmgrid, &
                        expon_mgrid, &
                        sf_irs, n_levels, dtblk, rawbuf, sdt, sv, corr_all, triw, &
                        smooth_residual_tri_tiled, w1, use_w1, &
@@ -1295,7 +1291,7 @@ end subroutine rk_mg_irs
 
 
 ! RK stage, multigrid on, no smoothing. q = residual (passed directly).
-subroutine rk_mg_noirs(cons, snapshot, residual, qc, dt_vol, vol, &
+subroutine rk_mg_noirs(cons, snapshot, residual, dt_vol, vol, &
         alpha, cfl, fmgrid, expon_mgrid, sf_irs, n_levels, rbuf, dtblk, &
         rawbuf, sdt, sv, corr_all, triw, rfac, dampin, damp_shared, w1, use_w1, &
         ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri, tpool, npool, ntp)
@@ -1305,10 +1301,6 @@ subroutine rk_mg_noirs(cons, snapshot, residual, qc, dt_vol, vol, &
     integer, intent(in) :: ni, nj, nk, np, n_levels, nc1i, nc1j, nc1k
     integer, intent(in) :: n_corr, n_tri
     real,    intent(in) :: residual(ni-1, nj-1, nk-1, np)
-    ! The residual the coarse levels sum: `residual` itself, or it with the
-    ! cells left out of the coarse sums zeroed. The fine term and the
-    ! limiter always take `residual`.
-    real,    intent(in) :: qc(ni-1, nj-1, nk-1, np)
     ! PROTOTYPE sensor-weighted multigrid: with use_w1 /= 0, the sensor
     ! weight per level-1 cell scales the level-1 sums and the collapsed
     ! correction injected back (mg_restrict_levels, mg_weight_corr).
@@ -1331,7 +1323,7 @@ subroutine rk_mg_noirs(cons, snapshot, residual, qc, dt_vol, vol, &
     integer, intent(in) :: damp_shared
     external :: mg_smooth_noop
 
-    call mg_restrict_levels(qc, qc, 0, dt_vol, vol, alpha*cfl, fmgrid, &
+    call mg_restrict_levels(residual, residual, 0, dt_vol, vol, alpha*cfl, fmgrid, &
                        expon_mgrid, &
                        sf_irs, n_levels, dtblk, rawbuf, sdt, sv, corr_all, triw, &
                        mg_smooth_noop, w1, use_w1, &

@@ -75,7 +75,6 @@ def _run(
         cons=cons,
         snapshot=snapshot,
         residual=residual,
-        qc=residual,
         dt_vol=dt_vol,
         vol=vol,
         alpha=1.0,

@@ -208,7 +208,7 @@ and the sooner it fails.
 |---|---|---|
 | fac01 | `fac_mgrid` 0.2 to 0.1 | converged: PR_tt 2.107, eta_tt 0.949, mdot 5.006, Alpha2_rel -62.1, final residuals 5.2e-8 to 1.0e-7 |
 | damp3 | `dampin` 10 to 3 | converged: PR_tt 2.111, eta_tt 0.949, mdot 5.005 (target 5.0), Alpha2_rel -62.0, final residuals 2.6e-8 to 5.6e-8 |
-| maskwall | `EMBER_MG_MASK=wall`: wall cells left out of the coarse sums (a prototype from an earlier session) | diverged at 1080 (unmasked: 895). The hub trailing edge survived; the tip over the leading edge failed instead, over a region (`row0_O` i 100-119, j 81-96, k 0-8, 780 nodes, min P_nd -338) rather than one node |
+| maskwall | `EMBER_MG_MASK=wall`: wall cells left out of the coarse sums (a prototype from an earlier session, since removed) | diverged at 1080 (unmasked: 895). The hub trailing edge survived; the tip over the leading edge failed instead, over a region (`row0_O` i 100-119, j 81-96, k 0-8, 780 nodes, min P_nd -338) rather than one node |
 
 ### Config-only checks at 3 levels
 
@@ -322,8 +322,8 @@ corner hands the failure to the other: resolution is not the root cause.
 
 ### Wall-node tangency (ember prototype)
 
-`EMBER_WALL_TANGENT=all|edge` (`mg-sensor-prototypes`,
-`_fortran/wall_tangent.f90` and `solver.py`): after each RK stage, before
+`EMBER_WALL_TANGENT=all|edge` (a prototype on `mg-sensor-prototypes`,
+since removed): after each RK stage, before
 the boundary conditions, remove the momentum component along each adjacent
 wall's normal at wall nodes, in the block's rotating frame, holding internal
 energy. Normals come from the wall faces' area vectors, one per face family,
@@ -945,8 +945,8 @@ here; the OH instability starts locally at the convex corners.
   (23%) and `row0_O` (21%), the largest cells on the hub at the downstream end
   of `row0_Pout`, r = 268 to 278 mm, just before the hub stops rotating at
   r = 279.7 mm, with increments 26 times the mean.
-- The `EMBER_MG_MASK`, `EMBER_WALL_TANGENT` and `EMBER_MG_SENSOR` prototypes
-  are on `mg-sensor-prototypes`, each off unless its variable is set. The
-  positivity cap and the split limiter were removed.
+- The sensor is now the `Solver.mg_sensor` settings. The `EMBER_MG_MASK` and
+  `EMBER_WALL_TANGENT` prototypes did not help and were removed, as were the
+  positivity cap and the split limiter.
 - `examples/radial_compressor.yaml` is unchanged: `n_levels: 2`, `dampin` 10,
   with the comment that three levels diverge.
