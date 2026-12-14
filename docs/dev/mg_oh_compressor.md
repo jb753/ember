@@ -766,6 +766,77 @@ within 0.5%, exit pressure within 1%) it takes the same steps and so about 6%
 longer. With these base settings SFD is not needed for stability; it pays only
 where convergence is judged on the residual.
 
+### Sensor threshold, sensor power and gain on the SFD base, without SFD
+
+The SFD base settings (3 levels, cfl 4, `fac_mgrid` 0.2, `dampin` 25, `sf2`
+0.5 with `sf2_max` 0.3) at the config's `n_step_dt` 5 and no SFD, 6000 steps,
+4 threads each:
+
+| run | s0 | p | fac_mgrid | residual at 1000 / 2000 / 3000 / 4000 / 5000 / 5900 | first under 2e-8 | mdot within 0.5% from | Po_out within 1% from | eta_tt | PR_tt | Ys |
+|---|---|---|---|---|---|---|---|---|---|---|
+| sfd_g0 (`n_step_dt` 1) | 0.001 | 1 | 0.2 | 3.72e-8 / 1.67e-8 / 1.37e-8 / 1.33e-8 / 1.33e-8 / 1.33e-8 | 1600 | 1600 | 1200 | 0.9505 | 2.129 | 0.0503 |
+| dt5long | 0.001 | 1 | 0.2 | 3.66e-8 / 1.66e-8 / 1.37e-8 / 1.33e-8 / 1.33e-8 / 1.33e-8 | 1600 | 1600 | 1200 | 0.9505 | 2.129 | 0.0503 |
+| s001p2 | 0.001 | 2 | 0.2 | 3.31e-8 / 1.59e-8 / 1.34e-8 / 1.33e-8 / 1.33e-8 / 1.33e-8 | 1600 | 1500 | 1200 | 0.9506 | 2.129 | 0.0503 |
+| s002p1 | 0.002 | 1 | 0.2 | 4.61e-8 / 2.89e-8 / 3.78e-8 / 4.34e-8 / 5.33e-8 / 6.58e-8 | never | 1500 | 1100 | 0.9503 | 2.123 | 0.0503 |
+| s002p2 | 0.002 | 2 | 0.2 | 3.00e-8 / 1.51e-8 / 1.80e-8 / 3.50e-8 / 4.03e-8 / 3.86e-8 | 1500 | 1400 | 1100 | 0.9502 | 2.123 | 0.0505 |
+| dt5f04 | 0.001 | 1 | 0.4 | 3.83e-8 / 1.67e-8 / 1.72e-8 / 3.20e-8 / 4.23e-8 / 3.27e-8 | 1700 | 1400 | 1100 | 0.9502 | 2.124 | 0.0504 |
+
+- `n_step_dt` is not what made the base stable: at 5 (dt5long) it follows
+  sfd_g0 at 1 to three figures and holds the same floor. The stability came
+  from the sensor with more `sf2`, as sf04Glong, also at `n_step_dt` 5, had
+  already shown.
+- p 2 at s0 0.001 is as stable as p 1 and a little quicker early (3.3e-8
+  against 3.7e-8 at step 1000, mass flow settled 100 steps sooner), with the
+  same answer. The fraction of cells weighted below 0.5 is the same (37.6%),
+  since the weight is 0.5 at s0 whatever p is.
+- s0 0.002, cutting multigrid back in fewer cells (35% below 0.5), loses the
+  steady floor: p 1 creeps up from step 2000 to 6.6e-8 by the end, and p 2
+  reaches 1.5e-8 at step 2000 and then rises to about 4e-8. Both still
+  settle the globals 100 to 200 steps sooner, but PR_tt moves from 2.129 to
+  2.123.
+- `fac_mgrid` 0.4 behaves the same way: quicker global settling (1400 / 1100),
+  then a rise from step 3000 to 3e-8 to 4e-8 and PR_tt 2.124. Doubling the
+  gain also doubles the fraction weighted below 0.5 (52%), so the sensor
+  takes back much of the extra gain.
+- So s0 0.001 is close to the edge: the margin between it and 0.002 is under
+  a factor of 2. Any gain from a weaker cutback or a stronger multigrid comes
+  with a late rise and a 0.3% shift in PR_tt.
+
+### The same study at 2 levels
+
+The five runs above repeated at `n_levels` 2, nothing else changed (6000
+steps, 4 threads each). The sensor's cube is then the 2-level cube.
+"eta flat" uses eta_tt rebuilt from the logged inlet and outlet To and Po every
+100 steps: it reads about 0.926 where the post-processed value is 0.9505
+(different stations and averaging), so only its changes are compared; the step
+given is the first after which it stays within the band of its final value.
+
+| run | levels | s0 | p | fac_mgrid | cells weighted below 0.5 | residual at 1000 / 3000 / 5900 | mdot within 0.5% from | Po_out within 1% from | eta flat to 0.002 / 0.0005 from | PR_tt | eta_tt |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| L0long, no multigrid | 0 | | | | | 3.41e-8 / 1.48e-8 / 1.36e-8 | 2600 | 1500 | 2000 / 5100 | 2.128 | 0.9503 |
+| L2base | 2 | 0.001 | 1 | 0.2 | 24.7% | 2.81e-8 / 1.33e-8 / 1.33e-8 | 1600 | 1200 | 1600 / 3300 | 2.129 | 0.9505 |
+| L2s001p2 | 2 | 0.001 | 2 | 0.2 | 24.6% | 2.80e-8 / 1.33e-8 / 1.33e-8 | 1500 | 1200 | 1500 / 3200 | 2.129 | 0.9505 |
+| L2s002p1 | 2 | 0.002 | 1 | 0.2 | 11.0% | 3.24e-8 / 1.33e-8 / 1.33e-8 | 1500 | 1100 | 1500 / 3100 | 2.129 | 0.9506 |
+| L2s002p2 | 2 | 0.002 | 2 | 0.2 | 14.6% | 3.00e-8 / 1.52e-8 / 2.34e-8 | 1400 | 1100 | 1500 / 4800 | 2.125 | 0.9504 |
+| L2f04 | 2 | 0.001 | 1 | 0.4 | 40.0% | 2.63e-8 / 2.07e-8 / 3.86e-8 | 1400 | 1100 | 1600 / never | 2.123 | 0.9501 |
+| dt5long | 3 | 0.001 | 1 | 0.2 | 37.6% | 3.66e-8 / 1.37e-8 / 1.33e-8 | 1600 | 1200 | 1600 / 3200 | 2.129 | 0.9505 |
+| s001p2 | 3 | 0.001 | 2 | 0.2 | 37.6% | 3.31e-8 / 1.34e-8 / 1.33e-8 | 1500 | 1200 | 1600 / 3200 | 2.129 | 0.9506 |
+
+- 2 levels is at least as fast as 3 on every measure, with the same answer
+  and the same floor; the third level buys nothing here.
+- 2 levels has more margin: s0 0.002 at p 1 holds the floor at 2 levels
+  (L2s002p1, multigrid cut back in only 11% of cells) where at 3 levels it
+  crept to 6.6e-8. p 2 at s0 0.002 and `fac_mgrid` 0.4 still rise late at 2
+  levels, with PR_tt shifted by 0.2 to 0.3%.
+- The best of all runs here is L2s002p1: stable, mass flow settled at 1500,
+  exit pressure at 1100, eta flat to 0.002 at 1500 and to 0.0005 at 3100,
+  against 2600, 1500, 2000 and 5100 without multigrid.
+- Against no multigrid, the gain in steps is largest for mass flow (about
+  40% fewer) and for a tight eta_tt tolerance; to 0.002 in eta_tt it is
+  about 25% fewer steps. Per-step costs logged in these runs (0.31 to 0.40 us
+  per node per step, with several jobs sharing the machine) are too noisy to
+  separate 2 levels from 3 or from no multigrid.
+
 ### Settling speed of the global quantities
 
 Steps of the main march until a quantity stays within a band (from the
