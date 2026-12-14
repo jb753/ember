@@ -15,8 +15,9 @@ steps (`_EVERY`); the weight is written s0/(s0 + s), the same as
 The runs are in turbigen's `runs/mgcap`, which is gitignored and so only on the
 machine they ran on: `<case>.out` is each console log, `<case>/` its run
 directory (diverged runs keep `grid.emb`), and `capped_run.py` the wrapper the
-per-block depth caps used. The duct scripts and the offline analyses were in
-a session scratchpad and are not kept.
+per-block depth caps used, and `noguard_run.py` the wrapper that restores
+the old depth rule. The duct scripts and the offline analyses were in a
+session scratchpad and are not kept, except `tools/mg_lag_probe.py` in ember.
 
 ## Summary
 
@@ -57,6 +58,19 @@ a session scratchpad and are not kept.
 - Other prototypes that did not help: leaving wall cells out of the coarse sums
   (moves the failure), the positivity cap (reverted), separate fine and coarse
   limiters (slightly worse, removed), wall-node tangency.
+- The root cause found later: the dissipation is a post-step filter, so at a
+  converged state the residual balances it rather than vanishing, and plain
+  block-sum multigrid keeps pushing a converged solution, hardest at the
+  corners. `Solver.lag_mgrid` corrects the block sums by the previous step's
+  realised change so the coarse correction vanishes at convergence. With it
+  the config's settings converge at 2 levels and at 3 (with
+  `Block.n_levels_max` now holding the tip-gap block, 8 cells by 8 across, to
+  2), restarts at those settings hold, eta_tt matches no multigrid, and the
+  loss settles
+  2.6 to 3 times sooner. At production settings with the sensor it matches
+  no multigrid and settles 17 per cent sooner; without the sensor it settles
+  faster but cannot hold the converged state at the tip. See the last
+  section of 7.
 
 ## 1. Coarse cells across block interfaces: duct tests
 
@@ -990,6 +1004,182 @@ corner, sooner. So the CFL penalty that ember's `docs/dev/mg_stability.md`
 measures on a clustered duct (a streamwise-uniform wall mode) is not what fails
 here; the OH instability starts locally at the convex corners.
 
+### The lagged total-change correction (`Solver.lag_mgrid`)
+
+Added 14 December (ember commits a1de6ef and 37705a6, on `dev`).
+
+**Why plain block-sum multigrid keeps pushing.** ember's dissipation is a
+post-step filter (`Grid.smooth`), not part of the residual. At a fixed point
+of `U <- B(S(U + Delta))` the march increment does not vanish: it balances the
+filter and the boundary, periodic and non-matching applications. So the cell
+residual stays nonzero wherever the dissipation works, and so do its block
+sums, the only input to the coarse correction. Measured with
+`tools/mg_lag_probe.py` on a small clustered duct (33 x 33 x 29 nodes, RK4,
+`sf_resid` 1, cfl 4) at its multigrid-off fixed point, where the step's total
+change was 2e-4 to 2e-3 of the march increment: the coarse correction plain
+multigrid would inject there was 23 to 57 per cent of the fine increment, rms
+(fac 0.4, 1 and 2 levels). That is a push on a converged solution, which the
+fine level has to undo every step. It is largest where the filter works
+hardest, which on the OH compressor are the convex corners where it fails,
+and it explains why restarts from converged fields diverged too.
+
+Two side findings from the same probe, for every run, multigrid or not:
+
+- The converged answer depends on `sf_resid`. At the fixed point the
+  IRS-smoothed residual balances the filter, so the flux residual is
+  `(I - eps delta^2)` times it: IRS multiplies the effective dissipation by up
+  to 1 + 4 eps per direction at high wavenumbers. On the small duct, IRS off
+  against on (cfl 2) moved the field 2.2 to 4.3 times as much as doubling
+  `sf4`, and the entropy rise by 0.8 per cent against 0.15. The
+  `Grid.update_residual` docstring's claim that IRS does not change the
+  steady state is wrong for this formulation. CFL 2 against 4 moved it at
+  most a tenth as much as doubling `sf4`.
+- The residual monitor floors at the dissipation balance, not at the
+  convergence error: at the duct's fixed point `mean|R|` was 2.5e-7 while the
+  per-step change was 1000 times smaller. Residual "floors" and "stalls" in
+  the runs above are partly this. The per-step change
+  `|U^{n+1} - U^n| / (cfl dt)` would be an honest monitor.
+
+**The correction.** With `lag_mgrid`, the level-1 sums `s` of the fine
+quantity become `s + A - s_prev`. `A` is the previous step's realised nodal
+change with its coarse part removed, `e = U^{n+1} - U^n - P(c^n)` (filter,
+boundary and interface changes included), converted to residual units by
+dividing by the nodal time step and applying the normalised transpose of the
+cell-to-node scatter. `s_prev` is the previous step's own sums. At a fixed
+point `q` repeats and `e = -P(c)`, so `c = 0` is the only consistent
+correction whatever the conversion, and the solution is the one multigrid off
+converges to. Away from one the input is about the residual plus the lagged
+filter and boundary change, plus a cube-face leakage fix. RK keeps one set of
+sums per stage, since each stage restricts the residual of its own stage
+state (at the duct's fixed point stage residuals differ from the step-top
+one by up to 12 per cent), and keeps `U^n + P(c)` in its step-top snapshot,
+so it costs no new nodal array. Scree needs one. The two kernels cost about
+10 ns per node per step together on a million-node block (8 threads),
+against several hundred for a step.
+
+Three design points were found by breaking them:
+
+- Converting with each cell's own `dt` grew a wall mode on the clustered duct
+  at 2 levels: neighbours' increments are weighted by their `dt` over the
+  cell's, which near a clustered wall inflates the sums. Dividing by the
+  nodal `dt` before the transpose reproduces a uniform increment exactly and
+  removed it.
+- A frozen `M d` term alone (the first plan) cut the push only 2 to 3.5 times,
+  for cube-face leakage. Converting the total change instead makes exactness
+  independent of the conversion.
+- A level-3 cube spanning a whole block diverges with the lag: on the OH mesh
+  the tip-gap block is 8 cells across, and `lagL3` died within 40 steps of
+  multigrid starting. Leaving block-face nodes out of the conversion did not
+  help (`lagL3fx`, step 41). Capping that block to 2 levels did (`lagL3capTip`).
+  `Block.n_levels_max` now caps a level whose coarsest cube would span a
+  block in two directions, for plain multigrid too (see below for the first,
+  stricter version).
+
+On the small clustered duct, scree, cfl 0.8: from a converged state, 200
+steps with the lag end 0.2 to 0.3 of no multigrid's own movement away from
+where no multigrid ends, plain multigrid 13 to 16 times; RK the same. From a
+cold start on a 32 x 32 x 32-cell duct the lag settled the entropy rise to 0.1
+per cent in 4400 to 5300 steps against 11700 without multigrid, to the
+no-multigrid answer within 4e-3 to 6e-3 of the field variation; plain
+multigrid at 3 levels, fac 0.2 settled as fast but 4.7 per cent low in
+entropy rise. The lag does not raise the multigrid CFL limit: 3 levels at
+fac 0.4 needs cfl 0.6 there, as `mg_stability.md` predicts.
+
+**OH compressor, 6000 steps, lag on** (`lagcfg/` holds the configs; the
+`mg_sensor*` prototype keys of the older configs replaced by `sensor_mgrid`).
+Loss settling is in eta_tt-equivalent bands, as above.
+
+| run | settings | PR_tt | eta_tt | mdot | loss settled to 0.002 / 0.001 / 0.0005 | without the lag |
+|---|---|---|---|---|---|---|
+| cleanL0 | production, no multigrid | 2.1283 | 0.9504 | 5.0056 | 2000 / 2200 / 2300 | |
+| cleanL2 | production, 2 levels, sensor | 2.1286 | 0.9506 | 5.0041 | 1500 / 1700 / 1800 | |
+| lagS2 | production, 2 levels, sensor, lag | 2.1284 | 0.9504 | 5.0041 | 1600 / 1800 / 1900 | (cleanL2) |
+| lagN2 | production, 2 levels, no sensor, lag | 2.1244 | 0.9501 | 5.0024 | 1100 / 1300 / 1400 | |
+| L0long | config (`dampin` 10, `sf2` 0.2), no multigrid | 2.1277 | 0.9503 | 5.0063 | 2100 / 2300 / 4200 | |
+| lagL2 | config, 2 levels, lag | 2.1209 | 0.9503 | 5.0009 | 1300 / 1500 / 1600 | diverged at 895 |
+| lagL3capTip | config, 3 levels (tip-gap block 2), lag | 2.1214 | 0.9503 | 5.0012 | 1200 / 1300 / 1400 | diverged at 542 |
+| lagR3g | config, 3 levels, restart from L0long, lag | 2.1223 | 0.9503 | 5.0013 | zeta moved 2% over the run | diverged by 50 |
+
+"Production" is cleanL2's settings: `cfl` 4, `dampin` 25 shared, `sf2` 0.5,
+`sf2_max` 0.3, `n_step_dt` 5, throttle Kp 0.5, Ki 0.001. "Config" is the
+example's: `dampin` 10, `sf2` 0.2 and its throttle gains, under which L0long's
+mass flow never settles within 0.1 per cent, so its PR_tt and mdot are at a
+different operating point and only eta_tt compares cleanly (identical).
+`lagL3capAll` (every block capped to 2) reproduced `lagL2` exactly.
+
+- The lag fixes every config-settings failure: 2 levels, 3 levels with the
+  guard, and the 3-level restart, all converge, with eta_tt identical to no
+  multigrid and the loss settled 2.6 to 3 times sooner at the tightest band.
+- At production settings with the sensor (lagS2) the answer matches no
+  multigrid at least as closely as plain multigrid does, and the loss settles
+  17 per cent sooner than without multigrid (cleanL2 22 per cent).
+- Without the sensor (lagN2) it is stable, which plain multigrid was not, and
+  settles 39 per cent sooner, but onto a slightly different steady state:
+  from step 2400 its loss and loading are flat at zeta 0.0542 and psi 3.0089
+  against cleanL0's 0.0540 and 3.0151, with a residual plateau 2.7 times
+  higher. Chased below: it is a stability limit, not a consistency one.
+
+Wall times are not comparable with the matched pair: these runs shared the
+machine up to eight at a time.
+
+**The depth guard, relaxed.** The first guard (37705a6) kept two coarsest
+cubes across every direction. On this mesh that held 7 of the 10 blocks to 2
+levels, since their span is 8 cells, so `lagS3` (the production settings at 3
+levels with the lag and sensor) came out the same as `lagS2` to 4 digits. Only
+the tip-gap block had failed, and it is the only one spanned by one cube in
+two directions: `lagL3capTip` had run the 8-cell-span blocks at 3 levels
+without trouble, and settled faster than 2 levels. `Block.n_levels_max` now
+caps only a level whose coarsest cube would span the block in two directions
+or more; on this mesh `row0_tipO` runs 2 levels and `row0_tipH` 2 (its cell
+counts), the rest 3.
+
+**Chasing lagN2's offset.**
+
+| run | settings | PR_tt | eta_tt | psi | mdot | result |
+|---|---|---|---|---|---|---|
+| cleanL0 | production, no multigrid, `dampin` 25 | 2.1283 | 0.9504 | 3.0155 | 5.0056 | converged |
+| L0d0 | production, no multigrid, `dampin` 0 | 2.1196 | 0.9501 | 2.9990 | 5.0010 | converged |
+| lagN2 | production, 2 levels, lag, no sensor, `dampin` 25 | 2.1244 | 0.9501 | 3.0089 | 5.0024 | converged to a nearby state |
+| lagN2d0 | as lagN2, `dampin` 0 | | | | | diverged at 18, `row0_tipO` |
+| lagN2R2 | as lagN2, restarted from cleanL0's field and `DP_adjust`, no soft start | | | | | diverged at 99, `row0_tipH` |
+| L0R | as cleanL0, restarted the same way | | | 3.0159 at 1800 | | holds |
+
+- The limiter changes the no-multigrid answer by 0.4 per cent in PR_tt
+  (cleanL0 against L0d0): its increment does not vanish at convergence, so
+  `dampin` 25 keeps clipping it, as for IRS above.
+- The lag does not need the limiter folded in. It captures the realised
+  change, clipping included, so at a fixed point the total change is zero
+  whatever the limiter did and the coarse correction is forced to zero: a
+  fixed point with the lag is exactly the no-multigrid one with the same
+  limiter. (An earlier note here said the opposite; it was wrong.)
+- What is different is stability. Started on cleanL0's converged state at the
+  right exit pressure, lagN2's settings diverge within 100 steps at the tip,
+  where the no-multigrid run holds it. So that fixed point is unstable with
+  multigrid and no sensor, and the cold-start lagN2 most likely settled into a
+  nearby unsteady state: its residual plateau is 2.7 times cleanL0's, and its
+  500-step average is 0.2 per cent off in PR_tt. Without the limiter it does
+  not survive at all. The sensor is what holds the corners: lagS2 matches the
+  reference.
+- A restart from a field without its exit pressure is not a hold test: the
+  first lagN2R started from `DP_adjust` 0 with a 6.5 per cent mass-flow
+  error and diverged at 97. Pass the field's `DP_adjust` (from its
+  `output.yaml`) with `-s operating_point.DP_adjust=...`.
+- It is a linear instability, not a start-up kick. Restarted as lagN2R2
+  but logged every 5 steps (`lagN2R5`), the residual is flat for 20 steps and
+  then grows smoothly by about 5 per cent a step, density residual 3.4e-9 at
+  step 30 to 5.3e-8 at 90, diverging at 99 in `row0_tipH`. Every march's
+  first step used to be plain multigrid, which on a converged field injects
+  the whole persistent push once; with that step multigrid-free
+  (`lagN2R5f`, now the code's behaviour) the growth is the same and it
+  diverges at 105 in `row0_tipO`. So the converged state is a fixed point of
+  the lagged march but an unstable one: the lag removes the push, not the
+  multigrid gain a tip mode sees. lagN3 (the same at 3 levels) diverged from
+  its cold start at step 52, `row0_tipO`.
+
+So the production choice is lagS2's settings: the lag with the sensor, which
+matches no multigrid and settles 17 per cent sooner. lagN2's 39 per cent is
+not safe.
+
 ## Open
 
 - `Solver.sf2_max` (default infinity, so off): a cap on the adaptive
@@ -1025,6 +1215,20 @@ here; the OH instability starts locally at the convex corners.
 - `examples/radial_compressor.yaml` is unchanged: `n_levels: 2`, `dampin` 10,
   throttle Kp 0.25, Ki 0.005, with the comment that three levels diverge. The
   runs here point to the L2s002p1 settings (`sensor_mgrid` 0.002, `sf2` 0.5,
-  `sf2_max` 0.3, `dampin` 25, `n_step_dt` 5) and throttle Kp 0.5, Ki 0.001.
+  `sf2_max` 0.3, `dampin` 25, `n_step_dt` 5) and throttle Kp 0.5, Ki 0.001,
+  now with `lag_mgrid` (lagS2).
+- `lag_mgrid` in progress (14 December): `lagS3r`, the production settings
+  at 3 levels with the lag and sensor on the relaxed guard; and scree with
+  IRS on this case for the first time (`sL0`, `sP2`, `sLag2`, `sLag3`: cfl
+  0.8, 30000 steps, no sensor, which scree does not have). `Solver.soft()`
+  now gives scree a soft CFL of 0.4: RK's 1.5 is past scree's limit.
+- `lag_mgrid` without the sensor cannot hold the converged state at the tip:
+  a tip mode grows by about 5 per cent a step with multigrid on (lagN2R5).
+  Ways to drop the sensor would be to give the coarse levels real damping (a
+  coarse operator and dissipation, as FAS has, or a coarse selective
+  frequency damping consistent at steady state), or to coarsen less at the
+  tip.
+- Before `lag_mgrid` could be a default: the H mesh and the 3-level axial
+  turbine sweep as regressions, and a timing pair on a quiet machine.
 - The per-step cost of 2 levels against none on a quiet machine with the
   cores swapped (see the matched pair above).

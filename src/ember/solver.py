@@ -185,8 +185,8 @@ two knobs:
 
 - :attr:`~Solver.n_levels` -- number of coarse levels; 0 disables
   multigrid. A block whose cell counts are not all multiples of the coarsest
-  block size ``2**n_levels``, or that would hold fewer than two coarsest
-  blocks across, runs with as many levels as it can,
+  block size ``2**n_levels``, or that one coarsest block would span in two
+  directions, runs with as many levels as it can,
   :attr:`~ember.block.Block.n_levels_max`; :meth:`Solver.run` logs which.
   :meth:`Solver.run_fmg`, which halves every block ``n_levels`` times, refuses
   such a grid.
@@ -758,7 +758,9 @@ class Solver(BaseSolver):
         """
         return replace(
             self,
-            cfl=1.5,
+            # Each integrator's own robust value: 1.5 is about half RK4's
+            # limit but past the scree march's, about 1.1 on the duct with IRS
+            cfl=1.5 if self.n_stage > 0 else 0.4,
             sf2=0.02,
             sf4=0.01,
             dampin=10.0,
@@ -842,6 +844,7 @@ def scree_step(
                 else ember.fortran.scree_mg_noirs
             )
             mg_kw = dict(zip(MG_COARSE_NAMES, mg_bufs))
+            fmgrid = fac_mgrid
             if lag:
                 w, rde, qs1 = _lag_buffers(block)
                 if block._mg_lag_valid:
@@ -849,8 +852,11 @@ def scree_step(
                     _lag_capture(block, w, rde, cfl)
                     use_rd = 2
                 else:
+                    # First step: no capture yet, so multigrid-free, recording
+                    # the sums and W (see advance_rk_stage_mg)
                     util.par_copy(w, block.conserved_nd)
                     use_rd = 1
+                    fmgrid = 0.0
             else:
                 # Never read with use_rd = 0; any arrays of the shape will do
                 rde = qs1 = mg_kw["rawbuf"]
@@ -862,7 +868,7 @@ def scree_step(
                 dt_vol=block.dt_vol_nd,
                 vol=block.vol_nd,
                 cfl=cfl,
-                fmgrid=fac_mgrid,
+                fmgrid=fmgrid,
                 expon_mgrid=expon_mgrid,
                 sf_irs=sf_irs,
                 n_levels=n_levels_block,
@@ -1150,9 +1156,16 @@ def advance_rk_stage_mg(
             # the coarse correction just injected is scattered onto it, so it
             # holds the step-top state plus that correction, the W the next
             # step's capture subtracts.
+            fmgrid = fac_mgrid
             if lag_stage is not None:
                 rde, qs1 = block._mg_lag_rde, block._mg_lag_qs[lag_stage]
                 use_rd = 2 if block._mg_lag_valid else 1
+                # The first step of a march has no capture to correct the sums
+                # with, and on a converged field the plain sums are the whole
+                # persistent push, largest where the field is most fragile: it
+                # runs multigrid-free, still recording the sums and W.
+                if not block._mg_lag_valid:
+                    fmgrid = 0.0
             else:
                 # Never read with use_rd = 0; any arrays of the shape will do
                 rde = qs1 = mg_kw["rawbuf"]
@@ -1165,7 +1178,7 @@ def advance_rk_stage_mg(
                 vol=block.vol_nd,
                 alpha=alpha,
                 cfl=cfl,
-                fmgrid=fac_mgrid,
+                fmgrid=fmgrid,
                 expon_mgrid=expon_mgrid,
                 sf_irs=sf_irs,
                 n_levels=n_levels_block,
@@ -1365,7 +1378,8 @@ def _validate_mg(grid, n_levels, strict=False):
             raise ValueError(
                 f"Block {i_block} has {cells} cells but multigrid "
                 f"n_levels={n_levels} needs every count a multiple of the "
-                f"coarsest block size {b_coarse}, and at least two of them."
+                f"coarsest block size {b_coarse}, and at least two of them in "
+                "all but one direction."
             )
         logger.info(
             f"Block {i_block} has {cells} cells, which take "

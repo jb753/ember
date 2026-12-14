@@ -3291,15 +3291,16 @@ class Block(ember._struct.StructuredData):
     @property
     def n_levels_max(self):
         """Most multigrid levels this block's cell counts all divide into, keeping
-        at least 2 coarsest cubes every way; ``int``.
+        at least 2 coarsest cubes in all but one direction; ``int``.
 
         The power of two in the cell counts' greatest common divisor, less any
-        levels whose cubes would span the block in some direction: the
-        coarsest cube is at most half the smallest count, so that some of its
-        cells lie away from the block's faces. With
-        :attr:`~ember.solver.Solver.lag_mgrid`, the 8-cell tip-gap block of an
-        O-H radial compressor diverged within 40 steps at 3 levels; it runs
-        at 2.
+        levels whose cubes would span the block in two directions or more. With
+        :attr:`~ember.solver.Solver.lag_mgrid`, the tip-gap block of an O-H
+        radial compressor, 8 cells by 8 across, diverged within 40 steps at 3
+        levels, one cube spanning its whole cross-section; it runs at 2. Blocks
+        of the same mesh only 8 cells in the span ran 3 levels without trouble,
+        and requiring 2 cubes every way would have held 7 of its 10 blocks to
+        2.
 
         A fact about the shape alone. How many levels a march asks for, and the
         most it may, are the solver's: each block runs the lesser of what is
@@ -3307,9 +3308,10 @@ class Block(ember._struct.StructuredData):
         """
         cells = [n - 1 for n in self.shape]
         g = math.gcd(*cells)
-        n_div = (g & -g).bit_length() - 1 if g else 0
-        n_span = max(min(cells).bit_length() - 2, 0)
-        return min(n_div, n_span)
+        n_levels = (g & -g).bit_length() - 1 if g else 0
+        while n_levels > 0 and sum(n < 2 ** (n_levels + 1) for n in cells) > 1:
+            n_levels -= 1
+        return n_levels
 
     @property
     def Nb(self):

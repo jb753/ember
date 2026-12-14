@@ -16,9 +16,9 @@ public API without a deprecation period.
   plain multigrid keeps pushing a converged solution and changes the
   answer; with it, the solution is the one multigrid off converges to. Off
   by default; both integrators
-* Cap each block's multigrid depth so that the coarsest level keeps at
-  least two cubes across every direction (``Block.n_levels_max``); a block
-  8 cells across now runs 2 levels where it ran 3
+* Cap each block's multigrid depth so that no coarsest cube spans the block
+  in two directions or more (``Block.n_levels_max``); a block 8 cells by 8
+  across now runs 2 levels where it ran 3
 * Add ``Solver.sensor_mgrid``, a pressure sensor that weights the multigrid
   correction down cube by cube where the flow is sharply curved, such as
   round a blade tip's leading edge; it is the threshold of the weight

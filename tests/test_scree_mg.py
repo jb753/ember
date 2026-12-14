@@ -542,13 +542,16 @@ def test_validate_mg_still_triggers_for_scree():
         ((10, 10, 10), 0),  # 9 cells: odd
         ((13, 17, 17), 2),  # 12 cells one way: 4 divides all
         ((149, 21, 17), 2),  # a tip gap block: 148, 20, 16
-        ((9, 9, 9), 2),  # 8 cells: 3 divide, 2 keep 2 cubes
-        ((209, 9, 9), 2),  # the O-H tip-gap block: 208, 8, 8
-        ((33, 33, 5), 1),  # 4 cells one way
-        ((33, 33, 3), 0),  # 2 cells one way: no room for 2 cubes of 2
+        ((9, 9, 9), 2),  # 8 cells: 3 divide, but one cube would span all 3
+        ((209, 9, 9), 2),  # the O-H tip-gap block: one cube would span 2
+        ((41, 97, 9), 3),  # an O-H span of 8 cells: one cube spans 1, kept
+        ((33, 33, 5), 2),  # 4 cells one way: spanned that way only
+        ((33, 5, 5), 1),  # 4 cells two ways: 2 levels would span both
     ],
 )
-def test_n_levels_max_divides_every_cell_count_with_two_cubes_across(shape, expected):
+def test_n_levels_max_divides_every_cell_count_spanning_one_way_at_most(
+    shape, expected
+):
     assert _make_block(shape).n_levels_max == expected
 
 

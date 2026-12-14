@@ -99,6 +99,19 @@ def test_soft_is_the_same_configuration_whatever_it_started_from():
     assert aggressive.soft().soft() == aggressive.soft()
 
 
+def test_soft_cfl_suits_the_integrator():
+    """Scree's soft CFL is within its own limit, not RK4's.
+
+    The scree march is stable to a CFL of about 1.1 on the clustered duct with
+    IRS, so RK4's soft 1.5 would blow a scree soft start up; each integrator
+    gets its own fixed value, still independent of the production CFL.
+    """
+    rk = ember.solver.Solver(n_step=100, n_stage=4).soft()
+    scree = ember.solver.Solver(n_step=100, n_stage=0, cfl=0.8).soft()
+    assert scree.cfl < 0.6 < rk.cfl
+    assert ember.solver.Solver(n_step=100, n_stage=0, cfl=2.0).soft().cfl == scree.cfl
+
+
 def test_soft_exchanges_across_mixing_planes_at_a_fixed_rate():
     """rf_exchange is set outright, whatever the production march uses.
 

@@ -15,7 +15,8 @@ Test cases:
   clustered wall stable
 - test_save_only_does_not_change_the_march, test_equal_terms_cancel: the
   engine's use_rd = 1 and 2
-- test_first_step_marches_as_off: the first step only records, scree and RK
+- test_first_step_runs_multigrid_free: the first step only records, with no
+  coarse correction, scree and RK
 - test_lag_holds_a_converged_state: from a state converged without multigrid,
   multigrid with the lag ends where multigrid off does, scree and RK; without
   it, it drifts
@@ -282,11 +283,21 @@ def _conf(**kwargs):
 
 
 @pytest.mark.parametrize("n_stage", [0, 4], ids=["scree", "rk4"])
-def test_first_step_marches_as_off(n_stage):
+def test_first_step_runs_multigrid_free(n_stage):
+    """With nothing captured yet, the first step marches as multigrid off.
+
+    On a converged field the plain sums are the whole persistent push, so a
+    first step of plain multigrid would kick the field where it is most
+    fragile; the lag's first step records its sums and W with a zero coarse
+    correction instead. The kernel's zero correction rides the multigrid path,
+    so this is to rounding rather than bitwise.
+    """
     off, on = _duct(), _duct()
-    _conf(n_stage=n_stage).run(off)
+    _conf(n_stage=n_stage, n_levels=0, fac_mgrid=0.0).run(off)
     _conf(n_stage=n_stage, lag_mgrid=True).run(on)
-    assert np.array_equal(off[0].conserved_nd, on[0].conserved_nd)
+    np.testing.assert_allclose(
+        on[0].conserved_nd, off[0].conserved_nd, rtol=1e-6, atol=1e-7
+    )
 
 
 @pytest.fixture(scope="module")
