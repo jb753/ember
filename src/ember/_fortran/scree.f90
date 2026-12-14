@@ -165,9 +165,9 @@ subroutine mg_scale_corr(corr, dtblk, coef, ldi, ldj, ldk, nib, njb, nkb, np)
 end subroutine mg_scale_corr
 
 
-! PROTOTYPE sensor-weighted multigrid: scale the collapsed level-1 correction
-! by the sensor weight per level-1 cell before the fine scatter injects it
-! uniformly over each cell's 2x2x2 fine cells.
+! Sensor-weighted multigrid (Solver.sensor_mgrid): scale the collapsed
+! level-1 correction by the sensor weight per level-1 cell before the fine
+! scatter injects it uniformly over each cell's 2x2x2 fine cells.
 subroutine mg_weight_corr(corr, w1, nci, ncj, nck, np)
     implicit none
     integer, intent(in) :: nci, ncj, nck, np
@@ -531,7 +531,7 @@ subroutine mg_restrict_levels(q, hist, denton, dt_vol, vol, scale, fmgrid, &
     real, intent(inout) :: sv (nc1i, nc1j, nc1k)
     real, intent(inout) :: corr_all(n_corr)
     real, intent(inout) :: triw(n_tri)
-    ! PROTOTYPE sensor-weighted multigrid (mg_sensor.f90): with use_w1 /= 0
+    ! Sensor-weighted multigrid (mg_sensor.f90): with use_w1 /= 0
     ! the level-1 sums are scaled by the sensor weight w1, held per level-1
     ! cell. The weight is uniform over each level-1 cell, so this is the sum
     ! of the weighted fine residual, and every coarser level inherits it.
@@ -1253,7 +1253,7 @@ subroutine rk_mg_irs(cons, snapshot, residual, dt_vol, vol, &
     integer, intent(in) :: ni, nj, nk, np, n_levels, nc1i, nc1j, nc1k
     integer, intent(in) :: n_corr, n_tri
     real,    intent(in) :: residual(ni-1, nj-1, nk-1, np)
-    ! PROTOTYPE sensor-weighted multigrid: with use_w1 /= 0, the sensor
+    ! Sensor-weighted multigrid (mg_sensor.f90): with use_w1 /= 0, the sensor
     ! weight per level-1 cell scales the level-1 sums and the collapsed
     ! correction injected back (mg_restrict_levels, mg_weight_corr).
     real,    intent(in) :: w1(nc1i, nc1j, nc1k)
@@ -1301,7 +1301,7 @@ subroutine rk_mg_noirs(cons, snapshot, residual, dt_vol, vol, &
     integer, intent(in) :: ni, nj, nk, np, n_levels, nc1i, nc1j, nc1k
     integer, intent(in) :: n_corr, n_tri
     real,    intent(in) :: residual(ni-1, nj-1, nk-1, np)
-    ! PROTOTYPE sensor-weighted multigrid: with use_w1 /= 0, the sensor
+    ! Sensor-weighted multigrid (mg_sensor.f90): with use_w1 /= 0, the sensor
     ! weight per level-1 cell scales the level-1 sums and the collapsed
     ! correction injected back (mg_restrict_levels, mg_weight_corr).
     real,    intent(in) :: w1(nc1i, nc1j, nc1k)

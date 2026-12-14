@@ -3,13 +3,14 @@
 2026-12-13. turbigen's `examples/radial_compressor.yaml` at commit 5893178
 (branch `cusp-cap-radial-datum`): PR_tt 2.0, Ma1_rel 0.6, 9 blades, OHP mesh
 with a tip gap, round trailing edge, RK march (`n_stage: 4`). The multigrid
-prototypes named here are on this branch (`mg-sensor-prototypes`), each off
-unless its environment variable is set.
+prototypes named here were environment variables while they were tried.
 
-The sensor prototype has since become solver settings: `EMBER_MG_SENSOR`,
-`_POW`, `_CUBE`, `_DILATE` and `_EVERY` below are `Solver.mg_sensor`,
-`mg_sensor_pow`, `mg_sensor_cube`, `mg_sensor_dilate` and `mg_sensor_every`
-(the default p is 1 there, where the environment variable's was 2).
+The sensor has since become one solver setting, `Solver.sensor_mgrid`, the
+threshold s0 (`EMBER_MG_SENSOR` below). The other variables were fixed at the
+values the runs favoured: p 1 (`EMBER_MG_SENSOR_POW`), the cube at the block's
+deepest level (`_CUBE` 0), no dilation (`_DILATE` 0) and a refresh every 10
+steps (`_EVERY`); the weight is written s0/(s0 + s), the same as
+1/(1 + s/s0).
 
 The runs are in turbigen's `runs/mgcap`, which is gitignored and so only on the
 machine they ran on: `<case>.out` is each console log, `<case>/` its run
@@ -896,7 +897,7 @@ steps, L2 = L2s002p1's settings, L0 = L0long's:
 
 Matched pair (`cleanL0`, `cleanL2`): the same `cfl` 4, `n_step_dt` 5,
 `sf2` 0.5, `sf2_max` 0.3, `dampin` 25 and throttle Kp 0.5, Ki 0.001; L2 adds
-`n_levels` 2 and `mg_sensor` 0.002, p 1. Run together, pinned to cores 0-3
+`n_levels` 2 and `sensor_mgrid` 0.002. Run together, pinned to cores 0-3
 and 4-7, nothing else on the machine:
 
 | | no multigrid | 2 levels | fewer steps |
@@ -1002,7 +1003,7 @@ here; the OH instability starts locally at the convex corners.
 - Before the SFD base could be a default: other cases (the H mesh, the
   3-level axial turbine sweep, where multigrid already works), the config
   comment's limit of 1.5 on `sf2 * cfl` (0.5 at cfl 4 is 2.0, though capped
-  locally at 0.3). The sensor is now `Solver.mg_sensor`, with tests.
+  locally at 0.3). The sensor is now `Solver.sensor_mgrid`, with tests.
 - What drives the late wobble at 3 levels with the sensor and default `sf2` is
   not known. It is a slowly growing disturbance at the round trailing edge and
   in the tip gap, where multigrid is already mostly off; the hypothesis above
@@ -1018,12 +1019,12 @@ here; the OH instability starts locally at the convex corners.
   (23%) and `row0_O` (21%), the largest cells on the hub at the downstream end
   of `row0_Pout`, r = 268 to 278 mm, just before the hub stops rotating at
   r = 279.7 mm, with increments 26 times the mean.
-- The sensor is now the `Solver.mg_sensor` settings. The `EMBER_MG_MASK` and
+- The sensor is now the setting `Solver.sensor_mgrid`. The `EMBER_MG_MASK` and
   `EMBER_WALL_TANGENT` prototypes did not help and were removed, as were the
   positivity cap and the split limiter.
 - `examples/radial_compressor.yaml` is unchanged: `n_levels: 2`, `dampin` 10,
   throttle Kp 0.25, Ki 0.005, with the comment that three levels diverge. The
-  runs here point to the L2s002p1 settings (`mg_sensor` 0.002, `sf2` 0.5,
+  runs here point to the L2s002p1 settings (`sensor_mgrid` 0.002, `sf2` 0.5,
   `sf2_max` 0.3, `dampin` 25, `n_step_dt` 5) and throttle Kp 0.5, Ki 0.001.
 - The per-step cost of 2 levels against none on a quiet machine with the
   cores swapped (see the matched pair above).

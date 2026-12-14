@@ -198,7 +198,7 @@ two knobs:
   at the default 2 every level adds the same, above 2 coarser levels add less,
   and below 2 they add more.
 
-The RK integrator also honours :attr:`~Solver.mg_sensor`, which turns the
+The RK integrator also honours :attr:`~Solver.sensor_mgrid`, which turns the
 coarse correction down cube by cube where a JST pressure sensor finds the flow
 sharply curved, the places a uniform block-sum correction can drive unstable.
 
@@ -544,39 +544,22 @@ class Solver(BaseSolver):
     below 2 the coarsest level adds the most. Honored by both integrators
     (:func:`scree_step` and :func:`rk_step`)."""
 
-    mg_sensor: float = 0.0
+    sensor_mgrid: float = 0.0
     """Threshold of the multigrid pressure sensor; 0 disables it.
 
     The block-sum coarse correction can drive the march unstable where the
     flow turns hard round a convex edge, such as a blade tip over its leading
     edge or the hub corner of a round trailing edge. The sensor finds those
     places by the JST pressure sensor, ``|P+ - 2P + P-| / (P+ + 2P + P-)``,
-    taken as its largest value over each cube of cells the coarsest correction
-    is summed over (see :attr:`mg_sensor_cube`), and weights the cube's
-    multigrid by ``w = 1 / (1 + (s / mg_sensor)**mg_sensor_pow)``: about 1 where
-    the flow is smooth, falling to 0 where it is sharply curved. The residual
-    entering the coarse sums and the correction injected back are both scaled
-    by ``w``; the fine term is untouched, so a converged solution does not
-    depend on it. Typical values are 0.001 to 0.002. RK integrator only
-    (:attr:`n_stage` ``> 0``), and read only with multigrid on."""
-
-    mg_sensor_pow: float = 1.0
-    """Exponent of the :attr:`mg_sensor` weight; higher is a sharper cut-off."""
-
-    mg_sensor_cube: int = 0
-    """Level whose cubes the :attr:`mg_sensor` maximum is taken over.
-
-    0 takes each block's own multigrid depth, so a cube is the block of cells
-    the coarsest correction is summed over; a positive value caps it at that
-    level, ``2**mg_sensor_cube`` cells a side."""
-
-    mg_sensor_dilate: int = 0
-    """Widen each :attr:`mg_sensor` cube's maximum by this many cubes in every
-    direction; 0, none."""
-
-    mg_sensor_every: int = 10
-    """Number of steps between refreshes of the :attr:`mg_sensor` weights, which
-    are held in between."""
+    taken as its largest value ``s`` over each cube of cells the coarsest
+    correction is summed over, and weights the cube's multigrid by
+    ``w = sensor_mgrid / (sensor_mgrid + s)``: about 1 where the flow is
+    smooth, falling where it is sharply curved. The residual entering the
+    coarse sums and the correction injected back are both scaled by ``w``; the
+    fine term is untouched, so a converged solution does not depend on it. The
+    weights are refreshed every 10 steps from the step-top pressure. Typical
+    values are 0.001 to 0.002. RK integrator only (:attr:`n_stage` ``> 0``),
+    and read only with multigrid on."""
 
     dampin: float = 0.0
     """Negative-feedback change limiter (multall's ``DAMP``); 0 disables it.
@@ -705,27 +688,13 @@ class Solver(BaseSolver):
             )
         if self.n_step_avg < 0:
             raise ValueError(f"n_step_avg must be >= 0, got {self.n_step_avg}.")
-        if self.mg_sensor < 0.0:
-            raise ValueError(f"mg_sensor must be >= 0, got {self.mg_sensor}.")
-        if self.mg_sensor > 0.0:
-            if self.n_stage == 0:
-                raise ValueError(
-                    "mg_sensor is honoured by the RK integrator only: set "
-                    "n_stage > 0, or mg_sensor=0 for the scree integrator."
-                )
-            if self.mg_sensor_pow <= 0.0:
-                raise ValueError(
-                    f"mg_sensor_pow must be > 0, got {self.mg_sensor_pow}."
-                )
-            if self.mg_sensor_every < 1:
-                raise ValueError(
-                    f"mg_sensor_every must be >= 1, got {self.mg_sensor_every}."
-                )
-            if self.mg_sensor_cube < 0 or self.mg_sensor_dilate < 0:
-                raise ValueError(
-                    "mg_sensor_cube and mg_sensor_dilate must be >= 0, got "
-                    f"{self.mg_sensor_cube} and {self.mg_sensor_dilate}."
-                )
+        if self.sensor_mgrid < 0.0:
+            raise ValueError(f"sensor_mgrid must be >= 0, got {self.sensor_mgrid}.")
+        if self.sensor_mgrid > 0.0 and self.n_stage == 0:
+            raise ValueError(
+                "sensor_mgrid is honoured by the RK integrator only: set "
+                "n_stage > 0, or sensor_mgrid=0 for the scree integrator."
+            )
         if self.n_step_avg > self.n_step:
             raise ValueError(
                 f"n_step_avg={self.n_step_avg} exceeds n_step={self.n_step}: the "
@@ -924,8 +893,14 @@ def mg_coarse_shapes(ni, nj, nk, n_levels):
     )
 
 
+# Steps between refreshes of the Solver.sensor_mgrid weights. Weights frozen
+# after the soft start did worse on the OH radial compressor; refreshing
+# costs about 3 ms per million cells.
+MG_SENSOR_EVERY = 10
+
+
 def _mg_sensor_update(grid, conf):
-    """Refresh every multigrid block's :attr:`Solver.mg_sensor` weights.
+    """Refresh every multigrid block's :attr:`Solver.sensor_mgrid` weights.
 
     Returns the number of fine cells weighted below 0.5, and of cells in
     multigrid blocks. The weights are held per level-1 cell, which is what the
@@ -940,8 +915,7 @@ def _mg_sensor_update(grid, conf):
         if depth <= 0:
             block._mg_w1 = None
             continue
-        cube = conf.mg_sensor_cube
-        b = 2 ** (min(cube, depth) if cube > 0 else depth)
+        b = 2**depth
         shape_cube = [(n - 1) // b for n in block.shape]
         if getattr(block, "_mg_w1", None) is None:
             nc = [(n - 1) // 2 for n in block.shape]
@@ -949,14 +923,12 @@ def _mg_sensor_update(grid, conf):
         if list(getattr(block, "_mg_cube", np.empty(0)).shape) != shape_cube:
             block._mg_cube = np.zeros(shape_cube, dtype=np.float32, order="F")
         nlow += int(
-            ember.fortran.mg_sensor_weight1(
+            ember.fortran.mg_sensor_weight(
                 p=block.P_nd,
                 w1=block._mg_w1,
                 cube=block._mg_cube,
-                s0=conf.mg_sensor,
+                s0=conf.sensor_mgrid,
                 b=b,
-                ndil=conf.mg_sensor_dilate,
-                pw=conf.mg_sensor_pow,
             )
         )
         ncell += 8 * block._mg_w1.size
@@ -1084,10 +1056,10 @@ def rk_step(grid, conf, i_step=0):
     # caller's residual build did not touch conserved_nd); every stage marches
     # off this frozen snapshot. Smoothing is not applied here -- Grid.smooth runs
     # once on the post-step state, shared with the scree path.
-    # Refresh the multigrid sensor weights every mg_sensor_every steps, from
+    # Refresh the multigrid sensor weights every MG_SENSOR_EVERY steps, from
     # the step-top pressure.
-    mg_sensor = conf.mg_sensor > 0.0 and conf.n_levels > 0 and conf.fac_mgrid > 0.0
-    if mg_sensor and i_step % conf.mg_sensor_every == 0:
+    mg_sensor = conf.sensor_mgrid > 0.0 and conf.n_levels > 0 and conf.fac_mgrid > 0.0
+    if mg_sensor and i_step % MG_SENSOR_EVERY == 0:
         nlow, ncell = _mg_sensor_update(grid, conf)
         if i_step % conf.n_step_log == 0:
             logger.info(

@@ -5,8 +5,7 @@ settings (3 levels, coarse IRS, fac_mgrid 0.2, expon 2, dampin 25 shared):
 
   off   rk_mg_irs with the sensor off (use_w1 = 0)
   sens  rk_mg_irs with the weight per level-1 cell (use_w1 = 1)
-  upd   mg_sensor_weight, the per-cell sensor pass
-  upd1  mg_sensor_weight1, the per-cube pass into the level-1 weight, which
+  upd   mg_sensor_weight, the per-cube pass into the level-1 weight, which
         the solver runs every 10th step
 
 Prints one JSON line: arm, ncell, threads, per-call seconds (min, median).
@@ -66,23 +65,18 @@ def setup(ncell):
         **dict(zip(ember.solver.MG_COARSE_NAMES, mg_bufs)),
         tpool=util.omp_pool((ni - 1) * (nj - 1) * 12),
     )
-    w = np.ones(b.shape_cell, dtype=np.float32, order="F")
-    # s0 at the 65th percentile of the cube sensor, so about a third of the
-    # cells get a weight below 0.5
-    ember.fortran.mg_sensor_weight(p=b.P_nd, w=w, s0=1.0, b=2**N_LEVELS, ndil=0, pw=1.0)
-    s = 1.0 / w - 1.0  # w = 1/(1 + s) at s0 = 1, p = 1
-    s0 = float(np.quantile(s, 0.65))
-    ember.fortran.mg_sensor_weight(p=b.P_nd, w=w, s0=s0, b=2**N_LEVELS, ndil=0, pw=1.0)
-    qbuf = np.zeros(tuple(b.shape_cell) + (5,), dtype=np.float32, order="F")
-    return grid, b, kw, w, qbuf, s0
-
-
-def arms(b, kw, w, qbuf, s0):
-    ni, nj, nk = b.shape
-    w1 = np.asfortranarray(w[::2, ::2, ::2])
     bb = 2**N_LEVELS
+    w1 = np.ones([(n - 1) // 2 for n in b.shape], dtype=np.float32, order="F")
     cube = np.zeros([(n - 1) // bb for n in b.shape], dtype=np.float32, order="F")
+    # At s0 = 1 the kernel leaves the cube sensor maxima in cube; s0 at their
+    # 65th percentile cuts about a third of the cells back below 0.5
+    ember.fortran.mg_sensor_weight(p=b.P_nd, w1=w1, cube=cube, s0=1.0, b=bb)
+    s0 = float(np.quantile(cube, 0.65))
+    ember.fortran.mg_sensor_weight(p=b.P_nd, w1=w1, cube=cube, s0=s0, b=bb)
+    return grid, b, kw, w1, cube, s0
 
+
+def arms(b, kw, w1, cube, s0):
     def off():
         ember.fortran.rk_mg_irs(w1=kw["dtblk"], use_w1=0, **kw)
 
@@ -91,15 +85,10 @@ def arms(b, kw, w, qbuf, s0):
 
     def upd():
         ember.fortran.mg_sensor_weight(
-            p=b.P_nd, w=w, s0=s0, b=bb, ndil=0, pw=1.0
+            p=b.P_nd, w1=w1, cube=cube, s0=s0, b=2**N_LEVELS
         )
 
-    def upd1():
-        ember.fortran.mg_sensor_weight1(
-            p=b.P_nd, w1=w1, cube=cube, s0=s0, b=bb, ndil=0, pw=1.0
-        )
-
-    return dict(off=off, sens=sens, upd=upd, upd1=upd1)
+    return dict(off=off, sens=sens, upd=upd)
 
 
 def main():
@@ -110,8 +99,8 @@ def main():
     ap.add_argument("--label", default="")
     args = ap.parse_args()
 
-    grid, b, kw, w, qbuf, s0 = setup(args.ncell)
-    fn = arms(b, kw, w, qbuf, s0)[args.arm]
+    grid, b, kw, w1, cube, s0 = setup(args.ncell)
+    fn = arms(b, kw, w1, cube, s0)[args.arm]
     for _ in range(3):
         fn()
         b.conserved_nd[...] = b.store
@@ -128,7 +117,7 @@ def main():
                 arm=args.arm,
                 label=args.label,
                 ncell=int(np.prod(b.shape_cell)),
-                frac_low=float(np.mean(w < 0.5)),
+                frac_low=float(np.mean(w1 < 0.5)),
                 min=float(t.min()),
                 median=float(np.median(t)),
             )

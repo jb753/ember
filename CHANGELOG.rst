@@ -10,6 +10,13 @@ public API without a deprecation period.
 0.6.1 (unreleased)
 ------------------
 
+* Add ``Solver.sensor_mgrid``, a pressure sensor that weights the multigrid
+  correction down cube by cube where the flow is sharply curved, such as
+  round a blade tip's leading edge; it is the threshold of the weight
+  ``s0 / (s0 + s)``, 0 (the default) for off, and the RK integrator only.
+  0.002 held 2 levels stable on an O-H mesh radial compressor
+* Add ``Solver.sf2_max`` to cap the adaptive smoother's local second-order
+  factor ``sf2 * cfl * sensor``; the default, infinity, leaves it uncapped
 * Change the default ``Solver.expon_mgrid`` from 1.414 to 2, so that each
   multigrid level adds the same gain to a smooth mode rather than the
   coarsest adding the most; set 1.414 to keep the old behaviour
