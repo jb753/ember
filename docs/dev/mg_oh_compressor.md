@@ -6,6 +6,11 @@ with a tip gap, round trailing edge, RK march (`n_stage: 4`). The multigrid
 prototypes named here are on this branch (`mg-sensor-prototypes`), each off
 unless its environment variable is set.
 
+The sensor prototype has since become solver settings: `EMBER_MG_SENSOR`,
+`_POW`, `_CUBE`, `_DILATE` and `_EVERY` below are `Solver.mg_sensor`,
+`mg_sensor_pow`, `mg_sensor_cube`, `mg_sensor_dilate` and `mg_sensor_every`
+(the default p is 1 there, where the environment variable's was 2).
+
 The runs are in turbigen's `runs/mgcap`, which is gitignored and so only on the
 machine they ran on: `<case>.out` is each console log, `<case>/` its run
 directory (diverged runs keep `grid.emb`), and `capped_run.py` the wrapper the
