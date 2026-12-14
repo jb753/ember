@@ -111,6 +111,9 @@ def _run_mg(
         rfac=rfac,
         dampin=dampin,
         damp_shared=int(shared),
+        rde=_Z(nc1i, nc1j, nc1k, NP),
+        qs1=_Z(nc1i, nc1j, nc1k, NP),
+        use_rd=0,
     )
     return cons, store
 

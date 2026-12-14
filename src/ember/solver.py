@@ -202,6 +202,12 @@ The RK integrator also honours :attr:`~Solver.sensor_mgrid`, which turns the
 coarse correction down cube by cube where a JST pressure sensor finds the flow
 sharply curved, the places a uniform block-sum correction can drive unstable.
 
+The smoothing filter acts outside the residual, so a converged residual
+balances it rather than vanishing, and plain block sums keep pushing a
+converged solution. :attr:`~Solver.lag_mgrid` corrects the sums by the
+previous step's realised change so that the coarse correction vanishes at
+convergence.
+
 :attr:`~Solver.sf_resid` additionally drives implicit residual smoothing
 (Jameson IRS) on the fine-grid residual via
 :meth:`~ember.grid.Grid.update_residual`, independent of whether multigrid is
@@ -561,6 +567,27 @@ class Solver(BaseSolver):
     values are 0.001 to 0.002. RK integrator only (:attr:`n_stage` ``> 0``),
     and read only with multigrid on."""
 
+    lag_mgrid: bool = False
+    """Restrict the lagged total change, so the coarse correction vanishes at convergence.
+
+    The smoothing filter acts on the state after the march, not through the
+    residual, so at a converged state the residual does not vanish: it
+    balances the filter and the boundary conditions, and so do its block sums.
+    Plain block-sum multigrid then keeps pushing a converged solution, and
+    where it converges at all, the answer depends on :attr:`fac_mgrid` and
+    :attr:`n_levels`.
+
+    With this set, the level-1 sums of the fine residual are corrected by the
+    previous step's realised change, everything but its coarse part, less
+    that step's own sums (:func:`scree_step`). At a converged state the
+    correction cancels the residual exactly and the coarse correction is zero,
+    so the solution is the one multigrid off converges to. The first step of
+    every :meth:`run` restricts the plain residual. The RK integrator keeps
+    the sums of each stage, as each restricts the residual of its own stage
+    state, and keeps the previous state in its step-top snapshot; the scree
+    integrator costs one extra nodal buffer per multigrid block. Read only
+    with multigrid on. It does not raise the multigrid CFL limit."""
+
     dampin: float = 0.0
     """Negative-feedback change limiter (multall's ``DAMP``); 0 disables it.
 
@@ -754,8 +781,20 @@ def scree_step(
     sf_irs=0.0,
     dampin=0.0,
     damp_shared=False,
+    lag=False,
 ):
-    """Advance every block one Denton scree step in place."""
+    """Advance every block one Denton scree step in place.
+
+    ``lag`` turns on the lagged total-change correction of the coarse sums
+    (:attr:`Solver.lag_mgrid`), for the blocks that run multigrid. Each keeps
+    ``W``, the previous step's starting state plus its coarse correction
+    scattered to the nodes, so that ``cons - W`` at the top of a step is the
+    realised change of the last one without its coarse part, smoothing and
+    boundary conditions included. ``mg_lag_capture`` restricts that change
+    into ``A``, and the kernel replaces the level-1 sums ``s`` of the fine
+    quantity by ``s + A - s_prev``, ``s_prev`` the previous step's (``qs1``).
+    The first step of every march only records ``W`` and ``s``.
+    """
     # Preconditions: dt_vol_nd populated and cached P/T consistent with
     # conserved_nd on entry. The caller invalidates caches and applies boundary
     # conditions between steps, and smooths once on the post-step state
@@ -801,6 +840,20 @@ def scree_step(
                 if sf_irs > 0.0
                 else ember.fortran.scree_mg_noirs
             )
+            mg_kw = dict(zip(MG_COARSE_NAMES, mg_bufs))
+            if lag:
+                w, rde, qs1 = _lag_buffers(block)
+                if block._mg_lag_valid:
+                    # A from the realised change, then W <- cons
+                    _lag_capture(block, w, rde, cfl)
+                    use_rd = 2
+                else:
+                    util.par_copy(w, block.conserved_nd)
+                    use_rd = 1
+            else:
+                # Never read with use_rd = 0; any arrays of the shape will do
+                rde = qs1 = mg_kw["rawbuf"]
+                use_rd = 0
             kernel(
                 cons=block.conserved_nd,
                 residual=block.residual_nd,
@@ -816,9 +869,14 @@ def scree_step(
                 rfac=block.damp_rfac,
                 dampin=dampin,
                 damp_shared=int(damp_shared),
-                **dict(zip(MG_COARSE_NAMES, mg_bufs)),
+                rde=rde,
+                qs1=qs1,
+                use_rd=use_rd,
+                **mg_kw,
                 tpool=util.omp_pool((ni - 1) * (nj - 1) * 12),
             )
+            if lag:
+                _lag_add_coarse(block, w, mg_kw["corr_all"])
         else:
             # Multigrid off: fine term only, no coarse scratch. Forms
             # q = 2*residual - store in store, builds the increment cfl*dt_vol*q,
@@ -841,6 +899,81 @@ def scree_step(
                 dampin=dampin,
                 damp_shared=int(damp_shared),
             )
+
+
+def _lag_buffers(block):
+    """The lagged correction's persistent buffers, allocated on first use.
+
+    ``W`` is nodal; ``A`` (``rde``) and the saved level-1 sums (``qs1``) are
+    level-1 sized. Reallocated, and the capture invalidated, if the block's
+    shape has changed since.
+    """
+    ni, nj, nk = block.shape
+    nc1 = ((ni - 1) // 2, (nj - 1) // 2, (nk - 1) // 2, 5)
+    w = getattr(block, "_mg_lag_w", None)
+    if w is None or w.shape != (ni, nj, nk, 5):
+        block._mg_lag_w = np.zeros((ni, nj, nk, 5), dtype=np.float32, order="F")
+        block._mg_lag_rde = np.zeros(nc1, dtype=np.float32, order="F")
+        block._mg_lag_qs1 = np.zeros(nc1, dtype=np.float32, order="F")
+        block._mg_lag_valid = False
+    return block._mg_lag_w, block._mg_lag_rde, block._mg_lag_qs1
+
+
+def _lag_capture(block, w, rde, cfl):
+    """A from the realised change since W was set, then W <- conserved_nd.
+
+    The per-node time step scratch is carved from the block's arena, which is
+    free between the residual and the march.
+    """
+    ni, nj, nk = block.shape
+    ember.fortran.mg_lag_capture(
+        cons=block.conserved_nd,
+        w=w,
+        dt_vol=block.dt_vol_nd,
+        cfl=cfl,
+        rde=rde,
+        gn=util.carve_view(block.scratch, (ni, nj, nk)),
+    )
+
+
+def _lag_stage_sums(block, n_stage):
+    """The RK lag's level-1 sums, one buffer per stage, allocated on first use.
+
+    Each stage restricts the residual of its own stage state, which at a
+    converged state is not the step-top residual, so each needs its own
+    previous-step sums for its coarse input to vanish there. Also returns A,
+    shared by every stage. Reallocated, and the capture invalidated, if the
+    block's shape or the stage count has changed.
+    """
+    ni, nj, nk = block.shape
+    nc1 = ((ni - 1) // 2, (nj - 1) // 2, (nk - 1) // 2, 5)
+    qs = getattr(block, "_mg_lag_qs", None)
+    if qs is None or len(qs) != n_stage or qs[0].shape != nc1:
+        block._mg_lag_qs = [
+            np.zeros(nc1, dtype=np.float32, order="F") for _ in range(n_stage)
+        ]
+        block._mg_lag_rde = np.zeros(nc1, dtype=np.float32, order="F")
+        block._mg_lag_valid = False
+    return block._mg_lag_rde, block._mg_lag_qs
+
+
+def _lag_add_coarse(block, w, corr_all):
+    """W += P(c): the coarse correction the kernel just injected, scattered to the nodes.
+
+    The kernel leaves the collapsed correction, sensor weighting included, in
+    corr_all's last (level-1) slot. Marks the block's capture valid.
+    """
+    nc1 = [(n - 1) // 2 for n in block.shape]
+    n1 = nc1[0] * nc1[1] * nc1[2] * 5
+    c1 = corr_all[-n1:].reshape(nc1 + [5], order="F")
+    ember.fortran.mg_lag_add_coarse(w=w, c1=c1)
+    block._mg_lag_valid = True
+
+
+def _lag_reset(grid):
+    """Invalidate every block's lagged capture, so the next step starts afresh."""
+    for block in grid:
+        block._mg_lag_valid = False
 
 
 def _mg_coarse_scratch_sizes(ni, nj, nk, n_levels, np=5):
@@ -946,6 +1079,8 @@ def advance_rk_stage_mg(
     dampin=0.0,
     damp_shared=False,
     mg_sensor=False,
+    lag_stage=None,
+    lag_last=False,
 ):
     r"""One Jameson RK stage, optionally with Denton block-sum multigrid.
 
@@ -1008,6 +1143,19 @@ def advance_rk_stage_mg(
             w1, use_w1 = mg_kw["dtblk"], 0
             if mg_sensor and getattr(block, "_mg_w1", None) is not None:
                 w1, use_w1 = block._mg_w1, 1
+            # lag_stage, the stage index, turns on the lagged total-change
+            # correction (Solver.lag_mgrid), whose buffers rk_step has set up.
+            # lag_last marks the final stage, after which the snapshot is free:
+            # the coarse correction just injected is scattered onto it, so it
+            # holds the step-top state plus that correction, the W the next
+            # step's capture subtracts.
+            if lag_stage is not None:
+                rde, qs1 = block._mg_lag_rde, block._mg_lag_qs[lag_stage]
+                use_rd = 2 if block._mg_lag_valid else 1
+            else:
+                # Never read with use_rd = 0; any arrays of the shape will do
+                rde = qs1 = mg_kw["rawbuf"]
+                use_rd = 0
             kernel(
                 cons=block.conserved_nd,
                 snapshot=block.store,
@@ -1026,9 +1174,14 @@ def advance_rk_stage_mg(
                 damp_shared=int(damp_shared),
                 w1=w1,
                 use_w1=use_w1,
+                rde=rde,
+                qs1=qs1,
+                use_rd=use_rd,
                 **mg_kw,
                 tpool=util.omp_pool((ni - 1) * (nj - 1) * 12),
             )
+            if lag_stage is not None and lag_last:
+                _lag_add_coarse(block, block.store, mg_kw["corr_all"])
         else:
             # Multigrid off: plain Jameson RK fine-term stage, no coarse scratch.
             tmp, drow = util.carve_view(
@@ -1066,7 +1219,17 @@ def rk_step(grid, conf, i_step=0):
                 f"MG sensor: {100 * nlow / max(ncell, 1):.2f}% of multigrid "
                 f"cells weighted below 0.5"
             )
+    # With the lagged correction, the snapshot of a multigrid block still
+    # holds last step's starting state plus its final coarse correction (W):
+    # the capture restricts the change since then and writes the snapshot in
+    # the same call. The first step of a march has no W, and only records.
+    lag = conf.lag_mgrid and conf.n_levels > 0 and conf.fac_mgrid > 0.0
     for block in grid:
+        if lag and min(conf.n_levels, block.n_levels_max) > 0:
+            rde, _ = _lag_stage_sums(block, conf.n_stage)
+            if block._mg_lag_valid:
+                _lag_capture(block, block.store, rde, conf.cfl)
+                continue
         util.par_copy(block.store, block.conserved_nd)
     for i_stage in range(conf.n_stage):
         # Stage coefficient alpha_k = 1/(n_stage - k); the final stage takes
@@ -1089,6 +1252,8 @@ def rk_step(grid, conf, i_step=0):
             dampin=conf.dampin,
             damp_shared=conf.damp_shared,
             mg_sensor=mg_sensor,
+            lag_stage=i_stage if lag else None,
+            lag_last=i_stage == conf.n_stage - 1,
         )
         grid.update_cached_conserved()
         grid.apply_bconds()
@@ -1263,6 +1428,9 @@ def _run(grid, conf):
 
     _apply_bcond_relaxation(grid, conf)
 
+    # A lagged multigrid capture from an earlier march is not this one's
+    _lag_reset(grid)
+
     # Initialise timesteps
     grid.update_timestep(rf=1.0, fac_visc=conf.fac_visc)
 
@@ -1350,6 +1518,7 @@ def _run(grid, conf):
                 sf_irs=conf.sf_resid,
                 dampin=conf.dampin,
                 damp_shared=conf.damp_shared,
+                lag=conf.lag_mgrid,
             )
         else:
             rk_step(grid, conf, i_step)

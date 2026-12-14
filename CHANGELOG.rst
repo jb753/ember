@@ -10,6 +10,12 @@ public API without a deprecation period.
 0.6.1 (unreleased)
 ------------------
 
+* Add ``Solver.lag_mgrid``, which corrects the multigrid block sums by the
+  previous step's realised change, so that the coarse correction vanishes at
+  convergence. The smoothing filter acts outside the residual, so without it
+  plain multigrid keeps pushing a converged solution and changes the
+  answer; with it, the solution is the one multigrid off converges to. Off
+  by default; both integrators
 * Add ``Solver.sensor_mgrid``, a pressure sensor that weights the multigrid
   correction down cube by cube where the flow is sharply curved, such as
   round a blade tip's leading edge; it is the threshold of the weight
