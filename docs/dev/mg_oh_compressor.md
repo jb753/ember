@@ -68,9 +68,11 @@ session scratchpad and are not kept, except `tools/mg_lag_probe.py` in ember.
   2), restarts at those settings hold, eta_tt matches no multigrid, and the
   loss settles
   2.6 to 3 times sooner. At production settings with the sensor it matches
-  no multigrid and settles 17 per cent sooner; without the sensor it settles
-  faster but cannot hold the converged state at the tip. See the last
-  section of 7.
+  no multigrid and settles 17 per cent sooner, 26 per cent with the sensor
+  at 0.004 or `expon_mgrid` 1; without the sensor it settles faster but
+  cannot hold the converged state at the tip. Scree with IRS converges with
+  the lag and no sensor, but 2.5 times slower in wall time than RK4. See
+  the last section of 7.
 
 ## 1. Coarse cells across block interfaces: duct tests
 
@@ -1180,6 +1182,62 @@ So the production choice is lagS2's settings: the lag with the sensor, which
 matches no multigrid and settles 17 per cent sooner. lagN2's 39 per cent is
 not safe.
 
+**3 levels with the sensor (`lagS3r`, relaxed guard).** PR_tt 2.1245, eta_tt
+0.9503, psi 3.0088, loss settled to 0.002 / 0.001 / 0.0005 at 1500 / 1700 /
+1900: no faster than 2 levels at the tightest band. Its energy residual
+bottoms out at 2.9e-8 near step 2500 and creeps up to 5.4e-8 by 6000, the
+late 3-level wobble of the sensor runs above, and its PR_tt ends 0.2 per cent
+low, lagN2's signature. 2 levels stays the choice.
+
+**Scree with IRS on this case** (`sL0`, `sP2`, `sLag2`, `sLag3`: the
+production settings with `n_stage` 0, cfl 0.8, 30000 steps, averaged over the
+last 2500, no sensor).
+
+| run | PR_tt | eta_tt | mdot | psi | loss settled to 0.002 / 0.001 / 0.0005 (scree steps) |
+|---|---|---|---|---|---|
+| sL0, no multigrid | 2.1282 | 0.9504 | 5.0060 | 3.0155 | 10300 / 11400 / 12100 |
+| sP2, 2 levels, plain | 2.1283 | 0.9505 | 5.0025 | 3.0145 | 5600 / 6200 / 10900 |
+| sLag2, 2 levels, lag | 2.1284 | 0.9504 | 5.0040 | 3.0157 | 5900 / 6600 / 11500 |
+| sLag3, 3 levels, lag | 2.1284 | 0.9504 | 5.0040 | 3.0157 | 4800 / 8700 / 10900 |
+
+- All four converge, the lagged ones without the sensor at 2 levels and 3,
+  where RK4 without it diverges at the tip: scree's much smaller step per
+  residual evaluation presumably keeps the tip mode damped.
+- Scree and RK4 converge to the same answer here, to 1e-4 in PR_tt and
+  eta_tt.
+- Multigrid roughly halves scree's settling at the looser bands; at the
+  tightest it gains 5 to 10 per cent, the last 0.0005 being the slow global
+  mode and the throttle.
+- Scree is the slower route all the same: on each run's own pace, sLag2
+  reaches the tightest band in about 27 minutes of wall time against lagS2's
+  11 on RK4 (all shared the machine, so the ratio is rough).
+
+**Tuning round on lagS2** (each one change; RK4, 2 levels, lag, production
+settings; the last column is the energy residual at 6000 over that at 3000,
+above 1 where a slow mode grows).
+
+| run | change | PR_tt | eta_tt | psi | loss settled to 0.002 / 0.001 / 0.0005 | residual trend |
+|---|---|---|---|---|---|---|
+| lagS2 | base: `fac_mgrid` 0.2, `expon_mgrid` 2, sensor 0.002 | 2.1284 | 0.9504 | 3.0158 | 1600 / 1800 / 1900 | 1.00 |
+| tF3 | `fac_mgrid` 0.3 | 2.1280 | 0.9504 | 3.0150 | 1400 / 1600 / 1700 | 0.99 |
+| tF4 | `fac_mgrid` 0.4 | 2.1213 | 0.9500 | 3.0022 | 1300 / 1500 / 1600 | 1.48 |
+| tE1 | `expon_mgrid` 1, `fac_mgrid` 0.133 (lagS2's smooth-mode gain) | 2.1284 | 0.9504 | 3.0158 | 1600 / 1800 / 1900 | 1.00 |
+| tE1F2 | `expon_mgrid` 1, `fac_mgrid` 0.2 | 2.1284 | 0.9504 | 3.0157 | 1400 / 1600 / 1700 | 1.00 |
+| tS4 | sensor 0.004 | 2.1284 | 0.9504 | 3.0158 | 1400 / 1600 / 1700 | 0.98 |
+| tS1 | sensor 0.001 | 2.1284 | 0.9504 | 3.0158 | 1700 / 1900 / 2000 | 0.99 |
+
+- More gain (`fac_mgrid` 0.3), the same weight shifted to the coarser level
+  at higher gain (`expon_mgrid` 1, fac 0.2), and a looser sensor (0.004) each
+  take the speed-up at the tightest band from 17 to 26 per cent against
+  cleanL0's 2300, ahead of plain multigrid's 22, with the reference answer
+  (tF3 within 0.02 per cent in PR_tt).
+- `fac_mgrid` 0.4 is past it: a slow mode grows after step 3000 and the
+  answer is 0.3 per cent off, the tip again.
+- Reweighting the levels at the same smooth-mode gain changes nothing (tE1
+  reproduces lagS2), and a tighter sensor is slower.
+- Wall times are not comparable: the six ran together, and the two on cores
+  8 to 15 took 28 minutes against 44 for the rest.
+
 ## Open
 
 - `Solver.sf2_max` (default infinity, so off): a cap on the adaptive
@@ -1217,11 +1275,12 @@ not safe.
   runs here point to the L2s002p1 settings (`sensor_mgrid` 0.002, `sf2` 0.5,
   `sf2_max` 0.3, `dampin` 25, `n_step_dt` 5) and throttle Kp 0.5, Ki 0.001,
   now with `lag_mgrid` (lagS2).
-- `lag_mgrid` in progress (14 December): `lagS3r`, the production settings
-  at 3 levels with the lag and sensor on the relaxed guard; and scree with
-  IRS on this case for the first time (`sL0`, `sP2`, `sLag2`, `sLag3`: cfl
-  0.8, 30000 steps, no sensor, which scree does not have). `Solver.soft()`
-  now gives scree a soft CFL of 0.4: RK's 1.5 is past scree's limit.
+- `lag_mgrid` tuning: three single changes from lagS2 each reach 26 per cent
+  fewer steps than no multigrid (`fac_mgrid` 0.3, `expon_mgrid` 1 at fac
+  0.2, sensor 0.004). Whether they compound (sensor 0.004 with fac 0.3, or
+  with `expon_mgrid` 1, or all three) is the next round, watching the late
+  residual trend for the tip mode that fac 0.4 shows. `Solver.soft()` now
+  gives scree a soft CFL of 0.4: RK's 1.5 is past scree's limit.
 - `lag_mgrid` without the sensor cannot hold the converged state at the tip:
   a tip mode grows by about 5 per cent a step with multigrid on (lagN2R5).
   Ways to drop the sensor would be to give the coarse levels real damping (a
