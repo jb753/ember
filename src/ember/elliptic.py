@@ -251,6 +251,186 @@ def winslow_sweeps(
     return Xf, seg0[:n_w], seg1[:n_w]
 
 
+def settle_sweeps(
+    X,
+    stencil_g,
+    stencil_s,
+    pitch,
+    irregular,
+    slide,
+    corner,
+    wall,
+    n_sweep,
+    orth=0.0,
+    relax=1.0,
+    spacing=None,
+    stars=None,
+    every=5,
+):
+    r"""Sweeps of Winslow's equations that space the wall and even the corners.
+
+    Sweeps as :func:`winslow_sweeps` makes them, the wall nodes held, and after
+    each `every` of them two moves, so that the grid comes to rest with both:
+
+    - with `spacing`, the wall nodes along the wall, to balance a pull to the
+      foot of the perpendicular from the node outside each, which squares the
+      grid to the wall, and a pull to gaps that are all the same multiple of
+      the cell wanted where they are. With :math:`c` counted in cells wanted
+      round the line and :math:`d` its departure from an even count, the least
+      of
+
+      .. math::
+          \sum_i (c_i - c_{\mathrm{foot},i})^2 + \sum_i w_i (d_{i+1} - d_i)^2
+
+      round the ring. No node is tied to a place on the wall;
+    - with `stars`, the grid round each singular point turned and stretched
+      towards lines that leave it at even angles and as long as each other.
+
+    Parameters
+    ----------
+    X, stencil_g, stencil_s, pitch, irregular, slide, corner, relax :
+        As for :func:`winslow_sweeps`.
+    wall : tuple
+        ``(nodes, outside, dy, dy_outside, line, s_line, seg, seg_out)``: as for
+        :func:`winslow_sweeps`, but with no floor.
+    n_sweep : int
+        Number of sweeps.
+    orth : float
+        As for :func:`winslow_sweeps`, but left out of the last sweep before
+        each move, or the foot of each perpendicular would be where the wall
+        node is already.
+    spacing : tuple, optional
+        ``(s, cells, w_edge, w_mid, width, s_edge)``: the cells wanted from the
+        start of the wall line, ``cells``, at arc lengths ``s`` along the whole
+        of it, both rising; and the weight :math:`w` of evenness, ``w_edge`` at
+        the start of the line and at arc length ``s_edge`` and ``w_mid`` away
+        from them, between as a Gaussian of that width. None to hold the wall
+        nodes where they are.
+    stars : tuple, optional
+        ``(ptr, corner, lines, lines_dy, nodes, dy, pair, part, fade, turn,
+        grow)``: the singular points, shape (n_star,); the node next to each on
+        every line out of it and what brings it beside the point in `y`, shapes
+        (n_star, n_line); the nodes to move with it, in compressed sparse rows
+        by ``ptr``, and what brings each beside it; the two lines either side
+        of each, shape (n, 2), how far it is from the first to the second, and
+        how much of the move it takes; and how far, from zero to one, the lines
+        are taken to even angles and lengths each time. None for none.
+    every : int
+        Sweeps between moves.
+
+    Returns
+    -------
+    X : array, shape (n_node, 2)
+        Swept coordinates, single precision.
+    seg, seg_out : int arrays
+        Samples nearest each wall node and the node outside it, to start the
+        next call from.
+
+    Raises
+    ------
+    FloatingPointError
+        If a coordinate is NaN or infinite as given, or after the sweeps.
+    """
+    import ember._meshfort  # noqa: PLC0415
+
+    def ints(a):
+        a = np.asfortranarray(a, dtype=np.int32)
+        return a if a.size else np.zeros((1,) * max(a.ndim, 1), dtype=np.int32)
+
+    def reals(a):
+        a = np.asfortranarray(a, dtype=np.float32)
+        return a if a.size else np.zeros((1,) * max(a.ndim, 1), dtype=np.float32)
+
+    X = np.array(X, dtype=np.float32, order="F")
+    nodes_i, ptr_i, col_i, w_i, c_i = irregular
+    nodes_s, ptr_s, col_s, w_s, c_s = slide
+    cp_node, cp_corner, cp_dy, cp_f = corner
+    wn0, wn1, dy0, dy1, line, s_line, seg0, seg1 = wall
+    seg0, seg1 = (np.array(a, dtype=np.int32) for a in (seg0, seg1))
+    if spacing is None:
+        # A negative weight holds the wall
+        spacing = ([0.0, 1.0], [0.0, 1.0], -1.0, -1.0, 1.0, 0.0)
+    s_tab, c_tab, w_edge, w_mid, width, s_edge = spacing
+    if stars is None:
+        none = np.zeros(0)
+        stars = ([0, 0], none, np.zeros((0, 1)), np.zeros((0, 1)), none, none)
+        stars += (np.zeros((0, 2)), none, none, 0.0, 0.0)
+    ptr, c, lines, lines_dy, nodes, dy, pair, part, fade, turn, grow = stars
+    pair = np.zeros((1, 2)) if not len(pair) else pair
+
+    for g in (stencil_g, nodes_i, col_i, nodes_s, col_s, cp_node, cp_corner):
+        _check_nodes(g, len(X))
+    for g in (wn0, wn1, c, lines, nodes):
+        _check_nodes(g, len(X))
+    if every < 1:
+        raise ValueError(f"every={every} must be at least one.")
+
+    status = ember._meshfort.settle_sweeps(
+        X,
+        np.empty_like(X),
+        ints(stencil_g),
+        ints(stencil_s),
+        ints(nodes_i),
+        ints(ptr_i) if len(nodes_i) else np.zeros(2, dtype=np.int32),
+        ints(col_i),
+        reals(w_i),
+        reals(c_i),
+        ints(nodes_s),
+        ints(ptr_s) if len(nodes_s) else np.zeros(2, dtype=np.int32),
+        ints(col_s),
+        reals(w_s),
+        reals(c_s),
+        ints(cp_node),
+        ints(cp_corner),
+        reals(cp_dy),
+        reals(cp_f),
+        ints(wn0),
+        ints(wn1),
+        reals(dy0),
+        reals(dy1),
+        np.asfortranarray(line, dtype=np.float64),
+        np.asarray(s_line, dtype=np.float64),
+        seg0,
+        seg1,
+        np.asarray(s_tab, dtype=np.float64),
+        np.asarray(c_tab, dtype=np.float64),
+        float(w_edge),
+        float(w_mid),
+        float(width),
+        float(s_edge),
+        ints(ptr),
+        ints(c),
+        ints(lines),
+        reals(lines_dy),
+        ints(nodes),
+        reals(dy),
+        ints(pair),
+        reals(part),
+        reals(fade),
+        float(turn),
+        float(grow),
+        float(pitch),
+        float(orth),
+        float(relax),
+        int(every),
+        int(n_sweep),
+        len(nodes_i),
+        len(nodes_s),
+        len(cp_node),
+        len(c),
+    )
+    if status:
+        raise FloatingPointError("Winslow sweeps: a coordinate is not finite.")
+    return X, seg0, seg1
+
+
+def _check_nodes(g, n_node):
+    """Raise unless every node number of `g` is one of `n_node`."""
+    g = np.asarray(g)
+    if g.size and (g.min() < 0 or g.max() >= n_node):
+        raise ValueError(f"Node numbers must lie in [0, {n_node}).")
+
+
 def polish_cost(X, ids, dy, la, lb, eps, power=1.0, w_size=1.0):
     r"""Target-matrix cost of the corners of a set of cells, and its gradient.
 

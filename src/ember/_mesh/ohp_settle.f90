@@ -1,0 +1,370 @@
+! Elliptic sweeps of one blade-to-blade plane with the blade's nodes drawn to the
+! spacing wanted and the grid evened round the corners of the O block
+
+subroutine settle_sweeps(X, Xold, sg, ss, &
+        irr, irr_ptr, irr_col, irr_w, irr_c, &
+        sld, sld_ptr, sld_col, sld_w, sld_c, &
+        cp_node, cp_corner, cp_dy, cp_f, &
+        wn0, wn1, dy0, dy1, line, s_line, seg0, seg1, &
+        s_tab, c_tab, w_edge, w_mid, width, s_LE, &
+        st_ptr, st_corner, st_line, st_ldy, st_node, st_dy, st_pair, st_part, &
+        st_fade, turn, grow, &
+        pitch, orth, relax, every, n_sweep, m_irr, m_sld, m_cp, m_st, status, &
+        n_node, n_reg, n_irr, n_irr_nb, n_sld, n_sld_nb, n_cp, n_w, n_line, &
+        n_tab, n_st, n_spoke, n_stn)
+    ! Sweeps by winslow_sweeps, the wall nodes held through them, and after
+    ! every `every` of them:
+    !   1. the wall nodes moved along the wall line to balance two pulls, as
+    !      space_wall does. The last sweep before is made with no orth, which
+    !      puts the node outside a wall node on the normal, the foot of its
+    !      perpendicular then wherever the wall node is already;
+    !   2. the grid round each of the m_st corners evened, as even_corner does.
+    !
+    ! Arguments shared with winslow_sweeps are as there. Those of 1 and 2 are
+    ! as in space_wall and even_corner, the nodes of corner m being entries
+    ! st_ptr(m) + 1 to st_ptr(m + 1).
+
+    implicit none
+
+    integer, intent(in) :: n_node, n_reg, n_irr, n_irr_nb, n_sld, n_sld_nb
+    integer, intent(in) :: n_cp, n_w, n_line, n_tab, n_st, n_spoke, n_stn
+    integer, intent(in) :: every, n_sweep, m_irr, m_sld, m_cp, m_st
+    integer, intent(out) :: status
+    real, intent(inout) :: X(n_node, 2), Xold(n_node, 2)
+    integer, intent(in) :: sg(n_reg, 9), ss(n_reg, 9)
+    integer, intent(in) :: irr(n_irr), irr_ptr(n_irr + 1), irr_col(n_irr_nb)
+    real, intent(in) :: irr_w(n_irr_nb), irr_c(n_irr)
+    integer, intent(in) :: sld(n_sld), sld_ptr(n_sld + 1), sld_col(n_sld_nb)
+    real, intent(in) :: sld_w(n_sld_nb), sld_c(n_sld)
+    integer, intent(in) :: cp_node(n_cp), cp_corner(n_cp)
+    real, intent(in) :: cp_dy(n_cp), cp_f(n_cp)
+    integer, intent(in) :: wn0(n_w), wn1(n_w)
+    real, intent(in) :: dy0(n_w), dy1(n_w)
+    double precision, intent(in) :: line(n_line, 2), s_line(n_line)
+    integer, intent(inout) :: seg0(n_w), seg1(n_w)
+    double precision, intent(in) :: s_tab(n_tab), c_tab(n_tab)
+    double precision, intent(in) :: w_edge, w_mid, width, s_LE
+    integer, intent(in) :: st_ptr(n_st + 1), st_corner(n_st)
+    integer, intent(in) :: st_line(n_st, n_spoke), st_node(n_stn), st_pair(n_stn, 2)
+    real, intent(in) :: st_ldy(n_st, n_spoke), st_dy(n_stn), st_part(n_stn)
+    real, intent(in) :: st_fade(n_stn), turn, grow
+    real, intent(in) :: pitch, orth, relax
+
+    integer :: n_left, n_now, m, a, b
+    integer :: none(n_w, 1)
+    real :: zero(n_w), zero2(n_w, 1), big(n_w), big2(n_w, 1), unit_w(1)
+    double precision :: no_floor(n_w)
+
+    none = 0
+    zero = 0.0
+    zero2 = 0.0
+    big = huge(1.0)
+    big2 = huge(1.0)
+    unit_w = 0.0
+    no_floor = 0.0d0
+    status = 0
+
+    n_left = n_sweep
+    do while (n_left > 0)
+        n_now = min(n_left, every)
+        if (n_now > 1) call sweeps(n_now - 1, orth)
+        if (status /= 0) return
+        call sweeps(1, 0.0)
+        if (status /= 0) return
+        if (w_edge >= 0.0d0) call space_wall(X, wn0, wn1, dy0, dy1, line, s_line, &
+            seg0, seg1, s_tab, c_tab, w_edge, w_mid, width, s_LE, &
+            n_node, n_w, n_line, n_tab)
+        do m = 1, m_st
+            a = st_ptr(m) + 1
+            b = st_ptr(m + 1)
+            call even_corner(X, st_corner(m), st_line(m, :), st_ldy(m, :), &
+                st_node(a:b), st_dy(a:b), st_pair(a:b, :), st_part(a:b), &
+                st_fade(a:b), turn, grow, n_node, n_spoke, b - a + 1)
+        end do
+        n_left = n_left - n_now
+    end do
+
+contains
+
+    subroutine sweeps(n, orth_now)
+        integer, intent(in) :: n
+        real, intent(in) :: orth_now
+        call winslow_sweeps(X, Xold, sg, ss, irr, irr_ptr, irr_col, irr_w, irr_c, &
+            sld, sld_ptr, sld_col, sld_w, sld_c, cp_node, cp_corner, cp_dy, cp_f, &
+            wn0, wn1, dy0, dy1, line, s_line, no_floor, seg0, seg1, &
+            pitch, orth_now, zero, relax, n, m_irr, m_sld, m_cp, n_w, &
+            none, zero2, unit_w, 0, zero, zero2, big, big2, 0, status, &
+            n_node, n_reg, n_irr, n_irr_nb, n_sld, n_sld_nb, n_cp, n_w, n_line, 1)
+    end subroutine sweeps
+
+end subroutine settle_sweeps
+
+subroutine space_wall(X, wn0, wn1, dy0, dy1, line, s_line, seg0, seg1, &
+        s_tab, c_tab, w_edge, w_mid, width, s_LE, n_node, n_w, n_line, n_tab)
+    ! Move the wall nodes round the closed wall line to balance two pulls: to
+    ! the foot of the perpendicular from the node outside each, which squares
+    ! the grid to the wall, and to gaps all the same multiple of the cell
+    ! wanted where they are. No node is tied to a place, so whichever are at an
+    ! edge are drawn together there.
+    !
+    ! With c counted in cells wanted from the start of the line, c_tab at arc
+    ! lengths s_tab, and d its departure from an even count, the least of
+    !   sum (c_i - foot_i)^2 + sum w_i (d_i+1 - d_i)^2
+    ! round the ring, w_i falling from w_edge at the edges, at no arc length
+    ! and at s_LE, to w_mid between, as a Gaussian of width `width`.
+    implicit none
+    integer, intent(in) :: n_node, n_w, n_line, n_tab
+    real, intent(inout) :: X(n_node, 2)
+    integer, intent(in) :: wn0(n_w), wn1(n_w)
+    real, intent(in) :: dy0(n_w), dy1(n_w)
+    double precision, intent(in) :: line(n_line, 2), s_line(n_line)
+    integer, intent(inout) :: seg0(n_w), seg1(n_w)
+    double precision, intent(in) :: s_tab(n_tab), c_tab(n_tab)
+    double precision, intent(in) :: w_edge, w_mid, width, s_LE
+    double precision :: s0(n_w), s1(n_w), w(n_w), dg(n_w), up(n_w), lw(n_w)
+    double precision :: rhs(n_w), d(n_w), S, total, mid, e, c, t, qx, qy
+    integer :: i, n
+
+    n = n_w - 1
+    S = s_line(n_line)
+    total = c_tab(n_tab)
+    do i = 1, n
+        call near_line(dble(X(wn0(i) + 1, 1)), dble(X(wn0(i) + 1, 2) + dy0(i)), &
+            line, s_line, seg0(i), s0(i), n_line)
+        call near_line(dble(X(wn1(i) + 1, 1)), dble(X(wn1(i) + 1, 2) + dy1(i)), &
+            line, s_line, seg1(i), s1(i), n_line)
+        ! Rising round the ring, and the foot on its own node's turn
+        if (i > 1) s0(i) = s0(i) - S * anint((s0(i) - s0(i - 1)) / S)
+        s1(i) = s1(i) - S * anint((s1(i) - s0(i)) / S)
+    end do
+    s0(n + 1) = s0(1) + S
+
+    do i = 1, n
+        mid = 0.5d0 * (s0(i) + s0(i + 1))
+        e = min(abs(mid - S * anint(mid / S)), &
+            abs(mid - s_LE - S * anint((mid - s_LE) / S)))
+        w(i) = w_mid + (w_edge - w_mid) * exp(-(e / width)**2)
+        rhs(i) = wanted(s1(i)) - dble(i - 1) * total / dble(n)
+    end do
+    do i = 1, n
+        lw(i) = -w(modulo(i - 2, n) + 1)
+        up(i) = -w(i)
+        dg(i) = 1.0d0 - lw(i) - up(i)
+    end do
+    call solve_ring(lw, dg, up, rhs, d, n)
+
+    do i = 1, n
+        c = d(i) + dble(i - 1) * total / dble(n)
+        t = c - total * floor(c / total)
+        call along(lookup(c_tab, s_tab, t), line, s_line, qx, qy, n_line)
+        X(wn0(i) + 1, 1) = real(qx)
+        X(wn0(i) + 1, 2) = real(qy) - dy0(i)
+    end do
+
+contains
+
+    double precision function wanted(at)
+        ! Cells wanted from the start of the line to arc length `at`.
+        double precision, intent(in) :: at
+        double precision :: turns
+        turns = floor(at / S)
+        wanted = lookup(s_tab, c_tab, at - turns * S) + turns * total
+    end function wanted
+
+    double precision function lookup(xt, yt, at)
+        ! Linear in the table yt of rising xt.
+        double precision, intent(in) :: xt(n_tab), yt(n_tab), at
+        integer :: lo, hi, m
+        lo = 1
+        hi = n_tab
+        do while (hi - lo > 1)
+            m = (lo + hi) / 2
+            if (xt(m) <= at) then
+                lo = m
+            else
+                hi = m
+            end if
+        end do
+        lookup = yt(lo) + (yt(hi) - yt(lo)) &
+            * min(max((at - xt(lo)) / (xt(hi) - xt(lo)), 0.0d0), 1.0d0)
+    end function lookup
+
+end subroutine space_wall
+
+subroutine even_corner(X, corner, lines, ldy, node, dy, pair, part, fade, &
+        turn, grow, n_node, n_spoke, n_stn)
+    ! Turn and stretch the grid round one corner towards its lines leaving it at
+    ! even angles, by `turn` of the way, and as long as each other next to it, by
+    ! `grow` of the way in the logarithm.
+    !
+    ! `lines` are the nodes next to the corner, one on each line out of it, and
+    ! `ldy` what brings them beside it in y. Each node of `node`, brought beside
+    ! it by `dy`, moves as the two lines `pair` either side of it do, `part` of
+    ! the way from the first to the second, less by `fade` the further out.
+    ! Nodes and lines are counted from zero.
+    implicit none
+    integer, intent(in) :: n_node, n_spoke, n_stn, corner
+    real, intent(inout) :: X(n_node, 2)
+    integer, intent(in) :: lines(n_spoke), node(n_stn), pair(n_stn, 2)
+    real, intent(in) :: ldy(n_spoke), dy(n_stn), part(n_stn), fade(n_stn)
+    real, intent(in) :: turn, grow
+    double precision, parameter :: two_pi = 6.283185307179586d0
+    double precision :: ang(n_spoke), size(n_spoke), want(n_spoke), cx, cy, ux, uy
+    double precision :: a, g, cs, sn, dx, dyy, mean
+    integer :: i, j, rank, p, q
+
+    cx = X(corner + 1, 1)
+    cy = X(corner + 1, 2)
+    do i = 1, n_spoke
+        ux = X(lines(i) + 1, 1) - cx
+        uy = X(lines(i) + 1, 2) + ldy(i) - cy
+        ang(i) = atan2(uy, ux)
+        size(i) = 0.5d0 * log(ux * ux + uy * uy)
+    end do
+    cs = 0.0d0
+    sn = 0.0d0
+    do i = 1, n_spoke
+        ! Its place in order round the corner
+        rank = 0
+        do j = 1, n_spoke
+            if (ang(j) < ang(i)) rank = rank + 1
+        end do
+        want(i) = two_pi * dble(rank) / dble(n_spoke) - ang(i)
+        cs = cs + cos(want(i))
+        sn = sn + sin(want(i))
+    end do
+    mean = atan2(sn, cs)
+    do i = 1, n_spoke
+        want(i) = want(i) - mean
+        want(i) = want(i) - two_pi * anint(want(i) / two_pi)
+    end do
+    size = sum(size) / dble(n_spoke) - size
+
+    do i = 1, n_stn
+        p = pair(i, 1) + 1
+        q = pair(i, 2) + 1
+        a = fade(i) * turn * ((1.0 - part(i)) * want(p) + part(i) * want(q))
+        g = exp(fade(i) * grow * ((1.0 - part(i)) * size(p) + part(i) * size(q)))
+        cs = g * cos(a)
+        sn = g * sin(a)
+        dx = X(node(i) + 1, 1) - cx
+        dyy = X(node(i) + 1, 2) + dy(i) - cy
+        X(node(i) + 1, 1) = real(cx + cs * dx - sn * dyy)
+        X(node(i) + 1, 2) = real(cy + sn * dx + cs * dyy - dy(i))
+    end do
+end subroutine even_corner
+
+subroutine solve_ring(lw, dg, up, rhs, x, n)
+    ! Solve lw(i) x(i-1) + dg(i) x(i) + up(i) x(i+1) = rhs(i) round a ring.
+    implicit none
+    integer, intent(in) :: n
+    double precision, intent(in) :: lw(n), dg(n), up(n), rhs(n)
+    double precision, intent(out) :: x(n)
+    double precision :: b(n), u(n), z(n), gam, fac
+    gam = -dg(1)
+    b = dg
+    b(1) = dg(1) - gam
+    b(n) = dg(n) - up(n) * lw(1) / gam
+    call thomas(b, rhs, x)
+    u = 0.0d0
+    u(1) = gam
+    u(n) = up(n)
+    call thomas(b, u, z)
+    fac = (x(1) + lw(1) * x(n) / gam) / (1.0d0 + z(1) + lw(1) * z(n) / gam)
+    x = x - fac * z
+contains
+    subroutine thomas(diag, r, y)
+        double precision, intent(in) :: diag(n), r(n)
+        double precision, intent(out) :: y(n)
+        double precision :: g(n), bet
+        integer :: i
+        bet = diag(1)
+        y(1) = r(1) / bet
+        do i = 2, n
+            g(i) = up(i - 1) / bet
+            bet = diag(i) - lw(i) * g(i)
+            y(i) = (r(i) - lw(i) * y(i - 1)) / bet
+        end do
+        do i = n - 1, 1, -1
+            y(i) = y(i) - g(i + 1) * y(i + 1)
+        end do
+    end subroutine thomas
+end subroutine solve_ring
+
+subroutine near_line(px, py, line, s_line, k, s, n_line)
+    ! Arc length of the point on the closed line nearest (px, py): the nearest
+    ! of some 300 samples round it and of sample k, counted from zero, then stepping
+    ! to the nearest there, then on the segments beside it. Stepping from k alone
+    ! can stop on the wrong side of the line, as on a grid that starts folded.
+    implicit none
+    integer, intent(in) :: n_line
+    double precision, intent(in) :: px, py, line(n_line, 2), s_line(n_line)
+    integer, intent(inout) :: k
+    double precision, intent(out) :: s
+    integer :: m, j, ka, way, stride
+    double precision :: d, dn, ax, ay, bx, by, t, best
+    m = n_line - 1
+    k = modulo(k, m)
+    d = dist2(k)
+    stride = max(1, m / 300)
+    do j = 0, m - 1, stride
+        dn = dist2(j)
+        if (dn < d) then
+            k = j
+            d = dn
+        end if
+    end do
+    do way = 1, -1, -2
+        do j = 1, m
+            dn = dist2(modulo(k + way, m))
+            if (.not. (dn < d)) exit
+            k = modulo(k + way, m)
+            d = dn
+        end do
+    end do
+    best = huge(1.0d0)
+    s = s_line(k + 1)
+    do j = -1, 0
+        ka = modulo(k + j, m) + 1
+        ax = line(ka, 1)
+        ay = line(ka, 2)
+        bx = line(ka + 1, 1)
+        by = line(ka + 1, 2)
+        t = ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) &
+            / ((bx - ax)**2 + (by - ay)**2)
+        t = min(max(t, 0.0d0), 1.0d0)
+        dn = (ax + t * (bx - ax) - px)**2 + (ay + t * (by - ay) - py)**2
+        if (dn < best) then
+            best = dn
+            s = s_line(ka) + t * (s_line(ka + 1) - s_line(ka))
+        end if
+    end do
+contains
+    double precision function dist2(i)
+        integer, intent(in) :: i
+        dist2 = (line(i + 1, 1) - px)**2 + (line(i + 1, 2) - py)**2
+    end function dist2
+end subroutine near_line
+
+subroutine along(s, line, s_line, qx, qy, n_line)
+    ! The point on the line at arc length s, from zero to its whole length.
+    implicit none
+    integer, intent(in) :: n_line
+    double precision, intent(in) :: s, line(n_line, 2), s_line(n_line)
+    double precision, intent(out) :: qx, qy
+    integer :: lo, hi, m
+    double precision :: t
+    lo = 1
+    hi = n_line
+    do while (hi - lo > 1)
+        m = (lo + hi) / 2
+        if (s_line(m) <= s) then
+            lo = m
+        else
+            hi = m
+        end if
+    end do
+    t = (s - s_line(lo)) / (s_line(hi) - s_line(lo))
+    qx = line(lo, 1) + t * (line(hi, 1) - line(lo, 1))
+    qy = line(lo, 2) + t * (line(hi, 2) - line(lo, 2))
+end subroutine along

@@ -424,19 +424,24 @@ class MeshExtension(Extension):
     build, whose codegen its inline budgets tie to everything in it, is not
     changed by them. The Winslow sweeps are compiled into it as well, which
     its first kernel calls between its own steps. Only the thin entry points
-    of `ohp_api.f90` are wrapped, from a signature file made of it alone.
+    of `ohp_api.f90`, and `settle_sweeps`, are wrapped, from a signature file
+    made of them alone.
     """
 
     SOURCES = (
         "src/ember/_fortran/elliptic.f90",
         "src/ember/_mesh/ohp_base.f90",
         "src/ember/_mesh/ohp_polish.f90",
+        "src/ember/_mesh/ohp_settle.f90",
         "src/ember/_mesh/ohp_coarse.f90",
         "src/ember/_mesh/ohp_fine.f90",
         "src/ember/_mesh/ohp_entry.f90",
         "src/ember/_mesh/ohp_api.f90",
     )
     API = "src/ember/_mesh/ohp_api.f90"
+    # Wrapped too, but for the routines only it calls
+    SETTLE = "src/ember/_mesh/ohp_settle.f90"
+    INNER = ("space_wall", "even_corner", "solve_ring", "near_line", "along")
 
     def __init__(self, name):
         Extension.__init__(self, name, sources=[])
@@ -462,7 +467,8 @@ def _build_mesh_extension(self, ext):
     )
     for cmd in (
         [sys.executable, "-m", "numpy.f2py", "-h", pyf, "-m", "_meshfort",
-         os.path.abspath(ext.API), "--overwrite-signature"],
+         os.path.abspath(ext.API), os.path.abspath(ext.SETTLE),
+         "skip:", *ext.INNER, ":", "--overwrite-signature"],
         [sys.executable, "-m", "numpy.f2py", "-c", "--backend", "meson",
          "--build-dir", os.path.join(build_tmp, "f2py"),
          f"--f90flags={flags}", pyf] + sources,

@@ -5,6 +5,12 @@ ember roughly follows `semantic versioning <https://semver.org/>`_ starting at
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.
 
+Unreleased
+----------
+
+* Add ``elliptic.settle_sweeps``, Winslow sweeps that also draw the wall nodes
+  to a spacing wanted and even the angles of the lines round singular points
+
 .. _v0.7.0:
 
 0.7.0 (2026-12-16)
