@@ -185,11 +185,11 @@ two knobs:
 
 - :attr:`~Solver.n_levels` -- number of coarse levels; 0 disables
   multigrid. A block whose cell counts are not all multiples of the coarsest
-  block size ``2**n_levels``, or that one coarsest block would span in two
-  directions, runs with as many levels as it can,
+  block size ``2**n_levels`` runs with as many levels as they divide into,
   :attr:`~ember.block.Block.n_levels_max`; :meth:`Solver.run` logs which.
-  :meth:`Solver.run_fmg`, which halves every block ``n_levels`` times, refuses
-  such a grid.
+  :meth:`Solver.run_full_mgrid`, which halves every block ``n_levels`` times,
+  refuses such a grid, and one that would leave a block fewer than 4 cells
+  across on the coarsest grid.
 - :attr:`~Solver.fac_mgrid` -- scaling on the coarse correction; 0 also
   disables multigrid.
 - :attr:`~Solver.expon_mgrid` -- base of the per-level geometric decay applied
@@ -214,7 +214,7 @@ convergence.
 :meth:`~ember.grid.Grid.update_residual`, independent of whether multigrid is
 enabled.
 
-**Full multigrid startup.** :meth:`Solver.run_fmg` runs the same solver
+**Full multigrid startup.** :meth:`Solver.run_full_mgrid` runs the same solver
 coarse-to-fine as a startup schedule, rather than within a single step. It
 builds :attr:`~Solver.n_levels` progressively-halved grids
 (:meth:`~ember.grid.Grid.resample`), solves the coarsest first, then
@@ -237,7 +237,7 @@ site (``solver.soft().run(grid)`` then ``solver.run(grid)``, the grid carrying
 the guess between them in place). It is compulsory on the interface because
 only each solver knows what detuning means for its own settings, and orthogonal
 to the grid hierarchy above:
-``solver.soft().run_fmg(grid)`` softens every level of a full-multigrid startup.
+``solver.soft().run_full_mgrid(grid)`` softens every level of a full-multigrid startup.
 
 .. _body-forces:
 
@@ -421,11 +421,11 @@ class Solver(BaseSolver):
     """Configuration for the explicit time-marching solver.
 
     Also the entry point: build one with the parameters below and call
-    :meth:`run` (or :meth:`run_fmg`) to march a grid in place.
+    :meth:`run` (or :meth:`run_full_mgrid`) to march a grid in place.
 
     Frozen, because a solver is a set of parameters rather than a thing with
     state: nothing here is written after construction, the march keeps its
-    working state on the grid, and :meth:`run_fmg` already derives its
+    working state on the grid, and :meth:`run_full_mgrid` already derives its
     per-level configurations with :func:`dataclasses.replace`. Settings that
     would otherwise be adjusted in place are made by building another one.
     """
@@ -587,7 +587,11 @@ class Solver(BaseSolver):
     the sums of each stage, as each restricts the residual of its own stage
     state, and keeps the previous state in its step-top snapshot; the scree
     integrator costs one extra nodal buffer per multigrid block. Read only
-    with multigrid on. It does not raise the multigrid CFL limit."""
+    with multigrid on. It does not raise the multigrid CFL limit.
+
+    Without :attr:`sensor_mgrid` it can be unstable where one coarsest cube
+    spans a block's whole cross-section: the tip-gap block of an O-H radial
+    compressor, 8 cells by 8 across, diverged at 3 levels."""
 
     dampin: float = 0.0
     """Negative-feedback change limiter (multall's ``DAMP``); 0 disables it.
@@ -739,14 +743,14 @@ class Solver(BaseSolver):
         del workdir
         return _run(grid, self)
 
-    def run_fmg(self, grid):
+    def run_full_mgrid(self, grid):
         """Full-multigrid startup on ``grid`` in place.
 
         Returns a list of per-level :class:`ConvergenceHistory`, coarsest first.
         Not part of the :class:`BaseSolver` contract (plugins have no FMG
         analogue).
         """
-        return _run_fmg(grid, self)
+        return _run_full_mgrid(grid, self)
 
     def soft(self):
         """Return a copy detuned for a robust start; see :meth:`BaseSolver.soft`.
@@ -1350,9 +1354,10 @@ def _validate_mg(grid, n_levels, strict=False):
     :attr:`~ember.block.Block.n_levels_max`, whichever is fewer: multigrid acts
     within a block and nothing passes between blocks at the coarse levels, so a
     shallower block converges more slowly but to the same answer. Those blocks
-    are logged. With `strict`, as for :func:`_run_fmg`, whose resampled chain
-    halves every block ``n_levels`` times, they are refused instead. No-op when
-    ``n_levels <= 0``.
+    are logged. With `strict`, as for :func:`_run_full_mgrid`, whose resampled chain
+    halves every block ``n_levels`` times, a block is refused whose cell counts
+    do not divide by ``2**n_levels`` or leave fewer than 4 cells on the coarsest
+    grid. No-op when ``n_levels <= 0``.
 
     Also caps ``n_levels`` at :data:`ember.block.MAX_MG_LEVELS`, because the
     shared scratch arena is sized for that depth and a deeper hierarchy would
@@ -1371,18 +1376,20 @@ def _validate_mg(grid, n_levels, strict=False):
         )
     b_coarse = 2**n_levels
     for i_block, block in enumerate(grid):
+        cells = tuple(n - 1 for n in block.shape)
+        # The coarsest grid is marched and smoothed itself, and the smoothing
+        # stencils stop the process on a block under 5 nodes across
+        if strict and any(n % b_coarse or n < 4 * b_coarse for n in cells):
+            raise ValueError(
+                f"Block {i_block} has {cells} cells but full multigrid with "
+                f"n_levels={n_levels} needs every count a multiple of "
+                f"{b_coarse}, and at least {4 * b_coarse} to leave 4 cells on "
+                "the coarsest grid."
+            )
         if block.n_levels_max >= n_levels:
             continue
-        cells = tuple(n - 1 for n in block.shape)
-        if strict:
-            raise ValueError(
-                f"Block {i_block} has {cells} cells but multigrid "
-                f"n_levels={n_levels} needs every count a multiple of the "
-                f"coarsest block size {b_coarse}, and at least two of them in "
-                "all but one direction."
-            )
         logger.info(
-            f"Block {i_block} has {cells} cells, which take "
+            f"Block {i_block} has {cells} cells, which divide into "
             f"{block.n_levels_max} multigrid levels, not the {n_levels} asked "
             f"for; it runs with {block.n_levels_max}."
         )
@@ -1580,7 +1587,7 @@ def _run(grid, conf):
     return hist.trim()
 
 
-def _run_fmg(grid, conf):
+def _run_full_mgrid(grid, conf):
     """Full-multigrid startup: solve coarse-to-fine, prolonging each guess.
 
     ``conf.n_levels`` is the single grid-hierarchy depth. With ``n_levels == 0``
@@ -1597,6 +1604,8 @@ def _run_fmg(grid, conf):
     whole chain: level ``i`` holds ``N / 2**(n_levels - i)`` cells per dimension
     and its depth-``i`` march needs those divisible by ``2**i``, which reduces to
     ``N`` (the finest cell count) divisible by ``2**n_levels`` at every level.
+    It also requires ``N / 2**n_levels >= 4``, the fewest cells the smoother
+    takes.
     That divisibility also keeps every ``resample(0.5)`` node-coincident with the
     finer grid (an exact subset of its nodes), so the coarse coordinates are the
     true geometry, not interpolated.

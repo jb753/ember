@@ -64,7 +64,7 @@ def test_soft_detunes_the_aggressive_settings():
 def test_soft_leaves_the_model_choices_alone():
     """A soft run must seed the production run with the same problem's answer.
 
-    n_levels included: it names the grid hierarchy for run_fmg and sets what
+    n_levels included: it names the grid hierarchy for run_full_mgrid and sets what
     _validate_mg demands of the block shapes, neither of which is aggression.
     """
     solver = ember.solver.Solver(

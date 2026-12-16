@@ -63,9 +63,8 @@ session scratchpad and are not kept, except `tools/mg_lag_probe.py` in ember.
   block-sum multigrid keeps pushing a converged solution, hardest at the
   corners. `Solver.lag_mgrid` corrects the block sums by the previous step's
   realised change so the coarse correction vanishes at convergence. With it
-  the config's settings converge at 2 levels and at 3 (with
-  `Block.n_levels_max` now holding the tip-gap block, 8 cells by 8 across, to
-  2), restarts at those settings hold, eta_tt matches no multigrid, and the
+  the config's settings converge at 2 levels and at 3 (with the tip-gap
+  block, 8 cells by 8 across, held to 2), restarts at those settings hold, eta_tt matches no multigrid, and the
   loss settles
   2.6 to 3 times sooner. At production settings with the sensor it matches
   no multigrid and settles 17 per cent sooner, 26 per cent with the sensor
@@ -1073,9 +1072,8 @@ Three design points were found by breaking them:
   the tip-gap block is 8 cells across, and `lagL3` died within 40 steps of
   multigrid starting. Leaving block-face nodes out of the conversion did not
   help (`lagL3fx`, step 41). Capping that block to 2 levels did (`lagL3capTip`).
-  `Block.n_levels_max` now caps a level whose coarsest cube would span a
-  block in two directions, for plain multigrid too (see below for the first,
-  stricter version).
+  `Block.n_levels_max` capped such a level for a while, for plain multigrid
+  too (see "The depth guard" below); the cap was removed before 0.7.0.
 
 On the small clustered duct, scree, cfl 0.8: from a converged state, 200
 steps with the lag end 0.2 to 0.3 of no multigrid's own movement away from
@@ -1130,10 +1128,18 @@ levels, since their span is 8 cells, so `lagS3` (the production settings at 3
 levels with the lag and sensor) came out the same as `lagS2` to 4 digits. Only
 the tip-gap block had failed, and it is the only one spanned by one cube in
 two directions: `lagL3capTip` had run the 8-cell-span blocks at 3 levels
-without trouble, and settled faster than 2 levels. `Block.n_levels_max` now
-caps only a level whose coarsest cube would span the block in two directions
+without trouble, and settled faster than 2 levels. `Block.n_levels_max` then
+capped only a level whose coarsest cube would span the block in two directions
 or more; on this mesh `row0_tipO` runs 2 levels and `row0_tipH` 2 (its cell
 counts), the rest 3.
+
+**The depth guard, removed (0.7.0).** Its only evidence is `lagL3`, at the
+config's settings without the sensor, and it changed plain multigrid on every
+mesh. The SFD base (sensor, `sf2` 0.5, `sf2_max` 0.3) had already run 3 levels
+for 6000 steps uncapped, without the lag. `Block.n_levels_max` is again the
+divisibility of the cell counts alone, so `lagL3capTip`, `lagR3g` and `lagS3r`
+need a per-block cap to reproduce. Not run: the lag with the sensor at 3
+levels, uncapped.
 
 **Chasing lagN2's offset.**
 

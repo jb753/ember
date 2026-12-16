@@ -566,7 +566,7 @@ class Patch(ABC):
 
         Used by :func:`~ember.block_util.resample`, which is what puts a
         configured patch on a coarser grid -- the multigrid hierarchy of
-        :meth:`ember.solver.Solver.run_fmg`, among others.
+        :meth:`ember.solver.Solver.run_full_mgrid`, among others.
         """
         self.attach_to_block(block)
 

@@ -1014,7 +1014,6 @@ class TestResampleMult:
                 }
                 assert all(span % 8 == 0 for span in np.diff(sorted(crit)))
             # Every cell count a multiple of 2**3, as 3 multigrid levels need
-            # (n_levels_max may still be lower, for want of 2 cubes across)
             assert all((n - 1) % 8 == 0 for n in block.shape)
 
         a, b = grid

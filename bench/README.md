@@ -1047,7 +1047,7 @@ the headline number, and where it lives.
 ### Cross-cutting findings, not tied to one kernel
 
 - **Every number is the OpenMP build at one thread** unless it says
-  otherwise. The default build has been OpenMP since 0.6.1 and the drivers
+  otherwise. The default build has been OpenMP since 0.7.0 and the drivers
   pin `OMP_NUM_THREADS=1`; `EMBER_OPENMP=0 make compile` builds the serial
   code for a serial baseline. Copy each build's `.so` aside and A/B them
   with `run_so_ab.sh`. Threaded scaling has not been benchmarked here.

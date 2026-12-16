@@ -1262,7 +1262,21 @@ class Grid(_LabelledList):
             Cap on the adaptive kernel's local second-order factor, the sensor
             times its weight; unbounded when omitted. Ignored when
             ``adaptive`` is False.
+
+        Raises
+        ------
+        ValueError
+            If a block is under 5 nodes across in any direction.
         """
+        # The kernels' stencils need 5 nodes, and on fewer they stop the
+        # process without an exception
+        for i_block, block in enumerate(self):
+            if min(block.shape) < 5:
+                raise ValueError(
+                    f"Block {i_block} has shape {tuple(block.shape)}, but "
+                    "smoothing needs at least 5 nodes in every direction."
+                )
+
         for block in self:
             ni, nj, nk = block.conserved_nd.shape[:3]
             if adaptive:
