@@ -134,6 +134,9 @@ def _run_mg(
         rfac=Z(NP),
         dampin=0.0,
         damp_shared=0,
+        rde=Z(nc1i, nc1j, nc1k, NP),
+        qs1=Z(nc1i, nc1j, nc1k, NP),
+        use_rd=0,
     )
     return cons_out, store_out
 
@@ -539,7 +542,7 @@ def test_validate_mg_still_triggers_for_scree():
         ((10, 10, 10), 0),  # 9 cells: odd
         ((13, 17, 17), 2),  # 12 cells one way: 4 divides all
         ((149, 21, 17), 2),  # a tip gap block: 148, 20, 16
-        ((9, 9, 9), 3),
+        ((209, 9, 9), 3),  # 8 cells two ways
     ],
 )
 def test_n_levels_max_is_the_power_of_two_dividing_every_cell_count(shape, expected):

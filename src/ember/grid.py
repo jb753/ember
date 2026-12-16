@@ -1221,7 +1221,7 @@ class Grid(_LabelledList):
         )
 
     @util.profile
-    def smooth(self, sf4, sf2, adaptive=False, sf2_T=None):
+    def smooth(self, sf4, sf2, adaptive=False, sf2_T=None, sf2_max=np.inf):
         """Apply blended 2nd/4th-order artificial dissipation to every block.
 
         Both kernels share one stencil family and one set of biased boundary
@@ -1258,7 +1258,25 @@ class Grid(_LabelledList):
             Temperature sensor weight for the adaptive kernel, ``sf2`` when
             omitted; zero senses on pressure alone. Ignored when ``adaptive``
             is False.
+        sf2_max : float, optional
+            Cap on the adaptive kernel's local second-order factor, the sensor
+            times its weight; unbounded when omitted. Ignored when
+            ``adaptive`` is False.
+
+        Raises
+        ------
+        ValueError
+            If a block is under 5 nodes across in any direction.
         """
+        # The kernels' stencils need 5 nodes, and on fewer they stop the
+        # process without an exception
+        for i_block, block in enumerate(self):
+            if min(block.shape) < 5:
+                raise ValueError(
+                    f"Block {i_block} has shape {tuple(block.shape)}, but "
+                    "smoothing needs at least 5 nodes in every direction."
+                )
+
         for block in self:
             ni, nj, nk = block.conserved_nd.shape[:3]
             if adaptive:
@@ -1273,6 +1291,7 @@ class Grid(_LabelledList):
                     sf2t=sf2 if sf2_T is None else sf2_T,
                     sf2n=sf2n,
                     dx=dx,
+                    s2max=min(sf2_max, 1e30),
                 )
             else:
                 # Rolling k-plane buffer for the in-place sweep: min(6,nk)

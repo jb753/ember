@@ -1078,7 +1078,7 @@ class NonReflectingPatch(RevolutionPatch):
         run once at the next attach, which is when the setters can reach a
         fluid, and fill the prescription as a call made today would.
         """
-        # Deprecated, for EMB files written before 0.6.1 only: remove this and
+        # Deprecated, for EMB files written before 0.7.0 only: remove this and
         # the migration in attach_to_block once those need no longer load
         state = dict(state)
         calls = state.pop("_target_calls", None)
@@ -1634,7 +1634,7 @@ class NonReflectingPatch(RevolutionPatch):
             self._convert_targets()
 
         if self._calls_to_migrate:
-            # Deprecated with __setstate__'s hook for pre-0.6.1 EMB files.
+            # Deprecated with __setstate__'s hook for pre-0.7.0 EMB files.
             # Through the setters, which check, convert and store as now
             calls, self._calls_to_migrate = self._calls_to_migrate, None
             for name, (args, kwargs) in calls.items():

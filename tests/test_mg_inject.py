@@ -277,6 +277,11 @@ def _dense_restriction(nc, np_):
             rfac=Z(np_),
             dampin=0.0,
             damp_shared=0,
+            w1=Z(nc, nc, nc),
+            use_w1=0,
+            rde=Z(nc, nc, nc, np_),
+            qs1=Z(nc, nc, nc, np_),
+            use_rd=0,
         )
         rows.append(corr_all.reshape(nc, nc, nc, np_, order="F")[..., 0].ravel("F"))
     return np.stack(rows, axis=1)

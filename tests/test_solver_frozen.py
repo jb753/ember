@@ -8,7 +8,7 @@ runs, to hash, and to hand to a caller who should not be able to retune them.
 Test cases:
 - test_a_solver_cannot_be_mutated: the fields refuse assignment
 - test_replace_makes_a_new_solver: how a changed setting is expressed instead
-- test_run_fmg_derives_its_levels_by_replacement: the idiom was already in use
+- test_run_full_mgrid_derives_its_levels_by_replacement: the idiom was already in use
 - test_solvers_compare_by_value: what freezing gives beyond immutability
 - test_a_solver_is_hashable: so one can key a cache or sit in a set
 - test_running_does_not_change_the_solver: the march writes to the grid only
@@ -44,16 +44,16 @@ def test_replace_makes_a_new_solver():
     assert coarser.cfl == solver.cfl
 
 
-def test_run_fmg_derives_its_levels_by_replacement():
+def test_run_full_mgrid_derives_its_levels_by_replacement():
     """The idiom freezing formalises was already the one in use.
 
-    `_run_fmg` builds each level's configuration with `replace(conf,
+    `_run_full_mgrid` builds each level's configuration with `replace(conf,
     n_levels=i)` rather than assigning to the one it was given, so no caller
     ever sees a solver whose settings changed under it.
     """
     import inspect  # noqa: PLC0415
 
-    source = inspect.getsource(ember.solver._run_fmg)
+    source = inspect.getsource(ember.solver._run_full_mgrid)
 
     assert "replace(conf" in source
 

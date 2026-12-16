@@ -315,7 +315,7 @@ def test_fmg_applies_the_settings_on_every_level():
         rf_exchange=0.14,
     )
 
-    histories = conf.run_fmg(grid)
+    histories = conf.run_full_mgrid(grid)
 
     assert len(histories) == 2  # coarse then fine
     np.testing.assert_allclose(sigmas(grid.patches.mixing), 0.13)

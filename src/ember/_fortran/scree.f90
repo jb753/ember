@@ -165,6 +165,30 @@ subroutine mg_scale_corr(corr, dtblk, coef, ldi, ldj, ldk, nib, njb, nkb, np)
 end subroutine mg_scale_corr
 
 
+! Sensor-weighted multigrid (Solver.sensor_mgrid): scale the collapsed
+! level-1 correction by the sensor weight per level-1 cell before the fine
+! scatter injects it uniformly over each cell's 2x2x2 fine cells.
+subroutine mg_weight_corr(corr, w1, nci, ncj, nck, np)
+    implicit none
+    integer, intent(in) :: nci, ncj, nck, np
+    real, intent(inout) :: corr(nci, ncj, nck, np)
+    real, intent(in)    :: w1(nci, ncj, nck)
+    integer :: i, j, k, ip
+    !$omp parallel do collapse(2) schedule(static) default(shared) &
+    !$omp private(i, j, k, ip) if(nci*ncj*nck >= 4096)
+    do ip = 1, np
+        do k = 1, nck
+            do j = 1, ncj
+                do i = 1, nci
+                    corr(i, j, k, ip) = corr(i, j, k, ip) * w1(i, j, k)
+                end do
+            end do
+        end do
+    end do
+    !$omp end parallel do
+end subroutine mg_weight_corr
+
+
 ! Scheme-agnostic fine term (the multigrid-off increment):  tmp = scale*dt_vol*q.
 ! Grouping (scale*dt_vol)*q matches the fused fine term in
 ! mg_prolong2x_fine_scatter, so an mg-off march is byte-identical to an mg-on
@@ -481,7 +505,7 @@ end subroutine scree_roll_and_scatter
 ! ============================================================================
 subroutine mg_restrict_levels(q, hist, denton, dt_vol, vol, scale, fmgrid, &
         expon_mgrid, sf_irs, n_levels, dtblk, rawbuf, sdt, sv, &
-        corr_all, triw, smoother, &
+        corr_all, triw, smoother, w1, use_w1, rde, qs1, use_rd, &
         ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri)
 
     use mg_plane_helpers
@@ -507,6 +531,21 @@ subroutine mg_restrict_levels(q, hist, denton, dt_vol, vol, scale, fmgrid, &
     real, intent(inout) :: sv (nc1i, nc1j, nc1k)
     real, intent(inout) :: corr_all(n_corr)
     real, intent(inout) :: triw(n_tri)
+    ! Sensor-weighted multigrid (mg_sensor.f90): with use_w1 /= 0
+    ! the level-1 sums are scaled by the sensor weight w1, held per level-1
+    ! cell. The weight is uniform over each level-1 cell, so this is the sum
+    ! of the weighted fine residual, and every coarser level inherits it.
+    real, intent(in)    :: w1(nc1i, nc1j, nc1k)
+    integer, intent(in) :: use_w1
+    ! Lagged total-change correction (mg_lag.f90, Solver.lag_mgrid): with
+    ! use_rd = 1 the level-1 sums of the fine quantity are saved into qs1;
+    ! with use_rd = 2 they are also replaced by s + rde - qs1, qs1 holding
+    ! the previous step's sums, before the sensor weighting. 0 touches
+    ! neither array, so a caller without the correction may pass any array
+    ! of the right shape for both.
+    real, intent(in)    :: rde(nc1i, nc1j, nc1k, np)
+    real, intent(inout) :: qs1(nc1i, nc1j, nc1k, np)
+    integer, intent(in) :: use_rd
 
     integer :: ip, lvl, b, nib, njb, nkb, ib, jb, kb
     integer :: ii, jj, kk, slot, cnt, o
@@ -572,11 +611,33 @@ subroutine mg_restrict_levels(q, hist, denton, dt_vol, vol, scale, fmgrid, &
     ! Fine quantity restriction from the fine grid into rawbuf: q, or the
     ! Denton 2*q - hist formed as it is read.
     !$omp parallel do collapse(2) schedule(static) default(shared) &
-    !$omp if(nib*njb*nkb >= MG_OMP_MIN)
+    !$omp private(ib, jb, s) if(nib*njb*nkb >= MG_OMP_MIN)
     do ip = 1, np
         do kb = 1, nkb
             call ember_restrict_q_plane(q(1,1,2*kb-1,ip), hist(1,1,2*kb-1,ip), &
                 rawbuf(1,1,kb,ip), ni-1, nj-1, nc1i, nib, njb, denton)
+            if (use_rd == 2) then
+                do jb = 1, njb
+                    do ib = 1, nib
+                        s = rawbuf(ib,jb,kb,ip)
+                        rawbuf(ib,jb,kb,ip) = s + rde(ib,jb,kb,ip) - qs1(ib,jb,kb,ip)
+                        qs1(ib,jb,kb,ip) = s
+                    end do
+                end do
+            else if (use_rd == 1) then
+                do jb = 1, njb
+                    do ib = 1, nib
+                        qs1(ib,jb,kb,ip) = rawbuf(ib,jb,kb,ip)
+                    end do
+                end do
+            end if
+            if (use_w1 /= 0) then
+                do jb = 1, njb
+                    do ib = 1, nib
+                        rawbuf(ib,jb,kb,ip) = rawbuf(ib,jb,kb,ip) * w1(ib,jb,kb)
+                    end do
+                end do
+            end if
         end do
     end do
     !$omp end parallel do
@@ -1126,7 +1187,7 @@ end subroutine rk_plain
 ! scree, multigrid on, coarse-level IRS.
 subroutine scree_mg_irs(cons, residual, store, dt_vol, vol, cfl, &
         fmgrid, expon_mgrid, sf_irs, n_levels, rbuf, dtblk, rawbuf, sdt, sv, &
-        corr_all, triw, rfac, dampin, damp_shared, &
+        corr_all, triw, rfac, dampin, damp_shared, rde, qs1, use_rd, &
         ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri, tpool, npool, ntp)
     implicit none
     integer, intent(in) :: npool, ntp
@@ -1139,6 +1200,10 @@ subroutine scree_mg_irs(cons, residual, store, dt_vol, vol, cfl, &
     real,    intent(in) :: cfl, fmgrid, expon_mgrid, sf_irs
     real, intent(inout) :: cons(ni, nj, nk, np)
     real, intent(inout) :: store(ni-1, nj-1, nk-1, np)   ! in: (dF/dt)_{n-1}; out: rolled to residual
+    ! Lagged total-change correction, see mg_restrict_levels
+    real,    intent(in) :: rde(nc1i, nc1j, nc1k, np)
+    real, intent(inout) :: qs1(nc1i, nc1j, nc1k, np)
+    integer, intent(in) :: use_rd
     real, intent(inout) :: rbuf(ni-1, nj-1, np+1, 2)
     real, intent(inout) :: dtblk(nc1i, nc1j, nc1k)
     real, intent(inout) :: rawbuf(nc1i, nc1j, nc1k, np)
@@ -1154,7 +1219,7 @@ subroutine scree_mg_irs(cons, residual, store, dt_vol, vol, cfl, &
     call mg_restrict_levels(residual, store, 1, dt_vol, vol, cfl, fmgrid, &
                        expon_mgrid, sf_irs, &
                        n_levels, dtblk, rawbuf, sdt, sv, corr_all, triw, &
-                       smooth_residual_tri_tiled, &
+                       smooth_residual_tri_tiled, dtblk, 0, rde, qs1, use_rd, &
                        ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri)
     call mg_collapse_levels(corr_all, n_levels, ni, nj, nk, np, n_corr)
     call mg_fine_scatter(corr_all(n_corr - nc1i*nc1j*nc1k*np + 1), &
@@ -1167,7 +1232,7 @@ end subroutine scree_mg_irs
 ! scree, multigrid on, no smoothing.
 subroutine scree_mg_noirs(cons, residual, store, dt_vol, vol, cfl, &
         fmgrid, expon_mgrid, sf_irs, n_levels, rbuf, dtblk, rawbuf, sdt, sv, &
-        corr_all, triw, rfac, dampin, damp_shared, &
+        corr_all, triw, rfac, dampin, damp_shared, rde, qs1, use_rd, &
         ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri, tpool, npool, ntp)
     implicit none
     integer, intent(in) :: npool, ntp
@@ -1180,6 +1245,10 @@ subroutine scree_mg_noirs(cons, residual, store, dt_vol, vol, cfl, &
     real,    intent(in) :: cfl, fmgrid, expon_mgrid, sf_irs
     real, intent(inout) :: cons(ni, nj, nk, np)
     real, intent(inout) :: store(ni-1, nj-1, nk-1, np)   ! in: (dF/dt)_{n-1}; out: rolled to residual
+    ! Lagged total-change correction, see mg_restrict_levels
+    real,    intent(in) :: rde(nc1i, nc1j, nc1k, np)
+    real, intent(inout) :: qs1(nc1i, nc1j, nc1k, np)
+    integer, intent(in) :: use_rd
     real, intent(inout) :: rbuf(ni-1, nj-1, np+1, 2)
     real, intent(inout) :: dtblk(nc1i, nc1j, nc1k)
     real, intent(inout) :: rawbuf(nc1i, nc1j, nc1k, np)
@@ -1195,7 +1264,7 @@ subroutine scree_mg_noirs(cons, residual, store, dt_vol, vol, cfl, &
     call mg_restrict_levels(residual, store, 1, dt_vol, vol, cfl, fmgrid, &
                        expon_mgrid, sf_irs, &
                        n_levels, dtblk, rawbuf, sdt, sv, corr_all, triw, &
-                       mg_smooth_noop, &
+                       mg_smooth_noop, dtblk, 0, rde, qs1, use_rd, &
                        ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri)
     call mg_collapse_levels(corr_all, n_levels, ni, nj, nk, np, n_corr)
     call mg_fine_scatter(corr_all(n_corr - nc1i*nc1j*nc1k*np + 1), &
@@ -1208,7 +1277,8 @@ end subroutine scree_mg_noirs
 ! RK stage, multigrid on, coarse-level IRS. q = residual (passed directly).
 subroutine rk_mg_irs(cons, snapshot, residual, dt_vol, vol, &
         alpha, cfl, fmgrid, expon_mgrid, sf_irs, n_levels, rbuf, dtblk, &
-        rawbuf, sdt, sv, corr_all, triw, rfac, dampin, damp_shared, &
+        rawbuf, sdt, sv, corr_all, triw, rfac, dampin, damp_shared, w1, use_w1, &
+        rde, qs1, use_rd, &
         ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri, tpool, npool, ntp)
     implicit none
     integer, intent(in) :: npool, ntp
@@ -1216,6 +1286,16 @@ subroutine rk_mg_irs(cons, snapshot, residual, dt_vol, vol, &
     integer, intent(in) :: ni, nj, nk, np, n_levels, nc1i, nc1j, nc1k
     integer, intent(in) :: n_corr, n_tri
     real,    intent(in) :: residual(ni-1, nj-1, nk-1, np)
+    ! Sensor-weighted multigrid (mg_sensor.f90): with use_w1 /= 0, the sensor
+    ! weight per level-1 cell scales the level-1 sums and the collapsed
+    ! correction injected back (mg_restrict_levels, mg_weight_corr).
+    real,    intent(in) :: w1(nc1i, nc1j, nc1k)
+    integer, intent(in) :: use_w1
+    ! Lagged total-change correction, see mg_restrict_levels: qs1 is this
+    ! stage's level-1 sums from the previous step
+    real,    intent(in) :: rde(nc1i, nc1j, nc1k, np)
+    real, intent(inout) :: qs1(nc1i, nc1j, nc1k, np)
+    integer, intent(in) :: use_rd
     real,    intent(in) :: dt_vol(ni-1, nj-1, nk-1)
     real,    intent(in) :: vol(ni-1, nj-1, nk-1)
     real,    intent(in) :: alpha, cfl, fmgrid, expon_mgrid, sf_irs
@@ -1236,9 +1316,11 @@ subroutine rk_mg_irs(cons, snapshot, residual, dt_vol, vol, &
     call mg_restrict_levels(residual, residual, 0, dt_vol, vol, alpha*cfl, fmgrid, &
                        expon_mgrid, &
                        sf_irs, n_levels, dtblk, rawbuf, sdt, sv, corr_all, triw, &
-                       smooth_residual_tri_tiled, &
+                       smooth_residual_tri_tiled, w1, use_w1, rde, qs1, use_rd, &
                        ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri)
     call mg_collapse_levels(corr_all, n_levels, ni, nj, nk, np, n_corr)
+    if (use_w1 /= 0) call mg_weight_corr(corr_all(n_corr - nc1i*nc1j*nc1k*np + 1), &
+                                         w1, nc1i, nc1j, nc1k, np)
     call mg_fine_scatter(corr_all(n_corr - nc1i*nc1j*nc1k*np + 1), &
                        nc1i, nc1j, nc1k, snapshot, cons, &
                        alpha*cfl, dt_vol, residual, residual, 0, ni, nj, nk, np, rbuf, &
@@ -1249,7 +1331,8 @@ end subroutine rk_mg_irs
 ! RK stage, multigrid on, no smoothing. q = residual (passed directly).
 subroutine rk_mg_noirs(cons, snapshot, residual, dt_vol, vol, &
         alpha, cfl, fmgrid, expon_mgrid, sf_irs, n_levels, rbuf, dtblk, &
-        rawbuf, sdt, sv, corr_all, triw, rfac, dampin, damp_shared, &
+        rawbuf, sdt, sv, corr_all, triw, rfac, dampin, damp_shared, w1, use_w1, &
+        rde, qs1, use_rd, &
         ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri, tpool, npool, ntp)
     implicit none
     integer, intent(in) :: npool, ntp
@@ -1257,6 +1340,16 @@ subroutine rk_mg_noirs(cons, snapshot, residual, dt_vol, vol, &
     integer, intent(in) :: ni, nj, nk, np, n_levels, nc1i, nc1j, nc1k
     integer, intent(in) :: n_corr, n_tri
     real,    intent(in) :: residual(ni-1, nj-1, nk-1, np)
+    ! Sensor-weighted multigrid (mg_sensor.f90): with use_w1 /= 0, the sensor
+    ! weight per level-1 cell scales the level-1 sums and the collapsed
+    ! correction injected back (mg_restrict_levels, mg_weight_corr).
+    real,    intent(in) :: w1(nc1i, nc1j, nc1k)
+    integer, intent(in) :: use_w1
+    ! Lagged total-change correction, see mg_restrict_levels: qs1 is this
+    ! stage's level-1 sums from the previous step
+    real,    intent(in) :: rde(nc1i, nc1j, nc1k, np)
+    real, intent(inout) :: qs1(nc1i, nc1j, nc1k, np)
+    integer, intent(in) :: use_rd
     real,    intent(in) :: dt_vol(ni-1, nj-1, nk-1)
     real,    intent(in) :: vol(ni-1, nj-1, nk-1)
     real,    intent(in) :: alpha, cfl, fmgrid, expon_mgrid, sf_irs
@@ -1277,9 +1370,11 @@ subroutine rk_mg_noirs(cons, snapshot, residual, dt_vol, vol, &
     call mg_restrict_levels(residual, residual, 0, dt_vol, vol, alpha*cfl, fmgrid, &
                        expon_mgrid, &
                        sf_irs, n_levels, dtblk, rawbuf, sdt, sv, corr_all, triw, &
-                       mg_smooth_noop, &
+                       mg_smooth_noop, w1, use_w1, rde, qs1, use_rd, &
                        ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri)
     call mg_collapse_levels(corr_all, n_levels, ni, nj, nk, np, n_corr)
+    if (use_w1 /= 0) call mg_weight_corr(corr_all(n_corr - nc1i*nc1j*nc1k*np + 1), &
+                                         w1, nc1i, nc1j, nc1k, np)
     call mg_fine_scatter(corr_all(n_corr - nc1i*nc1j*nc1k*np + 1), &
                        nc1i, nc1j, nc1k, snapshot, cons, &
                        alpha*cfl, dt_vol, residual, residual, 0, ni, nj, nk, np, rbuf, &

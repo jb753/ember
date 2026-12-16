@@ -1,4 +1,4 @@
-"""Tests for ``run_fmg``, the full-multigrid (mesh-sequencing) startup loop.
+"""Tests for ``run_full_mgrid``, the full-multigrid (mesh-sequencing) startup loop.
 
 Contract:
 
@@ -47,7 +47,7 @@ def _conf(n_levels, n_step=50):
 def test_n_levels_zero_matches_run():
     """n_levels == 0 is a passthrough to run() on the given grid."""
     grid_fmg = build_duct_grid(NCELL_SMALL, nj=NJ_SMALL, nk=NK_SMALL)
-    hists = _conf(0).run_fmg(grid_fmg)
+    hists = _conf(0).run_full_mgrid(grid_fmg)
     assert len(hists) == 1
 
     grid_run = build_duct_grid(NCELL_SMALL, nj=NJ_SMALL, nk=NK_SMALL)
@@ -71,7 +71,27 @@ def test_non_divisible_finest_raises():
     """Finest (n-1) not divisible by 2**n_levels is rejected before marching."""
     grid = build_duct_grid(NCELL, nk=53)  # nk-1 == 52, not a multiple of 8
     with pytest.raises(ValueError, match="multiple"):
-        _conf(3).run_fmg(grid)
+        _conf(3).run_full_mgrid(grid)
+
+
+@pytest.mark.parametrize("nj", [9, 17])
+def test_too_few_cells_on_the_coarsest_grid_raises(nj):
+    """8 or 16 cells divide by 2**3 but leave 1 or 2 on the coarsest grid.
+
+    The smoothing kernels need 5 nodes across and stop the process on fewer, so
+    this has to be refused before marching.
+    """
+    grid = build_duct_grid(NCELL_SMALL, nj=nj, nk=33)
+    with pytest.raises(ValueError, match="at least 32"):
+        _conf(3).run_full_mgrid(grid)
+
+
+def test_four_cells_on_the_coarsest_grid_runs():
+    """16 cells at 2 levels leave 4, the fewest allowed, and march."""
+    grid = build_duct_grid(NCELL_SMALL, nj=17, nk=17)
+    hists = _conf(2).run_full_mgrid(grid)
+    assert len(hists) == 3
+    assert not any(h.diverged for h in hists)
 
 
 def test_n_levels_above_the_arena_maximum_raises():
@@ -85,7 +105,7 @@ def test_n_levels_above_the_arena_maximum_raises():
     """
     grid = build_duct_grid(NCELL)
     with pytest.raises(ValueError, match="exceeds the maximum"):
-        _conf(ember.block.MAX_MG_LEVELS + 1).run_fmg(grid)
+        _conf(ember.block.MAX_MG_LEVELS + 1).run_full_mgrid(grid)
 
 
 def test_hierarchy_shapes_and_history_length():
@@ -93,7 +113,7 @@ def test_hierarchy_shapes_and_history_length():
     grid = build_duct_grid(NCELL_SMALL, nj=NJ_SMALL, nk=NK_SMALL)
     finest_shape = grid[0].shape  # (ni, nj, nk)
 
-    hists = _conf(2).run_fmg(grid)
+    hists = _conf(2).run_full_mgrid(grid)
 
     assert len(hists) == 3  # n_levels + 1
     assert not any(h.diverged for h in hists)
@@ -111,7 +131,7 @@ def test_hierarchy_shapes_and_history_length():
 def test_fmg_starts_finest_below_cold():
     """The finest level begins from a much lower residual than a cold run."""
     grid_fmg = build_duct_grid(NCELL_SMALL, nj=NJ_SMALL, nk=NK_SMALL)
-    hists = _conf(2).run_fmg(grid_fmg)
+    hists = _conf(2).run_full_mgrid(grid_fmg)
 
     grid_cold = build_duct_grid(NCELL_SMALL, nj=NJ_SMALL, nk=NK_SMALL)
     cold = _conf(2).run(grid_cold)

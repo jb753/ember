@@ -94,6 +94,11 @@ def _run(
         rfac=Z(NP),
         dampin=0.0,
         damp_shared=0,
+        w1=Z(nc1i, nc1j, nc1k),
+        use_w1=0,
+        rde=Z(nc1i, nc1j, nc1k, NP),
+        qs1=Z(nc1i, nc1j, nc1k, NP),
+        use_rd=0,
     )
     return cons
 

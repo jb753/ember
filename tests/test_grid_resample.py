@@ -1013,7 +1013,8 @@ class TestResampleMult:
                     int(i) for patch in block.patches for i in patch.ijk_lim_abs[d]
                 }
                 assert all(span % 8 == 0 for span in np.diff(sorted(crit)))
-            assert block.n_levels_max >= 3
+            # Every cell count a multiple of 2**3, as 3 multigrid levels need
+            assert all((n - 1) % 8 == 0 for n in block.shape)
 
         a, b = grid
         np.testing.assert_allclose(a.t[-1], b.t[0], atol=1e-6)

@@ -5,15 +5,35 @@ ember roughly follows `semantic versioning <https://semver.org/>`_ starting at
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.
 
-.. _v0.6.1:
+.. _v0.7.0:
 
-0.6.1 (unreleased)
+0.7.0 (2026-12-16)
 ------------------
 
+* Rewrite viscous, residual, and smoothing Fortran kernels to call out to
+  hand-optimized C kernels for better cache behaviour and improved performance
+* Add ``Solver.lag_mgrid``, which corrects the multigrid block sums by the
+  previous step's realised change, to cancel out the effect of smoothing
+  on the coarse correction at convergence, off by default
+* Add ``Solver.sensor_mgrid``, a JST pressure sensor that reduces the multigrid
+  correction where the flow is sharply curved, off by default. RK integrator
+  only; setting it with the scree integrator raises an error
+* Add ``Solver.sf2_max`` to cap the adaptive smoother's local second-order
+  factor ``sf2 * cfl * sensor`` to avoid instability
+* Change the default ``Solver.expon_mgrid`` from 1.414 to 2, so that each
+  multigrid level adds the same gain to a smooth mode rather than the
+  coarsest adding the most
+* ``Solver.soft`` sets a CFL of 0.4 rather than 1.5 for the scree integrator,
+  whose stability limit 1.5 exceeds; the RK integrator keeps 1.5
+* Rename ``Solver.run_fmg`` to ``Solver.run_full_mgrid``, and raise for a
+  grid with a block under 4 cells across at the coarsest level, which ended
+  the Python process without an exception
+* Raise from ``Grid.smooth``, and so ``Solver.run``, for a block under 5 nodes
+  across, which ended the Python process without an exception
 * Fix ``Block.empty`` sharing the original block's patches by reference
 * Build the Fortran kernels with OpenMP by default, set
   ``EMBER_OPENMP=0`` for the serial code. ember still runs single-threaded
-  unless   ``OMP_NUM_THREADS`` is set
+  unless ``OMP_NUM_THREADS`` is set
 * Add ``kind="pchip"`` to ``util.interp1d``, a monotone piecewise cubic
   Hermite interpolant that does not overshoot the data
 * Drop reading of ``.emb`` files written before 0.4.4 (no ``fac_lam``
