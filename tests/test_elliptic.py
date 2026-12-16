@@ -23,6 +23,8 @@ Test cases:
   gradient matches finite differences of the cost
 """
 
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 import pytest
 
@@ -410,6 +412,91 @@ def test_settling_sweeps_find_the_wall_from_anywhere():
             )[0]
         )
     np.testing.assert_allclose(out[0], out[1], atol=1e-5)
+
+
+def _lines_out(wall, ni=24, nk=5, n_out=4, n_cell=12, pull=0.3):
+    """The ring's lines out to its last node but one, and that beyond: two, the
+    second a quarter turn on in `y` alone, with a wall cell that changes round
+    the wall."""
+    num = np.arange(ni * nk).reshape(ni, nk)
+    dy = np.zeros((ni, n_out))
+    dy[5:9] = 0.4
+    beyond = np.stack((num[:, n_out], np.roll(num[:, n_out], 1)), axis=1)
+    dy_beyond = np.full((ni, 2), 0.1)
+    d = 0.01 + 0.005 * np.sin(np.linspace(0.0, 2 * np.pi, len(wall[4]) - 1))
+    return num[:, :n_out], dy, beyond, dy_beyond, d, n_cell, pull
+
+
+def test_settling_sweeps_stretch_the_lines_out_from_the_wall():
+    X, g, s, irregular, slide, corner, wall = ring_case()
+    args = (X, g, s, 0.0, irregular, slide, corner, (*wall[:6], *wall[7:]), 1)
+    nodes, dy, beyond, dy_beyond, d, n_cell, pull = lines = _lines_out(wall)
+    out, _, _ = settle_sweeps(*args, lines=lines)
+
+    # The same sweep without, and the stretch written out
+    Y = settle_sweeps(*args)[0].astype(float)
+    P, Q = Y[nodes], Y[beyond]
+    P[..., 1] += dy
+    Q[..., 1] += dy_beyond
+    d = d[np.asarray(wall[7])[:-1]]
+    length = np.linalg.norm(np.diff(P, axis=1), axis=-1).sum(axis=1)
+    h = 0.5 * np.linalg.norm(Q - P[:, -1:], axis=-1).mean(axis=1)
+    rate = (h / d) ** (1.0 / n_cell)
+    want = np.log((h - d) / (rate - 1.0) / length)
+    w = np.exp(-0.5 * np.arange(-4, 5) ** 2.0)
+    want = sum(wk * np.roll(want, -k) for k, wk in zip(range(-4, 5), w / w.sum()))
+    grown = np.exp(np.clip(pull * want, -0.2, 0.2))
+    assert np.ptp(grown) > 0.01
+    P = P[:, :1] + grown[:, None, None] * (P - P[:, :1])
+    P[..., 1] -= dy
+    # The wall nodes stay, and only nodes of the lines move
+    Y[nodes[:, 1:]] = P[:, 1:]
+    np.testing.assert_allclose(out, Y, atol=1e-6)
+
+
+def test_settling_sweeps_in_one_call_are_those_in_many():
+    X, g, s, irregular, slide, corner, wall = ring_case()
+    tab, c_tab = _wanted(wall[5])
+    how = dict(
+        spacing=(tab, c_tab, 2.0, 0.1, 0.6, 3.0), every=5, lines=_lines_out(wall)
+    )
+    args = (g, s, 0.0, irregular, slide, corner)
+    once = settle_sweeps(X, *args, (*wall[:6], *wall[7:]), 20, **how)[0]
+    Y, seg = X, wall[7:]
+    for _ in range(4):
+        Y, *seg = settle_sweeps(Y, *args, (*wall[:6], *seg), 5, **how)
+    np.testing.assert_array_equal(once, Y)
+
+
+def test_settling_sweeps_on_several_threads_are_those_on_one():
+    cases = [ring_case(seed=k) for k in range(8)]
+
+    def sweep(case):
+        X, g, s, irregular, slide, corner, wall = case
+        args = (X, g, s, 0.0, irregular, slide, corner, (*wall[:6], *wall[7:]))
+        return settle_sweeps(*args, 300, lines=_lines_out(wall))[0]
+
+    with ThreadPoolExecutor(4) as pool:
+        together = list(pool.map(sweep, cases))
+    for one, case in zip(together, cases):
+        np.testing.assert_array_equal(one, sweep(case))
+
+
+@pytest.mark.parametrize("wrong", ["missing line", "no wall cell", "no cells"])
+def test_settling_sweeps_refuse_lines_they_cannot_stretch(wrong):
+    X, g, s, irregular, slide, corner, wall = ring_case()
+    nodes, dy, beyond, dy_beyond, d, n_cell, pull = _lines_out(wall)
+    if wrong == "missing line":
+        nodes, beyond = nodes[:-1], beyond[:-1]
+    elif wrong == "no wall cell":
+        d[7] = 0.0
+    else:
+        n_cell = 0
+    with pytest.raises(ValueError, match="Lines to stretch"):
+        settle_sweeps(
+            *(X, g, s, 0.0, irregular, slide, corner, (*wall[:6], *wall[7:]), 1),
+            lines=(nodes, dy, beyond, dy_beyond, d, n_cell, pull),
+        )
 
 
 def test_settling_sweeps_refuse_node_numbers_out_of_range():

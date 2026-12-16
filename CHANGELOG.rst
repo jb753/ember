@@ -9,7 +9,8 @@ Unreleased
 ----------
 
 * Add ``elliptic.settle_sweeps``, Winslow sweeps that also draw the wall nodes
-  to a spacing wanted and even the angles of the lines round singular points
+  to a spacing wanted, even the angles of the lines round singular points and
+  stretch the lines out from the wall, on several threads at once if asked
 
 .. _v0.7.0:
 

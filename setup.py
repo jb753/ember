@@ -441,7 +441,8 @@ class MeshExtension(Extension):
     API = "src/ember/_mesh/ohp_api.f90"
     # Wrapped too, but for the routines only it calls
     SETTLE = "src/ember/_mesh/ohp_settle.f90"
-    INNER = ("space_wall", "even_corner", "solve_ring", "near_line", "along")
+    INNER = ("space_wall", "even_corner", "stretch_lines", "solve_ring")
+    INNER += ("near_line", "along")
 
     def __init__(self, name):
         Extension.__init__(self, name, sources=[])

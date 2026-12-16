@@ -9,25 +9,30 @@ subroutine settle_sweeps(X, Xold, sg, ss, &
         s_tab, c_tab, w_edge, w_mid, width, s_LE, &
         st_ptr, st_corner, st_line, st_ldy, st_node, st_dy, st_pair, st_part, &
         st_fade, turn, grow, &
+        ln_node, ln_dy, out_node, out_dy, d_wall, n_cell, pull, &
         pitch, orth, relax, every, n_sweep, m_irr, m_sld, m_cp, m_st, status, &
         n_node, n_reg, n_irr, n_irr_nb, n_sld, n_sld_nb, n_cp, n_w, n_line, &
-        n_tab, n_st, n_spoke, n_stn)
+        n_tab, n_st, n_spoke, n_stn, n_ln, n_lk, n_d)
     ! Sweeps by winslow_sweeps, the wall nodes held through them, and after
     ! every `every` of them:
     !   1. the wall nodes moved along the wall line to balance two pulls, as
     !      space_wall does. The last sweep before is made with no orth, which
     !      puts the node outside a wall node on the normal, the foot of its
     !      perpendicular then wherever the wall node is already;
-    !   2. the grid round each of the m_st corners evened, as even_corner does.
+    !   2. the grid round each of the m_st corners evened, as even_corner does;
+    !   3. if pull is above zero, the lines out from the wall stretched, as
+    !      stretch_lines does.
     !
-    ! Arguments shared with winslow_sweeps are as there. Those of 1 and 2 are
-    ! as in space_wall and even_corner, the nodes of corner m being entries
-    ! st_ptr(m) + 1 to st_ptr(m + 1).
+    ! Arguments shared with winslow_sweeps are as there. Those of 1 to 3 are
+    ! as in space_wall, even_corner and stretch_lines, the nodes of corner m
+    ! being entries st_ptr(m) + 1 to st_ptr(m + 1).
 
     implicit none
+    !f2py threadsafe
 
     integer, intent(in) :: n_node, n_reg, n_irr, n_irr_nb, n_sld, n_sld_nb
     integer, intent(in) :: n_cp, n_w, n_line, n_tab, n_st, n_spoke, n_stn
+    integer, intent(in) :: n_ln, n_lk, n_d, n_cell
     integer, intent(in) :: every, n_sweep, m_irr, m_sld, m_cp, m_st
     integer, intent(out) :: status
     real, intent(inout) :: X(n_node, 2), Xold(n_node, 2)
@@ -48,6 +53,9 @@ subroutine settle_sweeps(X, Xold, sg, ss, &
     integer, intent(in) :: st_line(n_st, n_spoke), st_node(n_stn), st_pair(n_stn, 2)
     real, intent(in) :: st_ldy(n_st, n_spoke), st_dy(n_stn), st_part(n_stn)
     real, intent(in) :: st_fade(n_stn), turn, grow
+    integer, intent(in) :: ln_node(n_ln, n_lk), out_node(n_ln, 2)
+    real, intent(in) :: ln_dy(n_ln, n_lk), out_dy(n_ln, 2)
+    double precision, intent(in) :: d_wall(n_d), pull
     real, intent(in) :: pitch, orth, relax
 
     integer :: n_left, n_now, m, a, b
@@ -81,6 +89,8 @@ subroutine settle_sweeps(X, Xold, sg, ss, &
                 st_node(a:b), st_dy(a:b), st_pair(a:b, :), st_part(a:b), &
                 st_fade(a:b), turn, grow, n_node, n_spoke, b - a + 1)
         end do
+        if (pull > 0.0d0) call stretch_lines(X, ln_node, ln_dy, out_node, &
+            out_dy, d_wall, seg0, n_cell, pull, n_node, n_ln, n_lk, n_d)
         n_left = n_left - n_now
     end do
 
@@ -253,6 +263,69 @@ subroutine even_corner(X, corner, lines, ldy, node, dy, pair, part, fade, &
         X(node(i) + 1, 2) = real(cy + sn * dx + cs * dyy - dy(i))
     end do
 end subroutine even_corner
+
+subroutine stretch_lines(X, node, dy, out, out_dy, d_wall, seg, n_cell, pull, &
+        n_node, n_ln, n_lk, n_d)
+    ! Stretch each line out from the wall, node(i, :) from the wall node on,
+    ! about its wall node towards the length that n_cell cells growing at one
+    ! rate fill, from the wall cell to half the gap from its last node to the
+    ! nodes further out, the mean of the two of out(i, :): by `pull` of the way
+    ! in the logarithm, evened over neighbouring lines round the ring as a
+    ! Gaussian one line wide, and by no more than a fifth. The wall cell is
+    ! d_wall at sample seg(i) of the wall line. Nodes and samples are counted
+    ! from zero, and dy brings each node beside the wall node in y.
+    implicit none
+    integer, intent(in) :: n_node, n_ln, n_lk, n_d, n_cell
+    real, intent(inout) :: X(n_node, 2)
+    integer, intent(in) :: node(n_ln, n_lk), out(n_ln, 2), seg(n_ln)
+    real, intent(in) :: dy(n_ln, n_lk), out_dy(n_ln, 2)
+    double precision, intent(in) :: d_wall(n_d), pull
+    double precision :: P(2, n_lk), want(n_ln), w(-4:4), L, h, d, g
+    integer :: i, j, k
+
+    w = [(exp(-0.5d0 * dble(k * k)), k = -4, 4)]
+    w = w / sum(w)
+    do i = 1, n_ln
+        call line_at(i)
+        L = 0.0d0
+        do k = 2, n_lk
+            L = L + hypot(P(1, k) - P(1, k - 1), P(2, k) - P(2, k - 1))
+        end do
+        h = 0.0d0
+        do j = 1, 2
+            h = h + 0.25d0 * hypot(dble(X(out(i, j) + 1, 1)) - P(1, n_lk), &
+                dble(X(out(i, j) + 1, 2)) + dble(out_dy(i, j)) - P(2, n_lk))
+        end do
+        d = d_wall(modulo(seg(i), n_d) + 1)
+        h = max(h, 1.02d0 * d)
+        want(i) = log((h - d) / ((h / d)**(1.0d0 / dble(n_cell)) - 1.0d0) / L)
+    end do
+    do i = 1, n_ln
+        g = 0.0d0
+        do k = -4, 4
+            g = g + w(k) * want(modulo(i - 1 + k, n_ln) + 1)
+        end do
+        g = exp(min(max(pull * g, -0.2d0), 0.2d0))
+        call line_at(i)
+        do k = 2, n_lk
+            X(node(i, k) + 1, 1) = real(P(1, 1) + g * (P(1, k) - P(1, 1)))
+            X(node(i, k) + 1, 2) = real(P(2, 1) + g * (P(2, k) - P(2, 1)) &
+                - dble(dy(i, k)))
+        end do
+    end do
+
+contains
+
+    subroutine line_at(i)
+        integer, intent(in) :: i
+        integer :: k
+        do k = 1, n_lk
+            P(1, k) = dble(X(node(i, k) + 1, 1))
+            P(2, k) = dble(X(node(i, k) + 1, 2)) + dble(dy(i, k))
+        end do
+    end subroutine line_at
+
+end subroutine stretch_lines
 
 subroutine solve_ring(lw, dg, up, rhs, x, n)
     ! Solve lw(i) x(i-1) + dg(i) x(i) + up(i) x(i+1) = rhs(i) round a ring.

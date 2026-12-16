@@ -266,11 +266,13 @@ def settle_sweeps(
     spacing=None,
     stars=None,
     every=5,
+    lines=None,
 ):
     r"""Sweeps of Winslow's equations that space the wall and even the corners.
 
     Sweeps as :func:`winslow_sweeps` makes them, the wall nodes held, and after
-    each `every` of them two moves, so that the grid comes to rest with both:
+    each `every` of them up to three moves, so that the grid comes to rest with
+    them all:
 
     - with `spacing`, the wall nodes along the wall, to balance a pull to the
       foot of the perpendicular from the node outside each, which squares the
@@ -284,7 +286,13 @@ def settle_sweeps(
 
       round the ring. No node is tied to a place on the wall;
     - with `stars`, the grid round each singular point turned and stretched
-      towards lines that leave it at even angles and as long as each other.
+      towards lines that leave it at even angles and as long as each other;
+    - with `lines`, each line out from the wall stretched towards the length
+      that cells growing at one rate fill, from the wall cell to the cell beyond
+      its end, evened a little over neighbouring lines.
+
+    Python's lock is let go of meanwhile, so grids of their own can be swept on
+    several threads at once.
 
     Parameters
     ----------
@@ -317,6 +325,16 @@ def settle_sweeps(
         are taken to even angles and lengths each time. None for none.
     every : int
         Sweeps between moves.
+    lines : tuple, optional
+        ``(nodes, dy, outside, dy_outside, d_wall, n_cell, pull)``: the lines out
+        from the wall, one from each node of the wall in turn but the last, which
+        is the first again, shape (n_wall - 1, n_out), each from its wall node
+        on, and what brings each node beside the wall's in `y`; the two nodes
+        further out than the end of each, or one twice, and the same of them,
+        shape (n_wall - 1, 2); the wall cell at each sample of the wall line; how
+        many cells, each half as long as the grid's outside, are to fill a line;
+        and how far, from zero to one, lines are taken to that length each time.
+        None to leave them as they are swept.
 
     Returns
     -------
@@ -355,15 +373,30 @@ def settle_sweeps(
         none = np.zeros(0)
         stars = ([0, 0], none, np.zeros((0, 1)), np.zeros((0, 1)), none, none)
         stars += (np.zeros((0, 2)), none, none, 0.0, 0.0)
-    ptr, c, lines, lines_dy, nodes, dy, pair, part, fade, turn, grow = stars
+    ptr, c, spokes, spokes_dy, nodes, dy, pair, part, fade, turn, grow = stars
     pair = np.zeros((1, 2)) if not len(pair) else pair
+    if lines is None:
+        none = np.zeros((1, 2))
+        lines = (none, none, none, none, [1.0], 1, 0.0)
+    ln_node, ln_dy, out_node, out_dy, d_wall, n_cell, pull = lines
+    d_wall = np.asarray(d_wall, dtype=np.float64)
 
     for g in (stencil_g, nodes_i, col_i, nodes_s, col_s, cp_node, cp_corner):
         _check_nodes(g, len(X))
-    for g in (wn0, wn1, c, lines, nodes):
+    for g in (wn0, wn1, c, spokes, nodes, ln_node, out_node):
         _check_nodes(g, len(X))
     if every < 1:
         raise ValueError(f"every={every} must be at least one.")
+    if pull > 0.0 and not (
+        len(ln_node) == len(out_node) == len(wn0) - 1
+        and len(d_wall) >= len(s_line) - 1
+        and d_wall.min() > 0.0
+        and n_cell >= 1
+    ):
+        raise ValueError(
+            "Lines to stretch need one for each wall node but the last, a wall "
+            "cell above zero at each sample of the wall line, and a cell or more."
+        )
 
     status = ember._meshfort.settle_sweeps(
         X,
@@ -400,8 +433,8 @@ def settle_sweeps(
         float(s_edge),
         ints(ptr),
         ints(c),
-        ints(lines),
-        reals(lines_dy),
+        ints(spokes),
+        reals(spokes_dy),
         ints(nodes),
         reals(dy),
         ints(pair),
@@ -409,6 +442,13 @@ def settle_sweeps(
         reals(fade),
         float(turn),
         float(grow),
+        ints(ln_node),
+        reals(ln_dy),
+        ints(out_node),
+        reals(out_dy),
+        d_wall,
+        int(n_cell),
+        float(pull),
         float(pitch),
         float(orth),
         float(relax),
