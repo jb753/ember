@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.grid &#8212; ember 0.6.1.dev65+g900512f8c documentation</title>
+    <title>ember.grid &#8212; ember 0.6.1.dev81+gdd927b322 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -12,7 +12,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=fe0a2c97"></script>
+    <script src="../../_static/documentation_options.js?v=1850d4f0"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +34,7 @@
 
 
 
-<p class="blurb">Version 0.6.1.dev65+g900512f8c</p>
+<p class="blurb">Version 0.6.1.dev81+gdd927b322</p>
 
 
 
@@ -1445,7 +1445,7 @@
 <div class="viewcode-block" id="Grid.smooth">
 <a class="viewcode-back" href="../../api/grid.html#ember.grid.Grid.smooth">[docs]</a>
     <span class="nd">@util</span><span class="o">.</span><span class="n">profile</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">smooth</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sf4</span><span class="p">,</span> <span class="n">sf2</span><span class="p">,</span> <span class="n">adaptive</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">sf2_T</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">smooth</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sf4</span><span class="p">,</span> <span class="n">sf2</span><span class="p">,</span> <span class="n">adaptive</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">sf2_T</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">sf2_max</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Apply blended 2nd/4th-order artificial dissipation to every block.</span>
 
 <span class="sd">        Both kernels share one stencil family and one set of biased boundary</span>
@@ -1482,7 +1482,25 @@
 <span class="sd">            Temperature sensor weight for the adaptive kernel, ``sf2`` when</span>
 <span class="sd">            omitted; zero senses on pressure alone. Ignored when ``adaptive``</span>
 <span class="sd">            is False.</span>
+<span class="sd">        sf2_max : float, optional</span>
+<span class="sd">            Cap on the adaptive kernel&#39;s local second-order factor, the sensor</span>
+<span class="sd">            times its weight; unbounded when omitted. Ignored when</span>
+<span class="sd">            ``adaptive`` is False.</span>
+
+<span class="sd">        Raises</span>
+<span class="sd">        ------</span>
+<span class="sd">        ValueError</span>
+<span class="sd">            If a block is under 5 nodes across in any direction.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
+        <span class="c1"># The kernels&#39; stencils need 5 nodes, and on fewer they stop the</span>
+        <span class="c1"># process without an exception</span>
+        <span class="k">for</span> <span class="n">i_block</span><span class="p">,</span> <span class="n">block</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+            <span class="k">if</span> <span class="nb">min</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">5</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">&quot;Block </span><span class="si">{</span><span class="n">i_block</span><span class="si">}</span><span class="s2"> has shape </span><span class="si">{</span><span class="nb">tuple</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span><span class="si">}</span><span class="s2">, but &quot;</span>
+                    <span class="s2">&quot;smoothing needs at least 5 nodes in every direction.&quot;</span>
+                <span class="p">)</span>
+
         <span class="k">for</span> <span class="n">block</span> <span class="ow">in</span> <span class="bp">self</span><span class="p">:</span>
             <span class="n">ni</span><span class="p">,</span> <span class="n">nj</span><span class="p">,</span> <span class="n">nk</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">conserved_nd</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="mi">3</span><span class="p">]</span>
             <span class="k">if</span> <span class="n">adaptive</span><span class="p">:</span>
@@ -1497,6 +1515,7 @@
                     <span class="n">sf2t</span><span class="o">=</span><span class="n">sf2</span> <span class="k">if</span> <span class="n">sf2_T</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">sf2_T</span><span class="p">,</span>
                     <span class="n">sf2n</span><span class="o">=</span><span class="n">sf2n</span><span class="p">,</span>
                     <span class="n">dx</span><span class="o">=</span><span class="n">dx</span><span class="p">,</span>
+                    <span class="n">s2max</span><span class="o">=</span><span class="nb">min</span><span class="p">(</span><span class="n">sf2_max</span><span class="p">,</span> <span class="mf">1e30</span><span class="p">),</span>
                 <span class="p">)</span>
             <span class="k">else</span><span class="p">:</span>
                 <span class="c1"># Rolling k-plane buffer for the in-place sweep: min(6,nk)</span>
