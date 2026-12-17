@@ -61,17 +61,7 @@ subroutine settle_sweeps(X, Xold, sg, ss, &
     real, intent(in) :: pitch, orth, relax
 
     integer :: n_left, n_now, m, a, b
-    integer :: none(n_w, 1)
-    real :: zero(n_w), zero2(n_w, 1), big(n_w), big2(n_w, 1), unit_w(1)
-    double precision :: no_floor(n_w)
 
-    none = 0
-    zero = 0.0
-    zero2 = 0.0
-    big = huge(1.0)
-    big2 = huge(1.0)
-    unit_w = 0.0
-    no_floor = 0.0d0
     status = 0
 
     n_left = n_sweep
@@ -103,13 +93,232 @@ contains
         real, intent(in) :: orth_now
         call winslow_sweeps(X, Xold, sg, ss, irr, irr_ptr, irr_col, irr_w, irr_c, &
             sld, sld_ptr, sld_col, sld_w, sld_c, cp_node, cp_corner, cp_dy, cp_f, &
-            wn0, wn1, dy0, dy1, line, s_line, no_floor, seg0, seg1, &
-            pitch, orth_now, zero, relax, n, m_irr, m_sld, m_cp, n_w, &
-            none, zero2, unit_w, 0, zero, zero2, big, big2, 0, status, &
-            n_node, n_reg, n_irr, n_irr_nb, n_sld, n_sld_nb, n_cp, n_w, n_line, 1)
+            wn0, wn1, dy0, dy1, line, s_line, seg0, pitch, orth_now, relax, n, &
+            m_irr, m_sld, m_cp, status, &
+            n_node, n_reg, n_irr, n_irr_nb, n_sld, n_sld_nb, n_cp, n_w, n_line)
     end subroutine sweeps
 
 end subroutine settle_sweeps
+
+subroutine winslow_sweeps(X, Xold, sg, ss, &
+        irr, irr_ptr, irr_col, irr_w, irr_c, &
+        sld, sld_ptr, sld_col, sld_w, sld_c, &
+        cp_node, cp_corner, cp_dy, cp_f, &
+        wn0, wn1, dy0, dy1, line, s_line, seg0, &
+        pitch, orth, relax, n_sweep, m_irr, m_sld, m_cp, status, &
+        n_node, n_reg, n_irr, n_irr_nb, n_sld, n_sld_nb, n_cp, n_w, n_line)
+    ! Point-Jacobi sweeps of Winslow's equations, in place on X, the wall nodes
+    ! held where they are.
+    !
+    ! Each sweep, in turn:
+    !   1. every regular node to the solution of its nine-point stencil, and
+    !      every singular point to its weighted row, both from the coordinates
+    !      the sweep started from;
+    !   2. every sliding node to the weighted mean y of its row, plus a
+    !      constant, from the coordinates after 1;
+    !   3. every node near a corner drawn towards it, by a factor it keeps of
+    !      its distance;
+    !   4. every node outside a wall node drawn towards the wall's outward
+    !      normal at it, at the distance it lies from it, by a factor orth of
+    !      the way, which squares the grid at the wall. Outward is away from the
+    !      inside of the closed wall line, by the sense it winds in. Zero orth
+    !      leaves this out;
+    !   5. if relax is not one, every node but the wall nodes moved back to
+    !      relax of the way from where the sweep found it to where 1 to 4 put
+    !      it: under-relaxed, the sweeps damp the node-to-node oscillation that
+    !      plain point-Jacobi leaves undamped where the grid is skewed, and
+    !      converge to the same grid.
+    !
+    ! The kernel knows nothing of blocks: it works through
+    ! the node numbers and pitch shifts it is given, counted from zero. Rows
+    ! of singular and sliding nodes are compressed sparse rows. The wall line
+    ! is closed, its last point its first, and so are the wall nodes; the nearest
+    ! sample of it to each is kept in seg0.
+    !
+    ! Coordinates are single precision; the wall line and arc lengths along it
+    ! are double. The groups' counts m_irr, m_sld and m_cp are given apart
+    ! from their arrays' lengths, which f2py will not let be zero: an empty
+    ! group comes as one unused entry.
+    !
+    ! Xold is the caller's scratch for 5, untouched when relax is one.
+    !
+    ! status is zero, or one if a coordinate is not finite, NaN or infinite,
+    ! as given, when X is left as given, or two if after the last sweep.
+
+    implicit none
+
+    integer, intent(in) :: n_node, n_reg, n_irr, n_irr_nb, n_sld, n_sld_nb
+    integer, intent(in) :: n_cp, n_w, n_line, n_sweep, m_irr, m_sld, m_cp
+    integer, intent(out) :: status
+    real, intent(inout) :: X(n_node, 2), Xold(n_node, 2)
+    integer, intent(in) :: sg(n_reg, 9), ss(n_reg, 9)
+    integer, intent(in) :: irr(n_irr), irr_ptr(n_irr + 1), irr_col(n_irr_nb)
+    real, intent(in) :: irr_w(n_irr_nb), irr_c(n_irr)
+    integer, intent(in) :: sld(n_sld), sld_ptr(n_sld + 1), sld_col(n_sld_nb)
+    real, intent(in) :: sld_w(n_sld_nb), sld_c(n_sld)
+    integer, intent(in) :: cp_node(n_cp), cp_corner(n_cp)
+    real, intent(in) :: cp_dy(n_cp), cp_f(n_cp)
+    integer, intent(in) :: wn0(n_w), wn1(n_w)
+    real, intent(in) :: dy0(n_w), dy1(n_w)
+    double precision, intent(in) :: line(n_line, 2), s_line(n_line)
+    integer, intent(inout) :: seg0(n_w)
+    real, intent(in) :: pitch, orth, relax
+
+    real :: Xnew(n_reg, 2), Xirr(n_irr, 2), y_sld(n_sld), held(n_w, 2)
+    real :: normal(n_w, 2)
+    double precision :: s, S_all, fx, fy, gx, gy, tn, sense, ds_line
+    real :: xE, yE, xN, yN, xW, yW, xS, yS, xNE, yNE, xNW, yNW, xSW, ySW
+    real :: xSE, ySE, xi_x, xi_y, eta_x, eta_y, a, b, c, r
+    real :: xc, yc, ax, ay, bx, by, dist
+    integer :: it, n, i, q
+
+    status = 0
+    if (.not. finite()) then
+        status = 1
+        return
+    end if
+
+    do i = 1, n_w
+        held(i, :) = X(wn0(i) + 1, :)
+    end do
+    if (orth > 0.0) then
+        ! The sense the wall line winds in, from its signed area: outward is to
+        ! the right of the way it runs if anticlockwise, the left if clockwise.
+        sense = 0.0d0
+        do i = 1, n_line - 1
+            sense = sense + line(i, 1) * line(i + 1, 2) - line(i + 1, 1) * line(i, 2)
+        end do
+        sense = sign(1.0d0, sense)
+        S_all = s_line(n_line)
+        ds_line = S_all / dble(max(n_line - 1, 1))
+        do i = 1, n_w - 1
+            call near_line(dble(held(i, 1)), dble(held(i, 2) + dy0(i)), &
+                line, s_line, seg0(i), s, n_line)
+            call along(modulo(s + ds_line, S_all), line, s_line, fx, fy, n_line)
+            call along(modulo(s - ds_line, S_all), line, s_line, gx, gy, n_line)
+            tn = sqrt((fx - gx)**2 + (fy - gy)**2)
+            normal(i, 1) = real(sense * (fy - gy) / tn)
+            normal(i, 2) = -real(sense * (fx - gx) / tn)
+        end do
+    end if
+
+    do it = 1, n_sweep
+
+        if (relax /= 1.0) Xold = X
+
+        ! 1. Regular nodes and singular points, from X as it is.
+        do n = 1, n_reg
+            xE = X(sg(n, 2) + 1, 1)
+            yE = X(sg(n, 2) + 1, 2) + ss(n, 2) * pitch
+            xNE = X(sg(n, 3) + 1, 1)
+            yNE = X(sg(n, 3) + 1, 2) + ss(n, 3) * pitch
+            xN = X(sg(n, 4) + 1, 1)
+            yN = X(sg(n, 4) + 1, 2) + ss(n, 4) * pitch
+            xNW = X(sg(n, 5) + 1, 1)
+            yNW = X(sg(n, 5) + 1, 2) + ss(n, 5) * pitch
+            xW = X(sg(n, 6) + 1, 1)
+            yW = X(sg(n, 6) + 1, 2) + ss(n, 6) * pitch
+            xSW = X(sg(n, 7) + 1, 1)
+            ySW = X(sg(n, 7) + 1, 2) + ss(n, 7) * pitch
+            xS = X(sg(n, 8) + 1, 1)
+            yS = X(sg(n, 8) + 1, 2) + ss(n, 8) * pitch
+            xSE = X(sg(n, 9) + 1, 1)
+            ySE = X(sg(n, 9) + 1, 2) + ss(n, 9) * pitch
+
+            xi_x = 0.5 * (xE - xW)
+            xi_y = 0.5 * (yE - yW)
+            eta_x = 0.5 * (xN - xS)
+            eta_y = 0.5 * (yN - yS)
+            a = eta_x * eta_x + eta_y * eta_y
+            b = xi_x * eta_x + xi_y * eta_y
+            c = xi_x * xi_x + xi_y * xi_y
+            r = 1.0 / (2.0 * (a + c))
+
+            Xnew(n, 1) = (a * (xE + xW) + c * (xN + xS) &
+                - 0.5 * b * (xNE - xSE + xSW - xNW)) * r
+            Xnew(n, 2) = (a * (yE + yW) + c * (yN + yS) &
+                - 0.5 * b * (yNE - ySE + ySW - yNW)) * r
+        end do
+
+        do n = 1, m_irr
+            Xirr(n, 1) = 0.0
+            Xirr(n, 2) = irr_c(n)
+            do q = irr_ptr(n) + 1, irr_ptr(n + 1)
+                Xirr(n, 1) = Xirr(n, 1) + irr_w(q) * X(irr_col(q) + 1, 1)
+                Xirr(n, 2) = Xirr(n, 2) + irr_w(q) * X(irr_col(q) + 1, 2)
+            end do
+        end do
+
+        do n = 1, n_reg
+            X(sg(n, 1) + 1, :) = Xnew(n, :)
+        end do
+        do n = 1, m_irr
+            X(irr(n) + 1, :) = Xirr(n, :)
+        end do
+
+        ! 2. Sliding nodes in y.
+        do n = 1, m_sld
+            y_sld(n) = sld_c(n)
+            do q = sld_ptr(n) + 1, sld_ptr(n + 1)
+                y_sld(n) = y_sld(n) + sld_w(q) * X(sld_col(q) + 1, 2)
+            end do
+        end do
+        do n = 1, m_sld
+            X(sld(n) + 1, 2) = y_sld(n)
+        end do
+
+        ! 3. Nodes near the corners drawn in.
+        do n = 1, m_cp
+            xc = X(cp_corner(n) + 1, 1)
+            yc = X(cp_corner(n) + 1, 2) + cp_dy(n)
+            X(cp_node(n) + 1, 1) = xc + (X(cp_node(n) + 1, 1) - xc) * cp_f(n)
+            X(cp_node(n) + 1, 2) = yc + (X(cp_node(n) + 1, 2) - yc) * cp_f(n)
+        end do
+
+        ! 4. Nodes outside the wall nodes to the normal, the last wall node
+        ! being the first again.
+        if (orth > 0.0) then
+            do i = 1, n_w - 1
+                ax = held(i, 1)
+                ay = held(i, 2) + dy0(i)
+                bx = X(wn1(i) + 1, 1)
+                by = X(wn1(i) + 1, 2) + dy1(i)
+                dist = sqrt((bx - ax)**2 + (by - ay)**2)
+                X(wn1(i) + 1, 1) = bx + orth * (ax + dist * normal(i, 1) - bx)
+                X(wn1(i) + 1, 2) = by + orth * (ay + dist * normal(i, 2) - by) - dy1(i)
+            end do
+        end if
+
+        ! 5. Under-relaxed, the wall nodes where they were.
+        if (relax /= 1.0) X = Xold + relax * (X - Xold)
+        do i = 1, n_w
+            X(wn0(i) + 1, :) = held(i, :)
+        end do
+
+    end do
+    if (.not. finite()) status = 2
+
+contains
+
+    logical function finite()
+        ! Whether every coordinate is finite: one is NaN or infinite if and
+        ! only if its exponent bits are all set. Tested on the bits, as
+        ! -Ofast lets the compiler assume no real is NaN or infinite, and
+        ! drop a test on the values.
+        integer, parameter :: expo = int(z'7F800000')
+        integer :: ii, jj
+        finite = .true.
+        do jj = 1, 2
+            do ii = 1, n_node
+                if (iand(transfer(X(ii, jj), 0), expo) == expo) then
+                    finite = .false.
+                    return
+                end if
+            end do
+        end do
+    end function finite
+
+end subroutine winslow_sweeps
 
 subroutine space_wall(X, wn0, wn1, dy0, dy1, line, s_line, seg0, seg1, &
         s_tab, c_tab, w_edge, w_mid, width, s_LE, a_tab, room, w_pair, k_pair, &

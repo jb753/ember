@@ -422,34 +422,23 @@ class MeshExtension(Extension):
 
     A module of its own, `ember._meshfort`, so that the solver's whole-program
     build, whose codegen its inline budgets tie to everything in it, is not
-    changed by them. The Winslow sweeps are compiled into it as well, which
-    its first kernel calls between its own steps. Only the thin entry points
-    of `ohp_api.f90`, and `settle_sweeps`, are wrapped, from a signature file
-    made of them alone.
+    changed by them. Wrapped but for the routines only they call.
     """
 
     SOURCES = (
-        "src/ember/_fortran/elliptic.f90",
-        "src/ember/_mesh/ohp_base.f90",
-        "src/ember/_mesh/ohp_polish.f90",
         "src/ember/_mesh/ohp_settle.f90",
-        "src/ember/_mesh/ohp_coarse.f90",
-        "src/ember/_mesh/ohp_fine.f90",
-        "src/ember/_mesh/ohp_entry.f90",
-        "src/ember/_mesh/ohp_api.f90",
+        "src/ember/_mesh/ohp_polish.f90",
+        "src/ember/_mesh/ohp_gap.f90",
     )
-    API = "src/ember/_mesh/ohp_api.f90"
-    # Wrapped too, but for the routines only it calls
-    SETTLE = "src/ember/_mesh/ohp_settle.f90"
-    INNER = ("space_wall", "even_corner", "stretch_lines", "solve_ring")
-    INNER += ("near_line", "along")
+    INNER = ("winslow_sweeps", "space_wall", "even_corner", "stretch_lines")
+    INNER += ("solve_ring", "near_line", "along")
 
     def __init__(self, name):
         Extension.__init__(self, name, sources=[])
 
 
 def _build_mesh_extension(self, ext):
-    """Build `ember._meshfort` with f2py from a signature of its API alone."""
+    """Build `ember._meshfort` with f2py from a signature of its kernels alone."""
     output_dir = Path(self.get_ext_fullpath(ext.name)).parent
     output_dir.mkdir(parents=True, exist_ok=True)
     build_tmp = os.path.abspath(os.path.join("build", "f2py-mesh"))
@@ -468,7 +457,7 @@ def _build_mesh_extension(self, ext):
     )
     for cmd in (
         [sys.executable, "-m", "numpy.f2py", "-h", pyf, "-m", "_meshfort",
-         os.path.abspath(ext.API), os.path.abspath(ext.SETTLE),
+         *sources,
          "skip:", *ext.INNER, ":", "--overwrite-signature"],
         [sys.executable, "-m", "numpy.f2py", "-c", "--backend", "meson",
          "--build-dir", os.path.join(build_tmp, "f2py"),

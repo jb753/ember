@@ -1,23 +1,17 @@
-"""Tests for the elliptic grid generation kernels.
+"""Tests for the passage mesher's smoothing kernels.
 
-Module tested: ember.elliptic
+Module tested: ember._ohmesh
 
 Test cases:
-- Winslow sweeps match the same steps written out in numpy: on a ring of
-  cells round a circle, its wall nodes sliding round it, with singular,
-  sliding and corner-patch rows besides; and on random stencils with pitch
-  shifts
-- Winslow sweeps raise on a coordinate that is NaN or infinite, as given
-  or made so by the sweeps
-- Floors of zero on the lines out from the wall change nothing, and floors
-  above every cell hold each cell of those lines at least as long; ceilings
-  above every cell change nothing, ceilings below every cell hold each cell
-  of those lines no longer, and both together hold each cell between them
-- Settling sweeps that neither space nor even are the sweeps with the wall
-  held; their spacing of the wall matches the least squares it solves, written
+- Sweeps match the same steps written out in numpy: on a ring of cells round a
+  circle, with singular, sliding and corner-patch rows besides, squared to the
+  wall and under-relaxed; and on random stencils with pitch shifts
+- Sweeps raise on a coordinate that is NaN or infinite, as given or made so
+- Their spacing of the wall matches the least squares it solves, written
   out, spreads the nodes as wanted when that pull is strong, and puts them on
-  the feet of the perpendiculars when it is nothing; and five lines out of a
-  point are taken to even angles and lengths, the nodes further out less
+  the feet of the perpendiculars when it is nothing; facing nodes are drawn
+  level; and five lines out of a point are taken to even angles and lengths,
+  the nodes further out less
 - The polish cost and its gradient match the same terms written out in
   numpy, on a perturbed grid with a folded cell and pitch shifts, and the
   gradient matches finite differences of the cost
@@ -28,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pytest
 
-from ember.elliptic import polish_cost, settle_sweeps, winslow_sweeps
+from ember._ohmesh import polish_cost, settle_sweeps
 
 
 #
@@ -54,16 +48,20 @@ def nearest_on_line(line, s_line, p):
     return s
 
 
-def reference_sweeps(X, g, s, pitch, irregular, slide, corner, wall, n_sweep):
-    """The sweeps written out in numpy, independently of the kernel."""
+def reference_sweeps(
+    X, g, s, pitch, irregular, slide, corner, wall, n_sweep, orth, relax
+):
+    """The sweeps written out in numpy, independently of the kernel: the wall held,
+    and a circle about the origin if squared to, with no shifts; not on the last."""
     X = np.array(X, dtype=np.float64)
     nodes_i, ptr_i, col_i, w_i, c_i = irregular
     nodes_s, ptr_s, col_s, w_s, c_s = slide
     cp_node, cp_corner, cp_dy, cp_f = corner
-    wn0, wn1, dy0, dy1, line, s_line, floor, _, _ = wall
-    S = s_line[-1]
-    n_w = len(wn0)
-    for _ in range(n_sweep):
+    wn0, wn1 = wall[:2]
+    held, P = X[wn0].copy(), X[wn0[:-1]].copy()
+    normal = P / np.linalg.norm(P, axis=1)[:, None]
+    for it in range(n_sweep):
+        before = X.copy()
         V = X[g].copy()
         V[..., 1] += s * pitch
         E, NE, N, NW, W, SW, So, SE = (V[:, k] for k in range(1, 9))
@@ -93,26 +91,11 @@ def reference_sweeps(X, g, s, pitch, irregular, slide, corner, wall, n_sweep):
         xc = X[cp_corner].copy()
         xc[:, 1] += cp_dy
         X[cp_node] = xc + (X[cp_node] - xc) * np.asarray(cp_f)[:, None]
-        if n_w:
-            p0 = X[wn0] + np.stack((np.zeros(n_w), dy0), axis=1)
-            p1 = X[wn1] + np.stack((np.zeros(n_w), dy1), axis=1)
-            s0 = np.array([nearest_on_line(line, s_line, p) for p in p0])
-            s1 = np.array([nearest_on_line(line, s_line, p) for p in p1])
-            half = n_w // 2
-            for q in (s0, s1):
-                q[:half] = np.where(q[:half] > 0.75 * S, q[:half] - S, q[:half])
-                q[half:] = np.where(q[half:] < 0.25 * S, q[half:] + S, q[half:])
-                q[-1] = q[0] + S
-            before = np.concatenate(([s0[-2] - S], s0[:-1]))
-            after = np.concatenate((s0[1:], [s0[1] + S]))
-            s_new = np.clip(s1, 0.5 * (before + s0), 0.5 * (s0 + after))
-            s_new = np.maximum.accumulate(s_new - floor) + floor
-            s_new[-1] = s_new[0] + S
-            s_new = np.minimum.accumulate((s_new - floor)[::-1])[::-1] + floor
-            sm = np.mod(s_new, S)
-            foot = np.stack([np.interp(sm, s_line, line[:, d]) for d in (0, 1)], axis=1)
-            foot[:, 1] -= dy0
-            X[wn0] = foot
+        if orth and it < n_sweep - 1:
+            d = np.linalg.norm(X[wn1[:-1]] - P, axis=1)[:, None]
+            X[wn1[:-1]] += orth * (P + d * normal - X[wn1[:-1]])
+        X = before + relax * (X - before)
+        X[wn0] = held
     return X
 
 
@@ -175,20 +158,30 @@ def ring_case(ni=24, nk=5, n_extra=30, seed=1):
     )
     wn0 = np.append(num[:, 0], num[0, 0])
     wn1 = np.append(num[:, 1], num[0, 1])
-    s_built = np.append(theta, 2 * np.pi)
-    floor = np.concatenate(([0.0], np.cumsum(0.1 * np.diff(s_built))))
     seg = [np.argmin(np.sum((line[:-1] - X[n]) ** 2, axis=1)) for n in wn0]
     seg_out = [np.argmin(np.sum((line[:-1] - X[n]) ** 2, axis=1)) for n in wn1]
     zero = np.zeros(len(wn0))
-    wall = (wn0, wn1, zero, zero, line, s_line, floor, seg, seg_out)
+    wall = (wn0, wn1, zero, zero, line, s_line, seg, seg_out)
     return X, g, s, irregular, slide, corner, wall
 
 
-@pytest.mark.parametrize("n_sweep", [1, 5])
-def test_sweeps_match_reference_on_a_ring(n_sweep):
-    X, g, s, irregular, slide, corner, wall = ring_case()
-    out, _, _ = winslow_sweeps(X, g, s, 0.0, irregular, slide, corner, wall, n_sweep)
-    ref = reference_sweeps(X, g, s, 0.0, irregular, slide, corner, wall, n_sweep)
+def on(case):
+    """What :func:`ring_case` returns as the sweeps take it, with no pitch."""
+    X, g, s, *rest = case
+    return X, g, s, 0.0, *rest
+
+
+NO_NODES = np.zeros(0, int)
+NO_ROWS = (NO_NODES, np.zeros(1, int), NO_NODES, np.zeros(0), np.zeros(0))
+NO_CORNER = (NO_NODES, NO_NODES, np.zeros(0), np.zeros(0))
+
+
+@pytest.mark.parametrize("orth, relax", [(0.0, 1.0), (0.6, 0.8), (1.0, 1.0)])
+@pytest.mark.parametrize("n_sweep", [1, 4])
+def test_sweeps_match_reference_on_a_ring(n_sweep, orth, relax):
+    args = ring_case()
+    out, _, _ = settle_sweeps(*on(args), n_sweep, orth=orth, relax=relax)
+    ref = reference_sweeps(*on(args), n_sweep, orth, relax)
     assert out.dtype == np.float32
     np.testing.assert_allclose(out, ref, rtol=1e-5, atol=1e-5)
 
@@ -201,64 +194,16 @@ def test_sweeps_match_reference_on_random_stencils_with_pitch():
     g[:, 0] = rng.permutation(n_node)[:n_reg]
     s = rng.integers(-1, 2, (n_reg, 9))
     s[:, 0] = 0
-    none = (
-        np.zeros(0, int),
-        np.zeros(1, int),
-        np.zeros(0, int),
-        np.zeros(0),
-        np.zeros(0),
-    )
-    no_corner = (np.zeros(0, int), np.zeros(0, int), np.zeros(0), np.zeros(0))
-    no_wall = (
-        np.zeros(0, int),
-        np.zeros(0, int),
-        np.zeros(0),
-        np.zeros(0),
-        np.zeros((2, 2)),
-        np.zeros(2),
-        np.zeros(0),
-        np.zeros(0, int),
-        np.zeros(0, int),
-    )
-    out, _, _ = winslow_sweeps(X, g, s, pitch, none, none, no_corner, no_wall, 1)
-    ref = reference_sweeps(X, g, s, pitch, none, none, no_corner, no_wall, 1)
+    # One node for a wall, which is no regular one
+    ring = np.full(2, np.setdiff1d(np.arange(n_node), g[:, 0])[0])
+    zero, seg = np.zeros(2), np.zeros(2, int)
+    line = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.0, 0.0]])
+    s_line = np.array([0.0, 1.0, 1.0 + 2**0.5, 2.0 + 2**0.5])
+    args = (X, g, s, pitch, NO_ROWS, NO_ROWS, NO_CORNER)
+    args += ((ring, ring, zero, zero, line, s_line, seg, seg),)
+    out, _, _ = settle_sweeps(*args, 1)
+    ref = reference_sweeps(*args, 1, 0.0, 1.0)
     np.testing.assert_allclose(out, ref, rtol=1e-5, atol=1e-5)
-
-
-def ring_lines(ni=24, nk=5):
-    """The ring's lines off the wall beyond the first, k = 2 to nk - 2, as
-    the wall nodes are, the first again at the end, and no shift."""
-    num = np.arange(ni * nk).reshape(ni, nk)
-    nodes = np.concatenate((num[:, 2 : nk - 1], num[:1, 2 : nk - 1]))
-    return nodes, np.zeros(nodes.shape)
-
-
-def test_sweeps_unchanged_by_lines_of_no_weight():
-    X, g, s, irregular, slide, corner, wall = ring_case()
-    nodes, dy = ring_lines()
-    args = (X, g, s, 0.0, irregular, slide, corner, wall, 3)
-    out, _, _ = winslow_sweeps(*args, orth=1.0)
-    lines = (nodes, dy, np.zeros(nodes.shape[1]))
-    out_lines, _, _ = winslow_sweeps(*args, orth=1.0, orth_lines=lines)
-    np.testing.assert_array_equal(out_lines, out)
-
-
-def test_sweeps_square_lines_to_the_wall():
-    # Drawn the whole way, the first line out and the next lie on the
-    # circle's normal through each wall node, its radius, at their distances
-    X, g, s, irregular, slide, corner, wall = ring_case()
-    nodes, dy = ring_lines()
-    wn0, wn1 = wall[0], wall[1]
-    lines = (nodes[:, :1], dy[:, :1], np.ones(1))
-    out, _, _ = winslow_sweeps(
-        X, g, s, 0.0, irregular, slide, corner, wall, 2, orth=1.0, orth_lines=lines
-    )
-    radial = out[wn0[:-1]] / np.linalg.norm(out[wn0[:-1]], axis=1)[:, None]
-    for n in (wn1[:-1], nodes[:-1, 0]):
-        d = out[n] - out[wn0[:-1]]
-        cross = radial[:, 0] * d[:, 1] - radial[:, 1] * d[:, 0]
-        np.testing.assert_allclose(cross / np.linalg.norm(d, axis=1), 0.0, atol=1e-3)
-        assert np.all(np.sum(radial * d, axis=1) > 0.0)
 
 
 def test_sweeps_refuse_node_numbers_out_of_range():
@@ -266,24 +211,7 @@ def test_sweeps_refuse_node_numbers_out_of_range():
     g = g.copy()
     g[0, 1] = len(X)
     with pytest.raises(ValueError):
-        winslow_sweeps(X, g, s, 0.0, irregular, slide, corner, wall, 1)
-
-
-NO_NODES = np.zeros(0, int)
-NO_ROWS = (NO_NODES, np.zeros(1, int), NO_NODES, np.zeros(0), np.zeros(0))
-NO_CORNER = (NO_NODES, NO_NODES, np.zeros(0), np.zeros(0))
-
-
-def test_settling_sweeps_with_nothing_to_settle_are_sweeps_of_a_held_wall():
-    X, g, s, irregular, slide, corner, wall = ring_case()
-    out, _, _ = settle_sweeps(
-        X, g, s, 0.0, irregular, slide, corner, (*wall[:6], *wall[7:]), 10, relax=0.8
-    )
-    ref, _, _ = winslow_sweeps(
-        X, g, s, 0.0, irregular, slide, corner, wall, 10, slide_wall=0.0, relax=0.8
-    )
-    # Not to the last bit: the two are compiled with different options
-    np.testing.assert_allclose(out, ref, rtol=1e-5, atol=1e-5)
+        settle_sweeps(X, g, s, 0.0, irregular, slide, corner, wall, 1)
 
 
 def _wanted(s_line):
@@ -298,12 +226,12 @@ def _wanted(s_line):
 @pytest.mark.parametrize("w_edge, w_mid", [(0.0, 0.0), (2.0, 0.1), (1e8, 1e8)])
 def test_settling_sweeps_space_the_wall(w_edge, w_mid):
     X, g, s, irregular, slide, corner, wall = ring_case()
-    wn0, wn1, _, _, line, s_line, _, seg, seg_out = wall
+    wn0, wn1, _, _, line, s_line, _, _ = wall
     tab, c_tab = _wanted(s_line)
     n, S = len(wn0) - 1, s_line[-1]
     width, s_edge = 0.1 * S, 0.5 * S
     args = (X, g, s, 0.0, irregular, slide, corner)
-    held = (*wall[:6], seg, seg_out)
+    held = wall
     out, _, _ = settle_sweeps(
         *args, held, 1, spacing=(tab, c_tab, w_edge, w_mid, width, s_edge)
     )
@@ -347,13 +275,13 @@ def test_settling_sweeps_draw_facing_wall_nodes_level(total, within):
     that places as far from it either way are level, with room for share `within`
     of the pairs."""
     X, g, s, irregular, slide, corner, wall = ring_case()
-    wn0, wn1, _, _, line, s_line, _, seg, seg_out = wall
+    wn0, wn1, _, _, line, s_line, _, _ = wall
     tab, c_tab = _wanted(s_line)
     n, S = len(wn0) - 1, s_line[-1]
     # Nodes of the even ring `total` apart are level with it turned by half that
     tab_level = tab - 0.5 * S - 0.5 * total * S / n
     w_pair, w = 2.0, 0.5
-    args = (X, g, s, 0.0, irregular, slide, corner, (*wall[:6], seg, seg_out), 1)
+    args = (X, g, s, 0.0, irregular, slide, corner, wall, 1)
     spacing = (tab, c_tab, w, w, 1.0, 0.0)
     Y, _, _ = settle_sweeps(*args)
 
@@ -404,7 +332,7 @@ def test_settling_sweeps_refuse_pairs_they_cannot_draw_level(wrong):
         level = -level
     with pytest.raises(ValueError, match="paired|Levels"):
         settle_sweeps(
-            *(X, g, s, 0.0, irregular, slide, corner, (*wall[:6], *wall[7:]), 1),
+            *(X, g, s, 0.0, irregular, slide, corner, wall, 1),
             spacing=spacing,
             pairs=(0, level, np.zeros(len(tab)), 1.0),
         )
@@ -472,7 +400,7 @@ def test_settling_sweeps_find_the_wall_from_anywhere():
     spacing = (tab, c_tab, 1.0, 1.0, 1.0, 0.0)
     out = []
     for far in (0, 2000):
-        seg = [(np.asarray(k) + far) % 4000 for k in wall[7:]]
+        seg = [(np.asarray(k) + far) % 4000 for k in wall[6:]]
         out.append(
             settle_sweeps(
                 *(X, g, s, 0.0, irregular, slide, corner),
@@ -499,7 +427,7 @@ def _lines_out(wall, ni=24, nk=5, n_out=4, n_cell=12, pull=0.3):
 
 def test_settling_sweeps_stretch_the_lines_out_from_the_wall():
     X, g, s, irregular, slide, corner, wall = ring_case()
-    args = (X, g, s, 0.0, irregular, slide, corner, (*wall[:6], *wall[7:]), 1)
+    args = (X, g, s, 0.0, irregular, slide, corner, wall, 1)
     nodes, dy, beyond, dy_beyond, d, n_cell, pull = lines = _lines_out(wall)
     out, _, _ = settle_sweeps(*args, lines=lines)
 
@@ -508,7 +436,7 @@ def test_settling_sweeps_stretch_the_lines_out_from_the_wall():
     P, Q = Y[nodes], Y[beyond]
     P[..., 1] += dy
     Q[..., 1] += dy_beyond
-    d = d[np.asarray(wall[7])[:-1]]
+    d = d[np.asarray(wall[6])[:-1]]
     length = np.linalg.norm(np.diff(P, axis=1), axis=-1).sum(axis=1)
     h = 0.5 * np.linalg.norm(Q - P[:, -1:], axis=-1).mean(axis=1)
     rate = (h / d) ** (1.0 / n_cell)
@@ -531,8 +459,8 @@ def test_settling_sweeps_in_one_call_are_those_in_many():
         spacing=(tab, c_tab, 2.0, 0.1, 0.6, 3.0), every=5, lines=_lines_out(wall)
     )
     args = (g, s, 0.0, irregular, slide, corner)
-    once = settle_sweeps(X, *args, (*wall[:6], *wall[7:]), 20, **how)[0]
-    Y, seg = X, wall[7:]
+    once = settle_sweeps(X, *args, wall, 20, **how)[0]
+    Y, seg = X, wall[6:]
     for _ in range(4):
         Y, *seg = settle_sweeps(Y, *args, (*wall[:6], *seg), 5, **how)
     np.testing.assert_array_equal(once, Y)
@@ -543,7 +471,7 @@ def test_settling_sweeps_on_several_threads_are_those_on_one():
 
     def sweep(case):
         X, g, s, irregular, slide, corner, wall = case
-        args = (X, g, s, 0.0, irregular, slide, corner, (*wall[:6], *wall[7:]))
+        args = (X, g, s, 0.0, irregular, slide, corner, wall)
         return settle_sweeps(*args, 300, lines=_lines_out(wall))[0]
 
     with ThreadPoolExecutor(4) as pool:
@@ -564,7 +492,7 @@ def test_settling_sweeps_refuse_lines_they_cannot_stretch(wrong):
         n_cell = 0
     with pytest.raises(ValueError, match="Lines to stretch"):
         settle_sweeps(
-            *(X, g, s, 0.0, irregular, slide, corner, (*wall[:6], *wall[7:]), 1),
+            *(X, g, s, 0.0, irregular, slide, corner, wall, 1),
             lines=(nodes, dy, beyond, dy_beyond, d, n_cell, pull),
         )
 
@@ -574,9 +502,7 @@ def test_settling_sweeps_refuse_node_numbers_out_of_range():
     wn0 = np.array(wall[0])
     wn0[3] = len(X)
     with pytest.raises(ValueError, match="Node numbers"):
-        settle_sweeps(
-            X, g, s, 0.0, irregular, slide, corner, (wn0, *wall[1:6], *wall[7:]), 1
-        )
+        settle_sweeps(X, g, s, 0.0, irregular, slide, corner, (wn0, *wall[1:]), 1)
 
 
 #
@@ -686,7 +612,7 @@ def test_sweeps_raise_on_a_coordinate_not_finite(bad):
     X = X.copy()
     X[wall[1][0], 0] = bad
     with pytest.raises(FloatingPointError, match="as given"):
-        winslow_sweeps(X, g, s, 0.0, irregular, slide, corner, wall, 3, orth=1.0)
+        settle_sweeps(X, g, s, 0.0, irregular, slide, corner, wall, 3, orth=1.0)
 
 
 def test_sweeps_raise_on_a_coordinate_made_not_finite():
@@ -695,93 +621,4 @@ def test_sweeps_raise_on_a_coordinate_made_not_finite():
     nodes, ptr, col, w, c = irregular
     irregular = (nodes, ptr, col, np.full_like(w, 1e30), c)
     with pytest.raises(FloatingPointError, match="after the sweeps"):
-        winslow_sweeps(X, g, s, 0.0, irregular, slide, corner, wall, 3, orth=1.0)
-
-
-def test_sweeps_unchanged_by_floors_of_zero():
-    X, g, s, irregular, slide, corner, wall = ring_case()
-    nodes, dy = ring_lines()
-    lines = (nodes, dy, np.zeros(nodes.shape[1]))
-    args = (X, g, s, 0.0, irregular, slide, corner, wall, 3)
-    out, _, _ = winslow_sweeps(*args, orth=1.0, orth_lines=lines)
-    floors = (np.zeros(len(nodes)), np.zeros(nodes.shape))
-    out_floors, _, _ = winslow_sweeps(*args, orth=1.0, orth_lines=lines, floors=floors)
-    np.testing.assert_array_equal(out_floors, out)
-
-
-def test_sweeps_hold_the_lines_out_from_the_wall_to_their_floors():
-    # Floors above every cell of the lines out: each cell, from the wall
-    # node to the node outside it and on through the lines, ends no shorter
-    X, g, s, irregular, slide, corner, wall = ring_case()
-    nodes, dy = ring_lines()
-    wn0, wn1 = wall[0], wall[1]
-    lines = (nodes, dy, np.zeros(nodes.shape[1]))
-    args = (X, g, s, 0.0, irregular, slide, corner, wall, 3)
-    chain = np.column_stack((wn0, wn1, nodes))[:-1]
-
-    def cells(Y):
-        return np.linalg.norm(np.diff(Y[chain], axis=1), axis=-1)
-
-    out, _, _ = winslow_sweeps(*args, orth=1.0, orth_lines=lines)
-    w_min = np.full(len(wn0), 0.25)
-    on_min = np.full(nodes.shape, 0.3)
-    floor = np.column_stack((w_min, on_min))[:-1]
-    assert np.all(cells(out) < floor)
-
-    floors = (w_min, on_min)
-    out_floors, _, _ = winslow_sweeps(*args, orth=1.0, orth_lines=lines, floors=floors)
-    assert np.all(cells(out_floors) >= floor * (1.0 - 1e-5))
-    # The wall nodes stay where they slid, on the wall
-    np.testing.assert_allclose(np.linalg.norm(out_floors[wn0], axis=1), 1.0, atol=1e-5)
-
-
-def _ring_chain():
-    """The ring case, its lines out from the wall, and a function of a grid
-    returning the length of every cell along those lines."""
-    X, g, s, irregular, slide, corner, wall = ring_case()
-    nodes, dy = ring_lines()
-    lines = (nodes, dy, np.zeros(nodes.shape[1]))
-    args = (X, g, s, 0.0, irregular, slide, corner, wall, 3)
-    chain = np.column_stack((wall[0], wall[1], nodes))[:-1]
-
-    def cells(Y):
-        return np.linalg.norm(np.diff(Y[chain], axis=1), axis=-1)
-
-    return args, lines, wall, nodes, cells
-
-
-def test_sweeps_unchanged_by_ceilings_above_every_cell():
-    args, lines, wall, nodes, cells = _ring_chain()
-    out, _, _ = winslow_sweeps(*args, orth=1.0, orth_lines=lines)
-    big = (np.full(len(nodes), 1e30), np.full(nodes.shape, 1e30))
-    out_big, _, _ = winslow_sweeps(*args, orth=1.0, orth_lines=lines, ceilings=big)
-    np.testing.assert_array_equal(out_big, out)
-
-
-def test_sweeps_hold_the_lines_out_from_the_wall_to_their_ceilings():
-    # Ceilings below every cell of the lines out: each cell ends no longer
-    args, lines, wall, nodes, cells = _ring_chain()
-    out, _, _ = winslow_sweeps(*args, orth=1.0, orth_lines=lines)
-    cap = 0.5 * cells(out).min()
-    assert np.all(cells(out) > cap)
-
-    ceilings = (np.full(len(nodes), cap), np.full(nodes.shape, cap))
-    out_cap, _, _ = winslow_sweeps(*args, orth=1.0, orth_lines=lines, ceilings=ceilings)
-    assert np.all(cells(out_cap) <= cap * (1.0 + 1e-5))
-    # The wall nodes stay where they slid, on the wall
-    np.testing.assert_allclose(np.linalg.norm(out_cap[wall[0]], axis=1), 1.0, atol=1e-5)
-
-
-def test_sweeps_hold_the_lines_out_from_the_wall_between_floor_and_ceiling():
-    args, lines, wall, nodes, cells = _ring_chain()
-    w_min, on_min = np.full(len(nodes), 0.25), np.full(nodes.shape, 0.3)
-    floor = np.column_stack((w_min, on_min))[:-1]
-    out, _, _ = winslow_sweeps(
-        *args,
-        orth=1.0,
-        orth_lines=lines,
-        floors=(w_min, on_min),
-        ceilings=(1.1 * w_min, 1.1 * on_min),
-    )
-    assert np.all(cells(out) >= floor * (1.0 - 1e-5))
-    assert np.all(cells(out) <= 1.1 * floor * (1.0 + 1e-5))
+        settle_sweeps(X, g, s, 0.0, irregular, slide, corner, wall, 3, orth=1.0)
