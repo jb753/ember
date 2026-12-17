@@ -6,7 +6,7 @@ subroutine settle_sweeps(X, Xold, sg, ss, &
         sld, sld_ptr, sld_col, sld_w, sld_c, &
         cp_node, cp_corner, cp_dy, cp_f, &
         wn0, wn1, dy0, dy1, line, s_line, seg0, seg1, &
-        s_tab, c_tab, w_edge, w_mid, width, s_LE, &
+        s_tab, c_tab, w_edge, w_mid, width, s_LE, a_tab, room, w_pair, k_pair, &
         st_ptr, st_corner, st_line, st_ldy, st_node, st_dy, st_pair, st_part, &
         st_fade, turn, grow, &
         ln_node, ln_dy, out_node, out_dy, d_wall, n_cell, pull, &
@@ -49,6 +49,8 @@ subroutine settle_sweeps(X, Xold, sg, ss, &
     integer, intent(inout) :: seg0(n_w), seg1(n_w)
     double precision, intent(in) :: s_tab(n_tab), c_tab(n_tab)
     double precision, intent(in) :: w_edge, w_mid, width, s_LE
+    double precision, intent(in) :: a_tab(n_tab), room(n_tab), w_pair
+    integer, intent(in) :: k_pair
     integer, intent(in) :: st_ptr(n_st + 1), st_corner(n_st)
     integer, intent(in) :: st_line(n_st, n_spoke), st_node(n_stn), st_pair(n_stn, 2)
     real, intent(in) :: st_ldy(n_st, n_spoke), st_dy(n_stn), st_part(n_stn)
@@ -81,7 +83,7 @@ subroutine settle_sweeps(X, Xold, sg, ss, &
         if (status /= 0) return
         if (w_edge >= 0.0d0) call space_wall(X, wn0, wn1, dy0, dy1, line, s_line, &
             seg0, seg1, s_tab, c_tab, w_edge, w_mid, width, s_LE, &
-            n_node, n_w, n_line, n_tab)
+            a_tab, room, w_pair, k_pair, n_node, n_w, n_line, n_tab)
         do m = 1, m_st
             a = st_ptr(m) + 1
             b = st_ptr(m + 1)
@@ -110,8 +112,9 @@ contains
 end subroutine settle_sweeps
 
 subroutine space_wall(X, wn0, wn1, dy0, dy1, line, s_line, seg0, seg1, &
-        s_tab, c_tab, w_edge, w_mid, width, s_LE, n_node, n_w, n_line, n_tab)
-    ! Move the wall nodes round the closed wall line to balance two pulls: to
+        s_tab, c_tab, w_edge, w_mid, width, s_LE, a_tab, room, w_pair, k_pair, &
+        n_node, n_w, n_line, n_tab)
+    ! Move the wall nodes round the closed wall line to balance up to three pulls: to
     ! the foot of the perpendicular from the node outside each, which squares
     ! the grid to the wall, and to gaps all the same multiple of the cell
     ! wanted where they are. No node is tied to a place, so whichever are at an
@@ -122,6 +125,13 @@ subroutine space_wall(X, wn0, wn1, dy0, dy1, line, s_line, seg0, seg1, &
     !   sum (c_i - foot_i)^2 + sum w_i (d_i+1 - d_i)^2
     ! round the ring, w_i falling from w_edge at the edges, at no arc length
     ! and at s_LE, to w_mid between, as a Gaussian of width `width`.
+    !
+    ! With w_pair above zero, also level with the node each faces across the
+    ! blade, i and j adding up to k_pair counted from zero. Two are level if
+    ! their a_tab, rising along s_tab, add up to nothing or to a whole turn.
+    ! Where they are out by more than `room`, the mean of it at the two,
+    !   sum w_pair (c_i - level_i)^2
+    ! is added, level_i where node i is with half the rest of that undone.
     implicit none
     integer, intent(in) :: n_node, n_w, n_line, n_tab
     real, intent(inout) :: X(n_node, 2)
@@ -131,9 +141,12 @@ subroutine space_wall(X, wn0, wn1, dy0, dy1, line, s_line, seg0, seg1, &
     integer, intent(inout) :: seg0(n_w), seg1(n_w)
     double precision, intent(in) :: s_tab(n_tab), c_tab(n_tab)
     double precision, intent(in) :: w_edge, w_mid, width, s_LE
+    double precision, intent(in) :: a_tab(n_tab), room(n_tab), w_pair
+    integer, intent(in) :: k_pair
+    double precision :: level(n_w), slack(n_w), out, turn
     double precision :: s0(n_w), s1(n_w), w(n_w), dg(n_w), up(n_w), lw(n_w)
     double precision :: rhs(n_w), d(n_w), S, total, mid, e, c, t, qx, qy
-    integer :: i, n
+    integer :: i, j, n
 
     n = n_w - 1
     S = s_line(n_line)
@@ -161,6 +174,27 @@ subroutine space_wall(X, wn0, wn1, dy0, dy1, line, s_line, seg0, seg1, &
         up(i) = -w(i)
         dg(i) = 1.0d0 - lw(i) - up(i)
     end do
+    if (w_pair > 0.0d0) then
+        turn = a_tab(n_tab) - a_tab(1)
+        do i = 1, n
+            t = s0(i) - S * floor(s0(i) / S)
+            level(i) = lookup(s_tab, a_tab, t)
+            slack(i) = lookup(s_tab, room, t)
+        end do
+        do i = 1, n
+            j = modulo(k_pair - i + 1, n) + 1
+            out = level(i) + level(j)
+            out = out - turn * anint(out / turn)
+            e = abs(out) - 0.5d0 * (slack(i) + slack(j))
+            if (e <= 0.0d0) cycle
+            ! Back to an arc length, on the turn the node is on
+            t = level(i) - 0.5d0 * sign(e, out)
+            c = floor((t - a_tab(1)) / turn)
+            t = lookup(a_tab, s_tab, t - c * turn) + (c + floor(s0(i) / S)) * S
+            dg(i) = dg(i) + w_pair
+            rhs(i) = rhs(i) + w_pair * (wanted(t) - dble(i - 1) * total / dble(n))
+        end do
+    end if
     call solve_ring(lw, dg, up, rhs, d, n)
 
     do i = 1, n

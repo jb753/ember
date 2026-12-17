@@ -340,6 +340,76 @@ def test_settling_sweeps_space_the_wall(w_edge, w_mid):
         np.testing.assert_allclose((np.diff(gaps) + 12) % 24 - 12, 1.0, atol=1e-3)
 
 
+@pytest.mark.parametrize("total", [0, 3])
+@pytest.mark.parametrize("within", [0.0, 0.5])
+def test_settling_sweeps_draw_facing_wall_nodes_level(total, within):
+    """The far side of the circle from where its line starts the leading edge, so
+    that places as far from it either way are level, with room for share `within`
+    of the pairs."""
+    X, g, s, irregular, slide, corner, wall = ring_case()
+    wn0, wn1, _, _, line, s_line, _, seg, seg_out = wall
+    tab, c_tab = _wanted(s_line)
+    n, S = len(wn0) - 1, s_line[-1]
+    # Nodes of the even ring `total` apart are level with it turned by half that
+    tab_level = tab - 0.5 * S - 0.5 * total * S / n
+    w_pair, w = 2.0, 0.5
+    args = (X, g, s, 0.0, irregular, slide, corner, (*wall[:6], seg, seg_out), 1)
+    spacing = (tab, c_tab, w, w, 1.0, 0.0)
+    Y, _, _ = settle_sweeps(*args)
+
+    def arcs(nodes):
+        return np.array(
+            [nearest_on_line(line, s_line, p) for p in Y[nodes].astype(float)]
+        )
+
+    def cells(a):
+        turns = np.floor(a / S)
+        return np.interp(a - turns * S, tab, c_tab) + turns * 24.0
+
+    s0 = np.unwrap(arcs(wn0[:-1]), period=S)
+    foot = s0 + (arcs(wn1[:-1]) - s0 + 0.5 * S) % S - 0.5 * S
+    other = (total - np.arange(n)) % n
+    level = s0 - 0.5 * S - 0.5 * total * S / n
+    apart = (level + level[other] + 0.5 * S) % S - 0.5 * S
+    # None at all if for none: a pair on the edge of it could fall either way
+    room = np.quantile(np.abs(apart), within) if within else 0.0
+    rest = np.sign(apart) * np.maximum(np.abs(apart) - room, 0.0)
+    assert 4 < np.count_nonzero(rest) < (n if within else n + 1)
+    pairs = (total, tab_level, np.full(len(tab), room), w_pair)
+    out, _, _ = settle_sweeps(*args, spacing=spacing, pairs=pairs)
+
+    pull = w_pair * (rest != 0.0)
+    even = 24.0 * np.arange(n) / n
+    D = np.roll(np.eye(n), -1, axis=0) - np.eye(n)
+    d = np.linalg.solve(
+        np.eye(n) + np.diag(pull) + w * D.T @ D,
+        cells(foot) - even + pull * (cells(s0 - 0.5 * rest) - even),
+    )
+    want = np.interp((even + d) % 24.0, c_tab, tab)
+    got = np.arctan2(out[wn0[:-1], 1], out[wn0[:-1], 0]) % (2 * np.pi)
+    off = (got - 2 * np.pi * want / S + np.pi) % (2 * np.pi) - np.pi
+    np.testing.assert_allclose(off, 0.0, atol=2e-5)
+
+
+@pytest.mark.parametrize("wrong", ["not spaced", "too short", "falling"])
+def test_settling_sweeps_refuse_pairs_they_cannot_draw_level(wrong):
+    X, g, s, irregular, slide, corner, wall = ring_case()
+    tab, c_tab = _wanted(wall[5])
+    spacing, level = (tab, c_tab, 1.0, 1.0, 1.0, 0.0), tab - tab.mean()
+    if wrong == "not spaced":
+        spacing = None
+    elif wrong == "too short":
+        level = level[1:]
+    else:
+        level = -level
+    with pytest.raises(ValueError, match="paired|Levels"):
+        settle_sweeps(
+            *(X, g, s, 0.0, irregular, slide, corner, (*wall[:6], *wall[7:]), 1),
+            spacing=spacing,
+            pairs=(0, level, np.zeros(len(tab)), 1.0),
+        )
+
+
 @pytest.mark.parametrize("pitch", [0.0, 0.7])
 def test_settling_sweeps_even_the_lines_round_a_point(pitch):
     """Five lines, one brought beside the point by a pitch, and five nodes

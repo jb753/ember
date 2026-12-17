@@ -267,6 +267,7 @@ def settle_sweeps(
     stars=None,
     every=5,
     lines=None,
+    pairs=None,
 ):
     r"""Sweeps of Winslow's equations that space the wall and even the corners.
 
@@ -284,7 +285,8 @@ def settle_sweeps(
       .. math::
           \sum_i (c_i - c_{\mathrm{foot},i})^2 + \sum_i w_i (d_{i+1} - d_i)^2
 
-      round the ring. No node is tied to a place on the wall;
+      round the ring. No node is tied to a place on the wall. With `pairs`,
+      also a pull to be level with the node each faces across the blade;
     - with `stars`, the grid round each singular point turned and stretched
       towards lines that leave it at even angles and as long as each other;
     - with `lines`, each line out from the wall stretched towards the length
@@ -335,6 +337,15 @@ def settle_sweeps(
         many cells, each half as long as the grid's outside, are to fill a line;
         and how far, from zero to one, lines are taken to that length each time.
         None to leave them as they are swept.
+    pairs : tuple, optional
+        ``(total, level, room, weight)``: wall nodes whose numbers round the wall
+        add up to ``total``, or to that and the number of them, face each other.
+        Each place on the wall has a ``level``, rising, at the arc lengths ``s``
+        of `spacing`, which adds up to nothing or a whole turn of it for two
+        places level with each other. Two nodes out of level by more than the
+        mean of their ``room``, at the same arc lengths, are each pulled to undo
+        half the rest, by ``weight`` in cells wanted against one for squareness.
+        Needs `spacing`. None for no such pull.
 
     Returns
     -------
@@ -368,7 +379,16 @@ def settle_sweeps(
     if spacing is None:
         # A negative weight holds the wall
         spacing = ([0.0, 1.0], [0.0, 1.0], -1.0, -1.0, 1.0, 0.0)
+        if pairs is not None:
+            raise ValueError("Wall nodes are only paired as they are spaced.")
     s_tab, c_tab, w_edge, w_mid, width, s_edge = spacing
+    if pairs is None:
+        pairs = (0, np.zeros(len(s_tab)), np.zeros(len(s_tab)), 0.0)
+    total, level, room, w_pair = pairs
+    if len(level) != len(s_tab) or len(room) != len(s_tab):
+        raise ValueError("Levels and room are needed at each `s` of `spacing`.")
+    if w_pair > 0.0 and not (np.diff(level) > 0.0).all():
+        raise ValueError("Levels must rise all along the wall line.")
     if stars is None:
         none = np.zeros(0)
         stars = ([0, 0], none, np.zeros((0, 1)), np.zeros((0, 1)), none, none)
@@ -431,6 +451,10 @@ def settle_sweeps(
         float(w_mid),
         float(width),
         float(s_edge),
+        np.asarray(level, dtype=np.float64),
+        np.asarray(room, dtype=np.float64),
+        float(w_pair),
+        int(total),
         ints(ptr),
         ints(c),
         ints(spokes),
