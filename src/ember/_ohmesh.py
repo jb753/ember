@@ -22,6 +22,10 @@ from collections import namedtuple
 
 import numpy as np
 
+# At the top, and not where they are called: first imported by several threads at once,
+# as callers sweep grids, one could find it half loaded
+from ember import _meshfort
+
 
 def settle_sweeps(
     X,
@@ -156,7 +160,6 @@ def settle_sweeps(
     FloatingPointError
         If a coordinate is NaN or infinite as given, or after the sweeps.
     """
-    import ember._meshfort  # noqa: PLC0415
 
     def ints(a):
         a = np.asfortranarray(a, dtype=np.int32)
@@ -214,7 +217,7 @@ def settle_sweeps(
             "cell above zero at each sample of the wall line, and a cell or more."
         )
 
-    status = ember._meshfort.settle_sweeps(
+    status = _meshfort.settle_sweeps(
         X,
         np.empty_like(X),
         ints(stencil_g),
@@ -334,9 +337,7 @@ def polish_cost(X, ids, dy, la, lb, eps, power=1.0, w_size=1.0):
     ids = np.asfortranarray(ids, dtype=np.int32)
     if ids.size and (ids.min() < 0 or ids.max() >= len(X)):
         raise ValueError(f"Cell node numbers must lie in [0, {len(X)}).")
-    import ember._meshfort  # noqa: PLC0415
-
-    return ember._meshfort.polish_cost(
+    return _meshfort.polish_cost(
         np.asfortranarray(X, dtype=np.float64),
         ids,
         np.asfortranarray(dy, dtype=np.float64),
@@ -375,13 +376,12 @@ def gap_outline(nodes, s, normal, d_wall, P, inward, S, wall, camber, s_camber, 
     t_O : float
         A usual thickness of the O block, for `along`.
     """
-    import ember._meshfort  # noqa: PLC0415
 
     def f(a):
         return np.asfortranarray(a, dtype=np.float64)
 
     P, inward = f(P), f(inward)
-    r, along, r_max = ember._meshfort.radius_level(
+    r, along, r_max = _meshfort.radius_level(
         P, inward, f(wall), t_O, f(s_camber), f(camber)
     )
     # Eight cells growing at one rate, for rates from one to four
@@ -413,10 +413,8 @@ def gap_blocks(outline, corners, x, match=False):
         Whether the H block's nodes on the other side too are the O block's, which
         takes as many from C to D as from A to B.
     """
-    import ember._meshfort  # noqa: PLC0415
-
     iA, iB, iC, _ = _check_corners(outline, corners, match)
-    O, H, ok = ember._meshfort.gap_blocks(
+    O, H, ok = _meshfort.gap_blocks(
         *outline, corners, x, match, ni=iB - iA + 1, nk=iC - iB + 1
     )
     return (O, H) if ok else None
@@ -426,10 +424,8 @@ def gap_score(outline, corners, x, match=False, by_step=8.0):
     """Return how bad :func:`gap_blocks` would be: the greatest departure of any
     corner from square [deg], smoothed, and `by_step` for every factor of e that cells
     side by side along either block differ by; 1000 if there are none."""
-    import ember._meshfort  # noqa: PLC0415
-
     corners = _check_corners(outline, corners, match)
-    return ember._meshfort.gap_score(*outline, corners, x, match, by_step)
+    return _meshfort.gap_score(*outline, corners, x, match, by_step)
 
 
 def _check_corners(outline, corners, match):
