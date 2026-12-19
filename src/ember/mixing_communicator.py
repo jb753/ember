@@ -134,16 +134,12 @@ class MixingCommunicator:
         """
         for bid, pid in self.pairs:
             patch1, patch2 = self._get_pair(bid, pid)
-            # The endwall band scales the same shared increment, so it is held
-            # to the same agreement.
-            for name in ("rf_exchange", "endwall_span", "endwall_rf"):
-                value1, value2 = getattr(patch1, name), getattr(patch2, name)
-                if value1 != value2:
-                    raise ValueError(
-                        f"Mixing plane sides disagree on {name}: "
-                        f"{patch1.label!r} has {value1}, "
-                        f"{patch2.label!r} has {value2}"
-                    )
+            if patch1.rf_exchange != patch2.rf_exchange:
+                raise ValueError(
+                    f"Mixing plane sides disagree on rf_exchange: "
+                    f"{patch1.label!r} has {patch1.rf_exchange}, "
+                    f"{patch2.label!r} has {patch2.rf_exchange}"
+                )
 
     def _get_pair(self, bid, pid):
         """Return the two patch objects either side of one mixing plane."""
@@ -373,11 +369,6 @@ class MixingCommunicator:
         # v1 holds the error e_n = dtarget. The increment is
         # du = rf_exchange * e_n, added onto the target below.
         v1 *= patch1.rf_exchange  # v1 = du
-        # Gentler near the endwalls if the plane asks for it; see
-        # MixingPatch.endwall_span. The weight is symmetric in span, so it
-        # reads the same in either side's span order.
-        if patch1.endwall_span > 0.0:
-            v1 *= patch1._endwall_weight()[:, np.newaxis].astype(v1.dtype)
 
         # Integrate the target-space mismatch onto the previous target, not
         # the live interface baseline -- Holmes Eq. 15, applied to the
