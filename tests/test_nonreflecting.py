@@ -429,16 +429,11 @@ def test_a_cycle_relaxes_the_same_however_many_stages_impose_it(kind, n_stage):
     mask the difference: the same cycles, differing only in how many times each
     imposes. sigma is a per-timestep quantity and this is what makes it one.
 
-    Compared on _prim_prev, the characteristic state the condition owns, with
-    the nodal backflow limiter off. That limiter sits outside the linear theory
-    by design and is not idempotent under repeated imposition, so it carries a
-    stage-count dependence of its own -- pre-existing, and nothing to do with
-    the relaxation this is about.
+    Compared on _prim_prev, the characteristic state the condition owns.
     """
 
     def drive(stages):
         _, patch = attached(kind, sigma=0.2, target=MISMATCH[kind])
-        patch._nodal_backflow = False
         for _ in range(5):
             patch.update_soln()
             patch.advance()

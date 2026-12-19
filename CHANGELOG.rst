@@ -18,6 +18,8 @@ Unreleased
 * Remove from ``ember.util`` the memory management helpers that only ember
   itself used: ``allocate_or_reuse``, ``bcast_if_needed``, ``omp_pool``,
   ``par_fill``, ``par_copy``, ``carve_view`` and ``rss_bytes``
+* Remove ``nonreflecting.calc_backflow_rho`` and the limiter on single reversed
+  nodes it served, which every patch type had switched off
 
 .. _v0.7.0:
 

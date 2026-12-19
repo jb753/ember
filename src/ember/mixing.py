@@ -137,16 +137,6 @@ class MixingPatch(NonReflectingPatch):
 
     _target_seeded = (0, 1, 2, 3, 4)
 
-    # No nodal backflow limiter. The mix variables can express the state it
-    # imposes, unlike the inflow condition's angles, but what it would impose
-    # at a plane is the other row's pitch-uniform mixed-out state, whose axial
-    # velocity comes from an energy balance with no bearing on how hard the
-    # node was actually reversed -- deepening a reversed wake core rather than
-    # healing it, and feeding its own rate through the Mach number it drives.
-    # A station whose mean reverses is still carried by the characteristic
-    # split.
-    _nodal_backflow = False
-
     def _setup(self):
         super()._setup()
         self._flux_avg = None
