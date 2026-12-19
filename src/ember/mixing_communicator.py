@@ -6,9 +6,6 @@ and carries out the exchange itself: it takes the cross-plane *flux* mismatch,
 splits it by direction of propagation after :cite:t:`Saxer1993`, and writes the
 result in the mix variables :math:`[h_0, s, V_r, V_\theta, p]` its patches
 take their pitchwise-mean residuals against.
-
-A run with :attr:`~ember.solver.Solver.mix_reflective` set bypasses all of
-that, exchanging the plain average of the two circumferential means instead.
 """
 
 from ember import perturbation, util
@@ -35,8 +32,8 @@ class MixingCommunicator:
     following Holmes' Eq. 15 rather than re-anchoring to the live interface
     state every step: the fixed point of the integrating form is exact flux
     balance, where the proportional form leaves a standing offset the size of
-    the residual mismatch. :attr:`leak` and a non-physical-state guard are the
-    anti-windup this needs in return.
+    the residual mismatch. A non-physical-state guard is the anti-windup this
+    needs in return.
 
     The relaxation factor is read from the patches at every exchange, so it is
     per plane rather than per grid, and a solver run can retune it on a
@@ -60,24 +57,6 @@ class MixingCommunicator:
     # expresses Saxer's split of the interface jump by direction of propagation
     # as a pair of row masks on the target vector.
     _chic_to_target = staticmethod(perturbation.chic_to_mix)
-
-    leak = 0.0
-    r"""Anti-windup leak on the integrating relaxation, as a fraction of
-    :attr:`rf_exchange` per exchange.
-
-    The exchange accumulates its correction onto the previous target
-    rather than re-anchoring to the live interface baseline every step, so
-    that the fixed point is exact flux balance rather than the proportional
-    form's standing offset (:cite:t:`Holmes2008` Eq. 15, applied to the
-    auxiliary cells rather than re-derived each step). A pure integrator can
-    wind up while the mismatch has not yet resolved -- most a reversed station
-    whose own boundary condition has not caught up with a target that has
-    already moved past what the flow was ever in. A positive leak bleeds the
-    target back toward the live baseline each step, trading a
-    ``leak/rf_exchange``-scaled residual flux mismatch for a bound on how far
-    the target can wander. Zero is exact Holmes; engage only if a station is
-    seen to wind up.
-    """
 
     Ma_clip = 0.05
     r"""Floor on :math:`\lvert \mathit{Ma}_x \rvert` of the symmetrised mean
@@ -155,9 +134,6 @@ class MixingCommunicator:
         """
         for bid, pid in self.pairs:
             patch1, patch2 = self._get_pair(bid, pid)
-            if patch1._reflective:
-                # No exchange to relax; see MixingCommunicator._mix_uniform.
-                continue
             # The endwall band scales the same shared increment, so it is held
             # to the same agreement.
             for name in ("rf_exchange", "endwall_span", "endwall_rf"):
@@ -203,46 +179,8 @@ class MixingCommunicator:
         """
         patch1, patch2 = self._get_pair(bid, pid)
 
-        if patch1._reflective:
-            self._mix_uniform(patch1, patch2, flip)
-            return
-
         b_avg, nspan = self._prepare_pair(patch1, patch2, flip)
         self._write_targets(patch1, patch2, flip, b_avg, nspan)
-
-    def _mix_uniform(self, patch1, patch2, flip):
-        r"""Hand both sides of a reflective plane their common mixed-out state.
-
-        The whole of the exchange under
-        :attr:`~ember.solver.Solver.mix_reflective`: circumferentially average
-        each face, average the two, and give the result to both. No
-        characteristic split, no Jacobians, no relaxation and no mass flow
-        forcing -- see that setting's own documentation for what that costs and
-        what it does not.
-
-        Worked in ``(x, r)`` components rather than in the interface frame, and
-        on the conserved variables rather than on the fluxes, which is what
-        makes it this short: the two sides share a meridional geometry and a
-        radius, so their absolute-frame
-        :math:`[\rho, \rho V_x, \rho V_r, \rho r V_\theta, \rho e]` are
-        directly comparable with nothing resolved first.
-        :meth:`~ember.mixing.MixingPatch.set_block_avg` holds no rotation in
-        this mode for that reason.
-
-        The mean is written to both sides on the spot rather than accumulated
-        onto anything, so it is the *current* mixed-out state that each face
-        will impose until the next exchange, one outer timestep later.
-        """
-        patch1.set_block_avg()
-        patch2.set_block_avg()
-        cons1 = patch1.block_avg.conserved_nd
-        nspan = cons1.shape[0]
-        self._ensure_buffers(nspan)
-        mean = self._vec1[:nspan]
-        self._symmetrise(cons1, patch2.block_avg.conserved_nd, flip, mean)
-
-        patch1.set_uniform(mean)
-        patch2.set_uniform(mean[::-1] if flip else mean)
 
     def _prepare_pair(self, patch1, patch2, flip):
         """Symmetrise the cross-plane average and reduce the flux mismatch to chic space.
@@ -451,12 +389,6 @@ class MixingCommunicator:
         # own interior.
         self._symmetrise(patch1.get_target(), patch2.get_target(), flip, v2)
 
-        if self.leak:
-            # Bleed the accumulated target back toward the live baseline, so
-            # windup is bounded rather than merely under-relaxed. Zero by
-            # default: engage only where a station is seen to wind up.
-            v2 -= self.leak * (v2 - self._baseline)
-
         v2 += v1  # v2 = target_n, before the physical clamp
 
         self._clamp_physical(v2, patch1)
@@ -490,7 +422,7 @@ class MixingCommunicator:
         """Reject a station's updated target if it implies a non-physical state.
 
         The anti-windup safety net the integrating form of the relaxation
-        needs (see :attr:`leak`): a target that has wound up past what the
+        needs: a target that has wound up past what the
         flow was ever in is not just wrong, it can be a state with no solution
         at all -- negative density, non-positive pressure, or an implied axial
         velocity so far past sonic that the mean-mode Newton solves of
@@ -532,10 +464,6 @@ class MixingCommunicator:
             target[bad] = self._baseline[bad]
 
     def exchange(self):
-        """Compute and write targets for all pairs (no apply step).
-
-        Under :attr:`~ember.solver.Solver.mix_reflective` a pair is instead
-        given the plain average of the two circumferential means.
-        """
+        """Compute and write targets for all pairs (no apply step)."""
         for (bid, pid), (_, flip) in self.pairs.items():
             self._exchange_pair(bid, pid, flip)

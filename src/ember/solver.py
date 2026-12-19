@@ -287,8 +287,6 @@ solver-wide setting:
 - :class:`~ember.mixing_communicator.MixingCommunicator` relaxes the
   mixing-plane target exchanged between adjacent blocks with the patches'
   ``rf_exchange``, separately from either side's own step.
-  :attr:`~ember.solver.Solver.mix_reflective` replaces that whole exchange,
-  and both sides' characteristic steps, with a direct mixed-out state.
 - :class:`~ember.patch.OutletPatch` relaxes its spanwise radial-equilibrium
   profile separately, via ``set_adjustment(rf=...)``, and damps its mass-flow
   throttle separately again, via the dimensionless gains of
@@ -679,40 +677,6 @@ class Solver(BaseSolver):
     rather than absolute, unlike SU2's, so it keeps its meaning when
     :attr:`rf_exchange` is retuned. Must lie in ``(0, 1]``; ignored while
     :attr:`mix_endwall_span` is zero."""
-
-    mix_reflective: bool | None = False
-    r"""Run every mixing plane as a reflective one, imposing the mixed-out
-    state directly instead of the characteristic exchange.
-
-    The default plane is the whole of :cite:t:`Saxer1993`: the cross-plane
-    mismatch is split by direction of propagation, relaxed onto a target with
-    :attr:`rf_exchange`, and the target drives only the mean mode of a boundary
-    condition that stays non-reflecting to the harmonics. This replaces all of
-    that with the simplest thing that couples two rows -- at every span station
-    the conserved variables of both faces are set to the average of the two
-    sides' circumferential means, the whole face reset to it on every
-    application.
-
-    What is given up is accuracy at the plane. Every pitchwise harmonic is
-    annihilated at the boundary node rather than absorbed, so the plane
-    reflects; the state imposed is the *area* average of the conserved
-    variables, which preserves each row's mass flow exactly but not its
-    momentum or energy flux, so it is not the flux-conserving mixed-out state a
-    loss audit would want; and with no under-relaxation anywhere the two rows
-    are yanked onto their common mean every stage. :attr:`rf_mix` and
-    :attr:`rf_exchange` address machinery this switches off, and so do nothing
-    while it is set.
-
-    What is *not* given up is conservation. The inviscid face flow is built
-    from the four boundary nodes of each face quad and the face area vector
-    alone, so two faces carrying the same pitch-uniform state pass identical
-    mass, meridional momentum, angular momentum and energy per unit annulus,
-    whatever their blade counts, pitchwise resolutions and rotational speeds.
-
-    As :attr:`rf_inlet`, this is imposed on every mixing patch of every level at
-    the start of the run, so the default overrides whatever a grid was pickled
-    with, and both sides of every plane necessarily agree; pass None to leave
-    each plane as it is. A grid with no mixing plane is unaffected."""
 
     def __post_init__(self):
         """Reject averaging windows the march cannot honour, and unknown wall laws.
@@ -1312,9 +1276,7 @@ def _apply_bcond_relaxation(grid, conf):
 
     The relaxation factors live on the patch rather than on the solver, so that
     they survive a restart and so that two planes of a multi-row grid can be
-    damped differently; :attr:`~ember.solver.Solver.mix_reflective` is here for
-    a different reason -- the patch and the communicator read it from places
-    that never see a Solver. Either way the solver has the last word: a
+    damped differently. The solver has the last word: a
     configured value is imposed on every patch it names, so a run follows from
     its own configuration rather than from whatever a setup script left behind.
     Pass None to opt out of that for one setting and keep what the patches
@@ -1357,14 +1319,6 @@ def _apply_bcond_relaxation(grid, conf):
         if value is not None:
             for patch in grid.patches.mixing:
                 setattr(patch, name, value)
-
-    # Read by the patch itself (set_block_avg, step, apply, _calc_reference)
-    # as well as by the communicator, none of which see a Solver -- hence the
-    # stamp here rather than an argument. Imposed on both sides of every plane
-    # from one value, which is what check_match's agreement requirement needs.
-    if conf.mix_reflective is not None:
-        for patch in grid.patches.mixing:
-            patch._reflective = conf.mix_reflective
 
 
 def _validate_mg(grid, n_levels, strict=False):

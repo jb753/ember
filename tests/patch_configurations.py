@@ -20,7 +20,7 @@ FLUID = PerfectFluid(cp=1005.0, gamma=1.4, mu=1.8e-5, Pr=0.72)
 BASE_SETTERS = {"set_i_lim", "set_j_lim", "set_k_lim", "set_label"}
 
 # Setters the solver calls to record the flow, not configuration a copy carries
-RUNTIME_SETTERS = {"set_block_avg", "set_flux_avg", "set_target", "set_uniform"}
+RUNTIME_SETTERS = {"set_block_avg", "set_flux_avg", "set_target"}
 
 # Not compared: the block a patch is attached through, rebuilt on every
 # attach; a memo filled on first use; and scratch whose contents are never read
@@ -73,7 +73,7 @@ CONFIGURATIONS = {
         {},
     ),
     "InviscidPatch": (dict(i=(0, 2), j=(0, 2), k=0), [], {}),
-    "MixingPatch": (dict(i=-1), [], {"_reflective": True}),
+    "MixingPatch": (dict(i=-1), [], {"rf_exchange": 0.3}),
     "NonMatchPatch": (dict(i=0, j=(0, 2), k=(0, 2)), [], {}),
     "NotWallPatch": (dict(i=(0, 2), j=0, k=(0, 2)), [], {}),
     "OutletPatch": (

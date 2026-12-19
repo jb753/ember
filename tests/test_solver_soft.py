@@ -72,14 +72,12 @@ def test_soft_leaves_the_model_choices_alone():
         inviscid=True,
         gain_filt=0.5,
         n_step_dt=1,
-        mix_reflective=True,
         n_levels=2,
     )
     soft = solver.soft()
 
     assert soft.inviscid == solver.inviscid
     assert soft.gain_filt == solver.gain_filt
-    assert soft.mix_reflective == solver.mix_reflective
     assert soft.n_levels == solver.n_levels
 
 

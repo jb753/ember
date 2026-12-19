@@ -20,6 +20,9 @@ Unreleased
   ``par_fill``, ``par_copy``, ``carve_view`` and ``rss_bytes``
 * Remove ``nonreflecting.calc_backflow_rho`` and the limiter on single reversed
   nodes it served, which every patch type had switched off
+* Remove ``Solver.mix_reflective``, which imposed a mixed-out state at mixing planes
+  in place of the characteristic exchange, and ``MixingPatch.set_uniform`` with it
+* Remove ``MixingCommunicator.leak``, which was always zero
 * Make ``basepatch.ULP_TOL`` and ``block.MAX_MG_LEVELS`` private
 * List every documented module in ``ember.__all__``, and no longer
   ``ember.cases``, which can still be imported by name
