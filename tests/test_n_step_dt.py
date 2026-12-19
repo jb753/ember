@@ -7,7 +7,7 @@ refused.
 These tests pin the cadence rather than the arithmetic.
 
 Test cases:
-- test_default_updates_every_step: the default is 1, as the filter needs
+- test_default_updates_on_the_cadence: the default is 5
 - test_one_updates_every_step: n_step_dt=1 runs the pass on every step
 - test_scree_updates_on_the_cadence: on the scree march, n_step_dt=5 runs the
   pass on the source cadence only, and dt_vol_nd is bitwise held between
@@ -73,11 +73,8 @@ def _record(monkeypatch):
     return n_timestep, snaps
 
 
-def test_default_updates_every_step():
-    """As selective frequency damping, on by default, needs."""
-    default = ember.solver.Solver(n_step=1)
-    assert default.n_step_dt == 1
-    assert default.gain_filt > 0.0
+def test_default_updates_on_the_cadence():
+    assert ember.solver.Solver(n_step=1).n_step_dt == 5
 
 
 def test_one_updates_every_step(monkeypatch):

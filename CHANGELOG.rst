@@ -31,9 +31,10 @@ Unreleased
 * Change the defaults of ``Solver`` to a set proved on a duct, a turbine cascade and a
   turbine of three rows: four-stage Runge--Kutta (``n_stage`` 4) at ``cfl`` 4 with
   ``n_levels`` 2; ``adaptive_smoothing`` on, with ``sf2`` 1 and ``sf4`` 0.005;
-  ``dampin`` 25; and selective frequency damping on, with ``gain_filt`` 1,
-  ``delta_filt`` 0.1 and so ``n_step_dt`` 1. They were 0, 5, 3, off, 0.002, 0.008, 0, 0,
-  1 and 5. The scree scheme, ``n_stage=0``, still needs a lower ``cfl``
+  ``dampin`` 25; and ``delta_filt`` 0.1, for when ``gain_filt`` is set. They were 0, 5,
+  3, off, 0.002, 0.008, 0 and 1. The scree scheme, ``n_stage=0``, still needs a lower ``cfl``
+* Remove ``Solver.damp_shared``: the limiter ``dampin`` always clips a cell's five
+  changes by one factor
 * Remove ``Solver.sf2_max`` and the ``sf2_max`` of ``Grid.smooth``. The adaptive
   smoother's local factor is now always kept to 0.25, within the 0.28 past which it
   amplifies what it should damp

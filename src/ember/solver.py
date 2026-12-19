@@ -528,8 +528,9 @@ class Solver(BaseSolver):
     The coarse smoothing needs ``n_levels > 0`` to have
     any effect."""
 
-    gain_filt: float = 1.0
-    """Selective frequency damping gain; 0 disables it. Pulls the march towards a
+    gain_filt: float = 0.0
+    """Selective frequency damping gain; 0 disables it, 1 is a good value. Needs
+    :attr:`n_step_dt` of 1. Pulls the march towards a
     running mean of itself, so that it can settle on a steady state that its own
     unsteadiness, such as vortex shedding, would otherwise keep it from."""
 
@@ -539,7 +540,7 @@ class Solver(BaseSolver):
     n_stage: int = 4
     """Number of time integration stages per step. 0 for scree, >=1 for RK."""
 
-    n_step_dt: int = 1
+    n_step_dt: int = 5
     """Number of steps between time step updates.
 
     :meth:`~ember.grid.Grid.update_timestep` runs on every step where
@@ -551,7 +552,7 @@ class Solver(BaseSolver):
     RK march refreshes the sources every step, so with ``5`` it adds the polar
     source alone on four steps in five. Must be 1 at nonzero
     :attr:`gain_filt`, since the filter advances in the time step pass and
-    needs every step: to save time with more, pass ``gain_filt=0`` too."""
+    needs every step: pass ``n_step_dt=1`` to use it."""
 
     n_levels: int = 2
     """Number of coarse multigrid levels; 0 disables multigrid. Honored by
@@ -613,18 +614,10 @@ class Solver(BaseSolver):
     Applied to the ASSEMBLED increment -- fine term plus injected coarse
     multigrid correction -- immediately before it reaches the nodes. Each
     cell's increment is soft-clipped to ``dU / (1 + |dU| / (dampin *
-    mean|dU|))``, per conserved variable, so cells far above their block mean
-    are pulled back towards ``dampin`` times it."""
-
-    damp_shared: bool = False
-    """Clip all five conserved increments of a cell by one shared factor.
-
-    The :attr:`dampin` limiter normally clips each conserved variable by its
-    own factor. Where one variable's increment is a far larger outlier than the
-    others' -- the energy at a node that the scheme is trying to reheat -- that
-    turns the update in conserved-variable space: the momentum change survives
-    and the energy change does not, and the node cools. With this set, every
-    variable of the cell is scaled by the factor of its largest outlier."""
+    mean|dU|))``, so cells far above their block mean are pulled back towards
+    ``dampin`` times it. All five conserved variables of a cell by the factor of its
+    largest outlier: each by its own would turn the change, keeping that of momentum
+    and not of energy, say, and so cool a node the scheme is trying to reheat."""
 
     rf_inlet: float | None = 0.05
     """Characteristic under-relaxation
@@ -748,7 +741,6 @@ def _scree_step(
     n_levels=0,
     sf_irs=0.0,
     dampin=0.0,
-    damp_shared=False,
     lag=False,
 ):
     """Advance every block one Denton scree step in place.
@@ -840,7 +832,7 @@ def _scree_step(
                 rbuf=rbuf,
                 rfac=block.damp_rfac,
                 dampin=dampin,
-                damp_shared=int(damp_shared),
+                damp_shared=1,
                 rde=rde,
                 qs1=qs1,
                 use_rd=use_rd,
@@ -869,7 +861,7 @@ def _scree_step(
                 drow=drow,
                 rfac=block.damp_rfac,
                 dampin=dampin,
-                damp_shared=int(damp_shared),
+                damp_shared=1,
             )
 
 
@@ -1049,7 +1041,6 @@ def _advance_rk_stage_mg(
     expon_mgrid=2.0,
     sf_irs=0.0,
     dampin=0.0,
-    damp_shared=False,
     mg_sensor=False,
     lag_stage=None,
     lag_last=False,
@@ -1150,7 +1141,7 @@ def _advance_rk_stage_mg(
                 rbuf=rbuf,
                 rfac=block.damp_rfac,
                 dampin=dampin,
-                damp_shared=int(damp_shared),
+                damp_shared=1,
                 w1=w1,
                 use_w1=use_w1,
                 rde=rde,
@@ -1177,7 +1168,7 @@ def _advance_rk_stage_mg(
                 drow=drow,
                 rfac=block.damp_rfac,
                 dampin=dampin,
-                damp_shared=int(damp_shared),
+                damp_shared=1,
             )
 
 
@@ -1229,7 +1220,6 @@ def _rk_step(grid, conf, i_step=0):
             expon_mgrid=conf.expon_mgrid,
             sf_irs=conf.sf_resid,
             dampin=conf.dampin,
-            damp_shared=conf.damp_shared,
             mg_sensor=mg_sensor,
             lag_stage=i_stage if lag else None,
             lag_last=i_stage == conf.n_stage - 1,
@@ -1470,7 +1460,6 @@ def _run(grid, conf):
                 n_levels=conf.n_levels,
                 sf_irs=conf.sf_resid,
                 dampin=conf.dampin,
-                damp_shared=conf.damp_shared,
                 lag=conf.lag_mgrid,
             )
         else:

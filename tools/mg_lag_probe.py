@@ -196,7 +196,7 @@ def step_by_hand(grid, conf, i_step):
             0,
             sf_irs=conf.sf_resid,
             dampin=conf.dampin,
-            damp_shared=conf.damp_shared,
+            damp_shared=1,
         )
         if last:
             snap["Upost"] = _copy(grid, "conserved_nd")
