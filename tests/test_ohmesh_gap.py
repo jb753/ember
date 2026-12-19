@@ -65,6 +65,24 @@ def test_the_blocks_fit_the_outline_and_each_other(outline, match):
         np.testing.assert_allclose(H[:, -1], inner[iC : iD + 1], **fit)
 
 
+def test_nodes_level_along_the_camber_line_do_not_refuse_the_blocks(outline):
+    """As by a joint of two stretches of it, where nodes in good order are as far along:
+    a gap matched all round makes no use of that, and one that is not goes on past it."""
+    along = outline.along.copy()
+    along[150:170] = along[150]
+    along[630:650] = along[630]
+    flat = outline._replace(along=along)
+    at = np.interp(outline.s / outline.S, np.linspace(0.0, 1.0, len(along)), along)
+    assert (np.diff(at) == 0.0).any()
+
+    for got, was in zip(
+        gap_blocks(flat, CORNERS, START, True),
+        gap_blocks(outline, CORNERS, START, True),
+    ):
+        np.testing.assert_array_equal(got, was)
+    assert gap_blocks(flat, CORNERS, START, False) is not None
+
+
 def test_the_score_is_the_worst_corner_and_step_smoothed(outline):
     off, step = [], []
     for B in gap_blocks(outline, CORNERS, START):
