@@ -645,10 +645,12 @@ class Solver(BaseSolver):
     is the characteristic relaxation only; the spanwise radial-equilibrium
     profile has its own, set via ``set_adjustment(rf=...)``."""
 
-    rf_mix: float | None = 0.01
+    rf_mix: float | None = 0.1
     """As :attr:`rf_inlet`, for every :class:`~ember.patch.MixingPatch`. This
     is each side's own characteristic relaxation; :attr:`rf_exchange` is the
-    separate factor on the cross-plane exchange between them."""
+    separate factor on the cross-plane exchange between them. Keep this one
+    several times the larger: at equal factors the mass flow across the plane swings
+    for thousands of steps."""
 
     rf_exchange: float | None = 0.01
     """Relaxation of the cross-plane mismatch on every

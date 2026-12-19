@@ -26,6 +26,8 @@ Unreleased
 * Remove ``Solver.mix_endwall_span`` and ``Solver.mix_endwall_rf``, the endwall
   bands of the mixing plane exchange, off by default, with
   ``MixingPatch.endwall_span`` and ``MixingPatch.endwall_rf``
+* Change the default ``Solver.rf_mix`` from 0.01 to 0.1. At the old value, no faster
+  than ``Solver.rf_exchange``, the mass flow across a mixing plane kept swinging
 * Make ``basepatch.ULP_TOL`` and ``block.MAX_MG_LEVELS`` private
 * List every documented module in ``ember.__all__``, and no longer
   ``ember.cases``, which can still be imported by name
