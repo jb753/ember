@@ -113,6 +113,12 @@ def march(n_step, n_stage, n_levels):
         n_step_log=n_step,
         n_stage=n_stage,
         n_levels=n_levels,
+        sf4=0.008,
+        sf2=0.002,
+        adaptive_smoothing=False,
+        dampin=0.0,
+        gain_filt=0.0,
+        n_step_dt=5,
     )
     # Built before the counters are read, so the fixtures see the whole run.
     return grid, conf

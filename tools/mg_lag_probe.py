@@ -210,7 +210,6 @@ def step_by_hand(grid, conf, i_step):
         conf.sf2 * conf.cfl,
         adaptive=conf.adaptive_smoothing,
         sf2_T=None if conf.sf2_T is None else conf.sf2_T * conf.cfl,
-        sf2_max=conf.sf2_max,
     )
     snap["Usm"] = _copy(grid, "conserved_nd")
     # The next step's top: bconds and the residual the multigrid would restrict

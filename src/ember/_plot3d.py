@@ -6,7 +6,8 @@ not meant to be imported directly outside of :mod:`ember.grid`.
 
 It provides read and write functionality for the Plot3D multi-block structured
 grid format, a widely-used NASA standard for storing grid coordinates in CFD applications.
-The module handles conversion between Ember's Grid objects and Plot3D ASCII format files,
+The module handles conversion between Ember's Grid objects and Plot3D files, as text or as
+Fortran unformatted binary,
 with automatic handling of coordinate ordering transformations between Plot3D's (k,j,i)
 convention and Ember's (i,j,k) convention. It also includes support for FVBND boundary
 condition files which specify patch types and locations on each block. The implementation
@@ -19,8 +20,9 @@ from collections import defaultdict
 from ember.patch import InletPatch, OutletPatch, MixingPatch, PeriodicPatch
 
 
-def _parse_boundary_line(label, line):
-    """Parse a single boundary line into a Patch object and grid number."""
+def _parse_boundary_line(label, line, nk=None):
+    """Parse a single boundary line into a Patch object and grid number, counting
+    back along `k` in blocks of `nk` nodes if given."""
     parts = line.split()
     if len(parts) != 10:
         raise ValueError(f"Invalid boundary line format: {line}")
@@ -30,6 +32,8 @@ def _parse_boundary_line(label, line):
     i_min, i_max = int(parts[2]) - 1, int(parts[3]) - 1  # Convert to 0-based
     j_min, j_max = int(parts[4]) - 1, int(parts[5]) - 1
     k_min, k_max = int(parts[6]) - 1, int(parts[7]) - 1
+    if nk is not None:
+        k_min, k_max = nk[grid_number] - 1 - k_max, nk[grid_number] - 1 - k_min
 
     # Determine patch class from label
     if "inlet" in label:
@@ -49,13 +53,16 @@ def _parse_boundary_line(label, line):
     return grid_number, patch
 
 
-def read_fvbnd(fname):
+def read_fvbnd(fname, nk=None):
     """Load patches from an FVBND file.
 
     Parameters
     ----------
     fname : str
         Path to the FVBND file
+    nk : list of int, optional
+        Nodes along k of each block, for a file that goes with coordinates
+        whose k-axis is flipped as they are read
 
     Returns
     -------
@@ -89,40 +96,14 @@ def read_fvbnd(fname):
     # Parse patches and build mapping
     grid_patches = defaultdict(list)
     for label, line in zip(labels, boundaries):
-        bid, patch = _parse_boundary_line(label, line)
+        bid, patch = _parse_boundary_line(label, line, nk)
         grid_patches[bid].append(patch)
 
     return dict(grid_patches)
 
 
-def read_plot3d(filename, flip_k=True):
-    """Read grid from Plot3D format file.
-
-    Parameters
-    ----------
-    filename : str
-        Input Plot3D grid file to read
-    flip_k : bool, optional
-        Whether to flip the k-axis to match write_plot3d behavior (default True)
-
-    Returns
-    -------
-    Grid
-        New grid containing blocks with coordinates from Plot3D file
-
-    Raises
-    ------
-    FileNotFoundError
-        If input file does not exist
-    ValueError
-        If file format is invalid
-    """
-    # grid.py imports this module back, so this import must stay lazy to
-    # avoid a circular import.
-    from ember.grid import Grid  # noqa: PLC0415
-    from ember.block import Block  # noqa: PLC0415
-
-    # Read all file content as numpy array
+def _read_text(filename):
+    """Return the coordinates (3, ni, nj, nk) of each block of a text file."""
     with open(filename, "r") as f:
         content = f.read()
 
@@ -166,33 +147,112 @@ def read_plot3d(filename, flip_k=True):
             f"Expected {expected_count} coordinates, got {len(coord_data)}"
         )
 
-    # Create blocks and reconstruct coordinates
-    blocks = []
-    coord_idx = 0
+    # Plot3D holds all X, then all Y, then all Z, with the first index fastest
+    ends = np.cumsum([0] + [3 * int(np.prod(shape)) for shape in block_shapes])
+    return [
+        np.stack([c.reshape(s, order="F") for c in coord_data[a:b].reshape(3, -1)])
+        for s, a, b in zip(block_shapes, ends, ends[1:])
+    ]
 
-    for ni, nj, nk in block_shapes:
-        n_nodes = ni * nj * nk
 
-        # Extract coordinates for this block in Plot3D order: all X, then all Y, then all Z
-        block_coords = coord_data[coord_idx : coord_idx + 3 * n_nodes].reshape(
-            3, n_nodes
+def _read_record(f, order):
+    """Return the next record of a Fortran unformatted file, None at its end."""
+    head = f.read(4)
+    if not head:
+        return None
+    size = int(np.frombuffer(head, order + "i4")[0])
+    data = f.read(size)
+    if len(data) != size or f.read(4) != head:
+        raise ValueError("Broken record: the file is cut short or not Plot3D.")
+    return data
+
+
+def _read_binary(filename, order):
+    """Return the coordinates (3, ni, nj, nk) of each block of a Fortran unformatted
+    file of byte order ``order``.
+
+    The records are the number of blocks, the shapes of them all, then the coordinates
+    of each block, whose length gives their precision and whether an integer flag for
+    each node, which is dropped, follows them. The first is missing from a file of the
+    single-block form.
+    """
+    with open(filename, "rb") as f:
+        shapes = _read_record(f, order)
+        n_block = 1
+        if len(shapes) == 4:
+            n_block = int(np.frombuffer(shapes, order + "i4")[0])
+            shapes = _read_record(f, order)
+        if shapes is None or len(shapes) != 12 * n_block:
+            raise ValueError(f"Expected the shapes of {n_block} 3D blocks.")
+        coords = []
+        for shape in np.frombuffer(shapes, order + "i4").reshape(-1, 3).tolist():
+            n_node = int(np.prod(shape))
+            data = _read_record(f, order)
+            width = None if data is None else len(data) / n_node
+            if width not in (12, 16, 24, 28):
+                raise ValueError(f"Expected the coordinates of a block of {shape}.")
+            dtype = order + ("f4" if width < 24 else "f8")
+            xyz = np.frombuffer(data, dtype, count=3 * n_node)
+            coords.append(
+                np.stack([c.reshape(shape, order="F") for c in xyz.reshape(3, -1)])
+            )
+    return coords
+
+
+def _byte_order(filename):
+    """Return the byte order of a Fortran unformatted Plot3D file, ``"<"`` or
+    ``">"``, or None for a text one."""
+    with open(filename, "rb") as f:
+        head = f.read(16)
+    for order in "<>":
+        # The first record is the number of blocks, or the shape of the only one
+        size = int(np.frombuffer(head[:4].ljust(4), order + "i4")[0])
+        if size in (4, 12):
+            return order
+    if b"\0" in head:
+        raise ValueError(
+            "Plot3D file is binary without Fortran record markers, which is not "
+            "supported: write it as Fortran unformatted or text."
         )
-        coord_idx += 3 * n_nodes
+    return None
 
-        # Reshape each coordinate array from Plot3D order (k,j,i) to ember order (i,j,k)
-        x = block_coords[0].reshape(nk, nj, ni).transpose(2, 1, 0)
-        y = block_coords[1].reshape(nk, nj, ni).transpose(2, 1, 0)
-        z = block_coords[2].reshape(nk, nj, ni).transpose(2, 1, 0)
 
-        # Stack into xyz array
-        xyz = np.stack((x, y, z), axis=-1)
+def read_plot3d(filename, flip_k=True):
+    """Read grid from Plot3D format file.
 
+    Parameters
+    ----------
+    filename : str
+        Input Plot3D grid file to read
+    flip_k : bool, optional
+        Whether to flip the k-axis to match write_plot3d behavior (default True)
+
+    Returns
+    -------
+    Grid
+        New grid containing blocks with coordinates from Plot3D file
+
+    Raises
+    ------
+    FileNotFoundError
+        If input file does not exist
+    ValueError
+        If file format is invalid
+    """
+    # grid.py imports this module back, so this import must stay lazy to
+    # avoid a circular import.
+    from ember.grid import Grid  # noqa: PLC0415
+    from ember.block import Block  # noqa: PLC0415
+
+    order = _byte_order(filename)
+    coords = _read_text(filename) if order is None else _read_binary(filename, order)
+    blocks = []
+    for c in coords:
+        xyz = np.moveaxis(c, 0, -1)
         # Apply k-flip to match write_plot3d behavior
         if flip_k:
             xyz = np.flip(xyz, axis=2)
-
-        # Create block and set coordinates
-        block = Block(shape=(ni, nj, nk))
+        block = Block(shape=xyz.shape[:3])
         block.set_xyz(xyz)
         blocks.append(block)
 
@@ -251,7 +311,7 @@ def infer_Nb(block, rtol=1e-4):
     return Nb
 
 
-def write_plot3d(grid, filename, flip_k=True):
+def write_plot3d(grid, filename, flip_k=True, binary=False):
     """Write grid in Plot3D format.
 
     Parameters
@@ -262,6 +322,9 @@ def write_plot3d(grid, filename, flip_k=True):
         Output filename for Plot3D grid file
     flip_k : bool, optional
         Whether to flip the k-axis for proper volume orientation in Pointwise (default True)
+    binary : bool, optional
+        Whether to write single precision, little endian Fortran unformatted binary
+        rather than text (default False)
 
     Raises
     ------
@@ -270,6 +333,19 @@ def write_plot3d(grid, filename, flip_k=True):
     """
     if len(grid) == 0:
         raise ValueError("Cannot write Plot3D file: grid contains no blocks")
+
+    if binary:
+        records = [np.array([len(grid)]), np.array([b.shape for b in grid])]
+        records = [r.astype("<i4").tobytes() for r in records]
+        for block in grid:
+            xyz = np.stack([block.x, block.y, block.z])
+            xyz = np.flip(xyz, axis=3) if flip_k else xyz
+            records.append(b"".join(c.astype("<f4").tobytes(order="F") for c in xyz))
+        with open(filename, "wb") as f:
+            for record in records:
+                size = np.array(len(record), "<i4").tobytes()
+                f.write(size + record + size)
+        return
 
     with open(filename, "w") as f:
         # Number of blocks
@@ -304,12 +380,15 @@ def write_plot3d(grid, filename, flip_k=True):
                 np.savetxt(f, coords, newline=" ", fmt="%.12f")
 
 
-def _patch_to_line(patch, block_id, patch_index):
+def _patch_to_line(patch, block_id, patch_index, flip_k):
     """Convert a patch to FVBND boundary line format."""
     # Get patch limits (ember uses 0-based, FVBND uses 1-based)
     i_min, i_max = patch.ist + 1, patch.ien + 1
     j_min, j_max = patch.jst + 1, patch.jen + 1
     k_min, k_max = patch.kst + 1, patch.ken + 1
+    if flip_k:
+        nk = patch.block.shape[2]
+        k_min, k_max = nk + 1 - k_max, nk + 1 - k_min
 
     results_flag = "F"
 
@@ -320,12 +399,12 @@ def _patch_to_line(patch, block_id, patch_index):
     elif const_dim == 1:  # j-constant
         norm_dir = 0 if patch.jst == 0 else -1
     else:  # k-constant
-        norm_dir = 0 if patch.kst == 0 else -1
+        norm_dir = 0 if k_min == 1 else -1
 
     return f"{patch_index + 1} {block_id + 1} {i_min} {i_max} {j_min} {j_max} {k_min} {k_max} {results_flag} {norm_dir}"
 
 
-def write_fvbnd(grid, filename, iregion=0):
+def write_fvbnd(grid, filename, iregion=0, flip_k=True):
     """Write patches to FVBND format file.
 
     Parameters
@@ -336,6 +415,8 @@ def write_fvbnd(grid, filename, iregion=0):
         Output filename for FVBND file
     iregion : int, optional
         Region number for labeling (default 0)
+    flip_k : bool, optional
+        Whether to flip the k-axis, to go with coordinates that are (default True)
     """
     patches = {}
 
@@ -381,4 +462,4 @@ def write_fvbnd(grid, filename, iregion=0):
 
         # Write patch lines
         for patch_index, (label, (patch, block_id)) in enumerate(patches.items()):
-            f.write(_patch_to_line(patch, block_id, patch_index) + "\n")
+            f.write(_patch_to_line(patch, block_id, patch_index, flip_k) + "\n")

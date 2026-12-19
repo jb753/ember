@@ -28,6 +28,26 @@ Unreleased
   ``MixingPatch.endwall_span`` and ``MixingPatch.endwall_rf``
 * Change the default ``Solver.rf_mix`` from 0.01 to 0.1. At the old value, no faster
   than ``Solver.rf_exchange``, the mass flow across a mixing plane kept swinging
+* Change the defaults of ``Solver`` to a set proved on a duct, a turbine cascade and a
+  turbine of three rows: four-stage Runge--Kutta (``n_stage`` 4) at ``cfl`` 4 with
+  ``n_levels`` 2; ``adaptive_smoothing`` on, with ``sf2`` 1 and ``sf4`` 0.005;
+  ``dampin`` 25; and selective frequency damping on, with ``gain_filt`` 1,
+  ``delta_filt`` 0.1 and so ``n_step_dt`` 1. They were 0, 5, 3, off, 0.002, 0.008, 0, 0,
+  1 and 5. The scree scheme, ``n_stage=0``, still needs a lower ``cfl``
+* Remove ``Solver.sf2_max`` and the ``sf2_max`` of ``Grid.smooth``. The adaptive
+  smoother's local factor is now always kept to 0.25, within the 0.28 past which it
+  amplifies what it should damp
+* Read and write Plot3D files as Fortran unformatted binary, in either precision and
+  byte order: which a file is, is found from it, and
+  ``Grid.write_plot3d(binary=True)`` writes one
+* Add ``Nb`` to ``Grid.read_plot3d``, for the numbers of blades a Plot3D file does not
+  hold
+* Fix FVBND files naming the wrong ``k`` faces for the coordinates
+  written with them, when those are flipped along ``k``, as by default. A file
+  written before now reads with its ``k`` faces exchanged
+* Add ``cases.fetch``, which downloads the meshes the examples use
+* Add examples of a duct, a cascade and a one-and-a-half stage turbine to the
+  documentation
 * Make ``basepatch.ULP_TOL`` and ``block.MAX_MG_LEVELS`` private
 * List every documented module in ``ember.__all__``, and no longer
   ``ember.cases``, which can still be imported by name

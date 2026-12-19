@@ -467,31 +467,22 @@ class Solver(BaseSolver):
     the solution. Must not exceed :attr:`n_step` --- see :meth:`__post_init__`.
     """
 
-    cfl: float = 5.0
-    """Constant CFL number for the march"""
+    cfl: float = 4.0
+    """Constant CFL number for the march. The default is for the Runge--Kutta
+    integrator with implicit residual smoothing; the scree scheme needs less, see
+    :ref:`cfl`."""
 
-    sf4: float = 0.008
+    sf4: float = 0.005
     """Fourth-order smoothing factor."""
 
-    sf2: float = 0.002
+    sf2: float = 1.0
     """Second-order smoothing factor.
 
-    Constant everywhere unless :attr:`adaptive_smoothing` is set, in which case
-    it is the ceiling a JST shock sensor scales: the weight on the pressure
-    sensor, and on the temperature sensor too unless :attr:`sf2_T` says
-    otherwise."""
-
-    sf2_max: float = float("inf")
-    """Cap on the local second-order factor of the adaptive smoother.
-
-    With :attr:`adaptive_smoothing` the factor at a node, per direction, is
-    the JST sensor times :attr:`sf2` times :attr:`cfl`, and the sensor reaches
-    1 at a sharp enough feature. The smoother then amplifies a node-to-node
-    wiggle once a factor passes 0.5 at a block face, or once the three
-    directions' factors sum past 1 inside a block. A cap below those keeps a
-    raised :attr:`sf2` from turning on the march where the sensor fires
-    hardest. Unbounded by default, which leaves the smoother unchanged. Read
-    only when :attr:`adaptive_smoothing` is set."""
+    With :attr:`adaptive_smoothing`, the ceiling a JST shock sensor scales: the
+    weight on the pressure sensor, and on the temperature sensor too unless
+    :attr:`sf2_T` says otherwise. However high it is set, :meth:`Grid.smooth
+    <ember.grid.Grid.smooth>` keeps the local factor within what is stable. Without it, constant everywhere, and then far
+    smaller values are wanted, such as 0.002."""
 
     sf2_T: float | None = None
     """Weight on the temperature limb of the adaptive sensor.
@@ -500,7 +491,7 @@ class Solver(BaseSolver):
     have; zero leaves the sensor on pressure alone, as classical JST has it.
     Read only when :attr:`adaptive_smoothing` is set."""
 
-    adaptive_smoothing: bool = False
+    adaptive_smoothing: bool = True
     """Drive the second-order smoothing with a JST shock sensor.
 
     Replaces the constant second-order factor with a normalised-curvature
@@ -537,16 +528,18 @@ class Solver(BaseSolver):
     The coarse smoothing needs ``n_levels > 0`` to have
     any effect."""
 
-    gain_filt: float = 0.0
-    """Selective frequency damping gain."""
+    gain_filt: float = 1.0
+    """Selective frequency damping gain; 0 disables it. Pulls the march towards a
+    running mean of itself, so that it can settle on a steady state that its own
+    unsteadiness, such as vortex shedding, would otherwise keep it from."""
 
-    delta_filt: float = 1.0
+    delta_filt: float = 0.1
     """Selective frequency damping filter width (higher is smoother)."""
 
-    n_stage: int = 0
+    n_stage: int = 4
     """Number of time integration stages per step. 0 for scree, >=1 for RK."""
 
-    n_step_dt: int = 5
+    n_step_dt: int = 1
     """Number of steps between time step updates.
 
     :meth:`~ember.grid.Grid.update_timestep` runs on every step where
@@ -558,9 +551,9 @@ class Solver(BaseSolver):
     RK march refreshes the sources every step, so with ``5`` it adds the polar
     source alone on four steps in five. Must be 1 at nonzero
     :attr:`gain_filt`, since the filter advances in the time step pass and
-    needs every step: pass ``n_step_dt=1`` to use SFD."""
+    needs every step: to save time with more, pass ``gain_filt=0`` too."""
 
-    n_levels: int = 3
+    n_levels: int = 2
     """Number of coarse multigrid levels; 0 disables multigrid. Honored by
     both integrators."""
 
@@ -614,7 +607,7 @@ class Solver(BaseSolver):
     spans a block's whole cross-section: the tip-gap block of an O-H radial
     compressor, 8 cells by 8 across, diverged at 3 levels."""
 
-    dampin: float = 0.0
+    dampin: float = 25.0
     """Negative-feedback change limiter (multall's ``DAMP``); 0 disables it.
 
     Applied to the ASSEMBLED increment -- fine term plus injected coarse
@@ -1491,7 +1484,6 @@ def _run(grid, conf):
             conf.sf2 * conf.cfl,
             adaptive=conf.adaptive_smoothing,
             sf2_T=None if conf.sf2_T is None else conf.sf2_T * conf.cfl,
-            sf2_max=conf.sf2_max,
         )
         _log_rss("step %d after smooth", i_step)
 

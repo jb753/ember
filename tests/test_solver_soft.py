@@ -21,10 +21,15 @@ Test cases:
 import dataclasses
 import inspect
 
+import numpy as np
 import pytest
 
+import ember.block
+import ember.fluid
 import ember.solver
+from ember import util
 from ember.cases import build_duct_grid
+from ember.grid import Grid
 
 
 def test_soft_is_compulsory_on_the_interface():
@@ -50,15 +55,16 @@ def test_soft_detunes_the_aggressive_settings():
     # the dissipation that stops a startup transient steepening faster than the
     # march can carry it.
     assert soft.cfl < solver.cfl
-    assert soft.sf2 > solver.sf2
+    # Second-order smoothing everywhere, not only where a sensor asks for it.
+    assert solver.adaptive_smoothing and not soft.adaptive_smoothing
+    assert soft.sf2 > 0.0
     assert soft.sf4 > solver.sf4
     # fac_mgrid is the multigrid off-switch both integrators honour, so zeroing
     # it disables the coarse correction whatever n_levels says: the coarse
     # correction is an accelerator built on a residual that means something.
     assert soft.fac_mgrid == 0.0
-    # The increment limiter is ON for a soft start, where the default march
-    # leaves it off.
-    assert soft.dampin > 0.0
+    # The increment limiter bites sooner the smaller it is.
+    assert 0.0 < soft.dampin < solver.dampin
 
 
 def test_soft_leaves_the_model_choices_alone():
@@ -177,3 +183,24 @@ def test_run_takes_a_workdir_it_may_ignore():
     for run in (ember.solver.BaseSolver.run, ember.solver.Solver.run):
         param = inspect.signature(run).parameters["workdir"]
         assert param.default is None
+
+
+def test_adaptive_smoothing_is_stable_however_high_it_is_set():
+    """The sensor reads one at a wiggle in pressure, which unchecked factors grow."""
+    rng = np.random.default_rng(0)
+    shape = (5, 5, 5)
+    block = ember.block.Block(shape=shape)
+    block.set_xrt(util.linmesh3((0.0, 0.1), (0.9, 1.0), (0.0, 0.1), shape))
+    block.set_fluid(ember.fluid.PerfectFluid(cp=1005.0, gamma=1.4, mu=1e-5, Pr=0.72))
+    odd = np.indices(shape).sum(0) % 2
+    block.set_P_T(1e5 * (1.0 + 0.5 * odd + 0.01 * rng.random(shape)), 300.0)
+    block.set_Vx(50.0)
+    block.set_Vr(0.0)
+    block.set_Vt(0.0)
+    grid = Grid([block])
+    start = np.ptp(block.P)
+    for _ in range(200):
+        grid.smooth(0.0, 1e3, adaptive=True)
+        block.update_cached_conserved()
+        assert np.isfinite(block.P).all()
+    assert np.ptp(block.P) < 0.1 * start

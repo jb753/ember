@@ -775,7 +775,7 @@ def test_grid_write_plot3d_interface():
 
     # Test that method signature accepts expected parameters
     sig = inspect.signature(grid.write_plot3d)
-    expected_params = {"p3d_filename", "fvbnd_filename", "flip_k", "iregion"}
+    expected_params = {"p3d_filename", "fvbnd_filename", "flip_k", "iregion", "binary"}
     actual_params = set(sig.parameters.keys())
     assert expected_params == actual_params, (
         f"Expected parameters {expected_params}, got {actual_params}"
@@ -786,6 +786,7 @@ def test_grid_write_plot3d_interface():
     assert params["fvbnd_filename"].default is None
     assert params["flip_k"].default is True
     assert params["iregion"].default == 0
+    assert params["binary"].default is False
 
 
 # ---------------------------------------------------------------------------

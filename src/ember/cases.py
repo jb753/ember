@@ -3,7 +3,14 @@
 This module holds the case-construction scaffolding used by the CLI drivers in
 ``tools/``. :func:`build_duct_grid` meshes a single square duct, sets the mean
 flow and boundary conditions, and applies the initial-condition perturbations.
+
+:func:`fetch` downloads the meshes that the examples in the documentation read.
 """
+
+import hashlib
+import os
+import urllib.request
+from pathlib import Path
 
 import numpy as np
 
@@ -13,6 +20,54 @@ import ember.fluid
 import ember.patch
 import ember.set_iterative
 from ember import util
+
+_URL = "https://raw.githubusercontent.com/jb753/ember-cfd-cases/main/"
+
+_SHA256 = {
+    "ls89.npy": "f5e7d2d132c9accae3653f862939d457345cae7d4fadcbf30f9f090ceb7fc5bf",
+    "ls89_mach.txt": "de2fc9c32865bdd06d9d33aac364ef2739a8337e76ad58b1d0f313706972c9d2",
+    "lisa.p3d": "92dc4819c6ea9b7ae555baf879b376ae40939c3286f7e1300ce40ea1ceb3f355",
+    "lisa.fvbnd": "8f728ba35728567c35acbbceb7e854a5af946b6010f2bde3c70e76dac57f7a90",
+}
+"""Files :func:`fetch` knows of, and what each should hash to."""
+
+
+def fetch(name):
+    """Return the path of a file the examples use, downloading it the first time.
+
+    Files come from https://github.com/jb753/ember-cfd-cases and are kept in
+    ``~/.cache/ember-cfd-cases``, or under ``XDG_CACHE_HOME`` if that is set. One that
+    is not as this version of ember expects is downloaded again.
+
+    Parameters
+    ----------
+    name : str
+        Name of the file.
+
+    Returns
+    -------
+    pathlib.Path
+    """
+    if name not in _SHA256:
+        raise ValueError(f"No file {name!r}: expected one of {sorted(_SHA256)}.")
+    root = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    path = root / "ember-cfd-cases" / name
+
+    def good(data):
+        return hashlib.sha256(data).hexdigest() == _SHA256[name]
+
+    if path.exists() and good(path.read_bytes()):
+        return path
+    with urllib.request.urlopen(_URL + name) as response:
+        data = response.read()
+    if not good(data):
+        raise ValueError(f"{name} did not arrive as expected from {_URL}.")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # Whole or not at all, if two processes fetch it or one is stopped
+    part = path.with_name(f"{name}.{os.getpid()}")
+    part.write_bytes(data)
+    part.replace(path)
+    return path
 
 
 def build_duct_grid(

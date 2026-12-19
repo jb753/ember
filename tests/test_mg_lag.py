@@ -277,6 +277,12 @@ def _conf(**kwargs):
         sf_resid=1.0,
         n_levels=2,
         fac_mgrid=0.4,
+        sf4=0.008,
+        sf2=0.002,
+        adaptive_smoothing=False,
+        dampin=0.0,
+        gain_filt=0.0,
+        n_step_dt=5,
     )
     settings.update(kwargs)
     return ember.solver.Solver(**settings)

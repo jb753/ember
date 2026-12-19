@@ -41,6 +41,12 @@ def _conf(n_levels, n_step=50):
         cfl=0.4,
         n_stage=0,
         n_levels=n_levels,
+        sf4=0.008,
+        sf2=0.002,
+        adaptive_smoothing=False,
+        dampin=0.0,
+        gain_filt=0.0,
+        n_step_dt=5,
     )
 
 
