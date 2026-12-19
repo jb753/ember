@@ -1382,19 +1382,19 @@ def _validate_mg(grid, n_levels, strict=False):
     do not divide by ``2**n_levels`` or leave fewer than 4 cells on the coarsest
     grid. No-op when ``n_levels <= 0``.
 
-    Also caps ``n_levels`` at :data:`ember.block.MAX_MG_LEVELS`, because the
+    Also caps ``n_levels`` at :data:`ember.block._MAX_MG_LEVELS`, because the
     shared scratch arena is sized for that depth and a deeper hierarchy would
     carve past its end. Checked here rather than at allocation so a bad
     configuration is refused before marching.
     """
     if n_levels <= 0:
         return
-    if n_levels > ember.block.MAX_MG_LEVELS:
+    if n_levels > ember.block._MAX_MG_LEVELS:
         raise ValueError(
             f"multigrid n_levels={n_levels} exceeds the maximum "
-            f"{ember.block.MAX_MG_LEVELS}. Block.scratch is one arena sized for "
+            f"{ember.block._MAX_MG_LEVELS}. Block.scratch is one arena sized for "
             "that many levels (ember.block._scratch_len), so a deeper hierarchy "
-            "would carve past the end of it. Raise MAX_MG_LEVELS if you need "
+            "would carve past the end of it. Raise _MAX_MG_LEVELS if you need "
             "one, and the arena grows to match."
         )
     b_coarse = 2**n_levels

@@ -97,7 +97,7 @@ def test_four_cells_on_the_coarsest_grid_runs():
 def test_n_levels_above_the_arena_maximum_raises():
     """n_levels beyond what Block.scratch is sized for is refused up front.
 
-    The scratch arena is one allocation sized for MAX_MG_LEVELS coarse levels
+    The scratch arena is one allocation sized for _MAX_MG_LEVELS coarse levels
     (ember.block._scratch_len), so a deeper hierarchy would carve past its end
     -- silently, since carve_view only sees the buffer it is handed. Refused
     alongside the divisibility rule, and before it, because "4 is never
@@ -105,7 +105,7 @@ def test_n_levels_above_the_arena_maximum_raises():
     """
     grid = build_duct_grid(NCELL)
     with pytest.raises(ValueError, match="exceeds the maximum"):
-        _conf(ember.block.MAX_MG_LEVELS + 1).run_full_mgrid(grid)
+        _conf(ember.block._MAX_MG_LEVELS + 1).run_full_mgrid(grid)
 
 
 def test_hierarchy_shapes_and_history_length():

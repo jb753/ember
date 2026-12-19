@@ -41,7 +41,7 @@ import ember.fortran as ft
 
 logger = logging.getLogger(__name__)
 
-ULP_TOL = 16.0
+_ULP_TOL = 16.0
 """Least tolerance on matching coordinates, in units of their storage
 precision at their own magnitude. Not one: a mesher builds the two faces of a
 pair separately, and its own float32 arithmetic leaves them a few steps apart
@@ -239,7 +239,7 @@ class Patch(ABC):
         # asks for less than one float32 step at that radius, so a pair that
         # agrees to the last digit can still miss by a step either way.
         resolution = np.finfo(xrt_self.dtype).eps * np.max(np.abs(xrt_self[..., :2]))
-        atol = max(atol, ULP_TOL * resolution)
+        atol = max(atol, _ULP_TOL * resolution)
 
         xrt_other_t = util.apply_perm_flip(xrt_other, perm, flip)
 

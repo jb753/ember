@@ -919,7 +919,7 @@ class _MaskedBlock:
 # The scratch arena is sized for at most this many multigrid levels. Solver
 # configuration is validated against it (ember.solver._validate_mg), so a run
 # cannot ask for a coarser hierarchy than the arena was built to hold.
-MAX_MG_LEVELS = 3
+_MAX_MG_LEVELS = 3
 
 
 def _viscous_face_shapes(ni, nj, nk):
@@ -930,7 +930,7 @@ def _viscous_face_shapes(ni, nj, nk):
     return (shp_i, shp_i, shp_j, shp_j, shp_k, shp_k)
 
 
-def _scratch_len(shape, n_levels=MAX_MG_LEVELS):
+def _scratch_len(shape, n_levels=_MAX_MG_LEVELS):
     """Elements the shared scratch arena needs, sized by its worst phase.
 
     :attr:`Block.scratch <ember.block.Block.scratch>` backs every throwaway buffer in the step. Its

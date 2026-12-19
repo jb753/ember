@@ -21,15 +21,23 @@ from pkgutil import extend_path
 
 __path__ = extend_path(__path__, __name__)
 
+# The modules with a page in the reference manual
 __all__ = [
-    "fluid",
+    "average",
     "block",
+    "block_util",
+    "convergence_history",
+    "cut",
+    "fluid",
     "grid",
     "patch",
-    "cut",
+    "perturbation",
+    "realgas_fit",
+    "set_iterative",
+    "solver",
     "unstructured",
-    "average",
-    "cases",
+    "util",
+    "yaml_util",
 ]
 
 # _version.py is generated at build time by setuptools-scm (see pyproject.toml);

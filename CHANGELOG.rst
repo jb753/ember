@@ -20,6 +20,9 @@ Unreleased
   ``par_fill``, ``par_copy``, ``carve_view`` and ``rss_bytes``
 * Remove ``nonreflecting.calc_backflow_rho`` and the limiter on single reversed
   nodes it served, which every patch type had switched off
+* Make ``basepatch.ULP_TOL`` and ``block.MAX_MG_LEVELS`` private
+* List every documented module in ``ember.__all__``, and no longer
+  ``ember.cases``, which can still be imported by name
 
 .. _v0.7.0:
 

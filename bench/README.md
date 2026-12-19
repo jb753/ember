@@ -575,7 +575,7 @@ the headline number, and where it lives.
   copy-back. Separately, the level tables (`dib`/`djb`/`dkb`/`offc`) were
   automatic arrays sized by `n_levels`, i.e. four `alloca`s and a
   `stack_save`/`stack_restore` pair per call, with memory clobbers across
-  the body; `ember.block.MAX_MG_LEVELS` is a compile-time bound, so they are
+  the body; `ember.block._MAX_MG_LEVELS` is a compile-time bound, so they are
   now fixed-size. **-3.2 / -2.5 / -2.6% contended** and **-4.4 / -2.8 /
   -1.1% serial** at 300k/1M/2M, faster in 47 of 48 launches, and **bitwise
   identical at every `n_levels` of 1, 2 and 3** (both cascade parities).
