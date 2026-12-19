@@ -41,7 +41,7 @@ import argparse
 import numpy as np
 
 import ember.fortran as F
-from ember import util
+from ember import _buffers
 
 from residual_arms import (  # noqa: F401  (re-export)
     build_case,
@@ -171,7 +171,7 @@ def callers_irs(b, du, sf=SF, active_arms=IRS_ARMS):
         # (ni,nj,nk,5) and so vastly oversized for either length. Free at this
         # point in a real step -- set_residual stages its face flows in
         # further into the arena and the march reuses its head afterwards.
-        work = util.carve_view(b.scratch, (nwork,))
+        work = _buffers.carve_view(b.scratch, (nwork,))
         kw = dict(du=du, sf=sf, work=work, ni=ni, nj=nj, nk=nk)
         if tiled:
             kw["nwork"] = nwork

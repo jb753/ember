@@ -43,6 +43,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import ember._buffers
 import ember.block
 import ember.fortran
 from ember import util
@@ -246,7 +247,7 @@ def _run_phase2(jbw=0, mu=None, kappa=None):
         planes=planes,
         rows=rows,
         vel=vel,
-        tpool=ember.util.omp_pool(
+        tpool=ember._buffers.omp_pool(
             (block.ni + 1) * (block.nj + 1) * 18
             + block.ni * block.nj * 8
             + block.ni * 12

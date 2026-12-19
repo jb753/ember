@@ -26,7 +26,7 @@ import ember.grid  # noqa: F401  binds ember.fortran
 import ember.patch
 import ember.set_iterative
 import ember.solver
-from ember import util
+from ember import _buffers, util
 from ember.nonreflecting import UnsupportedMeanStateWarning
 from ember.block import Block
 from ember.fluid import PerfectFluid
@@ -124,7 +124,7 @@ def _run_mg(
         sf_irs=sf_irs,
         n_levels=n_levels,
         rbuf=Z(ni - 1, nj - 1, NP + 1, 2),
-        tpool=ember.util.omp_pool((ni - 1) * (nj - 1) * (NP + 1) * 2),
+        tpool=_buffers.omp_pool((ni - 1) * (nj - 1) * (NP + 1) * 2),
         dtblk=Z(nc1i, nc1j, nc1k),
         rawbuf=Z(nc1i, nc1j, nc1k, NP),
         sdt=Z(nc1i, nc1j, nc1k),
@@ -312,7 +312,7 @@ def test_noirs_kernel_matches_fused_at_sf_zero():
     rounding. The two share mg_coarse_correction and differ only in the
     smoother passed (mg_smooth_noop vs smooth_residual_tri, whose sf_irs<=0
     guard is itself a no-op), so the plain kernel is the non-IRS engine that
-    solver.scree_step dispatches to when sf_irs==0; the branch-free q-engine
+    solver._scree_step dispatches to when sf_irs==0; the branch-free q-engine
     reorders some floating-point sums between the two paths, so equality is
     only to a tolerance rather than byte-for-byte."""
     residual, dt_vol, vol, store, cons = _make_inputs(NI, NJ, NK, seed=21)
@@ -350,7 +350,7 @@ def test_irs_store_roll_happens_once():
 
 
 def _make_block(shape):
-    """Minimal block for exercising ember.solver.scree_step directly.
+    """Minimal block for exercising ember.solver._scree_step directly.
 
     Only geometry/fluid/thermodynamic state are set up (mirrors
     tests/conftest.py's _make_block); residual_nd/dt_vol_nd/store are poked
@@ -373,7 +373,7 @@ def _make_block(shape):
 
 
 def test_scree_step_mg_changes_result():
-    """ember.solver.scree_step selects the mg kernel when n_levels>0."""
+    """ember.solver._scree_step selects the mg kernel when n_levels>0."""
     ni, nj, nk = 17, 17, 17  # 16 cells, divisible by 2**2
     rng = np.random.default_rng(4)
     residual_data = rng.standard_normal((ni - 1, nj - 1, nk - 1, NP))
@@ -388,23 +388,23 @@ def test_scree_step_mg_changes_result():
         block.dt_vol_nd.flags.writeable = True
         block.dt_vol_nd[...] = dt_vol_data
         block.dt_vol_nd.flags.writeable = False
-        store_cell = util.carve_view(block.store, (ni - 1, nj - 1, nk - 1, NP))
+        store_cell = _buffers.carve_view(block.store, (ni - 1, nj - 1, nk - 1, NP))
         store_cell[...] = store_data
         return ember.grid.Grid([block])
 
     grid_plain = _build()
-    ember.solver.scree_step(grid_plain, cfl=CFL, fac_mgrid=0.0, n_levels=0)
+    ember.solver._scree_step(grid_plain, cfl=CFL, fac_mgrid=0.0, n_levels=0)
     cons_plain = grid_plain[0].conserved_nd.copy()
 
     grid_mg = _build()
-    ember.solver.scree_step(grid_mg, cfl=CFL, fac_mgrid=0.2, n_levels=2)
+    ember.solver._scree_step(grid_mg, cfl=CFL, fac_mgrid=0.2, n_levels=2)
     cons_mg = grid_mg[0].conserved_nd.copy()
 
     assert not np.array_equal(cons_plain, cons_mg)
 
 
 def test_scree_step_default_unchanged():
-    """scree_step with no new kwargs must be byte-identical to explicit zeros."""
+    """_scree_step with no new kwargs must be byte-identical to explicit zeros."""
     ni, nj, nk = 17, 17, 17
     rng = np.random.default_rng(5)
     residual_data = rng.standard_normal((ni - 1, nj - 1, nk - 1, NP))
@@ -419,23 +419,23 @@ def test_scree_step_default_unchanged():
         block.dt_vol_nd.flags.writeable = True
         block.dt_vol_nd[...] = dt_vol_data
         block.dt_vol_nd.flags.writeable = False
-        store_cell = util.carve_view(block.store, (ni - 1, nj - 1, nk - 1, NP))
+        store_cell = _buffers.carve_view(block.store, (ni - 1, nj - 1, nk - 1, NP))
         store_cell[...] = store_data
         return ember.grid.Grid([block])
 
     grid_default = _build()
-    ember.solver.scree_step(grid_default, cfl=CFL)
+    ember.solver._scree_step(grid_default, cfl=CFL)
     cons_default = grid_default[0].conserved_nd.copy()
 
     grid_explicit = _build()
-    ember.solver.scree_step(grid_explicit, cfl=CFL, fac_mgrid=0.0, n_levels=0)
+    ember.solver._scree_step(grid_explicit, cfl=CFL, fac_mgrid=0.0, n_levels=0)
     cons_explicit = grid_explicit[0].conserved_nd.copy()
 
     np.testing.assert_array_equal(cons_default, cons_explicit)
 
 
 def test_scree_step_sf_irs_wiring():
-    """ember.solver.scree_step threads sf_irs through to the fused kernel.
+    """ember.solver._scree_step threads sf_irs through to the fused kernel.
 
     sf_irs=0 (the default) must reproduce omitting it byte-for-byte (the coarse
     smoothing is an exact no-op); sf_irs>0 must change the coarse correction.
@@ -455,16 +455,16 @@ def test_scree_step_sf_irs_wiring():
         block.dt_vol_nd.flags.writeable = True
         block.dt_vol_nd[...] = dt_vol_data
         block.dt_vol_nd.flags.writeable = False
-        store_cell = util.carve_view(block.store, (ni - 1, nj - 1, nk - 1, NP))
+        store_cell = _buffers.carve_view(block.store, (ni - 1, nj - 1, nk - 1, NP))
         store_cell[...] = store_data
         return ember.grid.Grid([block])
 
     grid_no_irs = _build()
-    ember.solver.scree_step(grid_no_irs, cfl=CFL, fac_mgrid=0.2, n_levels=n_levels)
+    ember.solver._scree_step(grid_no_irs, cfl=CFL, fac_mgrid=0.2, n_levels=n_levels)
     cons_no_irs = grid_no_irs[0].conserved_nd.copy()
 
     grid_zero = _build()
-    ember.solver.scree_step(
+    ember.solver._scree_step(
         grid_zero, cfl=CFL, fac_mgrid=0.2, n_levels=n_levels, sf_irs=0.0
     )
     cons_zero = grid_zero[0].conserved_nd.copy()
@@ -473,7 +473,7 @@ def test_scree_step_sf_irs_wiring():
     np.testing.assert_array_equal(cons_no_irs, cons_zero)
 
     grid_irs = _build()
-    ember.solver.scree_step(
+    ember.solver._scree_step(
         grid_irs, cfl=CFL, fac_mgrid=0.2, n_levels=n_levels, sf_irs=0.6
     )
     cons_irs = grid_irs[0].conserved_nd.copy()
@@ -503,22 +503,22 @@ def test_scree_step_fac_mgrid_zero_skips_coarse():
         block.dt_vol_nd.flags.writeable = True
         block.dt_vol_nd[...] = dt_vol_data
         block.dt_vol_nd.flags.writeable = False
-        store_cell = util.carve_view(block.store, (ni - 1, nj - 1, nk - 1, NP))
+        store_cell = _buffers.carve_view(block.store, (ni - 1, nj - 1, nk - 1, NP))
         store_cell[...] = store_data
         return ember.grid.Grid([block])
 
     grid_off = _build()
-    ember.solver.scree_step(grid_off, cfl=CFL, fac_mgrid=0.0, n_levels=0)
+    ember.solver._scree_step(grid_off, cfl=CFL, fac_mgrid=0.0, n_levels=0)
     cons_off = grid_off[0].conserved_nd.copy()
 
     grid_zero_strength = _build()
-    ember.solver.scree_step(
+    ember.solver._scree_step(
         grid_zero_strength, cfl=CFL, fac_mgrid=0.0, n_levels=n_levels
     )
     np.testing.assert_array_equal(cons_off, grid_zero_strength[0].conserved_nd)
 
     grid_zero_irs = _build()
-    ember.solver.scree_step(
+    ember.solver._scree_step(
         grid_zero_irs, cfl=CFL, fac_mgrid=0.0, n_levels=n_levels, sf_irs=0.5
     )
     np.testing.assert_array_equal(cons_off, grid_zero_irs[0].conserved_nd)
@@ -577,7 +577,7 @@ def _synthetic_grid(shape, seed):
         block.dt_vol_nd.flags.writeable = True
         block.dt_vol_nd[...] = dt_vol_data
         block.dt_vol_nd.flags.writeable = False
-        store_cell = util.carve_view(block.store, (ni - 1, nj - 1, nk - 1, NP))
+        store_cell = _buffers.carve_view(block.store, (ni - 1, nj - 1, nk - 1, NP))
         store_cell[...] = store_data
         return ember.grid.Grid([block])
 
@@ -592,7 +592,7 @@ def test_scree_step_runs_a_block_at_the_levels_it_divides_into(sf_irs):
 
     def step(n_levels):
         grid = build()
-        ember.solver.scree_step(
+        ember.solver._scree_step(
             grid, cfl=CFL, fac_mgrid=0.2, n_levels=n_levels, sf_irs=sf_irs
         )
         return grid[0].conserved_nd.copy()
@@ -607,7 +607,7 @@ def test_scree_step_runs_a_block_that_divides_into_none_plain():
 
     def step(fac_mgrid, n_levels):
         grid = build()
-        ember.solver.scree_step(grid, cfl=CFL, fac_mgrid=fac_mgrid, n_levels=n_levels)
+        ember.solver._scree_step(grid, cfl=CFL, fac_mgrid=fac_mgrid, n_levels=n_levels)
         return grid[0].conserved_nd.copy()
 
     np.testing.assert_array_equal(step(0.2, 2), step(0.0, 0))
@@ -620,7 +620,7 @@ def test_rk_stage_runs_a_block_at_the_levels_it_divides_into():
     def stage(n_levels):
         grid = build()
         grid[0].store[...] = grid[0].conserved_nd
-        ember.solver.advance_rk_stage_mg(
+        ember.solver._advance_rk_stage_mg(
             grid, alpha=0.5, cfl=CFL, fac_mgrid=0.2, n_levels=n_levels
         )
         return grid[0].conserved_nd.copy()

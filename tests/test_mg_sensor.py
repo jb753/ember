@@ -143,7 +143,7 @@ def test_weights_cut_the_march_back():
 def test_refresh_cadence(monkeypatch):
     steps = []
     orig = ember.solver._mg_sensor_update
-    orig_step = ember.solver.rk_step
+    orig_step = ember.solver._rk_step
 
     def step_spy(grid, conf, i_step=0):
         steps.append(i_step)
@@ -154,8 +154,8 @@ def test_refresh_cadence(monkeypatch):
         return orig(grid, conf)
 
     refreshed = []
-    monkeypatch.setattr(ember.solver, "rk_step", step_spy)
+    monkeypatch.setattr(ember.solver, "_rk_step", step_spy)
     monkeypatch.setattr(ember.solver, "_mg_sensor_update", update_spy)
-    monkeypatch.setattr(ember.solver, "MG_SENSOR_EVERY", 3)
+    monkeypatch.setattr(ember.solver, "_MG_SENSOR_EVERY", 3)
     _march(sensor_mgrid=1e-3)
     assert refreshed == [0, 3, 6]

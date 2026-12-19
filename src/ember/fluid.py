@@ -78,7 +78,7 @@ import inspect
 
 import numpy as np
 from abc import ABC, abstractmethod
-from ember import util
+from ember import _buffers, util
 from ember._realgas_poly import entropy_integral
 import ember.fortran
 
@@ -287,7 +287,7 @@ class Fluid(ABC):
         """Return a constant broadcast to the shape of (rho_nd, u_nd)."""
         if out is None:
             return util.full(np.broadcast(rho_nd, u_nd).shape, value)
-        util.par_fill(out, value)
+        _buffers.par_fill(out, value)
         return out
 
     @classmethod

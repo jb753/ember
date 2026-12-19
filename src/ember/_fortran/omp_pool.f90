@@ -9,7 +9,7 @@
 ! block's arena -- ONE copy, which is right for one thread. Under OpenMP each
 ! thread walks its own tile and needs its own copy. Thread 0 keeps using the
 ! caller's buffer; thread t >= 1 takes column t of `tpool`, an extra
-! (npool, ntp) argument the caller owns (ember.util.omp_pool: one grow-only
+! (npool, ntp) argument the caller owns (ember._buffers.omp_pool: one grow-only
 ! array per process, so nothing is allocated per step, here or there). A
 ! column is first touched by its own thread, so on a NUMA machine its pages
 ! land on that thread's node. A pool too small for the tile, or with too

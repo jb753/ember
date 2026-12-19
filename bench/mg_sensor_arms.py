@@ -21,7 +21,7 @@ import numpy as np
 
 import ember.fortran
 import ember.solver
-from ember import util
+from ember import _buffers
 
 from residual_arms import build_case, swirl
 from rk_arms import seed_stage
@@ -41,10 +41,10 @@ def setup(ncell):
     grid.update_residual()
     seed_stage(b)
     ni, nj, nk = b.shape
-    rbuf, *mg_bufs = util.carve_view(
+    rbuf, *mg_bufs = _buffers.carve_view(
         b.scratch,
         (ni - 1, nj - 1, 6, 2),
-        *ember.solver.mg_coarse_shapes(ni, nj, nk, N_LEVELS),
+        *ember.solver._mg_coarse_shapes(ni, nj, nk, N_LEVELS),
     )
     kw = dict(
         cons=b.conserved_nd,
@@ -62,8 +62,8 @@ def setup(ncell):
         rfac=b.damp_rfac,
         dampin=DAMPIN,
         damp_shared=1,
-        **dict(zip(ember.solver.MG_COARSE_NAMES, mg_bufs)),
-        tpool=util.omp_pool((ni - 1) * (nj - 1) * 12),
+        **dict(zip(ember.solver._MG_COARSE_NAMES, mg_bufs)),
+        tpool=_buffers.omp_pool((ni - 1) * (nj - 1) * 12),
     )
     bb = 2**N_LEVELS
     w1 = np.ones([(n - 1) // 2 for n in b.shape], dtype=np.float32, order="F")

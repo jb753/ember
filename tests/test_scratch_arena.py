@@ -8,7 +8,7 @@ and the multigrid coarse scratch. That is only safe under two rules,
 and neither is something the code can check for itself:
 
   * buffers reaching the SAME kernel call must come from one
-    ``util.carve_view``, which packs them end to end and so cannot overlap;
+    ``_buffers.carve_view``, which packs them end to end and so cannot overlap;
   * buffers in DIFFERENT phases may reuse the same span, because no two
     phases are live at once.
 
@@ -23,7 +23,7 @@ import pytest
 
 import ember.block
 import ember.solver
-from ember import util
+from ember import _buffers
 from ember.block import MAX_MG_LEVELS, _scratch_len
 from ember.cases import build_duct_grid
 
@@ -40,22 +40,22 @@ def _phase_buffers(block):
     faces, tq, planes, rows, vel, transport = ember.block._carve_viscous(block)
 
     tmp_shape = (ni - 1, nj - 1, nk - 1, 5)
-    mg_shapes = ember.solver.mg_coarse_shapes(ni, nj, nk, MAX_MG_LEVELS)
+    mg_shapes = ember.solver._mg_coarse_shapes(ni, nj, nk, MAX_MG_LEVELS)
     # Both marching schemes carve the same way with multigrid on -- a rolling
     # two-plane increment plus the coarse scratch, since both fuse the final
     # prolong with the cell->node scatter -- and with it off both materialise a
     # full-volume cell-shaped increment on its own.
-    mg_on = util.carve_view(block.scratch, (ni - 1, nj - 1, 6, 2), *mg_shapes)
+    mg_on = _buffers.carve_view(block.scratch, (ni - 1, nj - 1, 6, 2), *mg_shapes)
 
     return {
         "update_sources": [*faces, tq, planes, rows, vel, *transport],
-        "update_timestep": [util.carve_view(block.scratch, block.shape)],
+        "update_timestep": [_buffers.carve_view(block.scratch, block.shape)],
         "update_residual": list(
-            util.carve_view(block.scratch, (ni, njp, 5, 2), (ni, 5, 3))
+            _buffers.carve_view(block.scratch, (ni, njp, 5, 2), (ni, 5, 3))
         )
-        + [util.carve_view(block.scratch, (ni, nj, nk, 5))],
+        + [_buffers.carve_view(block.scratch, (ni, nj, nk, 5))],
         "march_mg": list(mg_on),
-        "march_nomg": list(util.carve_view(block.scratch, tmp_shape, (ni - 1,))),
+        "march_nomg": list(_buffers.carve_view(block.scratch, tmp_shape, (ni - 1,))),
     }
 
 
@@ -166,7 +166,7 @@ def test_degenerate_block_raises_rather_than_overlapping():
     block = ember.block.Block(shape=(5, 5, 3))
     huge = (block.scratch.size,)
     with pytest.raises(Exception):
-        util.carve_view(block.scratch, huge, huge)
+        _buffers.carve_view(block.scratch, huge, huge)
 
 
 def test_real_grid_carves_cleanly():

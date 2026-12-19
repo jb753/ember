@@ -30,7 +30,7 @@ import pytest
 import ember.fortran
 import ember.grid  # noqa: F401  binds ember.fortran
 import ember.solver
-from ember import util
+from ember import _buffers
 from ember.cases import build_duct_grid, er_for_duct_yplus
 
 NP = 5
@@ -193,7 +193,7 @@ def _scree_call(inp, use_rd, rde, qs1, n_levels=2):
         sf_irs=0.0,
         n_levels=n_levels,
         rbuf=Z(ni - 1, nj - 1, NP + 1, 2),
-        tpool=util.omp_pool((ni - 1) * (nj - 1) * (NP + 1) * 2),
+        tpool=_buffers.omp_pool((ni - 1) * (nj - 1) * (NP + 1) * 2),
         dtblk=Z(*nc1),
         rawbuf=Z(*nc1, NP),
         sdt=Z(*nc1),

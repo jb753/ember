@@ -11,6 +11,13 @@ Unreleased
 * Remove ``ember.elliptic``, whose ``winslow_sweeps`` and ``polish_cost`` only the
   `turbigen` passage mesher called. The kernels its new version needs are in a
   private module, and those only its old one did are gone
+* Make internals of the solver private: the integrators ``scree_step``,
+  ``rk_step`` and ``advance_rk_stage_mg`` in ``ember.solver``, with
+  ``mg_coarse_shapes``, ``MG_COARSE_NAMES`` and ``MG_SENSOR_EVERY``. Use
+  ``Solver.run``
+* Remove from ``ember.util`` the memory management helpers that only ember
+  itself used: ``allocate_or_reuse``, ``bcast_if_needed``, ``omp_pool``,
+  ``par_fill``, ``par_copy``, ``carve_view`` and ``rss_bytes``
 
 .. _v0.7.0:
 

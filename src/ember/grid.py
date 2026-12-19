@@ -181,7 +181,7 @@ import pickle
 import gzip
 from contextlib import contextmanager
 from dataclasses import dataclass
-from ember import util
+from ember import _buffers, util
 import ember.average
 import ember.block
 from ember.patch import (
@@ -642,7 +642,7 @@ class Grid(_LabelledList):
         def _block_residual(b):
             # abs into a cell-shaped view of block.scratch (free during logging,
             # residual_nd already built) to avoid a full-field |residual| temp.
-            absres = util.carve_view(b.scratch, b.residual_nd.shape)
+            absres = _buffers.carve_view(b.scratch, b.residual_nd.shape)
             res = np.abs(b.residual_nd, out=absres).mean(axis=(0, 1, 2))
             res[3] /= b.r_mid_nd
             return res
@@ -1281,7 +1281,9 @@ class Grid(_LabelledList):
             ni, nj, nk = block.conserved_nd.shape[:3]
             if adaptive:
                 # Sensor factors (3 directions) and the accumulated delta.
-                sf2n, dx = util.carve_view(block.scratch, (ni, nj, nk, 3), (ni, nj, nk))
+                sf2n, dx = _buffers.carve_view(
+                    block.scratch, (ni, nj, nk, 3), (ni, nj, nk)
+                )
                 ember.fortran.smooth3d_adaptive(
                     x=block.conserved_nd,
                     p=block.P_nd,
@@ -1303,11 +1305,11 @@ class Grid(_LabelledList):
                     x=block.conserved_nd,
                     sf4=sf4,
                     sf2=sf2,
-                    xs=util.carve_view(block.scratch, (ni, nj, kr)),
+                    xs=_buffers.carve_view(block.scratch, (ni, nj, kr)),
                     # Threaded path: one k-range of planes per thread. Sized
                     # for one thread's worth of all of them; pages a thread
                     # never reaches are never touched.
-                    tpool=util.omp_pool(ni * nj * nk),
+                    tpool=_buffers.omp_pool(ni * nj * nk),
                 )
 
     def snap_periodic(self):
@@ -1557,7 +1559,7 @@ class Grid(_LabelledList):
             # changes dU after the walk) applies; then the smoother does it.
             fuse_irs = sf > 0.0 and not (i_cusp_start > 0 and nk > 2)
             nirs = ember.fortran.residual_irs_len(ni)
-            planes, rows, irs = util.carve_view(
+            planes, rows, irs = _buffers.carve_view(
                 block.scratch, (ni, njp, 5, 2), (ni, 5, 3), (nirs,)
             )
             with _unlocked(block.residual_nd):
@@ -1586,7 +1588,7 @@ class Grid(_LabelledList):
                     nk=nk,
                     sf_i=sf if fuse_irs else 0.0,
                     irs=irs,
-                    tpool=util.omp_pool(ni * njp * 10 + ni * 15 + nirs),
+                    tpool=_buffers.omp_pool(ni * njp * 10 + ni * 15 + nirs),
                 )
                 if sf > 0.0:
                     # Exact factored-tridiagonal IRS (Jameson ADI): a direct
@@ -1604,7 +1606,7 @@ class Grid(_LabelledList):
                     smoother(
                         du=block.residual_nd,
                         sf=sf,
-                        work=util.carve_view(block.scratch, (nwork,)),
+                        work=_buffers.carve_view(block.scratch, (nwork,)),
                         ni=ni,
                         nj=nj,
                         nk=nk,
@@ -1652,7 +1654,7 @@ class Grid(_LabelledList):
             # viscous term reaches but the SFD force adds into, needs it.
             for block in self:
                 fill = block.F_body_nd if inviscid else block.F_body_nd[..., 0]
-                util.par_fill(fill, 0.0)
+                _buffers.par_fill(fill, 0.0)
 
             if not inviscid:
                 law = ember.block_util._wall_law_code(wall_law)
@@ -1762,7 +1764,7 @@ class Grid(_LabelledList):
                         planes=planes,
                         rows=rows,
                         vel=vel,
-                        tpool=util.omp_pool(
+                        tpool=_buffers.omp_pool(
                             (block.ni + 1) * (block.nj + 1) * 18
                             + block.ni * block.nj * 8
                             + block.ni * 12
@@ -1840,7 +1842,7 @@ class Grid(_LabelledList):
             # the tau/q faces and update_residual has not yet carved its
             # planes -- and one (ni,nj,nk) carve is a fifth of what that phase
             # takes anyway.
-            a = util.carve_view(block.scratch, block.shape)
+            a = _buffers.carve_view(block.scratch, block.shape)
             block.fluid.get_a(block._rho_nd_uninit, block.u_nd, out=a)
             P = block.P_nd
             f_body = block.F_body_nd

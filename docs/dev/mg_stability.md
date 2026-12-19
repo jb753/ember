@@ -144,7 +144,7 @@ Reading the mean and stopping there was the error.
 
 ## 3. The mechanism
 
-From `advance_rk_stage_mg` (src/ember/solver.py:661), one RK stage is
+From `_advance_rk_stage_mg` (src/ember/solver.py:661), one RK stage is
 
     dU = alpha*cfl*dt_vol*R + sum_l inject_l( coef_l * dt_blk_l * restrict_l(R) )
     coef_l = alpha*cfl*fac_mgrid/b**2 * expon_mgrid**-(l-1),   b = 2**l
@@ -480,7 +480,7 @@ expon_mgrid 2 / 3 / 4, even though G(0) falls 3.4 / 2.69 / 2.40.
 ### E5. Measure G(theta) directly instead of modelling it
 
 Fill `block.residual_nd` with a single Fourier mode of known wavenumber, call
-`advance_rk_stage_mg` once with and once without multigrid, and read off the
+`_advance_rk_stage_mg` once with and once without multigrid, and read off the
 ratio of the resulting increments cell by cell.
 
 - This measures the transfer function that the whole argument rests on, with no
@@ -563,8 +563,8 @@ correction unattenuated at every wavenumber; the trilinear hat already in the
 code is itself a low-pass that removes the mid-theta content doing the damage.
 This part of the algorithm is right as it stands.
 
-**Lever 1: decouple sf_irs from sf_resid (1.21x).** `advance_rk_stage_mg`
-already takes `sf_irs` as its own argument; `rk_step` merely passes
+**Lever 1: decouple sf_irs from sf_resid (1.21x).** `_advance_rk_stage_mg`
+already takes `sf_irs` as its own argument; `_rk_step` merely passes
 `conf.sf_resid` into it. A separate `Solver.sf_irs` field would let the COARSE
 residual be smoothed harder than the fine one, attenuating the coarse push at
 mid-theta without touching the fine march.

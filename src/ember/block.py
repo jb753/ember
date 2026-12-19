@@ -499,7 +499,7 @@ import ember.perturbation
 import ember.collections
 import numpy as np
 from ember.util import pol_to_pseudocart
-from ember import util
+from ember import _buffers, util
 from ember._struct import cached_array, cached_object, derived_array, scratch_array
 from functools import wraps
 import ember.fortran
@@ -529,6 +529,67 @@ returned value. The chunk is in PLANES rather than bytes because that is what
 the stencil overlap is expressed in; 8 is a few MB at any block this solver
 marches, and the per-call overhead is a handful of calls per array.
 """
+
+
+def _allocate_or_reuse(out, shape, dtype=np.float32):
+    """Allocate output array if not provided, otherwise reuse existing array.
+
+    Helper function for functions that accept an optional `out` parameter.
+    If ``out is None``, allocates a new F-contiguous zero array with the
+    specified shape and dtype. Otherwise returns the provided array.
+
+    Parameters
+    ----------
+    out : Array or None
+        Pre-allocated output array, or None to allocate new array.
+    shape : tuple
+        Shape of array to allocate if out is None.
+    dtype : numpy dtype, optional
+        Data type for new array. Default is np.float32.
+
+    Returns
+    -------
+    Array
+        Either the provided `out` array or a newly allocated zero array.
+
+    Examples
+    --------
+    >>> def my_function(x, out=None):
+    ...     out = _allocate_or_reuse(out, x.shape)
+    ...     # ... compute results into out ...
+    ...     return out
+    """
+    if out is None:
+        return np.zeros(shape, dtype=dtype, order="F")
+    else:
+        return out
+
+
+def _bcast_if_needed(a, shape):
+    """Broadcast ``a`` to ``shape`` only if it doesn't already have it.
+
+    A shape-tuple comparison is far cheaper than :func:`numpy.broadcast_to`
+    itself, so this is a near-zero-cost no-op on the common path where
+    ``a`` is already ``shape`` -- e.g. a hot-path setter that documents its
+    inputs as "must broadcast to X" for callers that need it, but whose
+    actual callers already pass exactly ``X``-shaped arrays.
+
+    Parameters
+    ----------
+    a : array_like
+        Candidate array; may already have ``shape`` or be broadcastable to it.
+    shape : tuple
+        Target shape.
+
+    Returns
+    -------
+    Array
+        ``a`` unchanged if ``a.shape == shape``, otherwise
+        ``np.broadcast_to(a, shape)``.
+    """
+    if getattr(a, "shape", None) == shape:
+        return a
+    return np.broadcast_to(a, shape)
 
 
 def _slab_ranges(n_face_k, n_overlap):
@@ -683,7 +744,7 @@ def _get_da(xrt, axis, out=None):
     n_overlap = 0 if axis == 2 else 1
     for k0, n_face, n_node in _slab_ranges(face[2], n_overlap):
         node = np.asarray(xrt[:, :, k0 : k0 + n_node, :], dtype=np.float64, order="F")
-        slab = util.allocate_or_reuse(None, face[:2] + (n_face, 3), dtype=np.float64)
+        slab = _allocate_or_reuse(None, face[:2] + (n_face, 3), dtype=np.float64)
         kernel(node, slab)
         _store_slab(dest, slab, k0, n_face, comp_first)
 
@@ -791,7 +852,7 @@ def _get_vol(xrt, dAi, dAj, dAk, out=None):
         dAi_f = np.asarray(dAi[:, :, :, ks], dtype=np.float64, order="F")
         dAj_f = np.asarray(dAj[:, :, :, ks], dtype=np.float64, order="F")
         dAk_f = np.asarray(dAk[:, :, :, k0 : k0 + n_node], dtype=np.float64, order="F")
-        slab = util.allocate_or_reuse(None, (ni - 1, nj - 1, n_cell), dtype=np.float64)
+        slab = _allocate_or_reuse(None, (ni - 1, nj - 1, n_cell), dtype=np.float64)
         ember.fortran.get_vol(xrt_f, dAi_f, dAj_f, dAk_f, slab)
         out[:, :, ks] = slab
 
@@ -902,7 +963,7 @@ def _scratch_len(shape, n_levels=MAX_MG_LEVELS):
     literals, so a buffer added to a phase shows up here rather than silently
     overrunning its neighbour -- which tests/test_scratch_arena enforces.
     """
-    from ember.solver import mg_coarse_shapes  # noqa: PLC0415 - circular import
+    from ember.solver import _mg_coarse_shapes  # noqa: PLC0415 - circular import
 
     ni, nj, nk = shape
     # grid.py pads the j extent when the component stride would be a whole page
@@ -913,7 +974,7 @@ def _scratch_len(shape, n_levels=MAX_MG_LEVELS):
     faces = sum(int(np.prod(sh)) for sh in _viscous_face_shapes(ni, nj, nk))
     tq = (ni + 1) * (nj + 1) * 9 * 2
     transport = ni * nj * nk * 3
-    mg = sum(int(np.prod(sh)) for sh in mg_coarse_shapes(ni, nj, nk, n_levels))
+    mg = sum(int(np.prod(sh)) for sh in _mg_coarse_shapes(ni, nj, nk, n_levels))
     return max(
         faces + tq + visc_pr + transport,  # update_sources
         ni * nj * nk,  # update_primitive
@@ -942,7 +1003,7 @@ def _carve_viscous(block):
     ``set_visc_force`` directly. Being deterministic, separate calls agree.
 
     All of them reach the same ``set_visc_force`` call, so they must not
-    overlap. One carve is what guarantees that -- ``util.carve_view`` packs the
+    overlap. One carve is what guarantees that -- ``_buffers.carve_view`` packs the
     shapes end to end -- and it is why the accessor and ``grid.update_sources``
     both come through here rather than each carving what it happens to want.
 
@@ -957,7 +1018,7 @@ def _carve_viscous(block):
     # The node-velocity planes span one j panel, not the block: as many rows
     # as set_visc_force's default panel reads (it narrows a wider one to fit).
     njv = ember.fortran.visc_vel_rows(ni, nj)
-    bufs = util.carve_view(
+    bufs = _buffers.carve_view(
         block.scratch,
         *_viscous_face_shapes(ni, nj, nk),
         (ni + 1, nj + 1, 9, 2),
@@ -1220,7 +1281,7 @@ class Block(ember._struct.StructuredData):
         For the raising counterpart, use the public :attr:`u_nd`.
         """
         rhoe_nd = self._get_data_by_keys(("rhoe",), raise_uninit=False)
-        out = util.allocate_or_reuse(out, self.shape)
+        out = _allocate_or_reuse(out, self.shape)
         np.divide(rhoe_nd, self._rho_nd_uninit, out=out)
         out -= self._halfVsq_nd_uninit
         return out
@@ -1243,8 +1304,8 @@ class Block(ember._struct.StructuredData):
         density and internal energy of the state at entropy `s_ref` and the
         local pressure. Raises if either reference is not finite.
         """
-        I_ref = util.bcast_if_needed(np.asarray(I_ref, dtype=np.float32), self.shape)
-        s_ref = util.bcast_if_needed(np.asarray(s_ref, dtype=np.float32), self.shape)
+        I_ref = _bcast_if_needed(np.asarray(I_ref, dtype=np.float32), self.shape)
+        s_ref = _bcast_if_needed(np.asarray(s_ref, dtype=np.float32), self.shape)
         if np.any(~np.isfinite(I_ref)) or np.any(~np.isfinite(s_ref)):
             raise ValueError("Reference rothalpy and entropy must be finite.")
         rho_nd, u_nd = self.fluid.set_P_s(self.P_nd, s_ref / self.fluid.Rgas_ref)
@@ -1356,7 +1417,7 @@ class Block(ember._struct.StructuredData):
         if entry is not None:
             out = entry[1]
             out.flags.writeable = True
-        return util.allocate_or_reuse(out, shape)
+        return _allocate_or_reuse(out, shape)
 
     def _cusp_lim(self):
         """Absolute limits of this block's cusp, or None if it has none.
@@ -2011,16 +2072,16 @@ class Block(ember._struct.StructuredData):
         # dominates the arithmetic. The kernel cannot write _data directly --
         # for a patch's block_view it is a non-contiguous slice, which f2py
         # refuses as intent(inout) -- so it lands in scratch and this copies
-        # once. util.bcast_if_needed keeps the docstring's "inputs may
+        # once. _bcast_if_needed keeps the docstring's "inputs may
         # broadcast" contract while skipping the cost when they already match.
         shape = self.shape
         # The arena is flat, so carve the nodal view this kernel writes.
         # The kernel is pointwise, so it takes every input flat; order="F"
         # ravels a contiguous input as a free view, as `nodal` is read below.
-        nodal = util.carve_view(self.scratch, shape + (5,))
+        nodal = _buffers.carve_view(self.scratch, shape + (5,))
         ember.fortran.set_rho_u_vxrt_write(
             *(
-                np.ravel(util.bcast_if_needed(a, shape), order="F")
+                np.ravel(_bcast_if_needed(a, shape), order="F")
                 for a in (rho_nd, u_nd, Vx_nd, Vr_nd, Vt_nd, r_nd)
             ),
             nodal.reshape(-1, 5, order="F"),
@@ -2624,7 +2685,7 @@ class Block(ember._struct.StructuredData):
         # Neither is kept, so the second write lands on the first. The arena is
         # free at every call site, each calling this before carving anything of
         # its own (see Grid.update_sources, update_residual, update_timestep).
-        scrap = util.carve_view(self.scratch, shape)
+        scrap = _buffers.carve_view(self.scratch, shape)
         u = self._primitive_buffer("_u_nd_uninit", shape)
         P = self._primitive_buffer("P_nd", shape)
         T = self._primitive_buffer("T_nd", shape)
@@ -2750,7 +2811,7 @@ class Block(ember._struct.StructuredData):
         :meth:`ember.grid.Grid.finalise_average`) toggle ``flags.writeable``
         around their in-place writes.
         """
-        cons_avg = util.allocate_or_reuse(out, self.shape + (5,), dtype=np.float32)
+        cons_avg = _allocate_or_reuse(out, self.shape + (5,), dtype=np.float32)
         cons_avg.fill(0.0)
         return cons_avg
 
@@ -2768,7 +2829,7 @@ class Block(ember._struct.StructuredData):
         (:meth:`~ember.grid.Grid.update_timestep`) toggles ``flags.writeable``
         around its writes.
         """
-        out = util.allocate_or_reuse(out, self.shape_cell + (5,))
+        out = _allocate_or_reuse(out, self.shape_cell + (5,))
         ember.fortran.node_to_cell(self.conserved_nd, out)
         return out
 
@@ -2847,7 +2908,7 @@ class Block(ember._struct.StructuredData):
         # The helper walks in slabs and writes this component-first buffer
         # directly, so neither a whole-block double array nor a transposed
         # copy of the result is ever materialised.
-        out = util.allocate_or_reuse(out, (3,) + self.shape_iface)
+        out = _allocate_or_reuse(out, (3,) + self.shape_iface)
         return _get_da(self._xrt_nd, 0, out)
 
     @derived_array
@@ -2867,7 +2928,7 @@ class Block(ember._struct.StructuredData):
         # The helper walks in slabs and writes this component-first buffer
         # directly, so neither a whole-block double array nor a transposed
         # copy of the result is ever materialised.
-        out = util.allocate_or_reuse(out, (3,) + self.shape_jface)
+        out = _allocate_or_reuse(out, (3,) + self.shape_jface)
         return _get_da(self._xrt_nd, 1, out)
 
     @derived_array
@@ -2887,7 +2948,7 @@ class Block(ember._struct.StructuredData):
         # The helper walks in slabs and writes this component-first buffer
         # directly, so neither a whole-block double array nor a transposed
         # copy of the result is ever materialised.
-        out = util.allocate_or_reuse(out, (3,) + self.shape_kface)
+        out = _allocate_or_reuse(out, (3,) + self.shape_kface)
         return _get_da(self._xrt_nd, 2, out)
 
     @scratch_array
@@ -2918,25 +2979,25 @@ class Block(ember._struct.StructuredData):
     @cached_array("rho", "rhoVx", "rhoVr", "rhorVt", "rhoe")
     def dhdP_rho_nd(self, out):
         r"""Nondimensional derivative of enthalpy wrt. pressure at constant density :math:`(\partial h/\partial p)_\rho \, \rho_\mathrm{ref}` [-]."""
-        out = util.allocate_or_reuse(out, self.shape)
+        out = _allocate_or_reuse(out, self.shape)
         return self.fluid.get_dhdP_rho(self._rho_nd_uninit, self.u_nd, out=out)
 
     @cached_array("rho", "rhoVx", "rhoVr", "rhorVt", "rhoe")
     def dhdrho_P_nd(self, out):
         r"""Nondimensional derivative of enthalpy wrt. density at constant pressure :math:`(\partial h/\partial \rho)_p \, \rho_\mathrm{ref} / V_\mathrm{ref}^2` [-]."""
-        out = util.allocate_or_reuse(out, self.shape)
+        out = _allocate_or_reuse(out, self.shape)
         return self.fluid.get_dhdrho_P(self._rho_nd_uninit, self.u_nd, out=out)
 
     @cached_array("rho", "rhoVx", "rhoVr", "rhorVt", "rhoe")
     def dsdP_rho_nd(self, out):
         r"""Nondimensional derivative of entropy wrt. pressure at constant density :math:`(\partial s/\partial p)_\rho \, p_\mathrm{ref} / R_\mathrm{ref}` [-]."""
-        out = util.allocate_or_reuse(out, self.shape)
+        out = _allocate_or_reuse(out, self.shape)
         return self.fluid.get_dsdP_rho(self._rho_nd_uninit, self.u_nd, out=out)
 
     @cached_array("rho", "rhoVx", "rhoVr", "rhorVt", "rhoe")
     def dsdrho_P_nd(self, out):
         r"""Nondimensional derivative of entropy wrt. density at constant pressure :math:`(\partial s/\partial \rho)_p \, \rho_\mathrm{ref} / R_\mathrm{ref}` [-]."""
-        out = util.allocate_or_reuse(out, self.shape)
+        out = _allocate_or_reuse(out, self.shape)
         return self.fluid.get_dsdrho_P(self._rho_nd_uninit, self.u_nd, out=out)
 
     @cached_array()
@@ -2950,18 +3011,18 @@ class Block(ember._struct.StructuredData):
         consumers; its writer (:meth:`ember.grid.Grid.update_timestep`) toggles
         ``flags.writeable`` around the write (mirrors :attr:`F_body_nd`).
         """
-        return util.allocate_or_reuse(out, self.shape_cell)
+        return _allocate_or_reuse(out, self.shape_cell)
 
     @cached_array("rho", "rhoVx", "rhoVr", "rhorVt", "rhoe")
     def dudP_rho_nd(self, out):
         r"""Nondimensional derivative of internal energy wrt. pressure at constant density :math:`(\partial u/\partial p)_\rho \, \rho_\mathrm{ref}` [-]."""
-        out = util.allocate_or_reuse(out, self.shape)
+        out = _allocate_or_reuse(out, self.shape)
         return self.fluid.get_dudP_rho(self._rho_nd_uninit, self.u_nd, out=out)
 
     @cached_array("rho", "rhoVx", "rhoVr", "rhorVt", "rhoe")
     def dudrho_P_nd(self, out):
         r"""Nondimensional derivative of internal energy wrt. density at constant pressure :math:`(\partial u/\partial \rho)_p \, \rho_\mathrm{ref} / V_\mathrm{ref}^2` [-]."""
-        out = util.allocate_or_reuse(out, self.shape)
+        out = _allocate_or_reuse(out, self.shape)
         return self.fluid.get_dudrho_P(self._rho_nd_uninit, self.u_nd, out=out)
 
     @cached_array()
@@ -2977,7 +3038,7 @@ class Block(ember._struct.StructuredData):
         cell-volume-integrated source terms
         ``(rho, rho*Vx, rho*Vr, rho*r*Vt, rho*E)``.
         """
-        return util.allocate_or_reuse(out, self.shape_cell + (5,))
+        return _allocate_or_reuse(out, self.shape_cell + (5,))
 
     @derived_array
     def fac_lam(self):
@@ -3400,7 +3461,7 @@ class Block(ember._struct.StructuredData):
             p^* = \frac{p}{p_\mathrm{ref}}
 
         """
-        out = util.allocate_or_reuse(out, self.shape)
+        out = _allocate_or_reuse(out, self.shape)
         return self.fluid.get_P(self._rho_nd_uninit, self.u_nd, out=out)
 
     @cached_array()
@@ -3416,7 +3477,7 @@ class Block(ember._struct.StructuredData):
         iteration would be needless cost. Returned as a 0-d array so it can be
         locked read-only like other cached properties.
         """
-        out = util.allocate_or_reuse(out, ())
+        out = _allocate_or_reuse(out, ())
         out[...] = self.P_nd.mean()
         return out
 
@@ -3501,10 +3562,10 @@ class Block(ember._struct.StructuredData):
 
             conserved_nd += cfl * dt_vol_nd * residual_nd
 
-        At steady state the residual tends to zero. See ``solver.scree_step`` and
-        ``solver.advance_rk_stage_mg`` for the integrators that consume it.
+        At steady state the residual tends to zero. See :ref:`march-schemes`
+        for the integrators that consume it.
         """
-        return util.allocate_or_reuse(out, self.shape_cell + (5,))
+        return _allocate_or_reuse(out, self.shape_cell + (5,))
 
     @derived_array
     def rho(self):
@@ -3597,14 +3658,14 @@ class Block(ember._struct.StructuredData):
         most, so every phase fits without it being resized.
 
         THE RULE, and it is the whole safety argument. Buffers that reach the
-        same kernel call must come from ONE ``util.carve_view``, which packs
+        same kernel call must be carved in ONE call, which packs
         them end to end and guarantees they alias distinct storage. Buffers in
         different phases may reuse the same span freely, because no two phases
         are live at once -- that invariant is what makes the arena small, and
         it is a contract, not something the code can check. Never carve a
         second view during a phase that is already using the arena.
 
-        This buffer is flat: consumers reshape it through ``carve_view``, so
+        This buffer is flat: consumers carve views of any rank from it, so
         needing a particular rank is not a reason to allocate separately. For
         storage that must survive *alongside* this one within a kernel call or
         between calls, see the persistent buffer :attr:`store`.
@@ -3618,7 +3679,7 @@ class Block(ember._struct.StructuredData):
             n * 4 / 1024**2,
             self.shape,
         )
-        return util.allocate_or_reuse(out, (n,))
+        return _allocate_or_reuse(out, (n,))
 
     @derived_array
     def sinBeta(self):
@@ -3661,7 +3722,7 @@ class Block(ember._struct.StructuredData):
     @cached_array("rho", "rhoVx", "rhoVr", "rhorVt", "rhoe")
     def T_nd(self, out):
         r"""Nondimensional temperature :math:`T / T_\mathrm{ref}` [-], nodal array."""
-        out = util.allocate_or_reuse(out, self.shape)
+        out = _allocate_or_reuse(out, self.shape)
         return self.fluid.get_T(self._rho_nd_uninit, self.u_nd, out=out)
 
     @derived_array
@@ -3979,7 +4040,7 @@ class Block(ember._struct.StructuredData):
     def x(self, out):
         """Axial coordinate :math:`x` [m], nodal array."""
         x_nd = self._get_data_by_keys(("x",))
-        out = util.allocate_or_reuse(out, x_nd.shape)
+        out = _allocate_or_reuse(out, x_nd.shape)
         np.multiply(x_nd, self.L_ref, out=out)
         return out
 

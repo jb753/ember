@@ -1,8 +1,8 @@
-"""Arm definitions for the RK stage advance, `advance_rk_stage_mg`'s kernels.
+"""Arm definitions for the RK stage advance, `_advance_rk_stage_mg`'s kernels.
 
 WHY THIS EXISTS. A whole-step line profile of the default configuration
 (1M-cell duct, n_stage=4, cfl=2, n_levels=3, sf_resid=1.0) puts
-`advance_rk_stage_mg` at 21% of a serial step and 22.5% of an 8-rank
+`_advance_rk_stage_mg` at 21% of a serial step and 22.5% of an 8-rank
 socket-contended one -- the LARGEST single phase under contention, ahead of
 `set_residual`. It had never been in this harness: every tracked result in
 bench/results/ is a residual, IRS or viscous number. This module is its
@@ -48,7 +48,7 @@ import numpy as np
 import ember.fortran
 import ember.grid  # noqa: F401  (build_case returned a live grid)
 import ember.solver
-from ember import util
+from ember import _buffers
 
 from residual_arms import build_case, swirl  # noqa: F401  (re-export)
 
@@ -104,7 +104,7 @@ def seed_stage(b):
 
     `build_case` already leaves dt_vol and (via update_sources) the fields the
     residual is built from; this evaluates the residual itself and freezes the
-    step-top snapshot exactly as `rk_step` does before its first stage.
+    step-top snapshot exactly as `_rk_step` does before its first stage.
 
     The scree arms also need the Denton history (the previous residual).
     Seeding it EQUAL to the residual makes the history a fixed point:
@@ -118,18 +118,18 @@ def seed_stage(b):
 
 
 def build_kwargs(b):
-    """Production's carve, taken from `advance_rk_stage_mg` itself.
+    """Production's carve, taken from `_advance_rk_stage_mg` itself.
 
     The multigrid scratch and the increment buffer are live at the same time,
-    so they come from ONE carve -- see `ember.solver.mg_coarse_shapes`.
+    so they come from ONE carve -- see `ember.solver._mg_coarse_shapes`.
     """
     ni, nj, nk = b.shape
-    rbuf, *mg_bufs = util.carve_view(
+    rbuf, *mg_bufs = _buffers.carve_view(
         b.scratch,
         (ni - 1, nj - 1, 6, 2),
-        *ember.solver.mg_coarse_shapes(ni, nj, nk, N_LEVELS),
+        *ember.solver._mg_coarse_shapes(ni, nj, nk, N_LEVELS),
     )
-    mg_scratch = dict(zip(ember.solver.MG_COARSE_NAMES, mg_bufs))
+    mg_scratch = dict(zip(ember.solver._MG_COARSE_NAMES, mg_bufs))
     common = dict(
         cons=b.conserved_nd,
         snapshot=b.store,
@@ -149,7 +149,7 @@ def build_kwargs(b):
         n_levels=N_LEVELS,
         rbuf=rbuf,
         **mg_scratch,
-        tpool=util.omp_pool((ni - 1) * (nj - 1) * 12),
+        tpool=_buffers.omp_pool((ni - 1) * (nj - 1) * 12),
     )
     scree_mg = dict(mg, sf_irs=SF_IRS, store=b.bench_hist)
     for key in ("snapshot", "alpha"):
@@ -212,7 +212,7 @@ def _level1_corr(b, mg):
 def _plain_scratch(b):
     """The plain path's increment volume and row, from one carve."""
     ni, nj, nk = b.shape
-    tmp, drow = util.carve_view(b.scratch, (ni - 1, nj - 1, nk - 1, 5), (ni - 1,))
+    tmp, drow = _buffers.carve_view(b.scratch, (ni - 1, nj - 1, nk - 1, 5), (ni - 1,))
     return dict(tmp=tmp, drow=drow)
 
 
