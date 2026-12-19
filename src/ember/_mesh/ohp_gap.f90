@@ -53,16 +53,16 @@ subroutine radius_level(P, inward, wall, t_O, start, camber, r, along, np, nw, n
 end subroutine radius_level
 
 subroutine gap_blocks(W, s, normal, d_wall, P, inward, r, along, S_all, r_max, &
-        first, places, c, x, match, O, H, ok, nw, ng, nf, ni, nk)
-    ! The O block (nw, 9, 2) and the H block (ni, nk, 2) from corners `c`, counted
+        first, places, c, x, match, O, H, ok, nw, ng, nf, ni, nk, no)
+    ! The O block (nw, no, 2) and the H block (ni, nk, 2) from corners `c`, counted
     ! from zero, and numbers `x`; `ok` is zero if they are out of order. With
     ! `match`, the far side's nodes are the O block's own, one to one.
     implicit none
-    integer, intent(in) :: nw, ng, nf, ni, nk, c(4), match
+    integer, intent(in) :: nw, ng, nf, ni, nk, no, c(4), match
     double precision, intent(in) :: W(nw, 2), s(nw), normal(nw, 2), d_wall(nw)
     double precision, intent(in) :: P(ng, 2), inward(ng, 2), r(ng), along(ng)
-    double precision, intent(in) :: S_all, r_max, first(nf), places(nf, 9), x(8)
-    double precision, intent(out) :: O(nw, 9, 2), H(ni, nk, 2)
+    double precision, intent(in) :: S_all, r_max, first(nf), places(nf, no), x(8)
+    double precision, intent(out) :: O(nw, no, 2), H(ni, nk, 2)
     integer, intent(out) :: ok
     !f2py threadsafe
     double precision :: half(4), moved(nw), face(nw, 2), nose(nk, 2)
@@ -116,11 +116,11 @@ subroutine gap_blocks(W, s, normal, d_wall, P, inward, r, along, S_all, r_max, &
         f = min(max(d_wall(i) / L, first(1)), first(nf))
         call find(first, nf, f, lo)
         f = (f - first(lo)) / (first(lo + 1) - first(lo))
-        do k = 1, 9
+        do k = 1, no
             u = places(lo, k) + f * (places(lo + 1, k) - places(lo, k))
-            O(i, 10 - k, 1) = (1.0d0 - u)**2 * W(i, 1) + 2.0d0 * u * (1.0d0 - u) * mx &
+            O(i, no + 1 - k, 1) = (1.0d0 - u)**2 * W(i, 1) + 2.0d0 * u * (1.0d0 - u) * mx &
                 + u * u * face(i, 1)
-            O(i, 10 - k, 2) = (1.0d0 - u)**2 * W(i, 2) + 2.0d0 * u * (1.0d0 - u) * my &
+            O(i, no + 1 - k, 2) = (1.0d0 - u)**2 * W(i, 2) + 2.0d0 * u * (1.0d0 - u) * my &
                 + u * u * face(i, 2)
         end do
     end do
@@ -129,10 +129,6 @@ subroutine gap_blocks(W, s, normal, d_wall, P, inward, r, along, S_all, r_max, &
     do i = 1, ni
         j = c(2) + 2 - i
         lower(i, :) = face(j, :)
-        c_lo(i) = table(along, moved(j))
-        if (i > 1) then
-            if (c_lo(i) <= c_lo(i - 1)) return
-        end if
     end do
     if (match /= 0) then
         do i = 1, ni
@@ -140,8 +136,19 @@ subroutine gap_blocks(W, s, normal, d_wall, P, inward, r, along, S_all, r_max, &
         end do
         upper = far
     else
+        ! How far along the camber line the nodes are, and a little of how far along
+        ! the side: the former stands still where the nearest point of the line is
+        ! the joint of two of its stretches, however well the nodes are in order
+        do i = 1, ni
+            j = c(2) + 2 - i
+            c_lo(i) = table(along, moved(j)) + 1.0d-3 * (moved(c(2) + 1) - moved(j))
+            if (i > 1) then
+                if (c_lo(i) <= c_lo(i - 1)) return
+            end if
+        end do
         do i = 1, n_far
-            c_far(i) = table(along, moved(c(3) + i))
+            j = c(3) + i
+            c_far(i) = table(along, moved(j)) + 1.0d-3 * (moved(j) - moved(c(3) + 1))
             if (i > 1) then
                 if (c_far(i) <= c_far(i - 1)) return
             end if
@@ -250,37 +257,37 @@ contains
 end subroutine gap_blocks
 
 subroutine gap_score(W, s, normal, d_wall, P, inward, r, along, S_all, r_max, &
-        first, places, c, x, match, by_step, value, nw, ng, nf)
+        first, places, c, x, match, by_step, value, nw, ng, nf, no)
     ! How bad the blocks are: the greatest departure from square of any corner
     ! [deg], smoothed, and `by_step` for every factor of e that cells side by side
     ! along either block differ by, smoothed too; 1000 if there are none.
     implicit none
-    integer, intent(in) :: nw, ng, nf, c(4), match
+    integer, intent(in) :: nw, ng, nf, no, c(4), match
     double precision, intent(in) :: W(nw, 2), s(nw), normal(nw, 2), d_wall(nw)
     double precision, intent(in) :: P(ng, 2), inward(ng, 2), r(ng), along(ng)
-    double precision, intent(in) :: S_all, r_max, first(nf), places(nf, 9), x(8), by_step
+    double precision, intent(in) :: S_all, r_max, first(nf), places(nf, no), x(8), by_step
     double precision, intent(out) :: value
     !f2py threadsafe
-    double precision :: O(nw, 9, 2), H(c(2) - c(1) + 1, c(3) - c(2) + 1, 2)
-    double precision :: off(4, nw, 9 + nw), step(nw, 9 + nw), top, total, top_s, total_s
+    double precision :: O(nw, no, 2), H(c(2) - c(1) + 1, c(3) - c(2) + 1, 2)
+    double precision :: off(4, nw, no + nw), step(nw, no + nw), top, total, top_s, total_s
     integer :: ok, ni, nk, i, k, q
     value = 1.0d3
     ni = c(2) - c(1) + 1
     nk = c(3) - c(2) + 1
     call gap_blocks(W, s, normal, d_wall, P, inward, r, along, S_all, r_max, &
-        first, places, c, x, match, O, H, ok, nw, ng, nf, ni, nk)
+        first, places, c, x, match, O, H, ok, nw, ng, nf, ni, nk, no)
     if (ok /= 1) return
     off = -1.0d0
     step = -1.0d0
-    call measure(O, nw, 9, 0)
+    call measure(O, nw, no, 0)
     if (ok == 0) return
-    call measure(H, ni, nk, 9)
+    call measure(H, ni, nk, no)
     if (ok == 0) return
-    top = maxval(off(:, :, 1:9 + nk))
-    top_s = maxval(step(:, 1:9 + nk))
+    top = maxval(off(:, :, 1:no + nk))
+    top_s = maxval(step(:, 1:no + nk))
     total = 0.0d0
     total_s = 0.0d0
-    do k = 1, 9 + nk
+    do k = 1, no + nk
         do i = 1, nw
             do q = 1, 4
                 ! What is far under the greatest adds nothing

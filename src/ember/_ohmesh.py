@@ -359,10 +359,12 @@ the first cell wanted at each; the outline at even arc lengths all the way round
 and there the inward normal, the radius of the largest circle inside touching it, and
 how far along the camber line the inner face is; the arc length all the way round and
 the largest of those radii; and first cells of lines across the O block, as fractions of
-their length, with where the nine nodes of a line with each lie along it."""
+their length, with where the nodes of a line with each lie along it."""
 
 
-def gap_outline(nodes, s, normal, d_wall, P, inward, S, wall, camber, s_camber, t_O):
+def gap_outline(
+    nodes, s, normal, d_wall, P, inward, S, wall, camber, s_camber, t_O, n_O=8
+):
     """Return the :class:`GapOutline` of a blade, given all but what is found here.
 
     Parameters
@@ -375,6 +377,8 @@ def gap_outline(nodes, s, normal, d_wall, P, inward, S, wall, camber, s_camber, 
         The camber line and arc lengths along it.
     t_O : float
         A usual thickness of the O block, for `along`.
+    n_O : int
+        Cells across the O block.
     """
 
     def f(a):
@@ -384,9 +388,9 @@ def gap_outline(nodes, s, normal, d_wall, P, inward, S, wall, camber, s_camber, 
     r, along, r_max = _meshfort.radius_level(
         P, inward, f(wall), t_O, f(s_camber), f(camber)
     )
-    # Eight cells growing at one rate, for rates from one to four
+    # Cells growing at one rate, for rates from one to four
     rate = np.linspace(1.0, 4.0, 400)
-    cell = rate[:, None] ** np.arange(8)
+    cell = rate[:, None] ** np.arange(n_O)
     at = np.cumsum(cell / cell.sum(1, keepdims=True), axis=1)
     at = np.concatenate((np.zeros((len(rate), 1)), at), axis=1)[::-1]
     return GapOutline(
@@ -396,7 +400,7 @@ def gap_outline(nodes, s, normal, d_wall, P, inward, S, wall, camber, s_camber, 
 
 
 def gap_blocks(outline, corners, x, match=False):
-    """Return the O block (n, 9, 2), from its inner face out, and the H block
+    """Return the O block (n, n_O + 1, 2), from its inner face out, and the H block
     (iB - iA + 1, iC - iB + 1, 2), from the nose and from the side the outline starts
     along; or None if the numbers put them out of order.
 
