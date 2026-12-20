@@ -6,7 +6,7 @@
 
 Computation times
 =================
-**00:00.776** total execution time for 6 files **from all galleries**:
+**00:00.878** total execution time for 9 files **from all galleries**:
 
 .. container::
 
@@ -33,20 +33,29 @@ Computation times
      - Time
      - Mem (MB)
    * - :ref:`sphx_glr_auto_examples_plot_block_basics.py` (``../examples/plot_block_basics.py``)
-     - 00:00.163
+     - 00:00.173
      - 0.0
    * - :ref:`sphx_glr_auto_examples_plot_isentropic_nozzle.py` (``../examples/plot_isentropic_nozzle.py``)
-     - 00:00.147
+     - 00:00.171
      - 0.0
    * - :ref:`sphx_glr_auto_examples_plot_cut_average.py` (``../examples/plot_cut_average.py``)
-     - 00:00.137
+     - 00:00.157
      - 0.0
    * - :ref:`sphx_glr_auto_examples_plot_patches.py` (``../examples/plot_patches.py``)
-     - 00:00.134
+     - 00:00.151
      - 0.0
    * - :ref:`sphx_glr_auto_examples_plot_shocked_nozzle.py` (``../examples/plot_shocked_nozzle.py``)
-     - 00:00.115
+     - 00:00.134
      - 0.0
    * - :ref:`sphx_glr_auto_examples_plot_joule_cycle.py` (``../examples/plot_joule_cycle.py``)
-     - 00:00.079
+     - 00:00.092
+     - 0.0
+   * - :ref:`sphx_glr_auto_examples_run_cascade.py` (``../examples/run_cascade.py``)
+     - 00:00.000
+     - 0.0
+   * - :ref:`sphx_glr_auto_examples_run_duct.py` (``../examples/run_duct.py``)
+     - 00:00.000
+     - 0.0
+   * - :ref:`sphx_glr_auto_examples_run_stage.py` (``../examples/run_stage.py``)
+     - 00:00.000
      - 0.0

@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Version history &#8212; ember 0.6.1.dev81+gdd927b322 documentation</title>
+    <title>Version history &#8212; ember 0.8.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="_static/documentation_options.js?v=1850d4f0"></script>
+    <script src="_static/documentation_options.js?v=486e5634"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/sg-tags.js?v=d80f6fa4"></script>
@@ -36,7 +36,7 @@
 
 
 
-<p class="blurb">Version 0.6.1.dev81+gdd927b322</p>
+<p class="blurb">Version 0.8.0</p>
 
 
 
@@ -77,9 +77,9 @@
 <li class="toctree-l1"><a class="reference internal" href="api/perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/util.html">Array utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/yaml_util.html">YAML utilities</a></li>
-<li class="toctree-l1"><a class="reference internal" href="api/elliptic.html">Elliptic smoothing utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="references.html">Bibliography</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Version history</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#v0-8-0">0.8.0 (2026-12-20)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#v0-7-0">0.7.0 (2026-12-16)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#v0-6-0">0.6.0 (2026-12-01)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#v0-5-0">0.5.0 (2026-11-25)</a></li>
@@ -93,7 +93,7 @@
 <li class="toctree-l2"><a class="reference internal" href="#v0-4-3">0.4.3 (2026-09-16)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#v0-4-2">0.4.2 (2026-09-12)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#v0-4-1">0.4.1 (2026-09-10)</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#id14">0.4.0 (2026-09-01)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#id15">0.4.0 (2026-09-01)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#v0-3-0">0.3.0 (2026-08-31)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#v0-2-0">0.2.0 (2026-08-18)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#v0-1-0">0.1.0 (2026-08-06)</a></li>
@@ -182,8 +182,59 @@
 <p>ember roughly follows <a class="reference external" href="https://semver.org/">semantic versioning</a> starting at
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.</p>
+<section id="v0-8-0">
+<span id="id1"></span><h2>0.8.0 (2026-12-20)<a class="headerlink" href="#v0-8-0" title="Link to this heading">¶</a></h2>
+<ul class="simple">
+<li><p>Remove <code class="docutils literal notranslate"><span class="pre">ember.elliptic</span></code>, whose <code class="docutils literal notranslate"><span class="pre">winslow_sweeps</span></code> and <code class="docutils literal notranslate"><span class="pre">polish_cost</span></code> only the
+<cite>turbigen</cite> passage mesher called. The kernels its new version needs are in a
+private module</p></li>
+<li><p>Make internals of the solver private: the integrators <code class="docutils literal notranslate"><span class="pre">scree_step</span></code>,
+<code class="docutils literal notranslate"><span class="pre">rk_step</span></code> and <code class="docutils literal notranslate"><span class="pre">advance_rk_stage_mg</span></code> in <code class="docutils literal notranslate"><span class="pre">ember.solver</span></code>, with
+<code class="docutils literal notranslate"><span class="pre">mg_coarse_shapes</span></code>, <code class="docutils literal notranslate"><span class="pre">MG_COARSE_NAMES</span></code>.</p></li>
+<li><p>Remove from <code class="docutils literal notranslate"><span class="pre">ember.util</span></code> the memory management helpers that only ember
+itself used: <code class="docutils literal notranslate"><span class="pre">allocate_or_reuse</span></code>, <code class="docutils literal notranslate"><span class="pre">bcast_if_needed</span></code>, <code class="docutils literal notranslate"><span class="pre">omp_pool</span></code>,
+<code class="docutils literal notranslate"><span class="pre">par_fill</span></code>, <code class="docutils literal notranslate"><span class="pre">par_copy</span></code>, <code class="docutils literal notranslate"><span class="pre">carve_view</span></code> and <code class="docutils literal notranslate"><span class="pre">rss_bytes</span></code></p></li>
+<li><p>Remove <code class="docutils literal notranslate"><span class="pre">nonreflecting.calc_backflow_rho</span></code> and the limiter on single reversed
+nodes it served, which every patch type had switched off</p></li>
+<li><p>Remove <code class="docutils literal notranslate"><span class="pre">Solver.mix_reflective</span></code>, which imposed a mixed-out state at mixing planes
+in place of the characteristic exchange, and <code class="docutils literal notranslate"><span class="pre">MixingPatch.set_uniform</span></code> with it</p></li>
+<li><p>Remove <code class="docutils literal notranslate"><span class="pre">MixingCommunicator.leak</span></code>, which was always zero</p></li>
+<li><p>Remove <code class="docutils literal notranslate"><span class="pre">Solver.mix_endwall_span</span></code> and <code class="docutils literal notranslate"><span class="pre">Solver.mix_endwall_rf</span></code>, the endwall
+bands of the mixing plane exchange, off by default, with
+<code class="docutils literal notranslate"><span class="pre">MixingPatch.endwall_span</span></code> and <code class="docutils literal notranslate"><span class="pre">MixingPatch.endwall_rf</span></code></p></li>
+<li><p>Change the default <code class="docutils literal notranslate"><span class="pre">Solver.rf_mix</span></code> from 0.01 to 0.1</p></li>
+<li><p>Change the defaults of <code class="docutils literal notranslate"><span class="pre">Solver</span></code> to a set proved on a duct, a turbine cascade and a
+turbine of three rows: four-stage Runge–Kutta (<code class="docutils literal notranslate"><span class="pre">n_stage</span></code> 4) at <code class="docutils literal notranslate"><span class="pre">cfl</span></code> 4 with
+<code class="docutils literal notranslate"><span class="pre">fac_mgrid</span></code> 0.25; <code class="docutils literal notranslate"><span class="pre">adaptive_smoothing</span></code> on, with <code class="docutils literal notranslate"><span class="pre">sf2</span></code> 1 and <code class="docutils literal notranslate"><span class="pre">sf4</span></code> 0.005;
+<code class="docutils literal notranslate"><span class="pre">dampin</span></code> 25, no selective frequency damping.</p></li>
+<li><p>Change <code class="docutils literal notranslate"><span class="pre">Solver.lag_mgrid</span></code> from a switch to a relaxation factor, on by default at
+0.5; 0 turns it off, and 1 is the old <code class="docutils literal notranslate"><span class="pre">True</span></code>.</p></li>
+<li><p>Remove <code class="docutils literal notranslate"><span class="pre">Solver.sensor_mgrid</span></code>, the pressure sensor that cut the multigrid correction
+back where the flow is sharply curved. It slowed every march, and relaxing the
+lagged correction holds what it was added for</p></li>
+<li><p>Remove <code class="docutils literal notranslate"><span class="pre">Solver.damp_shared</span></code>: the limiter <code class="docutils literal notranslate"><span class="pre">dampin</span></code> always clips a cell’s five
+changes by one factor</p></li>
+<li><p>Remove <code class="docutils literal notranslate"><span class="pre">Solver.sf2_max</span></code> and the <code class="docutils literal notranslate"><span class="pre">sf2_max</span></code> of <code class="docutils literal notranslate"><span class="pre">Grid.smooth</span></code>. The adaptive
+smoother’s local factor is now always kept to 0.25, within the 0.28 past which it
+amplifies what it should damp</p></li>
+<li><p>Read and write Plot3D files as Fortran unformatted binary, in either precision and
+byte order: which type is deduced from the file contents, and
+<code class="docutils literal notranslate"><span class="pre">Grid.write_plot3d(binary=True)</span></code> writes one</p></li>
+<li><p>Add <code class="docutils literal notranslate"><span class="pre">Nb</span></code> to <code class="docutils literal notranslate"><span class="pre">Grid.read_plot3d</span></code>, for the numbers of blades a Plot3D file does not
+hold</p></li>
+<li><p>Fix FVBND files naming the wrong <code class="docutils literal notranslate"><span class="pre">k</span></code> faces for the coordinates
+written with them, when those are flipped along <code class="docutils literal notranslate"><span class="pre">k</span></code>, as by default. A file
+written before now reads with its <code class="docutils literal notranslate"><span class="pre">k</span></code> faces exchanged</p></li>
+<li><p>Add <code class="docutils literal notranslate"><span class="pre">cases.fetch</span></code>, which downloads the meshes the examples use</p></li>
+<li><p>Add examples of a duct, a cascade and a one-and-a-half stage turbine to the
+documentation</p></li>
+<li><p>Make <code class="docutils literal notranslate"><span class="pre">basepatch.ULP_TOL</span></code> and <code class="docutils literal notranslate"><span class="pre">block.MAX_MG_LEVELS</span></code> private</p></li>
+<li><p>List every documented module in <code class="docutils literal notranslate"><span class="pre">ember.__all__</span></code>, and no longer
+<code class="docutils literal notranslate"><span class="pre">ember.cases</span></code>, which can still be imported by name</p></li>
+</ul>
+</section>
 <section id="v0-7-0">
-<span id="id1"></span><h2>0.7.0 (2026-12-16)<a class="headerlink" href="#v0-7-0" title="Link to this heading">¶</a></h2>
+<span id="id2"></span><h2>0.7.0 (2026-12-16)<a class="headerlink" href="#v0-7-0" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Rewrite viscous, residual, and smoothing Fortran kernels to call out to
 hand-optimized C kernels for better cache behaviour and improved performance</p></li>
@@ -267,7 +318,7 @@ faces for a solid and dropping it, rather than raising</p></li>
 </ul>
 </section>
 <section id="v0-6-0">
-<span id="id2"></span><h2>0.6.0 (2026-12-01)<a class="headerlink" href="#v0-6-0" title="Link to this heading">¶</a></h2>
+<span id="id3"></span><h2>0.6.0 (2026-12-01)<a class="headerlink" href="#v0-6-0" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Remove <code class="docutils literal notranslate"><span class="pre">elliptic.ttm_stencil</span></code> no longer used by the <cite>turbigen</cite> mesher</p></li>
 <li><p>Add block methods for isentropic relative velocity and Mach number:
@@ -331,7 +382,7 @@ revolution</p></li>
 </ul>
 </section>
 <section id="v0-5-0">
-<span id="id3"></span><h2>0.5.0 (2026-11-25)<a class="headerlink" href="#v0-5-0" title="Link to this heading">¶</a></h2>
+<span id="id4"></span><h2>0.5.0 (2026-11-25)<a class="headerlink" href="#v0-5-0" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Make <code class="docutils literal notranslate"><span class="pre">ember.outlet.calc_radial_equilibrium(patch)</span></code> a method
 <code class="docutils literal notranslate"><span class="pre">OutletPatch.calc_radial_equilibrium()</span></code></p></li>
@@ -364,7 +415,7 @@ a straight cut does no search over segments</p></li>
 </ul>
 </section>
 <section id="v0-4-10">
-<span id="id4"></span><h2>0.4.10 (2026-11-19)<a class="headerlink" href="#v0-4-10" title="Link to this heading">¶</a></h2>
+<span id="id5"></span><h2>0.4.10 (2026-11-19)<a class="headerlink" href="#v0-4-10" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Add optional spacing floor to elliptic Winslow sweeps that enforces
 a minimum spacing on wall-normal grid lines</p></li>
@@ -373,7 +424,7 @@ infinite, instead of hanging forever</p></li>
 </ul>
 </section>
 <section id="v0-4-9">
-<span id="id5"></span><h2>0.4.9 (2026-11-17)<a class="headerlink" href="#v0-4-9" title="Link to this heading">¶</a></h2>
+<span id="id6"></span><h2>0.4.9 (2026-11-17)<a class="headerlink" href="#v0-4-9" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Add a relaxation factor to elliptic Winslow sweeps to suppress instability</p></li>
 <li><p>Instead of erroring when a block does not divide evenly into the specified
@@ -382,7 +433,7 @@ multigrid levels, warn and allow blocks to run with fewer levels than requested<
 </ul>
 </section>
 <section id="v0-4-8">
-<span id="id6"></span><h2>0.4.8 (2026-11-09)<a class="headerlink" href="#v0-4-8" title="Link to this heading">¶</a></h2>
+<span id="id7"></span><h2>0.4.8 (2026-11-09)<a class="headerlink" href="#v0-4-8" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Add <code class="docutils literal notranslate"><span class="pre">merged</span></code> to <code class="docutils literal notranslate"><span class="pre">Grid.align_cart_unstr</span></code>, <code class="docutils literal notranslate"><span class="pre">set_primitive_cart_unstr</span></code>
 and <code class="docutils literal notranslate"><span class="pre">set_conserved_cart_unstr</span></code>, to accept a point cloud holding the
@@ -391,13 +442,13 @@ coincident nodes where blocks meet only once</p></li>
 </ul>
 </section>
 <section id="v0-4-7">
-<span id="id7"></span><h2>0.4.7 (2026-11-07)<a class="headerlink" href="#v0-4-7" title="Link to this heading">¶</a></h2>
+<span id="id8"></span><h2>0.4.7 (2026-11-07)<a class="headerlink" href="#v0-4-7" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Add an orthogonality option to the compiled elliptic smoothing kernel</p></li>
 </ul>
 </section>
 <section id="v0-4-6">
-<span id="id8"></span><h2>0.4.6 (2026-10-31)<a class="headerlink" href="#v0-4-6" title="Link to this heading">¶</a></h2>
+<span id="id9"></span><h2>0.4.6 (2026-10-31)<a class="headerlink" href="#v0-4-6" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Add <code class="docutils literal notranslate"><span class="pre">Solver.n_step_dt</span></code>, the number of steps between time step updates,
 defaulting to 5</p></li>
@@ -421,7 +472,7 @@ scattered vertices, and gaps in a cut skewed by more than a pitch</p></li>
 </ul>
 </section>
 <section id="v0-4-5">
-<span id="id9"></span><h2>0.4.5 (2026-10-13)<a class="headerlink" href="#v0-4-5" title="Link to this heading">¶</a></h2>
+<span id="id10"></span><h2>0.4.5 (2026-10-13)<a class="headerlink" href="#v0-4-5" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Allow the pitchwise node distribution of a surface-of-revolution patch to
 change along the span; a fast path remains for same distribution up span</p></li>
@@ -432,7 +483,7 @@ change along the span; a fast path remains for same distribution up span</p></li
 </ul>
 </section>
 <section id="v0-4-4">
-<span id="id10"></span><h2>0.4.4 (2026-09-30)<a class="headerlink" href="#v0-4-4" title="Link to this heading">¶</a></h2>
+<span id="id11"></span><h2>0.4.4 (2026-09-30)<a class="headerlink" href="#v0-4-4" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Add <code class="docutils literal notranslate"><span class="pre">ember.average.mass_band</span></code>, the part of a structured 2D cut carrying a
 given band of mass fraction, such as a midspan streamsurface</p></li>
@@ -449,7 +500,7 @@ adaptive smoothing sensor, defaulting to <code class="docutils literal notransla
 </ul>
 </section>
 <section id="v0-4-3">
-<span id="id11"></span><h2>0.4.3 (2026-09-16)<a class="headerlink" href="#v0-4-3" title="Link to this heading">¶</a></h2>
+<span id="id12"></span><h2>0.4.3 (2026-09-16)<a class="headerlink" href="#v0-4-3" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Match periodic patches on a difference in theta, instead of wrapping each
 face separately, relax tolerance slightly</p></li>
@@ -460,7 +511,7 @@ harmonic relaxation entirely</p></li>
 </ul>
 </section>
 <section id="v0-4-2">
-<span id="id12"></span><h2>0.4.2 (2026-09-12)<a class="headerlink" href="#v0-4-2" title="Link to this heading">¶</a></h2>
+<span id="id13"></span><h2>0.4.2 (2026-09-12)<a class="headerlink" href="#v0-4-2" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Add Jameson-style adaptive smoothing</p></li>
 <li><p>Allow cusp patches over partial j ranges</p></li>
@@ -469,14 +520,14 @@ harmonic relaxation entirely</p></li>
 </ul>
 </section>
 <section id="v0-4-1">
-<span id="id13"></span><h2>0.4.1 (2026-09-10)<a class="headerlink" href="#v0-4-1" title="Link to this heading">¶</a></h2>
+<span id="id14"></span><h2>0.4.1 (2026-09-10)<a class="headerlink" href="#v0-4-1" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Promote <cite>cut.signed_distance</cite> to public API</p></li>
 <li><p>Made performance improvements to cutting functions</p></li>
 </ul>
 </section>
-<section id="id14">
-<h2>0.4.0 (2026-09-01)<a class="headerlink" href="#id14" title="Link to this heading">¶</a></h2>
+<section id="id15">
+<h2>0.4.0 (2026-09-01)<a class="headerlink" href="#id15" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Multigrid now applies a uniform coarse correction to the fine nodes, instead
 of linearly interpolating through the coarse cell centers. This is more
@@ -490,7 +541,7 @@ Legendre/coordinate helpers move to the <code class="docutils literal notranslat
 </ul>
 </section>
 <section id="v0-3-0">
-<span id="id15"></span><h2>0.3.0 (2026-08-31)<a class="headerlink" href="#v0-3-0" title="Link to this heading">¶</a></h2>
+<span id="id16"></span><h2>0.3.0 (2026-08-31)<a class="headerlink" href="#v0-3-0" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Selective frequency damping is available again.</p></li>
 <li><p>Add <code class="docutils literal notranslate"><span class="pre">OutletPatch.P_throttle</span></code>, the static pressure level a throttled outlet
@@ -523,7 +574,7 @@ workspace for the Fortan kernels is carved out of it.</p></li>
 </ul>
 </section>
 <section id="v0-2-0">
-<span id="id16"></span><h2>0.2.0 (2026-08-18)<a class="headerlink" href="#v0-2-0" title="Link to this heading">¶</a></h2>
+<span id="id17"></span><h2>0.2.0 (2026-08-18)<a class="headerlink" href="#v0-2-0" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Renamed <code class="docutils literal notranslate"><span class="pre">ember.set_iter</span></code> to <code class="docutils literal notranslate"><span class="pre">ember.set_iterative</span></code>.</p></li>
 <li><p>Removed <code class="docutils literal notranslate"><span class="pre">BlockRestart</span></code> and its helpers.</p></li>
@@ -589,7 +640,7 @@ resolved shear when built with gfortran 13.</p></li>
 </ul>
 </section>
 <section id="v0-1-0">
-<span id="id17"></span><h2>0.1.0 (2026-08-06)<a class="headerlink" href="#v0-1-0" title="Link to this heading">¶</a></h2>
+<span id="id18"></span><h2>0.1.0 (2026-08-06)<a class="headerlink" href="#v0-1-0" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>First public release on the Python Package Index.</p></li>
 </ul>

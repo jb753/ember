@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Patch &#8212; ember 0.6.1.dev81+gdd927b322 documentation</title>
+    <title>Patch &#8212; ember 0.8.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=1850d4f0"></script>
+    <script src="../_static/documentation_options.js?v=486e5634"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -38,7 +38,7 @@
 
 
 
-<p class="blurb">Version 0.6.1.dev81+gdd927b322</p>
+<p class="blurb">Version 0.8.0</p>
 
 
 
@@ -110,7 +110,6 @@
 <li class="toctree-l1"><a class="reference internal" href="perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="util.html">Array utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="yaml_util.html">YAML utilities</a></li>
-<li class="toctree-l1"><a class="reference internal" href="elliptic.html">Elliptic smoothing utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../references.html">Bibliography</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../changelog.html">Version history</a></li>
 </ul>
@@ -955,11 +954,6 @@ reaching the boundary still passes through within the step, while the
 incoming ones are the state <a class="reference internal" href="#ember.patch.NonReflectingPatch.update_soln" title="ember.patch.NonReflectingPatch.update_soln"><code class="xref py py-meth docutils literal notranslate"><span class="pre">update_soln()</span></code></a> last authored. The
 <a class="reference internal" href="#ember.patch.NonReflectingPatch.sigma" title="ember.patch.NonReflectingPatch.sigma"><code class="xref py py-attr docutils literal notranslate"><span class="pre">sigma</span></code></a>-relaxed correction that advances that state is taken there,
 once per timestep, not here.</p>
-<p>A node-level override is then given the chance to change what actually
-reaches the block, and its result is deliberately not carried back into
-the state the solve is still working from, so a condition that has to
-depart from its own linear theory somewhere does not thereby corrupt
-the characteristic state it is still solving on.</p>
 </dd></dl>
 
 <dl class="py method">
@@ -1025,9 +1019,7 @@ nothing under the new scales.</p>
 <dd><p>Refresh the frozen reference state; call once per timestep.</p>
 <p>Re-derives the pitchwise-mean state and every Jacobian evaluated on it,
 which <a class="reference internal" href="#ember.patch.NonReflectingPatch.apply" title="ember.patch.NonReflectingPatch.apply"><code class="xref py py-meth docutils literal notranslate"><span class="pre">apply()</span></code></a> then holds fixed across the Runge-Kutta stages of
-the step. Snapshots the density first, so a reversed node’s density is
-relaxed from the start-of-step value rather than from whatever the last
-stage happened to leave.</p>
+the step.</p>
 <p>Pairs with <a class="reference internal" href="#ember.patch.NonReflectingPatch.advance" title="ember.patch.NonReflectingPatch.advance"><code class="xref py py-meth docutils literal notranslate"><span class="pre">advance()</span></code></a>, which takes the boundary condition’s own
 step on the reference this leaves behind.</p>
 </dd></dl>
@@ -1712,21 +1704,11 @@ condition to the boundary.</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="ember.patch.MixingPatch.set_block_avg">
 <span class="sig-name descname"><span class="pre">set_block_avg</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/mixing.html#MixingPatch.set_block_avg"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.patch.MixingPatch.set_block_avg" title="Link to this definition">¶</a></dt>
-<dd><p>Pitch-average the face, in interface coordinates unless the plane is reflective.</p>
+<dd><p>Pitch-average the face, in interface coordinates.</p>
 <p>Overridden only to hold the rotation: the communicator calls this from
 outside any of the boundary condition’s own entry points, and the
 cross-plane average it builds has to be in the same frame on both
 sides. See <a class="reference internal" href="#ember.patch.MixingPatch.set_flux_avg" title="ember.patch.MixingPatch.set_flux_avg"><code class="xref py py-meth docutils literal notranslate"><span class="pre">set_flux_avg()</span></code></a>.</p>
-<p>A reflective plane takes the average in <code class="docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">r)</span></code> instead, and wants
-to. Its conserved variables are the absolute-frame
-<span class="math notranslate nohighlight">\([\rho, \rho V_x, \rho V_r, \rho r V_\theta, \rho e]\)</span>, which
-the two sides can compare directly: they share a meridional geometry and
-a radius, so nothing has to be resolved into a common frame first. The
-rotation would in fact be actively wrong before the frame has settled,
-since until then the two sides’ provisional axes are antiparallel and
-their normal components carry opposite signs; and the frame never does
-settle on a reflective plane, because settling happens inside the very
-window this skips.</p>
 </dd></dl>
 
 <dl class="py method">
@@ -1762,25 +1744,6 @@ not yet been exchanged gets a consistent starting point.</p>
 </dd></dl>
 
 <dl class="py method">
-<dt class="sig sig-object py" id="ember.patch.MixingPatch.set_uniform">
-<span class="sig-name descname"><span class="pre">set_uniform</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">cons</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/mixing.html#MixingPatch.set_uniform"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.patch.MixingPatch.set_uniform" title="Link to this definition">¶</a></dt>
-<dd><p>Set the pitch-uniform conserved state a reflective plane imposes.</p>
-<p>Called by
-<a class="reference internal" href="communicators.html#ember.mixing_communicator.MixingCommunicator" title="ember.mixing_communicator.MixingCommunicator"><code class="xref py py-class docutils literal notranslate"><span class="pre">MixingCommunicator</span></code></a>
-after each exchange, with the average of the two sides’ circumferential
-means. Omitting <code class="docutils literal notranslate"><span class="pre">cons</span></code> seeds from this side’s own circumferential mean
-instead, which is how a face that has not yet been exchanged has
-something physical to impose; <a class="reference internal" href="#ember.patch.MixingPatch.apply" title="ember.patch.MixingPatch.apply"><code class="xref py py-meth docutils literal notranslate"><span class="pre">apply()</span></code></a> does that for itself rather
-than imposing zeros.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>cons</strong> (array of shape <code class="docutils literal notranslate"><span class="pre">(nspan,</span> <span class="pre">5)</span></code>, optional) – Nondimensional conserved variables, in <code class="docutils literal notranslate"><span class="pre">(x,</span> <span class="pre">r)</span></code> components and
-in this patch’s own span order.</p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
 <dt class="sig sig-object py" id="ember.patch.MixingPatch.get_target">
 <span class="sig-name descname"><span class="pre">get_target</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/mixing.html#MixingPatch.get_target"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.patch.MixingPatch.get_target" title="Link to this definition">¶</a></dt>
 <dd><p>Return the exchanged target, a nondimensional <code class="docutils literal notranslate"><span class="pre">(nspan,</span> <span class="pre">5)</span></code> array.</p>
@@ -1789,27 +1752,6 @@ in this patch’s own span order.</p>
 form the symmetrised baseline the cross-plane mismatch is relaxed onto,
 which is why a patch that has never been exchanged is seeded here rather
 than left at zero.</p>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="ember.patch.MixingPatch.advance">
-<span class="sig-name descname"><span class="pre">advance</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/mixing.html#MixingPatch.advance"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.patch.MixingPatch.advance" title="Link to this definition">¶</a></dt>
-<dd><p>Take the boundary condition’s step; a no-op on a reflective plane.</p>
-<p>A reflective plane has no state of its own between exchanges: what it
-imposes is settled entirely by the communicator, and <a class="reference internal" href="#ember.patch.MixingPatch.apply" title="ember.patch.MixingPatch.apply"><code class="xref py py-meth docutils literal notranslate"><span class="pre">apply()</span></code></a>
-imposes it outright.</p>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="ember.patch.MixingPatch.apply">
-<span class="sig-name descname"><span class="pre">apply</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/mixing.html#MixingPatch.apply"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.patch.MixingPatch.apply" title="Link to this definition">¶</a></dt>
-<dd><p>Impose the condition on the face.</p>
-<p>The plain plane runs the non-reflecting condition of
-<a class="reference internal" href="#ember.patch.NonReflectingPatch.apply" title="ember.patch.NonReflectingPatch.apply"><code class="xref py py-meth docutils literal notranslate"><span class="pre">apply()</span></code></a>. A reflective one
-overwrites the whole face with the pitch-uniform state the last exchange
-left, span station by span station and every stage, hub and casing
-nodes included – there is no characteristic content to preserve and no
-relaxation to take, so there is nothing here to be gradual about.</p>
 </dd></dl>
 
 <dl class="py method">
@@ -1826,10 +1768,9 @@ run and never let the flow correct it.</p>
 <dt class="sig sig-object py" id="ember.patch.MixingPatch.check_match">
 <span class="sig-name descname"><span class="pre">check_match</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">other</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rtol</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1e-05</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/mixing.html#MixingPatch.check_match"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.patch.MixingPatch.check_match" title="Link to this definition">¶</a></dt>
 <dd><p>Check whether this patch pairs with another across a mixing plane.</p>
-<p>Pairs only with the opposite side of a mixing plane running the same
-treatment, which the inward face normal and the
-reflective flag identify between them: the two sides of one plane
-face each other, so their interiors lie on opposite sides of it.
+<p>Pairs only with the opposite side of a mixing plane, which the inward
+face normal identifies: the two sides of one plane face each other, so
+their interiors lie on opposite sides of it.
 Matching is then on meridional geometry alone, so the two sides may
 differ in pitchwise resolution and blade count but not in spanwise
 resolution.</p>
@@ -1850,14 +1791,6 @@ truthiness check since False is a valid match result.</p>
 <dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)">bool</a> or None</p>
 </dd>
 </dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="ember.patch.MixingPatch.update_soln">
-<span class="sig-name descname"><span class="pre">update_soln</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/mixing.html#MixingPatch.update_soln"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.patch.MixingPatch.update_soln" title="Link to this definition">¶</a></dt>
-<dd><p>Refresh the frozen reference state; a no-op on a reflective plane.</p>
-<p>Nothing on a reflective plane is linearised about a mean state, so
-there is no reference to freeze.</p>
 </dd></dl>
 
 <dl class="py property">

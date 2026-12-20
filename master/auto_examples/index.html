@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Examples &#8212; ember 0.6.1.dev81+gdd927b322 documentation</title>
+    <title>Examples &#8212; ember 0.8.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=1850d4f0"></script>
+    <script src="../_static/documentation_options.js?v=486e5634"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -37,7 +37,7 @@
 
 
 
-<p class="blurb">Version 0.6.1.dev81+gdd927b322</p>
+<p class="blurb">Version 0.8.0</p>
 
 
 
@@ -64,6 +64,9 @@
 <li class="toctree-l2"><a class="reference internal" href="plot_joule_cycle.html">Gas turbine Joule cycle</a></li>
 <li class="toctree-l2"><a class="reference internal" href="plot_patches.html">Boundary patches on a block</a></li>
 <li class="toctree-l2"><a class="reference internal" href="plot_shocked_nozzle.html">Shocked nozzle design</a></li>
+<li class="toctree-l2"><a class="reference internal" href="run_cascade.html">Turbine cascade</a></li>
+<li class="toctree-l2"><a class="reference internal" href="run_duct.html">Annular duct</a></li>
+<li class="toctree-l2"><a class="reference internal" href="run_stage.html">Turbine stage</a></li>
 </ul>
 </li>
 </ul>
@@ -86,7 +89,6 @@
 <li class="toctree-l1"><a class="reference internal" href="../api/perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../api/util.html">Array utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../api/yaml_util.html">YAML utilities</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../api/elliptic.html">Elliptic smoothing utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../references.html">Bibliography</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../changelog.html">Version history</a></li>
 </ul>
@@ -174,7 +176,9 @@
 <p><code class="docutils literal notranslate"><span class="pre">plot_*.py</span></code> examples run on every <code class="docutils literal notranslate"><span class="pre">make</span> <span class="pre">docs</span></code> build.</p>
 <p><code class="docutils literal notranslate"><span class="pre">run_*.py</span></code> examples are expensive (multigrid solves taking many seconds
 to minutes) and are only executed by <code class="docutils literal notranslate"><span class="pre">make</span> <span class="pre">docs-full</span></code>; a normal build
-shows their source unexecuted, reusing whatever output was last generated.</p>
+shows their source unexecuted, reusing whatever output was last generated.
+<code class="docutils literal notranslate"><span class="pre">make</span> <span class="pre">docs-full</span></code> runs again only those whose script, or the solver defaults it
+ran on, have changed.</p>
 <div id='sg-tag-list' class='sphx-glr-tag-list'></div><div class="sphx-glr-thumbnails"><div class="sphx-glr-thumbcontainer" tooltip="The ember.block.Block class holds a flow field over a structured grid and evaluates thermodynamic and kinematic properties through an attached ember.fluid equation of state. This example tours the basics: choosing a shape, setting coordinates and velocities, fixing the thermodynamic state, working in a rotating frame, and the numpy-like indexing and array operations a block supports. It closes by plotting a radial profile straight from a block&#x27;s property arrays."><img alt="" src="../_images/sphx_glr_plot_block_basics_thumb.png" />
 <p><a class="reference internal" href="plot_block_basics.html"><span class="doc">Basic Block usage</span></a></p>
   <div class="sphx-glr-thumbnail-title">Basic Block usage</div>
@@ -193,6 +197,15 @@ shows their source unexecuted, reusing whatever output was last generated.</p>
 </div><div class="sphx-glr-thumbcontainer" tooltip="This example is the inverse of the nozzle analysis &lt;plot_isentropic_nozzle&gt;: instead of prescribing the area variation and solving for the Mach number, we prescribe the Mach number distribution through a converging--diverging nozzle containing a normal shock and recover the area variation that produces it."><img alt="" src="../_images/sphx_glr_plot_shocked_nozzle_thumb.png" />
 <p><a class="reference internal" href="plot_shocked_nozzle.html"><span class="doc">Shocked nozzle design</span></a></p>
   <div class="sphx-glr-thumbnail-title">Shocked nozzle design</div>
+</div><div class="sphx-glr-thumbcontainer" tooltip="A complete solution, from the coordinates of a mesh to a comparison with measurements. The case is the LS-89, a transonic turbine vane tested in a linear cascade at the von Karman Institute by Arts, Lambert de Rouvroit and Rutherford (Technical Note 174, 1990), at their condition MUR43."><img alt="" src="../_images/sphx_glr_run_cascade_thumb.png" />
+<p><a class="reference internal" href="run_cascade.html"><span class="doc">Turbine cascade</span></a></p>
+  <div class="sphx-glr-thumbnail-title">Turbine cascade</div>
+</div><div class="sphx-glr-thumbcontainer" tooltip="The shortest complete solution: flow through one sector of an annular duct. Everything a case needs is here, the mesh, the working fluid, the boundary conditions, and an initial guess. The boundary layers on the four walls thicken along the duct, and the stagnation pressure they lose gives a loss coefficient."><img alt="" src="../_images/sphx_glr_run_duct_thumb.png" />
+<p><a class="reference internal" href="run_duct.html"><span class="doc">Annular duct</span></a></p>
+  <div class="sphx-glr-thumbnail-title">Annular duct</div>
+</div><div class="sphx-glr-thumbcontainer" tooltip="A one-and-a-half stage axial turbine: a stator, a rotor with a gap over its tips, and a second stator. The mesh is read from files, as it would be from another program, and what they cannot hold is added: numbers of blades, rotation, the working fluid and the operating point."><img alt="" src="../_images/sphx_glr_run_stage_thumb.png" />
+<p><a class="reference internal" href="run_stage.html"><span class="doc">Turbine stage</span></a></p>
+  <div class="sphx-glr-thumbnail-title">Turbine stage</div>
 </div></div><div class="toctree-wrapper compound">
 </div>
 <div class="sphx-glr-footer sphx-glr-footer-gallery docutils container">

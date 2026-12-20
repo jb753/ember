@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Solver &#8212; ember 0.6.1.dev81+gdd927b322 documentation</title>
+    <title>Solver &#8212; ember 0.8.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=1850d4f0"></script>
+    <script src="../_static/documentation_options.js?v=486e5634"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -38,7 +38,7 @@
 
 
 
-<p class="blurb">Version 0.6.1.dev81+gdd927b322</p>
+<p class="blurb">Version 0.8.0</p>
 
 
 
@@ -96,7 +96,6 @@
 <li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.cfl"><code class="docutils literal notranslate"><span class="pre">cfl</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.sf4"><code class="docutils literal notranslate"><span class="pre">sf4</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.sf2"><code class="docutils literal notranslate"><span class="pre">sf2</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.sf2_max"><code class="docutils literal notranslate"><span class="pre">sf2_max</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.sf2_T"><code class="docutils literal notranslate"><span class="pre">sf2_T</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.adaptive_smoothing"><code class="docutils literal notranslate"><span class="pre">adaptive_smoothing</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.inviscid"><code class="docutils literal notranslate"><span class="pre">inviscid</span></code></a></li>
@@ -110,33 +109,23 @@
 <li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.n_levels"><code class="docutils literal notranslate"><span class="pre">n_levels</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.fac_mgrid"><code class="docutils literal notranslate"><span class="pre">fac_mgrid</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.expon_mgrid"><code class="docutils literal notranslate"><span class="pre">expon_mgrid</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.sensor_mgrid"><code class="docutils literal notranslate"><span class="pre">sensor_mgrid</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.lag_mgrid"><code class="docutils literal notranslate"><span class="pre">lag_mgrid</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.dampin"><code class="docutils literal notranslate"><span class="pre">dampin</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.damp_shared"><code class="docutils literal notranslate"><span class="pre">damp_shared</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.rf_inlet"><code class="docutils literal notranslate"><span class="pre">rf_inlet</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.rf_outlet"><code class="docutils literal notranslate"><span class="pre">rf_outlet</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.rf_mix"><code class="docutils literal notranslate"><span class="pre">rf_mix</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.rf_exchange"><code class="docutils literal notranslate"><span class="pre">rf_exchange</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.mix_endwall_span"><code class="docutils literal notranslate"><span class="pre">mix_endwall_span</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.mix_endwall_rf"><code class="docutils literal notranslate"><span class="pre">mix_endwall_rf</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.mix_reflective"><code class="docutils literal notranslate"><span class="pre">mix_reflective</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.run"><code class="docutils literal notranslate"><span class="pre">run()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.run_full_mgrid"><code class="docutils literal notranslate"><span class="pre">run_full_mgrid()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.solver.Solver.soft"><code class="docutils literal notranslate"><span class="pre">soft()</span></code></a></li>
 </ul>
 </li>
-<li class="toctree-l2"><a class="reference internal" href="#ember.solver.scree_step"><code class="docutils literal notranslate"><span class="pre">scree_step()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="#ember.solver.mg_coarse_shapes"><code class="docutils literal notranslate"><span class="pre">mg_coarse_shapes()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="#ember.solver.advance_rk_stage_mg"><code class="docutils literal notranslate"><span class="pre">advance_rk_stage_mg()</span></code></a></li>
-<li class="toctree-l2"><a class="reference internal" href="#ember.solver.rk_step"><code class="docutils literal notranslate"><span class="pre">rk_step()</span></code></a></li>
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="convergence_history.html">Convergence history</a></li>
 <li class="toctree-l1"><a class="reference internal" href="perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="util.html">Array utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="yaml_util.html">YAML utilities</a></li>
-<li class="toctree-l1"><a class="reference internal" href="elliptic.html">Elliptic smoothing utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../references.html">Bibliography</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../changelog.html">Version history</a></li>
 </ul>
@@ -267,8 +256,8 @@ and <a class="reference internal" href="convergence_history.html#ember.convergen
 record and print a <a class="reference internal" href="convergence_history.html#ember.convergence_history.ConvergenceHistory" title="ember.convergence_history.ConvergenceHistory"><code class="xref py py-class docutils literal notranslate"><span class="pre">ConvergenceHistory</span></code></a>
 row using the current residual.</p></li>
 <li><p><strong>March</strong>: advance the solution with the selected integrator – Denton’s
-scree march, <a class="reference internal" href="#ember.solver.scree_step" title="ember.solver.scree_step"><code class="xref py py-func docutils literal notranslate"><span class="pre">scree_step()</span></code></a>, or Jameson multi-stage Runge–Kutta,
-<a class="reference internal" href="#ember.solver.rk_step" title="ember.solver.rk_step"><code class="xref py py-func docutils literal notranslate"><span class="pre">rk_step()</span></code></a> – optionally accelerated by multigrid.</p></li>
+scree march or Jameson multi-stage Runge–Kutta, see
+<a class="reference internal" href="#march-schemes"><span class="std std-ref">Time integrators</span></a> – optionally accelerated by multigrid.</p></li>
 <li><p><strong>Smoothing</strong>: <a class="reference internal" href="grid.html#ember.grid.Grid.smooth" title="ember.grid.Grid.smooth"><code class="xref py py-meth docutils literal notranslate"><span class="pre">smooth()</span></code></a> applies a
 constant-coefficient blended second- and fourth-order filter to the
 post-march <a class="reference internal" href="block.html#ember.block.Block.conserved_nd" title="ember.block.Block.conserved_nd"><code class="xref py py-attr docutils literal notranslate"><span class="pre">ember.block.Block.conserved_nd</span></code></a> field, to provide artificial dissipation and
@@ -289,19 +278,18 @@ final state stands as the solution.</p>
 <span id="march-schemes"></span><h2>Time integrators<a class="headerlink" href="#time-integrators" title="Link to this heading">¶</a></h2>
 <p><a class="reference internal" href="#ember.solver.Solver.n_stage" title="ember.solver.Solver.n_stage"><code class="xref py py-attr docutils literal notranslate"><span class="pre">n_stage</span></code></a> selects one of two integrators, applied to every
 block each step:</p>
-<p><a class="reference internal" href="#ember.solver.scree_step" title="ember.solver.scree_step"><code class="xref py py-func docutils literal notranslate"><span class="pre">scree_step()</span></code></a> – <a class="reference internal" href="#ember.solver.Solver.n_stage" title="ember.solver.Solver.n_stage"><code class="xref py py-attr docutils literal notranslate"><span class="pre">n_stage</span></code></a> <code class="docutils literal notranslate"><span class="pre">==</span> <span class="pre">0</span></code>
+<p><strong>Scree</strong> – <a class="reference internal" href="#ember.solver.Solver.n_stage" title="ember.solver.Solver.n_stage"><code class="xref py py-attr docutils literal notranslate"><span class="pre">n_stage</span></code></a> <code class="docutils literal notranslate"><span class="pre">==</span> <span class="pre">0</span></code>
 Implements Denton’s basic scree scheme (two steps forward, one step back)</p>
 <div class="math notranslate nohighlight">
 \[\mathcal{U}_{n+1} = \mathcal{U}_n + \left[ 2 \left(\frac{d\mathcal{U}}{dt}\right)_n
 - \left(\frac{d\mathcal{U}}{dt}\right)_{n-1} \right] \Delta t\]</div>
 <p>The residual from the previous step, <span class="math notranslate nohighlight">\((d\mathcal{U}/dt)_{n-1}\)</span>, is kept in
 <a class="reference internal" href="block.html#ember.block.Block.store" title="ember.block.Block.store"><code class="xref py py-attr docutils literal notranslate"><span class="pre">store</span></code></a> between steps. This scheme is only first-order accurate in pseudotime, unlike Adams–Bashforth, but experience shows it requires less artificial dissipation and is more robust.</p>
-<p><a class="reference internal" href="#ember.solver.rk_step" title="ember.solver.rk_step"><code class="xref py py-func docutils literal notranslate"><span class="pre">rk_step()</span></code></a>  – <a class="reference internal" href="#ember.solver.Solver.n_stage" title="ember.solver.Solver.n_stage"><code class="xref py py-attr docutils literal notranslate"><span class="pre">n_stage</span></code></a> <code class="docutils literal notranslate"><span class="pre">&gt;=</span> <span class="pre">1</span></code>
+<p><strong>Runge–Kutta</strong> – <a class="reference internal" href="#ember.solver.Solver.n_stage" title="ember.solver.Solver.n_stage"><code class="xref py py-attr docutils literal notranslate"><span class="pre">n_stage</span></code></a> <code class="docutils literal notranslate"><span class="pre">&gt;=</span> <span class="pre">1</span></code>
 – Jameson’s classic Runge–Kutta scheme. Every full step
 snapshots the starting conserved state
 <span class="math notranslate nohighlight">\(\mathcal{U}_n\)</span>, saving it to <a class="reference internal" href="block.html#ember.block.Block.store" title="ember.block.Block.store"><code class="xref py py-attr docutils literal notranslate"><span class="pre">store</span></code></a>.
-Then, <a class="reference internal" href="#ember.solver.Solver.n_stage" title="ember.solver.Solver.n_stage"><code class="xref py py-attr docutils literal notranslate"><span class="pre">n_stage</span></code></a> substages call
-<a class="reference internal" href="#ember.solver.advance_rk_stage_mg" title="ember.solver.advance_rk_stage_mg"><code class="xref py py-func docutils literal notranslate"><span class="pre">advance_rk_stage_mg()</span></code></a>, each stage <span class="math notranslate nohighlight">\(k\)</span> marching relative to the starting snapshot but with the residual freshly evaluated on the most recent stage:</p>
+Then come <a class="reference internal" href="#ember.solver.Solver.n_stage" title="ember.solver.Solver.n_stage"><code class="xref py py-attr docutils literal notranslate"><span class="pre">n_stage</span></code></a> substages, each stage <span class="math notranslate nohighlight">\(k\)</span> marching relative to the starting snapshot but with the residual freshly evaluated on the most recent stage:</p>
 <div class="math notranslate nohighlight">
 \[\begin{split}\mathcal{U}^{(0)} &amp;= \mathcal{U}_n \\
 \mathcal{U}^{(k)} &amp;= \mathcal{U}_n
@@ -393,9 +381,6 @@ gains <code class="docutils literal notranslate"><span class="pre">fac_mgrid</sp
 at the default 2 every level adds the same, above 2 coarser levels add less,
 and below 2 they add more.</p></li>
 </ul>
-<p>The RK integrator also honours <a class="reference internal" href="#ember.solver.Solver.sensor_mgrid" title="ember.solver.Solver.sensor_mgrid"><code class="xref py py-attr docutils literal notranslate"><span class="pre">sensor_mgrid</span></code></a>, which turns the
-coarse correction down cube by cube where a JST pressure sensor finds the flow
-sharply curved, the places a uniform block-sum correction can drive unstable.</p>
 <p>The smoothing filter acts outside the residual, so a converged residual
 balances it rather than vanishing, and plain block sums keep pushing a
 converged solution. <a class="reference internal" href="#ember.solver.Solver.lag_mgrid" title="ember.solver.Solver.lag_mgrid"><code class="xref py py-attr docutils literal notranslate"><span class="pre">lag_mgrid</span></code></a> corrects the sums by the
@@ -471,9 +456,7 @@ characteristic step as the inlet and outlet, scaled by its own
 <a class="reference internal" href="#ember.solver.Solver.rf_mix" title="ember.solver.Solver.rf_mix"><code class="xref py py-attr docutils literal notranslate"><span class="pre">rf_mix</span></code></a>.</p></li>
 <li><p><a class="reference internal" href="communicators.html#ember.mixing_communicator.MixingCommunicator" title="ember.mixing_communicator.MixingCommunicator"><code class="xref py py-class docutils literal notranslate"><span class="pre">MixingCommunicator</span></code></a> relaxes the
 mixing-plane target exchanged between adjacent blocks with the patches’
-<code class="docutils literal notranslate"><span class="pre">rf_exchange</span></code>, separately from either side’s own step.
-<a class="reference internal" href="#ember.solver.Solver.mix_reflective" title="ember.solver.Solver.mix_reflective"><code class="xref py py-attr docutils literal notranslate"><span class="pre">mix_reflective</span></code></a> replaces that whole exchange,
-and both sides’ characteristic steps, with a direct mixed-out state.</p></li>
+<code class="docutils literal notranslate"><span class="pre">rf_exchange</span></code>, separately from either side’s own step.</p></li>
 <li><p><a class="reference internal" href="patch.html#ember.patch.OutletPatch" title="ember.patch.OutletPatch"><code class="xref py py-class docutils literal notranslate"><span class="pre">OutletPatch</span></code></a> relaxes its spanwise radial-equilibrium
 profile separately, via <code class="docutils literal notranslate"><span class="pre">set_adjustment(rf=...)</span></code>, and damps its mass-flow
 throttle separately again, via the dimensionless gains of
@@ -558,7 +541,7 @@ expensive to reach and slack – initial guess for a run of <code class="docutil
 
 <dl class="py class">
 <dt class="sig sig-object py" id="ember.solver.Solver">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">solver.</span></span><span class="sig-name descname"><span class="pre">Solver</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">n_step</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_step_log</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_step_avg</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cfl</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">5.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sf4</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.008</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sf2</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.002</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sf2_max</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">inf</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sf2_T</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">adaptive_smoothing</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">inviscid</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fac_visc</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">wall_law</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'fit'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sf_resid</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">gain_filt</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">delta_filt</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_stage</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_step_dt</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">5</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_levels</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">3</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fac_mgrid</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.2</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">expon_mgrid</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">2.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sensor_mgrid</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">lag_mgrid</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dampin</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">damp_shared</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rf_inlet</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.05</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rf_outlet</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.05</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rf_mix</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.01</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rf_exchange</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.01</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mix_endwall_span</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mix_endwall_rf</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mix_reflective</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/solver.html#Solver"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.solver.Solver" title="Link to this definition">¶</a></dt>
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">solver.</span></span><span class="sig-name descname"><span class="pre">Solver</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">n_step</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_step_log</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_step_avg</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cfl</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">4.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sf4</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.005</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sf2</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sf2_T</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">adaptive_smoothing</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">inviscid</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fac_visc</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">wall_law</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'fit'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sf_resid</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">gain_filt</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">delta_filt</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_stage</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">4</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_step_dt</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">5</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_levels</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">3</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fac_mgrid</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.25</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">expon_mgrid</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">2.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">lag_mgrid</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.5</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dampin</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">25.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rf_inlet</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.05</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rf_outlet</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.05</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rf_mix</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rf_exchange</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.01</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/solver.html#Solver"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.solver.Solver" title="Link to this definition">¶</a></dt>
 <dd><p>Configuration for the explicit time-marching solver.</p>
 <p>Also the entry point: build one with the parameters below and call
 <a class="reference internal" href="#ember.solver.Solver.run" title="ember.solver.Solver.run"><code class="xref py py-meth docutils literal notranslate"><span class="pre">run()</span></code></a> (or <a class="reference internal" href="#ember.solver.Solver.run_full_mgrid" title="ember.solver.Solver.run_full_mgrid"><code class="xref py py-meth docutils literal notranslate"><span class="pre">run_full_mgrid()</span></code></a>) to march a grid in place.</p>
@@ -589,38 +572,26 @@ the solution. Must not exceed <a class="reference internal" href="#ember.solver.
 
 <dl class="py attribute">
 <dt class="sig sig-object py" id="ember.solver.Solver.cfl">
-<span class="sig-name descname"><span class="pre">cfl</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">5.0</span></span><a class="headerlink" href="#ember.solver.Solver.cfl" title="Link to this definition">¶</a></dt>
-<dd><p>Constant CFL number for the march</p>
+<span class="sig-name descname"><span class="pre">cfl</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">4.0</span></span><a class="headerlink" href="#ember.solver.Solver.cfl" title="Link to this definition">¶</a></dt>
+<dd><p>Constant CFL number for the march. The default is for the Runge–Kutta
+integrator with implicit residual smoothing; the scree scheme needs less, see
+<a class="reference internal" href="#cfl"><span class="std std-ref">CFL number</span></a>.</p>
 </dd></dl>
 
 <dl class="py attribute">
 <dt class="sig sig-object py" id="ember.solver.Solver.sf4">
-<span class="sig-name descname"><span class="pre">sf4</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0.008</span></span><a class="headerlink" href="#ember.solver.Solver.sf4" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">sf4</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0.005</span></span><a class="headerlink" href="#ember.solver.Solver.sf4" title="Link to this definition">¶</a></dt>
 <dd><p>Fourth-order smoothing factor.</p>
 </dd></dl>
 
 <dl class="py attribute">
 <dt class="sig sig-object py" id="ember.solver.Solver.sf2">
-<span class="sig-name descname"><span class="pre">sf2</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0.002</span></span><a class="headerlink" href="#ember.solver.Solver.sf2" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">sf2</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">1.0</span></span><a class="headerlink" href="#ember.solver.Solver.sf2" title="Link to this definition">¶</a></dt>
 <dd><p>Second-order smoothing factor.</p>
-<p>Constant everywhere unless <a class="reference internal" href="#ember.solver.Solver.adaptive_smoothing" title="ember.solver.Solver.adaptive_smoothing"><code class="xref py py-attr docutils literal notranslate"><span class="pre">adaptive_smoothing</span></code></a> is set, in which case
-it is the ceiling a JST shock sensor scales: the weight on the pressure
-sensor, and on the temperature sensor too unless <a class="reference internal" href="#ember.solver.Solver.sf2_T" title="ember.solver.Solver.sf2_T"><code class="xref py py-attr docutils literal notranslate"><span class="pre">sf2_T</span></code></a> says
-otherwise.</p>
-</dd></dl>
-
-<dl class="py attribute">
-<dt class="sig sig-object py" id="ember.solver.Solver.sf2_max">
-<span class="sig-name descname"><span class="pre">sf2_max</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">inf</span></span><a class="headerlink" href="#ember.solver.Solver.sf2_max" title="Link to this definition">¶</a></dt>
-<dd><p>Cap on the local second-order factor of the adaptive smoother.</p>
-<p>With <a class="reference internal" href="#ember.solver.Solver.adaptive_smoothing" title="ember.solver.Solver.adaptive_smoothing"><code class="xref py py-attr docutils literal notranslate"><span class="pre">adaptive_smoothing</span></code></a> the factor at a node, per direction, is
-the JST sensor times <a class="reference internal" href="#ember.solver.Solver.sf2" title="ember.solver.Solver.sf2"><code class="xref py py-attr docutils literal notranslate"><span class="pre">sf2</span></code></a> times <a class="reference internal" href="#ember.solver.Solver.cfl" title="ember.solver.Solver.cfl"><code class="xref py py-attr docutils literal notranslate"><span class="pre">cfl</span></code></a>, and the sensor reaches
-1 at a sharp enough feature. The smoother then amplifies a node-to-node
-wiggle once a factor passes 0.5 at a block face, or once the three
-directions’ factors sum past 1 inside a block. A cap below those keeps a
-raised <a class="reference internal" href="#ember.solver.Solver.sf2" title="ember.solver.Solver.sf2"><code class="xref py py-attr docutils literal notranslate"><span class="pre">sf2</span></code></a> from turning on the march where the sensor fires
-hardest. Unbounded by default, which leaves the smoother unchanged. Read
-only when <a class="reference internal" href="#ember.solver.Solver.adaptive_smoothing" title="ember.solver.Solver.adaptive_smoothing"><code class="xref py py-attr docutils literal notranslate"><span class="pre">adaptive_smoothing</span></code></a> is set.</p>
+<p>With <a class="reference internal" href="#ember.solver.Solver.adaptive_smoothing" title="ember.solver.Solver.adaptive_smoothing"><code class="xref py py-attr docutils literal notranslate"><span class="pre">adaptive_smoothing</span></code></a>, the ceiling a JST shock sensor scales: the
+weight on the pressure sensor, and on the temperature sensor too unless
+<a class="reference internal" href="#ember.solver.Solver.sf2_T" title="ember.solver.Solver.sf2_T"><code class="xref py py-attr docutils literal notranslate"><span class="pre">sf2_T</span></code></a> says otherwise. However high it is set, <a class="reference internal" href="grid.html#ember.grid.Grid.smooth" title="ember.grid.Grid.smooth"><code class="xref py py-meth docutils literal notranslate"><span class="pre">Grid.smooth</span></code></a> keeps the local factor within what is stable. Without it, constant everywhere, and then far
+smaller values are wanted, such as 0.002.</p>
 </dd></dl>
 
 <dl class="py attribute">
@@ -634,7 +605,7 @@ Read only when <a class="reference internal" href="#ember.solver.Solver.adaptive
 
 <dl class="py attribute">
 <dt class="sig sig-object py" id="ember.solver.Solver.adaptive_smoothing">
-<span class="sig-name descname"><span class="pre">adaptive_smoothing</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><span class="pre">bool</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></span><a class="headerlink" href="#ember.solver.Solver.adaptive_smoothing" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">adaptive_smoothing</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><span class="pre">bool</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">True</span></span><a class="headerlink" href="#ember.solver.Solver.adaptive_smoothing" title="Link to this definition">¶</a></dt>
 <dd><p>Drive the second-order smoothing with a JST shock sensor.</p>
 <p>Replaces the constant second-order factor with a normalised-curvature
 sensor on pressure and temperature, and clips the fourth-order factor
@@ -677,27 +648,29 @@ Newton steps per wall face. Pass the same law to
 <span class="sig-name descname"><span class="pre">sf_resid</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">1.0</span></span><a class="headerlink" href="#ember.solver.Solver.sf_resid" title="Link to this definition">¶</a></dt>
 <dd><p>Implicit residual smoothing factor. Applied to the fine residual by
 <a class="reference internal" href="grid.html#ember.grid.Grid.update_residual" title="ember.grid.Grid.update_residual"><code class="xref py py-meth docutils literal notranslate"><span class="pre">update_residual()</span></code></a> (<code class="docutils literal notranslate"><span class="pre">sf</span></code>) and, on both integrators,
-to the coarse block-restricted residual of the multigrid correction
-(<a class="reference internal" href="#ember.solver.advance_rk_stage_mg" title="ember.solver.advance_rk_stage_mg"><code class="xref py py-func docutils literal notranslate"><span class="pre">advance_rk_stage_mg()</span></code></a>’s <code class="docutils literal notranslate"><span class="pre">sf_irs</span></code> for RK, <a class="reference internal" href="#ember.solver.scree_step" title="ember.solver.scree_step"><code class="xref py py-func docutils literal notranslate"><span class="pre">scree_step()</span></code></a>’s
-<code class="docutils literal notranslate"><span class="pre">sf_irs</span></code> for scree). The coarse smoothing needs <code class="docutils literal notranslate"><span class="pre">n_levels</span> <span class="pre">&gt;</span> <span class="pre">0</span></code> to have
+to the coarse block-restricted residual of the multigrid correction.
+The coarse smoothing needs <code class="docutils literal notranslate"><span class="pre">n_levels</span> <span class="pre">&gt;</span> <span class="pre">0</span></code> to have
 any effect.</p>
 </dd></dl>
 
 <dl class="py attribute">
 <dt class="sig sig-object py" id="ember.solver.Solver.gain_filt">
 <span class="sig-name descname"><span class="pre">gain_filt</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0.0</span></span><a class="headerlink" href="#ember.solver.Solver.gain_filt" title="Link to this definition">¶</a></dt>
-<dd><p>Selective frequency damping gain.</p>
+<dd><p>Selective frequency damping gain; 0 disables it, 1 is a good value. Needs
+<a class="reference internal" href="#ember.solver.Solver.n_step_dt" title="ember.solver.Solver.n_step_dt"><code class="xref py py-attr docutils literal notranslate"><span class="pre">n_step_dt</span></code></a> of 1. Pulls the march towards a
+running mean of itself, so that it can settle on a steady state that its own
+unsteadiness, such as vortex shedding, would otherwise keep it from.</p>
 </dd></dl>
 
 <dl class="py attribute">
 <dt class="sig sig-object py" id="ember.solver.Solver.delta_filt">
-<span class="sig-name descname"><span class="pre">delta_filt</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">1.0</span></span><a class="headerlink" href="#ember.solver.Solver.delta_filt" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">delta_filt</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0.1</span></span><a class="headerlink" href="#ember.solver.Solver.delta_filt" title="Link to this definition">¶</a></dt>
 <dd><p>Selective frequency damping filter width (higher is smoother).</p>
 </dd></dl>
 
 <dl class="py attribute">
 <dt class="sig sig-object py" id="ember.solver.Solver.n_stage">
-<span class="sig-name descname"><span class="pre">n_stage</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0</span></span><a class="headerlink" href="#ember.solver.Solver.n_stage" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">n_stage</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">4</span></span><a class="headerlink" href="#ember.solver.Solver.n_stage" title="Link to this definition">¶</a></dt>
 <dd><p>Number of time integration stages per step. 0 for scree, &gt;=1 for RK.</p>
 </dd></dl>
 
@@ -714,21 +687,24 @@ refreshes the sources every fifth step, <code class="docutils literal notranslat
 RK march refreshes the sources every step, so with <code class="docutils literal notranslate"><span class="pre">5</span></code> it adds the polar
 source alone on four steps in five. Must be 1 at nonzero
 <a class="reference internal" href="#ember.solver.Solver.gain_filt" title="ember.solver.Solver.gain_filt"><code class="xref py py-attr docutils literal notranslate"><span class="pre">gain_filt</span></code></a>, since the filter advances in the time step pass and
-needs every step: pass <code class="docutils literal notranslate"><span class="pre">n_step_dt=1</span></code> to use SFD.</p>
+needs every step: pass <code class="docutils literal notranslate"><span class="pre">n_step_dt=1</span></code> to use it.</p>
 </dd></dl>
 
 <dl class="py attribute">
 <dt class="sig sig-object py" id="ember.solver.Solver.n_levels">
 <span class="sig-name descname"><span class="pre">n_levels</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><span class="pre">int</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">3</span></span><a class="headerlink" href="#ember.solver.Solver.n_levels" title="Link to this definition">¶</a></dt>
-<dd><p>Number of coarse multigrid levels; 0 disables multigrid. Honored by
-both integrators (<a class="reference internal" href="#ember.solver.scree_step" title="ember.solver.scree_step"><code class="xref py py-func docutils literal notranslate"><span class="pre">scree_step()</span></code></a> and <a class="reference internal" href="#ember.solver.rk_step" title="ember.solver.rk_step"><code class="xref py py-func docutils literal notranslate"><span class="pre">rk_step()</span></code></a>).</p>
+<dd><p>Number of coarse multigrid levels; 0 disables multigrid. A block whose cells
+cannot be halved that many times takes as many as it can. Honored by both
+integrators.</p>
 </dd></dl>
 
 <dl class="py attribute">
 <dt class="sig sig-object py" id="ember.solver.Solver.fac_mgrid">
-<span class="sig-name descname"><span class="pre">fac_mgrid</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0.2</span></span><a class="headerlink" href="#ember.solver.Solver.fac_mgrid" title="Link to this definition">¶</a></dt>
-<dd><p>Scaling factor on multigrid corrections. Honored by both integrators
-(<a class="reference internal" href="#ember.solver.scree_step" title="ember.solver.scree_step"><code class="xref py py-func docutils literal notranslate"><span class="pre">scree_step()</span></code></a> and <a class="reference internal" href="#ember.solver.rk_step" title="ember.solver.rk_step"><code class="xref py py-func docutils literal notranslate"><span class="pre">rk_step()</span></code></a>).</p>
+<span class="sig-name descname"><span class="pre">fac_mgrid</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0.25</span></span><a class="headerlink" href="#ember.solver.Solver.fac_mgrid" title="Link to this definition">¶</a></dt>
+<dd><p>Scaling factor on multigrid corrections. Honored by both integrators.</p>
+<p>Raising it settles a march in fewer steps and lowers the CFL number it is stable
+at: at the default a radial compressor ran at a <a class="reference internal" href="#ember.solver.Solver.cfl" title="ember.solver.Solver.cfl"><code class="xref py py-attr docutils literal notranslate"><span class="pre">cfl</span></code></a> of 4.5 and not 4.75,
+and at 4 it ran with 0.3 and not 0.4.</p>
 </dd></dl>
 
 <dl class="py attribute">
@@ -736,33 +712,13 @@ both integrators (<a class="reference internal" href="#ember.solver.scree_step" 
 <span class="sig-name descname"><span class="pre">expon_mgrid</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">2.0</span></span><a class="headerlink" href="#ember.solver.Solver.expon_mgrid" title="Link to this definition">¶</a></dt>
 <dd><p>Base of the per-level multigrid decay, <code class="docutils literal notranslate"><span class="pre">coef_l</span> <span class="pre">~</span> <span class="pre">expon_mgrid**-(l-1)</span></code>.
 At 2 each level adds the same gain, <code class="docutils literal notranslate"><span class="pre">2</span> <span class="pre">*</span> <span class="pre">fac_mgrid</span></code>, to a smooth mode;
-below 2 the coarsest level adds the most. Honored by both integrators
-(<a class="reference internal" href="#ember.solver.scree_step" title="ember.solver.scree_step"><code class="xref py py-func docutils literal notranslate"><span class="pre">scree_step()</span></code></a> and <a class="reference internal" href="#ember.solver.rk_step" title="ember.solver.rk_step"><code class="xref py py-func docutils literal notranslate"><span class="pre">rk_step()</span></code></a>).</p>
-</dd></dl>
-
-<dl class="py attribute">
-<dt class="sig sig-object py" id="ember.solver.Solver.sensor_mgrid">
-<span class="sig-name descname"><span class="pre">sensor_mgrid</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0.0</span></span><a class="headerlink" href="#ember.solver.Solver.sensor_mgrid" title="Link to this definition">¶</a></dt>
-<dd><p>Threshold of the multigrid pressure sensor; 0 disables it.</p>
-<p>The block-sum coarse correction can drive the march unstable where the
-flow turns hard round a convex edge, such as a blade tip over its leading
-edge or the hub corner of a round trailing edge. The sensor finds those
-places by the JST pressure sensor, <code class="docutils literal notranslate"><span class="pre">|P+</span> <span class="pre">-</span> <span class="pre">2P</span> <span class="pre">+</span> <span class="pre">P-|</span> <span class="pre">/</span> <span class="pre">(P+</span> <span class="pre">+</span> <span class="pre">2P</span> <span class="pre">+</span> <span class="pre">P-)</span></code>,
-taken as its largest value <code class="docutils literal notranslate"><span class="pre">s</span></code> over each cube of cells the coarsest
-correction is summed over, and weights the cube’s multigrid by
-<code class="docutils literal notranslate"><span class="pre">w</span> <span class="pre">=</span> <span class="pre">sensor_mgrid</span> <span class="pre">/</span> <span class="pre">(sensor_mgrid</span> <span class="pre">+</span> <span class="pre">s)</span></code>: about 1 where the flow is
-smooth, falling where it is sharply curved. The residual entering the
-coarse sums and the correction injected back are both scaled by <code class="docutils literal notranslate"><span class="pre">w</span></code>; the
-fine term is untouched, so a converged solution does not depend on it. The
-weights are refreshed every 10 steps from the step-top pressure. Typical
-values are 0.001 to 0.002. RK integrator only (<a class="reference internal" href="#ember.solver.Solver.n_stage" title="ember.solver.Solver.n_stage"><code class="xref py py-attr docutils literal notranslate"><span class="pre">n_stage</span></code></a> <code class="docutils literal notranslate"><span class="pre">&gt;</span> <span class="pre">0</span></code>),
-and read only with multigrid on.</p>
+below 2 the coarsest level adds the most. Honored by both integrators.</p>
 </dd></dl>
 
 <dl class="py attribute">
 <dt class="sig sig-object py" id="ember.solver.Solver.lag_mgrid">
-<span class="sig-name descname"><span class="pre">lag_mgrid</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><span class="pre">bool</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></span><a class="headerlink" href="#ember.solver.Solver.lag_mgrid" title="Link to this definition">¶</a></dt>
-<dd><p>Restrict the lagged total change, so the coarse correction vanishes at convergence.</p>
+<span class="sig-name descname"><span class="pre">lag_mgrid</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0.5</span></span><a class="headerlink" href="#ember.solver.Solver.lag_mgrid" title="Link to this definition">¶</a></dt>
+<dd><p>Relaxation factor on the lagged multigrid correction, from 0 to 1; 0 disables it.</p>
 <p>The smoothing filter acts on the state after the march, not through the
 residual, so at a converged state the residual does not vanish: it
 balances the filter and the boundary conditions, and so do its block sums.
@@ -771,40 +727,35 @@ where it converges at all, the answer depends on <a class="reference internal" h
 <a class="reference internal" href="#ember.solver.Solver.n_levels" title="ember.solver.Solver.n_levels"><code class="xref py py-attr docutils literal notranslate"><span class="pre">n_levels</span></code></a>.</p>
 <p>With this set, the level-1 sums of the fine residual are corrected by the
 previous step’s realised change, everything but its coarse part, less
-that step’s own sums (<a class="reference internal" href="#ember.solver.scree_step" title="ember.solver.scree_step"><code class="xref py py-func docutils literal notranslate"><span class="pre">scree_step()</span></code></a>). At a converged state the
+that step’s own sums. At a converged state the
 correction cancels the residual exactly and the coarse correction is zero,
-so the solution is the one multigrid off converges to. The first step of
-every <a class="reference internal" href="#ember.solver.Solver.run" title="ember.solver.Solver.run"><code class="xref py py-meth docutils literal notranslate"><span class="pre">run()</span></code></a> restricts the plain residual. The RK integrator keeps
-the sums of each stage, as each restricts the residual of its own stage
-state, and keeps the previous state in its step-top snapshot; the scree
-integrator costs one extra nodal buffer per multigrid block. Read only
-with multigrid on. It does not raise the multigrid CFL limit.</p>
-<p>Without <a class="reference internal" href="#ember.solver.Solver.sensor_mgrid" title="ember.solver.Solver.sensor_mgrid"><code class="xref py py-attr docutils literal notranslate"><span class="pre">sensor_mgrid</span></code></a> it can be unstable where one coarsest cube
-spans a block’s whole cross-section: the tip-gap block of an O-H radial
-compressor, 8 cells by 8 across, diverged at 3 levels.</p>
+so the solution is the one multigrid off converges to, whatever the factor.</p>
+<p>The factor is the weight on each step’s new correction, the rest staying on
+the last one’s. At 1 the correction is not relaxed, and being a step old it can
+drive a mode that changes sign every step, as it did at the blade tip of a
+radial compressor. Smaller values average such a mode away.</p>
+<p>The first step of every <a class="reference internal" href="#ember.solver.Solver.run" title="ember.solver.Solver.run"><code class="xref py py-meth docutils literal notranslate"><span class="pre">run()</span></code></a> has no correction yet, and runs without
+multigrid. The RK integrator keeps a correction for each stage, as each
+restricts the residual of its own stage state, and keeps the previous state in
+its step-top snapshot; the scree integrator costs one extra nodal buffer per
+multigrid block. Read only with multigrid on. It does not raise the multigrid
+CFL limit.</p>
+<p>Unrelaxed it can be unstable where one coarsest cube spans a block’s whole
+cross-section: the tip-gap block of an O-H radial compressor, 8 cells by 8
+across, diverged at 3 levels.</p>
 </dd></dl>
 
 <dl class="py attribute">
 <dt class="sig sig-object py" id="ember.solver.Solver.dampin">
-<span class="sig-name descname"><span class="pre">dampin</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0.0</span></span><a class="headerlink" href="#ember.solver.Solver.dampin" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">dampin</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">25.0</span></span><a class="headerlink" href="#ember.solver.Solver.dampin" title="Link to this definition">¶</a></dt>
 <dd><p>Negative-feedback change limiter (multall’s <code class="docutils literal notranslate"><span class="pre">DAMP</span></code>); 0 disables it.</p>
 <p>Applied to the ASSEMBLED increment – fine term plus injected coarse
 multigrid correction – immediately before it reaches the nodes. Each
 cell’s increment is soft-clipped to <code class="docutils literal notranslate"><span class="pre">dU</span> <span class="pre">/</span> <span class="pre">(1</span> <span class="pre">+</span> <span class="pre">|dU|</span> <span class="pre">/</span> <span class="pre">(dampin</span> <span class="pre">*</span>
-<span class="pre">mean|dU|))</span></code>, per conserved variable, so cells far above their block mean
-are pulled back towards <code class="docutils literal notranslate"><span class="pre">dampin</span></code> times it.</p>
-</dd></dl>
-
-<dl class="py attribute">
-<dt class="sig sig-object py" id="ember.solver.Solver.damp_shared">
-<span class="sig-name descname"><span class="pre">damp_shared</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><span class="pre">bool</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></span><a class="headerlink" href="#ember.solver.Solver.damp_shared" title="Link to this definition">¶</a></dt>
-<dd><p>Clip all five conserved increments of a cell by one shared factor.</p>
-<p>The <a class="reference internal" href="#ember.solver.Solver.dampin" title="ember.solver.Solver.dampin"><code class="xref py py-attr docutils literal notranslate"><span class="pre">dampin</span></code></a> limiter normally clips each conserved variable by its
-own factor. Where one variable’s increment is a far larger outlier than the
-others’ – the energy at a node that the scheme is trying to reheat – that
-turns the update in conserved-variable space: the momentum change survives
-and the energy change does not, and the node cools. With this set, every
-variable of the cell is scaled by the factor of its largest outlier.</p>
+<span class="pre">mean|dU|))</span></code>, so cells far above their block mean are pulled back towards
+<code class="docutils literal notranslate"><span class="pre">dampin</span></code> times it. All five conserved variables of a cell by the factor of its
+largest outlier: each by its own would turn the change, keeping that of momentum
+and not of energy, say, and so cool a node the scheme is trying to reheat.</p>
 </dd></dl>
 
 <dl class="py attribute">
@@ -827,10 +778,12 @@ profile has its own, set via <code class="docutils literal notranslate"><span cl
 
 <dl class="py attribute">
 <dt class="sig sig-object py" id="ember.solver.Solver.rf_mix">
-<span class="sig-name descname"><span class="pre">rf_mix</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0.01</span></span><a class="headerlink" href="#ember.solver.Solver.rf_mix" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">rf_mix</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0.1</span></span><a class="headerlink" href="#ember.solver.Solver.rf_mix" title="Link to this definition">¶</a></dt>
 <dd><p>As <a class="reference internal" href="#ember.solver.Solver.rf_inlet" title="ember.solver.Solver.rf_inlet"><code class="xref py py-attr docutils literal notranslate"><span class="pre">rf_inlet</span></code></a>, for every <a class="reference internal" href="patch.html#ember.patch.MixingPatch" title="ember.patch.MixingPatch"><code class="xref py py-class docutils literal notranslate"><span class="pre">MixingPatch</span></code></a>. This
 is each side’s own characteristic relaxation; <a class="reference internal" href="#ember.solver.Solver.rf_exchange" title="ember.solver.Solver.rf_exchange"><code class="xref py py-attr docutils literal notranslate"><span class="pre">rf_exchange</span></code></a> is the
-separate factor on the cross-plane exchange between them.</p>
+separate factor on the cross-plane exchange between them. Keep this one
+several times the larger: at equal factors the mass flow across the plane swings
+for thousands of steps.</p>
 </dd></dl>
 
 <dl class="py attribute">
@@ -841,65 +794,6 @@ separate factor on the cross-plane exchange between them.</p>
 <a class="reference internal" href="communicators.html#ember.mixing_communicator.MixingCommunicator" title="ember.mixing_communicator.MixingCommunicator"><code class="xref py py-class docutils literal notranslate"><span class="pre">MixingCommunicator</span></code></a> at each exchange.
 As <a class="reference internal" href="#ember.solver.Solver.rf_inlet" title="ember.solver.Solver.rf_inlet"><code class="xref py py-attr docutils literal notranslate"><span class="pre">rf_inlet</span></code></a>, the default is imposed and None leaves each plane’s own
 value alone.</p>
-</dd></dl>
-
-<dl class="py attribute">
-<dt class="sig sig-object py" id="ember.solver.Solver.mix_endwall_span">
-<span class="sig-name descname"><span class="pre">mix_endwall_span</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0.0</span></span><a class="headerlink" href="#ember.solver.Solver.mix_endwall_span" title="Link to this definition">¶</a></dt>
-<dd><p>Fraction of span, measured in from hub and casing, over which every
-<a class="reference internal" href="patch.html#ember.patch.MixingPatch" title="ember.patch.MixingPatch"><code class="xref py py-class docutils literal notranslate"><span class="pre">MixingPatch</span></code></a> relaxes the exchange more gently and ramps
-out the harmonic part of its own correction, down to the pitchwise mean
-alone at the wall.</p>
-<p>The endwall treatment of SU2’s <code class="docutils literal notranslate"><span class="pre">GILES_EXTRA_RELAXFACTOR</span></code>. The exchange is
-linearised about one state per span station, and an endwall station is the
-first where the two sides stop being near one: a corner separation can
-leave them streaming away from the plane in opposite directions, with a
-mean that cancels to nothing between them. Zero is off; must be below one
-half. As <a class="reference internal" href="#ember.solver.Solver.rf_inlet" title="ember.solver.Solver.rf_inlet"><code class="xref py py-attr docutils literal notranslate"><span class="pre">rf_inlet</span></code></a>, the default is imposed and None leaves each
-plane’s own value alone.</p>
-</dd></dl>
-
-<dl class="py attribute">
-<dt class="sig sig-object py" id="ember.solver.Solver.mix_endwall_rf">
-<span class="sig-name descname"><span class="pre">mix_endwall_rf</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><span class="pre">float</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">0.1</span></span><a class="headerlink" href="#ember.solver.Solver.mix_endwall_rf" title="Link to this definition">¶</a></dt>
-<dd><p>Fraction of <a class="reference internal" href="#ember.solver.Solver.rf_exchange" title="ember.solver.Solver.rf_exchange"><code class="xref py py-attr docutils literal notranslate"><span class="pre">rf_exchange</span></code></a> applied at the endwall itself, rising
-linearly to all of it <a class="reference internal" href="#ember.solver.Solver.mix_endwall_span" title="ember.solver.Solver.mix_endwall_span"><code class="xref py py-attr docutils literal notranslate"><span class="pre">mix_endwall_span</span></code></a> in from the wall. Relative
-rather than absolute, unlike SU2’s, so it keeps its meaning when
-<a class="reference internal" href="#ember.solver.Solver.rf_exchange" title="ember.solver.Solver.rf_exchange"><code class="xref py py-attr docutils literal notranslate"><span class="pre">rf_exchange</span></code></a> is retuned. Must lie in <code class="docutils literal notranslate"><span class="pre">(0,</span> <span class="pre">1]</span></code>; ignored while
-<a class="reference internal" href="#ember.solver.Solver.mix_endwall_span" title="ember.solver.Solver.mix_endwall_span"><code class="xref py py-attr docutils literal notranslate"><span class="pre">mix_endwall_span</span></code></a> is zero.</p>
-</dd></dl>
-
-<dl class="py attribute">
-<dt class="sig sig-object py" id="ember.solver.Solver.mix_reflective">
-<span class="sig-name descname"><span class="pre">mix_reflective</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><span class="pre">bool</span></a><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><a class="reference external" href="https://docs.python.org/3/builtins/constants.html#None" title="(in Python v3.15)"><span class="pre">None</span></a></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">False</span></span><a class="headerlink" href="#ember.solver.Solver.mix_reflective" title="Link to this definition">¶</a></dt>
-<dd><p>Run every mixing plane as a reflective one, imposing the mixed-out
-state directly instead of the characteristic exchange.</p>
-<p>The default plane is the whole of <span class="bibtex-citation" id="id3">Saxer and Giles [<a class="reference internal" href="../references.html#id10" title="A. P. Saxer and M. B. Giles. &quot;Quasi-Three-Dimensional Nonreflecting Boundary Conditions for Euler Equations Calculations&quot;. J. Propuls. Power, 9(2):263–271, 1993. doi:10.2514/3.23618.">2</a>]</span>: the cross-plane
-mismatch is split by direction of propagation, relaxed onto a target with
-<a class="reference internal" href="#ember.solver.Solver.rf_exchange" title="ember.solver.Solver.rf_exchange"><code class="xref py py-attr docutils literal notranslate"><span class="pre">rf_exchange</span></code></a>, and the target drives only the mean mode of a boundary
-condition that stays non-reflecting to the harmonics. This replaces all of
-that with the simplest thing that couples two rows – at every span station
-the conserved variables of both faces are set to the average of the two
-sides’ circumferential means, the whole face reset to it on every
-application.</p>
-<p>What is given up is accuracy at the plane. Every pitchwise harmonic is
-annihilated at the boundary node rather than absorbed, so the plane
-reflects; the state imposed is the <em>area</em> average of the conserved
-variables, which preserves each row’s mass flow exactly but not its
-momentum or energy flux, so it is not the flux-conserving mixed-out state a
-loss audit would want; and with no under-relaxation anywhere the two rows
-are yanked onto their common mean every stage. <a class="reference internal" href="#ember.solver.Solver.rf_mix" title="ember.solver.Solver.rf_mix"><code class="xref py py-attr docutils literal notranslate"><span class="pre">rf_mix</span></code></a> and
-<a class="reference internal" href="#ember.solver.Solver.rf_exchange" title="ember.solver.Solver.rf_exchange"><code class="xref py py-attr docutils literal notranslate"><span class="pre">rf_exchange</span></code></a> address machinery this switches off, and so do nothing
-while it is set.</p>
-<p>What is <em>not</em> given up is conservation. The inviscid face flow is built
-from the four boundary nodes of each face quad and the face area vector
-alone, so two faces carrying the same pitch-uniform state pass identical
-mass, meridional momentum, angular momentum and energy per unit annulus,
-whatever their blade counts, pitchwise resolutions and rotational speeds.</p>
-<p>As <a class="reference internal" href="#ember.solver.Solver.rf_inlet" title="ember.solver.Solver.rf_inlet"><code class="xref py py-attr docutils literal notranslate"><span class="pre">rf_inlet</span></code></a>, this is imposed on every mixing patch of every level at
-the start of the run, so the default overrides whatever a grid was pickled
-with, and both sides of every plane necessarily agree; pass None to leave
-each plane as it is. A grid with no mixing plane is unaffected.</p>
 </dd></dl>
 
 <dl class="py method">
@@ -933,72 +827,6 @@ analogue).</p>
 </dl>
 </dd></dl>
 
-</dd></dl>
-
-<dl class="py function">
-<dt class="sig sig-object py" id="ember.solver.scree_step">
-<span class="sig-prename descclassname"><span class="pre">solver.</span></span><span class="sig-name descname"><span class="pre">scree_step</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">grid</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cfl</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fac_mgrid</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">expon_mgrid</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">2.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_levels</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sf_irs</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dampin</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">damp_shared</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">lag</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/solver.html#scree_step"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.solver.scree_step" title="Link to this definition">¶</a></dt>
-<dd><p>Advance every block one Denton scree step in place.</p>
-<p><code class="docutils literal notranslate"><span class="pre">lag</span></code> turns on the lagged total-change correction of the coarse sums
-(<a class="reference internal" href="#ember.solver.Solver.lag_mgrid" title="ember.solver.Solver.lag_mgrid"><code class="xref py py-attr docutils literal notranslate"><span class="pre">Solver.lag_mgrid</span></code></a>), for the blocks that run multigrid. Each keeps
-<code class="docutils literal notranslate"><span class="pre">W</span></code>, the previous step’s starting state plus its coarse correction
-scattered to the nodes, so that <code class="docutils literal notranslate"><span class="pre">cons</span> <span class="pre">-</span> <span class="pre">W</span></code> at the top of a step is the
-realised change of the last one without its coarse part, smoothing and
-boundary conditions included. <code class="docutils literal notranslate"><span class="pre">mg_lag_capture</span></code> restricts that change
-into <code class="docutils literal notranslate"><span class="pre">A</span></code>, and the kernel replaces the level-1 sums <code class="docutils literal notranslate"><span class="pre">s</span></code> of the fine
-quantity by <code class="docutils literal notranslate"><span class="pre">s</span> <span class="pre">+</span> <span class="pre">A</span> <span class="pre">-</span> <span class="pre">s_prev</span></code>, <code class="docutils literal notranslate"><span class="pre">s_prev</span></code> the previous step’s (<code class="docutils literal notranslate"><span class="pre">qs1</span></code>).
-The first step of every march only records <code class="docutils literal notranslate"><span class="pre">W</span></code> and <code class="docutils literal notranslate"><span class="pre">s</span></code>.</p>
-</dd></dl>
-
-<dl class="py function">
-<dt class="sig sig-object py" id="ember.solver.mg_coarse_shapes">
-<span class="sig-prename descclassname"><span class="pre">solver.</span></span><span class="sig-name descname"><span class="pre">mg_coarse_shapes</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ni</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nj</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nk</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_levels</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/solver.html#mg_coarse_shapes"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.solver.mg_coarse_shapes" title="Link to this definition">¶</a></dt>
-<dd><p>Shapes of the multigrid kernels’ seven scratch buffers, in MG_COARSE_NAMES order.</p>
-<p>Separated from the carve so a CALLER can fold these into the single
-<code class="docutils literal notranslate"><span class="pre">util.carve_view</span></code> that also carves its own buffers. That matters because
-the multigrid scratch and the caller’s increment buffer are live at the same
-time and come from the same arena (<code class="docutils literal notranslate"><span class="pre">Block.scratch</span></code>): carving them together
-is what makes them provably disjoint rather than disjoint by convention. It
-is also what the arena sizing is computed from, so the sizing and the carve
-cannot disagree.</p>
-</dd></dl>
-
-<dl class="py function">
-<dt class="sig sig-object py" id="ember.solver.advance_rk_stage_mg">
-<span class="sig-prename descclassname"><span class="pre">solver.</span></span><span class="sig-name descname"><span class="pre">advance_rk_stage_mg</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">grid</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">alpha</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cfl</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fac_mgrid</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_levels</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">expon_mgrid</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">2.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sf_irs</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dampin</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">damp_shared</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mg_sensor</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">lag_stage</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">lag_last</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/solver.html#advance_rk_stage_mg"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.solver.advance_rk_stage_mg" title="Link to this definition">¶</a></dt>
-<dd><p>One Jameson RK stage, optionally with Denton block-sum multigrid.</p>
-<p>Each stage marches every block off its step-start snapshot (<code class="docutils literal notranslate"><span class="pre">block.store</span></code>,
-seeded by the caller) using the previous stage’s residual, assembling in one
-pass a cell-centred increment – fine RK term plus injected coarse – thus:</p>
-<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">dU_cell</span> <span class="o">=</span> <span class="n">alpha</span><span class="o">*</span><span class="n">cfl</span><span class="o">*</span><span class="n">dt_vol</span><span class="o">*</span><span class="n">residual</span>                          <span class="p">(</span><span class="n">fine</span><span class="p">)</span>
-        <span class="o">+</span> <span class="n">sum_l</span>  <span class="n">inject_l</span><span class="p">(</span> <span class="n">coef_l</span> <span class="o">*</span> <span class="n">dt_coarse_l</span> <span class="o">*</span> <span class="n">restrict_l</span><span class="p">(</span><span class="n">residual</span><span class="p">)</span> <span class="p">)</span>
-<span class="n">cons</span>    <span class="o">=</span> <span class="n">snapshot</span> <span class="o">+</span> <span class="n">cell_to_node</span><span class="p">(</span><span class="n">dU_cell</span><span class="p">)</span>
-</pre></div>
-</div>
-<p><code class="docutils literal notranslate"><span class="pre">n_levels</span></code> counts coarse levels only; at the default 0 the coarse loop is
-empty and this is a plain Jameson RK step. Level <code class="docutils literal notranslate"><span class="pre">l</span></code> has block size
-<code class="docutils literal notranslate"><span class="pre">b</span> <span class="pre">=</span> <span class="pre">2**l</span></code> and <code class="docutils literal notranslate"><span class="pre">coef_l</span> <span class="pre">=</span> <span class="pre">alpha*cfl*fac_mgrid/b**2</span> <span class="pre">*</span> <span class="pre">expon_mgrid**-(l-1)</span></code>,
-so coarser levels damp further. <code class="docutils literal notranslate"><span class="pre">dt_coarse_l</span></code> is the volume-weighted
-HARMONIC mean of <code class="docutils literal notranslate"><span class="pre">dt_vol</span></code>, the block wanting <code class="docutils literal notranslate"><span class="pre">1/&lt;Lambda&gt;</span></code> per cell.</p>
-<p>Restriction is hierarchical, only level 1 reading the fine grid;
-prolongation is injection, the transpose of the block-sum restriction on
-any mesh, collapsed in place inside <code class="docutils literal notranslate"><span class="pre">corr_all</span></code> so the correction rides
-the fine term’s scatter, differing from it only at block faces.</p>
-<p>The per-block body is one fused Fortran kernel (<code class="docutils literal notranslate"><span class="pre">rk_plain</span></code> with no coarse
-levels, else <code class="docutils literal notranslate"><span class="pre">rk_mg_irs</span></code>/<code class="docutils literal notranslate"><span class="pre">rk_mg_noirs</span></code> over the shared engine
-<code class="docutils literal notranslate"><span class="pre">mg_restrict_levels</span></code>), taking all its scratch from <code class="docutils literal notranslate"><span class="pre">block.scratch</span></code> in ONE
-<code class="docutils literal notranslate"><span class="pre">carve_view</span></code>, which is what makes the pieces disjoint. <code class="docutils literal notranslate"><span class="pre">sf_irs</span></code> (default
-0, off) smooths the coarse residual as the caller already smoothed the fine.</p>
-<p>The scatter reads <code class="docutils literal notranslate"><span class="pre">block.store</span></code> and writes <code class="docutils literal notranslate"><span class="pre">conserved_nd</span></code> directly
-(frozen pressure, bypassing the P/T cache). Unmasked: <code class="docutils literal notranslate"><span class="pre">grid.apply_bconds</span></code>
-re-imposes the targets between stages. Assumes <code class="docutils literal notranslate"><span class="pre">dt_vol_nd</span></code> and
-<code class="docutils literal notranslate"><span class="pre">residual_nd</span></code> are populated.</p>
-</dd></dl>
-
-<dl class="py function">
-<dt class="sig sig-object py" id="ember.solver.rk_step">
-<span class="sig-prename descclassname"><span class="pre">solver.</span></span><span class="sig-name descname"><span class="pre">rk_step</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">grid</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">conf</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">i_step</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/solver.html#rk_step"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.solver.rk_step" title="Link to this definition">¶</a></dt>
-<dd><p>Advance every block one Jameson multi-stage RK step in place.</p>
 </dd></dl>
 
 </section>

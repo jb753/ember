@@ -10,6 +10,8 @@ A gallery of worked examples demonstrating the ember API.
 ``run_*.py`` examples are expensive (multigrid solves taking many seconds
 to minutes) and are only executed by ``make docs-full``; a normal build
 shows their source unexecuted, reusing whatever output was last generated.
+``make docs-full`` runs again only those whose script, or the solver defaults it
+ran on, have changed.
 
 
 .. raw:: html
@@ -125,6 +127,57 @@ shows their source unexecuted, reusing whatever output was last generated.
     </div>
 
 
+.. raw:: html
+
+    <div class="sphx-glr-thumbcontainer" tooltip="A complete solution, from the coordinates of a mesh to a comparison with measurements. The case is the LS-89, a transonic turbine vane tested in a linear cascade at the von Karman Institute by Arts, Lambert de Rouvroit and Rutherford (Technical Note 174, 1990), at their condition MUR43.">
+
+.. only:: html
+
+  .. image:: /auto_examples/images/thumb/sphx_glr_run_cascade_thumb.png
+    :alt:
+
+  :doc:`/auto_examples/run_cascade`
+
+.. raw:: html
+
+      <div class="sphx-glr-thumbnail-title">Turbine cascade</div>
+    </div>
+
+
+.. raw:: html
+
+    <div class="sphx-glr-thumbcontainer" tooltip="The shortest complete solution: flow through one sector of an annular duct. Everything a case needs is here, the mesh, the working fluid, the boundary conditions, and an initial guess. The boundary layers on the four walls thicken along the duct, and the stagnation pressure they lose gives a loss coefficient.">
+
+.. only:: html
+
+  .. image:: /auto_examples/images/thumb/sphx_glr_run_duct_thumb.png
+    :alt:
+
+  :doc:`/auto_examples/run_duct`
+
+.. raw:: html
+
+      <div class="sphx-glr-thumbnail-title">Annular duct</div>
+    </div>
+
+
+.. raw:: html
+
+    <div class="sphx-glr-thumbcontainer" tooltip="A one-and-a-half stage axial turbine: a stator, a rotor with a gap over its tips, and a second stator. The mesh is read from files, as it would be from another program, and what they cannot hold is added: numbers of blades, rotation, the working fluid and the operating point.">
+
+.. only:: html
+
+  .. image:: /auto_examples/images/thumb/sphx_glr_run_stage_thumb.png
+    :alt:
+
+  :doc:`/auto_examples/run_stage`
+
+.. raw:: html
+
+      <div class="sphx-glr-thumbnail-title">Turbine stage</div>
+    </div>
+
+
 .. thumbnail-parent-div-close
 
 .. raw:: html
@@ -141,6 +194,9 @@ shows their source unexecuted, reusing whatever output was last generated.
    /auto_examples/plot_joule_cycle
    /auto_examples/plot_patches
    /auto_examples/plot_shocked_nozzle
+   /auto_examples/run_cascade
+   /auto_examples/run_duct
+   /auto_examples/run_stage
 
 
 .. only:: html

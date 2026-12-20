@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Grid &#8212; ember 0.6.1.dev81+gdd927b322 documentation</title>
+    <title>Grid &#8212; ember 0.8.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=1850d4f0"></script>
+    <script src="../_static/documentation_options.js?v=486e5634"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -38,7 +38,7 @@
 
 
 
-<p class="blurb">Version 0.6.1.dev81+gdd927b322</p>
+<p class="blurb">Version 0.8.0</p>
 
 
 
@@ -169,7 +169,6 @@
 <li class="toctree-l1"><a class="reference internal" href="perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="util.html">Array utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="yaml_util.html">YAML utilities</a></li>
-<li class="toctree-l1"><a class="reference internal" href="elliptic.html">Elliptic smoothing utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../references.html">Bibliography</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../changelog.html">Version history</a></li>
 </ul>
@@ -309,13 +308,13 @@ methods are constructors, returning a new <a class="reference internal" href="#e
 <tr class="row-odd"><td><p><a class="reference internal" href="#ember.grid.Grid.read_emb" title="ember.grid.Grid.read_emb"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.read_emb</span></code></a>(filename)</p></td>
 <td><p>Read grid from EMB pickle file.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#ember.grid.Grid.read_plot3d" title="ember.grid.Grid.read_plot3d"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.read_plot3d</span></code></a>(p3d_file[, fvbnd_file, flip_k])</p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="#ember.grid.Grid.read_plot3d" title="ember.grid.Grid.read_plot3d"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.read_plot3d</span></code></a>(p3d_file[, fvbnd_file, ...])</p></td>
 <td><p>Read grid from Plot3D format file with optional boundary patches.</p></td>
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="#ember.grid.Grid.write_emb" title="ember.grid.Grid.write_emb"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.write_emb</span></code></a>(filename[, compress])</p></td>
 <td><p>Write grid to EMB binary format file.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#ember.grid.Grid.write_fvbnd" title="ember.grid.Grid.write_fvbnd"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.write_fvbnd</span></code></a>(filename[, region_id])</p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="#ember.grid.Grid.write_fvbnd" title="ember.grid.Grid.write_fvbnd"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.write_fvbnd</span></code></a>(filename[, region_id, flip_k])</p></td>
 <td><p>Write boundary conditions in FieldView boundary (.fvbnd) format.</p></td>
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="#ember.grid.Grid.write_plot3d" title="ember.grid.Grid.write_plot3d"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.write_plot3d</span></code></a>(p3d_filename[, ...])</p></td>
@@ -446,7 +445,7 @@ has blown up.</p>
 <tr class="row-odd"><td><p><a class="reference internal" href="#ember.grid.Grid.get_convergence" title="ember.grid.Grid.get_convergence"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.get_convergence</span></code></a>()</p></td>
 <td><p>Grid-representative convergence monitors at one step, non-dimensional.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#ember.grid.Grid.smooth" title="ember.grid.Grid.smooth"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.smooth</span></code></a>(sf4, sf2[, adaptive, sf2_T, sf2_max])</p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="#ember.grid.Grid.smooth" title="ember.grid.Grid.smooth"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.smooth</span></code></a>(sf4, sf2[, adaptive, sf2_T])</p></td>
 <td><p>Apply blended 2nd/4th-order artificial dissipation to every block.</p></td>
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="#ember.grid.Grid.update_bconds" title="ember.grid.Grid.update_bconds"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.update_bconds</span></code></a>([freeze, cfl])</p></td>
@@ -518,14 +517,19 @@ working fluid, reference length, and total node count.</p>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="ember.grid.Grid.read_plot3d">
-<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">read_plot3d</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">p3d_file</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fvbnd_file</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">flip_k</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/grid.html#Grid.read_plot3d"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.grid.Grid.read_plot3d" title="Link to this definition">¶</a></dt>
+<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">read_plot3d</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">p3d_file</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fvbnd_file</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">flip_k</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">Nb</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/grid.html#Grid.read_plot3d"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.grid.Grid.read_plot3d" title="Link to this definition">¶</a></dt>
 <dd><p>Read grid from Plot3D format file with optional boundary patches.</p>
+<p>Text, or Fortran unformatted binary in either precision and byte order, with
+or without a flag for each node: which is found from the file.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>p3d_file</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – Input Plot3D grid file to read</p></li>
 <li><p><strong>fvbnd_file</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>, </em><em>optional</em>) – Input FVBND boundary file to read patches from</p></li>
 <li><p><strong>flip_k</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a><em>, </em><em>optional</em>) – Whether to flip the k-axis to match write_plot3d behavior (default True)</p></li>
+<li><p><strong>Nb</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a><em> of </em><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em>, </em><em>optional</em>) – Number of blades in the row each block is in, which the files do not
+hold. By default one, or for a block with an inlet or an outlet, what
+its extent round the annulus comes to, if a whole number.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
@@ -926,7 +930,7 @@ the default, rounds to the nearest cell.</p></li>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="ember.grid.Grid.smooth">
-<span class="sig-name descname"><span class="pre">smooth</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sf4</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sf2</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">adaptive</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sf2_T</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sf2_max</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">inf</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/grid.html#Grid.smooth"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.grid.Grid.smooth" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">smooth</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sf4</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sf2</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">adaptive</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sf2_T</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/grid.html#Grid.smooth"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.grid.Grid.smooth" title="Link to this definition">¶</a></dt>
 <dd><p>Apply blended 2nd/4th-order artificial dissipation to every block.</p>
 <p>Both kernels share one stencil family and one set of biased boundary
 closures, so <code class="docutils literal notranslate"><span class="pre">sf4</span></code> and <code class="docutils literal notranslate"><span class="pre">sf2</span></code> mean the same thing either way and a
@@ -938,7 +942,8 @@ run can be switched over without retuning them.</p>
 <li><p><strong>sf2</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Second-difference smoothing factor. Constant everywhere when
 <code class="docutils literal notranslate"><span class="pre">adaptive</span></code> is False; the <em>ceiling</em> a JST shock sensor scales when
 it is True.</p></li>
-<li><p><strong>adaptive</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – <p>Use the sensor-driven kernel. <code class="docutils literal notranslate"><span class="pre">sf2</span></code> is the pressure sensor
+<li><p><strong>adaptive</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – <p>Use the sensor-driven kernel, whose local second-order factor is kept
+under the most that is stable. <code class="docutils literal notranslate"><span class="pre">sf2</span></code> is the pressure sensor
 weight, and the temperature sensor weight too unless <code class="docutils literal notranslate"><span class="pre">sf2_T</span></code> is
 given, and the fourth-order factor is clipped against the sensor as
 <code class="docutils literal notranslate"><span class="pre">max(sf4</span> <span class="pre">-</span> <span class="pre">sf2n,</span> <span class="pre">0)</span></code>, so the fourth-order term switches off
@@ -958,9 +963,6 @@ feature moves an appreciable distance in one step.</p>
 <li><p><strong>sf2_T</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – Temperature sensor weight for the adaptive kernel, <code class="docutils literal notranslate"><span class="pre">sf2</span></code> when
 omitted; zero senses on pressure alone. Ignored when <code class="docutils literal notranslate"><span class="pre">adaptive</span></code>
 is False.</p></li>
-<li><p><strong>sf2_max</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – Cap on the adaptive kernel’s local second-order factor, the sensor
-times its weight; unbounded when omitted. Ignored when
-<code class="docutils literal notranslate"><span class="pre">adaptive</span></code> is False.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Raises<span class="colon">:</span></dt>
@@ -1154,7 +1156,7 @@ and so never allocated.</p>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="ember.grid.Grid.write_fvbnd">
-<span class="sig-name descname"><span class="pre">write_fvbnd</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">filename</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">region_id</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/grid.html#Grid.write_fvbnd"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.grid.Grid.write_fvbnd" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">write_fvbnd</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">filename</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">region_id</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">flip_k</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/grid.html#Grid.write_fvbnd"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.grid.Grid.write_fvbnd" title="Link to this definition">¶</a></dt>
 <dd><p>Write boundary conditions in FieldView boundary (.fvbnd) format.</p>
 <p>The FVBND format is used by FieldView to specify boundary regions for
 visualization purposes. See FieldView Reference Manual page 520.</p>
@@ -1163,6 +1165,8 @@ visualization purposes. See FieldView Reference Manual page 520.</p>
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>filename</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a>) – Output filename for FieldView boundary file</p></li>
 <li><p><strong>region_id</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em>, </em><em>optional</em>) – Region identifier for labeling patches (default 0)</p></li>
+<li><p><strong>flip_k</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a><em>, </em><em>optional</em>) – Whether to flip the k-axis, as <a class="reference internal" href="#ember.grid.Grid.write_plot3d" title="ember.grid.Grid.write_plot3d"><code class="xref py py-meth docutils literal notranslate"><span class="pre">write_plot3d()</span></code></a> does the coordinates
+that go with it (default True)</p></li>
 </ul>
 </dd>
 <dt class="field-even">Raises<span class="colon">:</span></dt>
@@ -1173,7 +1177,7 @@ visualization purposes. See FieldView Reference Manual page 520.</p>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="ember.grid.Grid.write_plot3d">
-<span class="sig-name descname"><span class="pre">write_plot3d</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">p3d_filename</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fvbnd_filename</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">flip_k</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">iregion</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/grid.html#Grid.write_plot3d"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.grid.Grid.write_plot3d" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">write_plot3d</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">p3d_filename</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fvbnd_filename</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">flip_k</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">iregion</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">binary</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/grid.html#Grid.write_plot3d"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.grid.Grid.write_plot3d" title="Link to this definition">¶</a></dt>
 <dd><p>Write grid to Plot3D format with optional FVBND boundary file.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -1182,6 +1186,8 @@ visualization purposes. See FieldView Reference Manual page 520.</p>
 <li><p><strong>fvbnd_filename</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>, </em><em>optional</em>) – Output filename for FVBND boundary file. If None, no boundary file is written</p></li>
 <li><p><strong>flip_k</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a><em>, </em><em>optional</em>) – Whether to flip the k-axis for proper volume orientation in Pointwise (default True)</p></li>
 <li><p><strong>iregion</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#int" title="(in Python v3.15)"><em>int</em></a><em>, </em><em>optional</em>) – Region number for labeling in FVBND file (default 0)</p></li>
+<li><p><strong>binary</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a><em>, </em><em>optional</em>) – Whether to write single precision, little endian Fortran unformatted
+binary rather than text, a quarter of the size (default False)</p></li>
 </ul>
 </dd>
 <dt class="field-even">Raises<span class="colon">:</span></dt>

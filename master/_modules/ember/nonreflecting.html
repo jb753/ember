@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.nonreflecting &#8212; ember 0.6.1.dev81+gdd927b322 documentation</title>
+    <title>ember.nonreflecting &#8212; ember 0.8.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -12,7 +12,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=1850d4f0"></script>
+    <script src="../../_static/documentation_options.js?v=486e5634"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +34,7 @@
 
 
 
-<p class="blurb">Version 0.6.1.dev81+gdd927b322</p>
+<p class="blurb">Version 0.8.0</p>
 
 
 
@@ -75,7 +75,6 @@
 <li class="toctree-l1"><a class="reference internal" href="../../api/perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/util.html">Array utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/yaml_util.html">YAML utilities</a></li>
-<li class="toctree-l1"><a class="reference internal" href="../../api/elliptic.html">Elliptic smoothing utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../references.html">Bibliography</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../changelog.html">Version history</a></li>
 </ul>
@@ -314,63 +313,6 @@
 <span class="sd">    &quot;&quot;&quot;</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">calc_backflow_rho</span><span class="p">(</span><span class="n">fluid</span><span class="p">,</span> <span class="n">snapshot</span><span class="p">,</span> <span class="n">rho_soln_nd</span><span class="p">,</span> <span class="n">rho_nd</span><span class="p">,</span> <span class="n">Max</span><span class="p">,</span> <span class="n">rf</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Relaxed boundary density for reversed-flow nodes, capped to keep :math:`V_x` real.</span>
-
-<span class="sd">    A reversed node takes its stagnation enthalpy, entropy and transverse</span>
-<span class="sd">    velocities from the prescribed backflow state, which leaves density as the</span>
-<span class="sd">    one quantity still free to come from the interior. It</span>
-<span class="sd">    is relaxed from the start-of-step value toward the current one at a rate</span>
-<span class="sd">    that falls away with the local axial Mach number,</span>
-
-<span class="sd">    .. math::</span>
-
-<span class="sd">        \rho^\mathrm{new} = \rho^n</span>
-<span class="sd">            + \min\left(\mathit{rf}\,\left|M_x\right|,\, 0.8\right)</span>
-<span class="sd">              \left(\rho - \rho^n\right),</span>
-
-<span class="sd">    then capped just below the density at which the static enthalpy would reach</span>
-<span class="sd">    :math:`h_0 - \tfrac{1}{2}(V_r^2 + V_\theta^2)`. Static enthalpy rises with</span>
-<span class="sd">    density at fixed entropy, so under that cap the radicand of the axial</span>
-<span class="sd">    velocity the caller recovers from the energy equation,</span>
-<span class="sd">    :math:`V_x = \sqrt{2(h_0 - h) - V_r^2 - V_\theta^2}`, is non-negative.</span>
-
-<span class="sd">    Parameters</span>
-<span class="sd">    ----------</span>
-<span class="sd">    fluid : ember.fluid.Fluid</span>
-<span class="sd">        Fluid the equation of state is evaluated on.</span>
-<span class="sd">    snapshot : sequence of array</span>
-<span class="sd">        Nondimensional ``[ho, s, Vr, Vt]`` to impose, taken from the target</span>
-<span class="sd">        rows; they need only broadcast against ``rho_nd``.</span>
-<span class="sd">    rho_soln_nd : array</span>
-<span class="sd">        Nondimensional density at the start of the step, the anchor the</span>
-<span class="sd">        relaxation runs from.</span>
-<span class="sd">    rho_nd : array</span>
-<span class="sd">        Nondimensional density the relaxation runs toward.</span>
-<span class="sd">    Max : array</span>
-<span class="sd">        Axial Mach number, setting the local relaxation rate.</span>
-<span class="sd">    rf : float</span>
-<span class="sd">        Relaxation factor.</span>
-
-<span class="sd">    Returns</span>
-<span class="sd">    -------</span>
-<span class="sd">    array</span>
-<span class="sd">        Nondimensional density, of the shape the inputs broadcast to. Computed</span>
-<span class="sd">        over the whole array; the caller selects the reversed nodes.</span>
-
-<span class="sd">    See Also</span>
-<span class="sd">    --------</span>
-<span class="sd">    ember.patch.OutletPatch.set_backflow_ho_s : Prescribes the state this relaxes against</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">ho_snap</span><span class="p">,</span> <span class="n">s_snap</span><span class="p">,</span> <span class="n">Vr_snap</span><span class="p">,</span> <span class="n">Vt_snap</span> <span class="o">=</span> <span class="n">snapshot</span>
-    <span class="n">h_max_nd</span> <span class="o">=</span> <span class="n">ho_snap</span> <span class="o">-</span> <span class="mf">0.5</span> <span class="o">*</span> <span class="p">(</span><span class="n">Vr_snap</span><span class="o">**</span><span class="mi">2</span> <span class="o">+</span> <span class="n">Vt_snap</span><span class="o">**</span><span class="mi">2</span><span class="p">)</span>
-    <span class="n">rho_cap_nd</span> <span class="o">=</span> <span class="n">fluid</span><span class="o">.</span><span class="n">set_h_s</span><span class="p">(</span><span class="n">h_max_nd</span><span class="p">,</span> <span class="n">s_snap</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
-    <span class="n">rho_new_nd</span> <span class="o">=</span> <span class="n">rho_soln_nd</span> <span class="o">+</span> <span class="n">np</span><span class="o">.</span><span class="n">minimum</span><span class="p">(</span><span class="n">rf</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">Max</span><span class="p">),</span> <span class="mf">0.8</span><span class="p">)</span> <span class="o">*</span> <span class="p">(</span>
-        <span class="n">rho_nd</span> <span class="o">-</span> <span class="n">rho_soln_nd</span>
-    <span class="p">)</span>
-    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">minimum</span><span class="p">(</span><span class="n">rho_new_nd</span><span class="p">,</span> <span class="mf">0.9999</span> <span class="o">*</span> <span class="n">rho_cap_nd</span><span class="p">)</span>
-
-
 <span class="k">def</span><span class="w"> </span><span class="nf">_sized</span><span class="p">(</span><span class="n">buf</span><span class="p">,</span> <span class="n">shape</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;``buf`` if it already has ``shape``, else a fresh zeroed float32 array.&quot;&quot;&quot;</span>
     <span class="k">if</span> <span class="n">buf</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">buf</span><span class="o">.</span><span class="n">shape</span> <span class="o">!=</span> <span class="n">shape</span><span class="p">:</span>
@@ -469,15 +411,6 @@
     <span class="c1"># the two splits.</span>
     <span class="n">_frac_rev_off</span> <span class="o">=</span> <span class="mf">0.02</span>
 
-    <span class="c1"># Whether to impose the entering state on individual nodes the interior is</span>
-    <span class="c1"># pushing flow in through, within a station the flow leaves; see</span>
-    <span class="c1"># _calc_override. Off for a condition whose target rows 2-3 are angles</span>
-    <span class="c1"># rather than velocities, which cannot express the state to impose.</span>
-    <span class="n">_nodal_backflow</span> <span class="o">=</span> <span class="kc">True</span>
-
-    <span class="c1"># Relaxation factor for the density of such a node.</span>
-    <span class="n">_rf_backflow</span> <span class="o">=</span> <span class="mf">1.0</span>
-
     <span class="n">sigma</span> <span class="o">=</span> <span class="mf">0.05</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Under-relaxation of the characteristic correction, Giles Eq. 5.25,</span>
 <span class="sd">    needed for wellposedness. He suggests 1/N for N pitchwise nodes, applied</span>
@@ -515,17 +448,6 @@
     <span class="n">tanAlpha</span> <span class="o">=</span> <span class="n">_TargetRow</span><span class="p">()</span>
     <span class="n">sinBeta</span> <span class="o">=</span> <span class="n">_TargetRow</span><span class="p">()</span>
     <span class="n">P_nd</span> <span class="o">=</span> <span class="n">_TargetRow</span><span class="p">()</span>
-
-    <span class="k">def</span><span class="w"> </span><span class="nf">_backflow</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;The entering state as a tuple of four span-indexed arrays.</span>
-
-<span class="sd">        Rows 0-3 of the target, in the ``[ho, s, Vr, Vt]`` order</span>
-<span class="sd">        :func:`~ember.nonreflecting.calc_backflow_rho` and :meth:`_calc_override` read</span>
-<span class="sd">        them in -- so only meaningful in a mix target space, which is why</span>
-<span class="sd">        :attr:`_nodal_backflow` gates its only caller. Each has a pitch axis of</span>
-<span class="sd">        length one, so they broadcast against the patch-shaped face state.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_target</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">row</span><span class="p">]</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">4</span><span class="p">))</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_calc_dchic</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dchic</span><span class="p">,</span> <span class="n">prim</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Change in the incoming characteristics, taken station by station.</span>
@@ -908,72 +830,6 @@
             <span class="n">mask_leaving</span><span class="p">,</span>
         <span class="p">)</span>
 
-    <span class="nd">@util</span><span class="o">.</span><span class="n">profile</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">_calc_override</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">prim</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Impose the entering state on nodes the interior is pushing flow in through.</span>
-
-<span class="sd">        The node-level counterpart of the station-level split: within a station</span>
-<span class="sd">        the mean flow leaves there is no split to change, since the split is a</span>
-<span class="sd">        property of that mean and the Hilbert transform couples every node of</span>
-<span class="sd">        the station to every other. So this is frankly a limiter on the linear</span>
-<span class="sd">        theory rather than an extension of it, and it is kept out of the state</span>
-<span class="sd">        the solve carries forward.</span>
-
-<span class="sd">        Off unless :attr:`_nodal_backflow` is set, since the state imposed is</span>
-<span class="sd">        rows 0-3 read as ``[ho, s, Vr, Vt]``, which a target space carrying</span>
-<span class="sd">        angles in rows 2-3 cannot express.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_nodal_backflow</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">prim</span>
-
-        <span class="c1"># Detected from the interior layer, the physical signal of flow</span>
-        <span class="c1"># entering the domain, and never from the face: this method authors</span>
-        <span class="c1"># that face, and a face-based test would latch every node it flagged</span>
-        <span class="c1"># permanently into backflow. Stations the characteristic solve is</span>
-        <span class="c1"># already carrying as entering are left to it rather than treated</span>
-        <span class="c1"># twice, once here and once there.</span>
-        <span class="n">inflow</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_normal_momentum_offset_1</span><span class="p">()</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sign_interior</span> <span class="o">&gt;</span> <span class="mf">0.0</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_entering</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
-            <span class="n">inflow</span> <span class="o">=</span> <span class="n">inflow</span> <span class="o">&amp;</span> <span class="o">~</span><span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_entering</span><span class="p">)</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">inflow</span><span class="o">.</span><span class="n">any</span><span class="p">():</span>
-            <span class="k">return</span> <span class="n">prim</span>
-
-        <span class="n">b</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block_view</span>
-        <span class="n">fluid</span> <span class="o">=</span> <span class="n">b</span><span class="o">.</span><span class="n">fluid</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rho_nd_soln</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_rho_nd_soln</span> <span class="o">=</span> <span class="n">b</span><span class="o">.</span><span class="n">rho_nd</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
-
-        <span class="n">backflow</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_backflow</span><span class="p">()</span>
-        <span class="n">ho_snap</span><span class="p">,</span> <span class="n">s_snap</span><span class="p">,</span> <span class="n">Vr_snap</span><span class="p">,</span> <span class="n">Vt_snap</span> <span class="o">=</span> <span class="n">backflow</span>
-        <span class="n">rho_nd</span><span class="p">,</span> <span class="n">u_nd</span> <span class="o">=</span> <span class="n">fluid</span><span class="o">.</span><span class="n">set_rho_s</span><span class="p">(</span>
-            <span class="n">calc_backflow_rho</span><span class="p">(</span>
-                <span class="n">fluid</span><span class="p">,</span>
-                <span class="n">backflow</span><span class="p">,</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">_rho_nd_soln</span><span class="p">,</span>
-                <span class="n">prim</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span>
-                <span class="n">b</span><span class="o">.</span><span class="n">Max</span><span class="p">,</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">_rf_backflow</span><span class="p">,</span>
-            <span class="p">),</span>
-            <span class="n">s_snap</span><span class="p">,</span>
-        <span class="p">)</span>
-
-        <span class="c1"># The cap inside calc_backflow_rho holds the radicand non-negative over</span>
-        <span class="c1"># the whole face, not only on the flagged nodes, so the sqrt is sound</span>
-        <span class="c1"># everywhere it is evaluated; the errstate is float32 insurance for</span>
-        <span class="c1"># nodes sitting on the cap itself, which can land a few ulp below zero.</span>
-        <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">invalid</span><span class="o">=</span><span class="s2">&quot;ignore&quot;</span><span class="p">):</span>
-            <span class="n">Vx_nd</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sign_interior</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span>
-                <span class="mf">2.0</span> <span class="o">*</span> <span class="p">(</span><span class="n">ho_snap</span> <span class="o">-</span> <span class="n">fluid</span><span class="o">.</span><span class="n">get_h</span><span class="p">(</span><span class="n">rho_nd</span><span class="p">,</span> <span class="n">u_nd</span><span class="p">))</span> <span class="o">-</span> <span class="n">Vr_snap</span><span class="o">**</span><span class="mi">2</span> <span class="o">-</span> <span class="n">Vt_snap</span><span class="o">**</span><span class="mi">2</span>
-            <span class="p">)</span>
-
-        <span class="n">prim_back</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty_like</span><span class="p">(</span><span class="n">prim</span><span class="p">)</span>
-        <span class="n">prim_back</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="n">rho_nd</span>
-        <span class="n">prim_back</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">Vx_nd</span>
-        <span class="n">prim_back</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span> <span class="o">=</span> <span class="n">Vr_snap</span>
-        <span class="n">prim_back</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span> <span class="o">=</span> <span class="n">Vt_snap</span>
-        <span class="n">prim_back</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">4</span><span class="p">]</span> <span class="o">=</span> <span class="n">fluid</span><span class="o">.</span><span class="n">get_P</span><span class="p">(</span><span class="n">rho_nd</span><span class="p">,</span> <span class="n">u_nd</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">inflow</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">],</span> <span class="n">prim_back</span><span class="p">,</span> <span class="n">prim</span><span class="p">)</span>
-
     <span class="k">def</span><span class="w"> </span><span class="nf">_calc_reference</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">&quot;&quot;&quot;Freeze the pitchwise-mean state and everything derived from it.</span>
 
@@ -1345,9 +1201,8 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">_normal_momentum_offset_1</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Momentum along the frame axis in the first interior layer.</span>
 
-<span class="sd">        The two tests that ask which way the interior is pushing flow --</span>
-<span class="sd">        :meth:`_calc_entering` and :meth:`_calc_override` -- read the layer one</span>
-<span class="sd">        node in from the face, and that layer is *not* part of</span>
+<span class="sd">        :meth:`_calc_entering`, which asks which way the interior is pushing</span>
+<span class="sd">        flow, reads the layer one node in from the face, and that layer is *not* part of</span>
 <span class="sd">        :attr:`~ember.patch.RevolutionPatch.block_view`, so it is still in</span>
 <span class="sd">        :math:`(x, r)` coordinates while the face around them has been rotated</span>
 <span class="sd">        into the interface frame. Projecting it here is what keeps the two</span>
@@ -1575,9 +1430,6 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_ref_prim_buf</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_ref_p2c_buf</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_ref_c2p_buf</span> <span class="o">=</span> <span class="kc">None</span>
-        <span class="c1"># Start-of-step density the reversed-node relaxation runs from, taken</span>
-        <span class="c1"># by update_soln.</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_rho_nd_soln</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="c1"># Whether the mean state has already been reported outside the</span>
         <span class="c1"># implemented envelope, so the warning is one per excursion rather than</span>
         <span class="c1"># one per timestep; cleared when it comes back inside.</span>
@@ -1753,12 +1605,6 @@
 <span class="sd">        incoming ones are the state :meth:`update_soln` last authored. The</span>
 <span class="sd">        :attr:`sigma`-relaxed correction that advances that state is taken there,</span>
 <span class="sd">        once per timestep, not here.</span>
-
-<span class="sd">        A node-level override is then given the chance to change what actually</span>
-<span class="sd">        reaches the block, and its result is deliberately not carried back into</span>
-<span class="sd">        the state the solve is still working from, so a condition that has to</span>
-<span class="sd">        depart from its own linear theory somewhere does not thereby corrupt</span>
-<span class="sd">        the characteristic state it is still solving on.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target_set</span><span class="p">[</span><span class="nb">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_target_setters</span><span class="p">)]</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_raise_unset</span><span class="p">()</span>
@@ -1768,11 +1614,8 @@
 
             <span class="n">b</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block_view</span>
             <span class="n">_</span><span class="p">,</span> <span class="n">prim</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_recombine</span><span class="p">()</span>
-            <span class="n">prim_write</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_calc_override</span><span class="p">(</span><span class="n">prim</span><span class="p">)</span>
-            <span class="n">rho_nd</span><span class="p">,</span> <span class="n">u_nd</span> <span class="o">=</span> <span class="n">b</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">set_P_rho</span><span class="p">(</span><span class="n">prim_write</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">4</span><span class="p">],</span> <span class="n">prim_write</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">])</span>
-            <span class="n">b</span><span class="o">.</span><span class="n">set_rho_u_Vxrt_nd</span><span class="p">(</span>
-                <span class="n">rho_nd</span><span class="p">,</span> <span class="n">u_nd</span><span class="p">,</span> <span class="n">prim_write</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">],</span> <span class="n">prim_write</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="n">prim_write</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
-            <span class="p">)</span></div>
+            <span class="n">rho_nd</span><span class="p">,</span> <span class="n">u_nd</span> <span class="o">=</span> <span class="n">b</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">set_P_rho</span><span class="p">(</span><span class="n">prim</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">4</span><span class="p">],</span> <span class="n">prim</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">])</span>
+            <span class="n">b</span><span class="o">.</span><span class="n">set_rho_u_Vxrt_nd</span><span class="p">(</span><span class="n">rho_nd</span><span class="p">,</span> <span class="n">u_nd</span><span class="p">,</span> <span class="n">prim</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">],</span> <span class="n">prim</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="n">prim</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">3</span><span class="p">])</span></div>
 
 
 <div class="viewcode-block" id="NonReflectingPatch.attach_to_block">
@@ -1886,7 +1729,6 @@
 
         <span class="bp">self</span><span class="o">.</span><span class="n">_ref</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_prim_prev</span> <span class="o">=</span> <span class="kc">None</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_rho_nd_soln</span> <span class="o">=</span> <span class="kc">None</span>
 
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span>
@@ -1903,15 +1745,12 @@
 
 <span class="sd">        Re-derives the pitchwise-mean state and every Jacobian evaluated on it,</span>
 <span class="sd">        which :meth:`apply` then holds fixed across the Runge-Kutta stages of</span>
-<span class="sd">        the step. Snapshots the density first, so a reversed node&#39;s density is</span>
-<span class="sd">        relaxed from the start-of-step value rather than from whatever the last</span>
-<span class="sd">        stage happened to leave.</span>
+<span class="sd">        the step.</span>
 
 <span class="sd">        Pairs with :meth:`advance`, which takes the boundary condition&#39;s own</span>
 <span class="sd">        step on the reference this leaves behind.</span>
 <span class="sd">        &quot;&quot;&quot;</span>
         <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resolved</span><span class="p">():</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_rho_nd_soln</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block_view</span><span class="o">.</span><span class="n">rho_nd</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_calc_reference</span><span class="p">()</span></div>
 </div>
 
