@@ -105,7 +105,8 @@ def test_changed_default_reruns_example(tmp_path, monkeypatch):
     script = tmp_path / "run_it.py"
     script.write_text("pass\n")
     hashed = tmp_path / "run_it.py.md5"
-    digest = hashlib.md5(script.read_bytes()).hexdigest()
+    # Of the text, as sphinx-gallery does: Windows writes another line ending
+    digest = hashlib.md5(script.read_text(encoding="utf-8").encode()).hexdigest()
 
     hashed.write_text(digest)
     example_defaults.write_records(tmp_path, [script])

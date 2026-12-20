@@ -296,17 +296,20 @@ def test_settling_sweeps_stop_wall_nodes_crowding():
 
 
 @pytest.mark.parametrize("total", [0, 3])
-@pytest.mark.parametrize("within", [0.0, 0.5])
+@pytest.mark.parametrize("within", [0.0, 0.021])
 def test_settling_sweeps_draw_facing_wall_nodes_level(total, within):
     """The far side of the circle from where its line starts the leading edge, so
-    that places as far from it either way are level, with room for share `within`
-    of the pairs."""
+    that places as far from it either way are nearly level, with room for pairs out
+    by up to share `within` of the way round."""
     X, g, s, irregular, slide, corner, wall = ring_case()
     wn0, wn1, _, _, line, s_line, _, _ = wall
     tab, c_tab = _wanted(s_line)
     n, S = len(wn0) - 1, s_line[-1]
-    # Nodes of the even ring `total` apart are level with it turned by half that
-    tab_level = tab - 0.5 * S - 0.5 * total * S / n
+    # Nodes of the even ring `total` apart are level with it turned by half that. Put
+    # them out by more, and not all alike, so that round-off does not decide which
+    # pairs are drawn
+    out_by = 0.01 * S * (1.0 + 0.5 * np.cos(2 * np.pi * tab / S))
+    tab_level = tab - 0.5 * S - 0.5 * total * S / n - out_by
     w_pair, w = 2.0, 0.5
     args = (X, g, s, 0.0, irregular, slide, corner, wall, 1)
     spacing = (tab, c_tab, w, w, 1.0, 0.0)
@@ -321,13 +324,22 @@ def test_settling_sweeps_draw_facing_wall_nodes_level(total, within):
         turns = np.floor(a / S)
         return np.interp(a - turns * S, tab, c_tab) + turns * 24.0
 
+    def level_at(a):
+        turns = np.floor(a / S)
+        return np.interp(a - turns * S, tab, tab_level) + turns * S
+
+    def arc_of(a):
+        turns = np.floor((a - tab_level[0]) / S)
+        return np.interp(a - turns * S, tab_level, tab) + turns * S
+
     s0 = np.unwrap(arcs(wn0[:-1]), period=S)
     foot = s0 + (arcs(wn1[:-1]) - s0 + 0.5 * S) % S - 0.5 * S
     other = (total - np.arange(n)) % n
-    level = s0 - 0.5 * S - 0.5 * total * S / n
+    level = level_at(s0)
     apart = (level + level[other] + 0.5 * S) % S - 0.5 * S
-    # None at all if for none: a pair on the edge of it could fall either way
-    room = np.quantile(np.abs(apart), within) if within else 0.0
+    room = within * S
+    # A pair on the edge of it could fall either way
+    assert np.abs(np.abs(apart) - room).min() > 1e-4 * S
     rest = np.sign(apart) * np.maximum(np.abs(apart) - room, 0.0)
     assert 4 < np.count_nonzero(rest) < (n if within else n + 1)
     pairs = (total, tab_level, np.full(len(tab), room), w_pair)
@@ -338,7 +350,7 @@ def test_settling_sweeps_draw_facing_wall_nodes_level(total, within):
     D = np.roll(np.eye(n), -1, axis=0) - np.eye(n)
     d = np.linalg.solve(
         np.eye(n) + np.diag(pull) + w * D.T @ D,
-        cells(foot) - even + pull * (cells(s0 - 0.5 * rest) - even),
+        cells(foot) - even + pull * (cells(arc_of(level - 0.5 * rest)) - even),
     )
     want = np.interp((even + d) % 24.0, c_tab, tab)
     got = np.arctan2(out[wn0[:-1], 1], out[wn0[:-1], 0]) % (2 * np.pi)
