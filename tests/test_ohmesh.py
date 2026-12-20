@@ -9,7 +9,8 @@ Test cases:
 - Sweeps raise on a coordinate that is NaN or infinite, as given or made so
 - Their spacing of the wall matches the least squares it solves, written
   out, spreads the nodes as wanted when that pull is strong, and puts them on
-  the feet of the perpendiculars when it is nothing; facing nodes are drawn
+  the feet of the perpendiculars when it is nothing; stops gaps at the least
+  they may be, and changes nothing if none is under it; facing nodes are drawn
   level; and five lines out of a point are taken to even angles and lengths,
   the nodes further out less
 - The polish cost and its gradient match the same terms written out in
@@ -266,6 +267,32 @@ def test_settling_sweeps_space_the_wall(w_edge, w_mid):
     gaps = np.interp(np.unwrap(got) / (2 * np.pi) * S % S, tab, c_tab)
     if w_edge > 1e6:
         np.testing.assert_allclose((np.diff(gaps) + 12) % 24 - 12, 1.0, atol=1e-3)
+
+
+def test_settling_sweeps_stop_wall_nodes_crowding():
+    """The feet alone gather nodes closer than `least` of the even gap: with it none
+    are, and one that no gap is under changes nothing."""
+    X, g, s, irregular, slide, corner, wall = ring_case()
+    wn0, s_line = wall[0], wall[5]
+    tab, c_tab = _wanted(s_line)
+    S = s_line[-1]
+    args = (X, g, s, 0.0, irregular, slide, corner, wall, 1)
+
+    def settle(least):
+        spacing = (tab, c_tab, 0.0, 0.0, 1.0, 0.0)
+        out = settle_sweeps(*args, spacing=spacing, least=least)[0]
+        at = np.arctan2(out[wn0[:-1], 1], out[wn0[:-1], 0]) / (2 * np.pi) * S % S
+        c = np.interp(at, tab, c_tab)
+        gaps = (np.roll(c, -1) - c + 12.0) % 24.0 - 12.0
+        return out, gaps * (len(wn0) - 1) / 24.0
+
+    free, gaps = settle(0.0)
+    shortest = gaps.min()
+    least = 0.5 * (shortest + 1.0)
+    assert 0.0 < shortest < 0.95
+    _, held = settle(least)
+    assert held.min() > least - 0.01
+    np.testing.assert_array_equal(settle(0.9 * shortest)[0], free)
 
 
 @pytest.mark.parametrize("total", [0, 3])

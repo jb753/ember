@@ -44,6 +44,7 @@ def settle_sweeps(
     every=5,
     lines=None,
     pairs=None,
+    least=0.0,
 ):
     r"""Sweeps of Winslow's equations that space the wall and even the corners.
 
@@ -146,6 +147,11 @@ def settle_sweeps(
         mean of their ``room``, at the same arc lengths, are each pulled to undo
         half the rest, by ``weight`` in cells wanted against one for squareness.
         Needs `spacing`. None for no such pull.
+
+    least : float, optional
+        The least a gap between wall nodes may be, over that they would all be at the
+        same multiple of the cell wanted: one under it is sprung back, as good as
+        stopped. None may be at zero. Needs `spacing`.
 
     Returns
     -------
@@ -250,6 +256,7 @@ def settle_sweeps(
         float(w_mid),
         float(width),
         float(s_edge),
+        float(least),
         np.asarray(level, dtype=np.float64),
         np.asarray(room, dtype=np.float64),
         float(w_pair),

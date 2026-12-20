@@ -6,8 +6,8 @@ subroutine settle_sweeps(X, Xold, sg, ss, &
         sld, sld_ptr, sld_col, sld_w, sld_c, &
         cp_node, cp_corner, cp_dy, cp_f, &
         wn0, wn1, dy0, dy1, line, s_line, seg0, seg1, &
-        s_tab, c_tab, w_edge, w_mid, width, s_LE, a_tab, room, w_pair, k_pair, &
-        st_ptr, st_corner, st_line, st_ldy, st_node, st_dy, st_pair, st_part, &
+        s_tab, c_tab, w_edge, w_mid, width, s_LE, least, a_tab, room, w_pair, &
+        k_pair, st_ptr, st_corner, st_line, st_ldy, st_node, st_dy, st_pair, st_part, &
         st_fade, turn, grow, &
         ln_node, ln_dy, out_node, out_dy, d_wall, n_cell, pull, &
         pitch, orth, relax, every, n_sweep, m_irr, m_sld, m_cp, m_st, status, &
@@ -48,7 +48,7 @@ subroutine settle_sweeps(X, Xold, sg, ss, &
     double precision, intent(in) :: line(n_line, 2), s_line(n_line)
     integer, intent(inout) :: seg0(n_w), seg1(n_w)
     double precision, intent(in) :: s_tab(n_tab), c_tab(n_tab)
-    double precision, intent(in) :: w_edge, w_mid, width, s_LE
+    double precision, intent(in) :: w_edge, w_mid, width, s_LE, least
     double precision, intent(in) :: a_tab(n_tab), room(n_tab), w_pair
     integer, intent(in) :: k_pair
     integer, intent(in) :: st_ptr(n_st + 1), st_corner(n_st)
@@ -72,7 +72,7 @@ subroutine settle_sweeps(X, Xold, sg, ss, &
         call sweeps(1, 0.0)
         if (status /= 0) return
         if (w_edge >= 0.0d0) call space_wall(X, wn0, wn1, dy0, dy1, line, s_line, &
-            seg0, seg1, s_tab, c_tab, w_edge, w_mid, width, s_LE, &
+            seg0, seg1, s_tab, c_tab, w_edge, w_mid, width, s_LE, least, &
             a_tab, room, w_pair, k_pair, n_node, n_w, n_line, n_tab)
         do m = 1, m_st
             a = st_ptr(m) + 1
@@ -321,8 +321,8 @@ contains
 end subroutine winslow_sweeps
 
 subroutine space_wall(X, wn0, wn1, dy0, dy1, line, s_line, seg0, seg1, &
-        s_tab, c_tab, w_edge, w_mid, width, s_LE, a_tab, room, w_pair, k_pair, &
-        n_node, n_w, n_line, n_tab)
+        s_tab, c_tab, w_edge, w_mid, width, s_LE, least, a_tab, room, w_pair, &
+        k_pair, n_node, n_w, n_line, n_tab)
     ! Move the wall nodes round the closed wall line to balance up to three pulls: to
     ! the foot of the perpendicular from the node outside each, which squares
     ! the grid to the wall, and to gaps all the same multiple of the cell
@@ -334,6 +334,13 @@ subroutine space_wall(X, wn0, wn1, dy0, dy1, line, s_line, seg0, seg1, &
     !   sum (c_i - foot_i)^2 + sum w_i (d_i+1 - d_i)^2
     ! round the ring, w_i falling from w_edge at the edges, at no arc length
     ! and at s_LE, to w_mid between, as a Gaussian of width `width`.
+    !
+    ! The pull to the feet grows with how far they are, and that to even gaps no
+    ! further than a gap of nothing, so alone they let a thin edge, which is the
+    ! nearest of the wall to many nodes, gather them all. With `least` above zero
+    ! a gap under that fraction of the even one is also sprung back to it, with
+    ! w_least, stiff enough to be a stop. Which gaps are is found by solving again
+    ! until they are the same.
     !
     ! With w_pair above zero, also level with the node each faces across the
     ! blade, i and j adding up to k_pair counted from zero. Two are level if
@@ -349,13 +356,16 @@ subroutine space_wall(X, wn0, wn1, dy0, dy1, line, s_line, seg0, seg1, &
     double precision, intent(in) :: line(n_line, 2), s_line(n_line)
     integer, intent(inout) :: seg0(n_w), seg1(n_w)
     double precision, intent(in) :: s_tab(n_tab), c_tab(n_tab)
-    double precision, intent(in) :: w_edge, w_mid, width, s_LE
+    double precision, intent(in) :: w_edge, w_mid, width, s_LE, least
     double precision, intent(in) :: a_tab(n_tab), room(n_tab), w_pair
     integer, intent(in) :: k_pair
     double precision :: level(n_w), slack(n_w), out, turn
     double precision :: s0(n_w), s1(n_w), w(n_w), dg(n_w), up(n_w), lw(n_w)
     double precision :: rhs(n_w), d(n_w), S, total, mid, e, c, t, qx, qy
-    integer :: i, j, n
+    double precision :: lw1(n_w), dg1(n_w), up1(n_w), rhs1(n_w), short
+    double precision, parameter :: w_least = 1.0d3
+    logical :: on(n_w), now
+    integer :: i, j, n, it, n_new
 
     n = n_w - 1
     S = s_line(n_line)
@@ -404,7 +414,40 @@ subroutine space_wall(X, wn0, wn1, dy0, dy1, line, s_line, seg0, seg1, &
             rhs(i) = rhs(i) + w_pair * (wanted(t) - dble(i - 1) * total / dble(n))
         end do
     end if
-    call solve_ring(lw, dg, up, rhs, d, n)
+    lw1(1:n) = lw(1:n)
+    dg1(1:n) = dg(1:n)
+    up1(1:n) = up(1:n)
+    rhs1(1:n) = rhs(1:n)
+    call solve_ring(lw1, dg1, up1, rhs1, d, n)
+    if (least > 0.0d0) then
+        ! A gap's departure from the even one, total / n, at the least it may be
+        short = (least - 1.0d0) * total / dble(n)
+        on = .false.
+        do it = 1, 30
+            n_new = 0
+            do i = 1, n
+                now = d(modulo(i, n) + 1) - d(i) < short
+                if (now .neqv. on(i)) n_new = n_new + 1
+                on(i) = now
+            end do
+            if (n_new == 0) exit
+            lw1(1:n) = lw(1:n)
+            dg1(1:n) = dg(1:n)
+            up1(1:n) = up(1:n)
+            rhs1(1:n) = rhs(1:n)
+            do i = 1, n
+                if (.not. on(i)) cycle
+                j = modulo(i, n) + 1
+                dg1(i) = dg1(i) + w_least
+                dg1(j) = dg1(j) + w_least
+                up1(i) = up1(i) - w_least
+                lw1(j) = lw1(j) - w_least
+                rhs1(i) = rhs1(i) - w_least * short
+                rhs1(j) = rhs1(j) + w_least * short
+            end do
+            call solve_ring(lw1, dg1, up1, rhs1, d, n)
+        end do
+    end if
 
     do i = 1, n
         c = d(i) + dble(i - 1) * total / dble(n)
