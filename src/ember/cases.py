@@ -21,7 +21,7 @@ import ember.patch
 import ember.set_iterative
 from ember import util
 
-_URL = "https://raw.githubusercontent.com/jb753/ember-cfd-cases/main/"
+_URL = "https://raw.githubusercontent.com/jb753/ember-cfd-cases/master/"
 
 _SHA256 = {
     "ls89.npy": "f5e7d2d132c9accae3653f862939d457345cae7d4fadcbf30f9f090ceb7fc5bf",

@@ -5,16 +5,17 @@ ember roughly follows `semantic versioning <https://semver.org/>`_ starting at
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.
 
-Unreleased
-----------
+.. _v0.8.0:
+
+0.8.0 (2026-12-20)
+------------------
 
 * Remove ``ember.elliptic``, whose ``winslow_sweeps`` and ``polish_cost`` only the
   `turbigen` passage mesher called. The kernels its new version needs are in a
-  private module, and those only its old one did are gone
+  private module
 * Make internals of the solver private: the integrators ``scree_step``,
   ``rk_step`` and ``advance_rk_stage_mg`` in ``ember.solver``, with
-  ``mg_coarse_shapes``, ``MG_COARSE_NAMES`` and ``MG_SENSOR_EVERY``. Use
-  ``Solver.run``
+  ``mg_coarse_shapes``, ``MG_COARSE_NAMES``.
 * Remove from ``ember.util`` the memory management helpers that only ember
   itself used: ``allocate_or_reuse``, ``bcast_if_needed``, ``omp_pool``,
   ``par_fill``, ``par_copy``, ``carve_view`` and ``rss_bytes``
@@ -26,16 +27,13 @@ Unreleased
 * Remove ``Solver.mix_endwall_span`` and ``Solver.mix_endwall_rf``, the endwall
   bands of the mixing plane exchange, off by default, with
   ``MixingPatch.endwall_span`` and ``MixingPatch.endwall_rf``
-* Change the default ``Solver.rf_mix`` from 0.01 to 0.1. At the old value, no faster
-  than ``Solver.rf_exchange``, the mass flow across a mixing plane kept swinging
+* Change the default ``Solver.rf_mix`` from 0.01 to 0.1
 * Change the defaults of ``Solver`` to a set proved on a duct, a turbine cascade and a
   turbine of three rows: four-stage Runge--Kutta (``n_stage`` 4) at ``cfl`` 4 with
   ``fac_mgrid`` 0.25; ``adaptive_smoothing`` on, with ``sf2`` 1 and ``sf4`` 0.005;
-  ``dampin`` 25; and ``delta_filt`` 0.1, for when ``gain_filt`` is set. They were 0, 5,
-  0.2, off, 0.002, 0.008, 0 and 1. The scree scheme, ``n_stage=0``, still needs a lower ``cfl``
+  ``dampin`` 25, no selective frequency damping.
 * Change ``Solver.lag_mgrid`` from a switch to a relaxation factor, on by default at
-  0.5; 0 turns it off, and 1 is the old ``True``. Relaxing it holds a mode at a blade
-  tip that grew with a change of sign every step
+  0.5; 0 turns it off, and 1 is the old ``True``.
 * Remove ``Solver.sensor_mgrid``, the pressure sensor that cut the multigrid correction
   back where the flow is sharply curved. It slowed every march, and relaxing the
   lagged correction holds what it was added for
@@ -45,7 +43,7 @@ Unreleased
   smoother's local factor is now always kept to 0.25, within the 0.28 past which it
   amplifies what it should damp
 * Read and write Plot3D files as Fortran unformatted binary, in either precision and
-  byte order: which a file is, is found from it, and
+  byte order: which type is deduced from the file contents, and
   ``Grid.write_plot3d(binary=True)`` writes one
 * Add ``Nb`` to ``Grid.read_plot3d``, for the numbers of blades a Plot3D file does not
   hold
