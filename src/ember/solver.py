@@ -583,8 +583,8 @@ class Solver(BaseSolver):
     values are 0.001 to 0.002. RK integrator only (:attr:`n_stage` ``> 0``),
     and read only with multigrid on."""
 
-    lag_mgrid: bool = False
-    """Restrict the lagged total change, so the coarse correction vanishes at convergence.
+    lag_mgrid: float = 0.5
+    """Relaxation factor on the lagged multigrid correction, from 0 to 1; 0 disables it.
 
     The smoothing filter acts on the state after the march, not through the
     residual, so at a converged state the residual does not vanish: it
@@ -597,16 +597,23 @@ class Solver(BaseSolver):
     previous step's realised change, everything but its coarse part, less
     that step's own sums. At a converged state the
     correction cancels the residual exactly and the coarse correction is zero,
-    so the solution is the one multigrid off converges to. The first step of
-    every :meth:`run` restricts the plain residual. The RK integrator keeps
-    the sums of each stage, as each restricts the residual of its own stage
-    state, and keeps the previous state in its step-top snapshot; the scree
-    integrator costs one extra nodal buffer per multigrid block. Read only
-    with multigrid on. It does not raise the multigrid CFL limit.
+    so the solution is the one multigrid off converges to, whatever the factor.
 
-    Without :attr:`sensor_mgrid` it can be unstable where one coarsest cube
-    spans a block's whole cross-section: the tip-gap block of an O-H radial
-    compressor, 8 cells by 8 across, diverged at 3 levels."""
+    The factor is the weight on each step's new correction, the rest staying on
+    the last one's. At 1 the correction is not relaxed, and being a step old it can
+    drive a mode that changes sign every step, as it did at the blade tip of a
+    radial compressor. Smaller values average such a mode away.
+
+    The first step of every :meth:`run` has no correction yet, and runs without
+    multigrid. The RK integrator keeps a correction for each stage, as each
+    restricts the residual of its own stage state, and keeps the previous state in
+    its step-top snapshot; the scree integrator costs one extra nodal buffer per
+    multigrid block. Read only with multigrid on. It does not raise the multigrid
+    CFL limit.
+
+    Unrelaxed and without :attr:`sensor_mgrid` it can be unstable where one
+    coarsest cube spans a block's whole cross-section: the tip-gap block of an O-H
+    radial compressor, 8 cells by 8 across, diverged at 3 levels."""
 
     dampin: float = 25.0
     """Negative-feedback change limiter (multall's ``DAMP``); 0 disables it.
@@ -674,6 +681,8 @@ class Solver(BaseSolver):
             )
         if self.n_step_avg < 0:
             raise ValueError(f"n_step_avg must be >= 0, got {self.n_step_avg}.")
+        if not 0.0 <= self.lag_mgrid <= 1.0:
+            raise ValueError(f"lag_mgrid must be from 0 to 1, got {self.lag_mgrid}.")
         if self.sensor_mgrid < 0.0:
             raise ValueError(f"sensor_mgrid must be >= 0, got {self.sensor_mgrid}.")
         if self.sensor_mgrid > 0.0 and self.n_stage == 0:
@@ -741,19 +750,21 @@ def _scree_step(
     n_levels=0,
     sf_irs=0.0,
     dampin=0.0,
-    lag=False,
+    lag=0.0,
 ):
     """Advance every block one Denton scree step in place.
 
-    ``lag`` turns on the lagged total-change correction of the coarse sums
+    Nonzero ``lag`` turns on the lagged total-change correction of the coarse
+    sums, relaxed by that factor
     (:attr:`Solver.lag_mgrid`), for the blocks that run multigrid. Each keeps
     ``W``, the previous step's starting state plus its coarse correction
     scattered to the nodes, so that ``cons - W`` at the top of a step is the
     realised change of the last one without its coarse part, smoothing and
     boundary conditions included. ``mg_lag_capture`` restricts that change
     into ``A``, and the kernel replaces the level-1 sums ``s`` of the fine
-    quantity by ``s + A - s_prev``, ``s_prev`` the previous step's (``qs1``).
-    The first step of every march only records ``W`` and ``s``.
+    quantity by ``s + L``, ``L`` following ``A - s_prev`` at the rate ``lag``
+    and ``s_prev`` the previous step's sums. ``qs1`` carries what the next
+    step needs of both. The first step of every march only records.
     """
     # Preconditions: dt_vol_nd populated and cached P/T consistent with
     # conserved_nd on entry. The caller invalidates caches and applies boundary
@@ -836,6 +847,7 @@ def _scree_step(
                 rde=rde,
                 qs1=qs1,
                 use_rd=use_rd,
+                rf_lag=lag,
                 **mg_kw,
                 tpool=_buffers.omp_pool((ni - 1) * (nj - 1) * 12),
             )
@@ -868,7 +880,7 @@ def _scree_step(
 def _lag_buffers(block):
     """The lagged correction's persistent buffers, allocated on first use.
 
-    ``W`` is nodal; ``A`` (``rde``) and the saved level-1 sums (``qs1``) are
+    ``W`` is nodal; ``A`` (``rde``) and the relaxed history (``qs1``) are
     level-1 sized. Reallocated, and the capture invalidated, if the block's
     shape has changed since.
     """
@@ -901,7 +913,7 @@ def _lag_capture(block, w, rde, cfl):
 
 
 def _lag_stage_sums(block, n_stage):
-    """The RK lag's level-1 sums, one buffer per stage, allocated on first use.
+    """The RK lag's relaxed history, one buffer per stage, allocated on first use.
 
     Each stage restricts the residual of its own stage state, which at a
     converged state is not the step-top residual, so each needs its own
@@ -1042,6 +1054,7 @@ def _advance_rk_stage_mg(
     sf_irs=0.0,
     dampin=0.0,
     mg_sensor=False,
+    lag=0.0,
     lag_stage=None,
     lag_last=False,
 ):
@@ -1107,7 +1120,8 @@ def _advance_rk_stage_mg(
             if mg_sensor and getattr(block, "_mg_w1", None) is not None:
                 w1, use_w1 = block._mg_w1, 1
             # lag_stage, the stage index, turns on the lagged total-change
-            # correction (Solver.lag_mgrid), whose buffers _rk_step has set up.
+            # correction (Solver.lag_mgrid) at the relaxation factor lag, whose
+            # buffers _rk_step has set up.
             # lag_last marks the final stage, after which the snapshot is free:
             # the coarse correction just injected is scattered onto it, so it
             # holds the step-top state plus that correction, the W the next
@@ -1147,6 +1161,7 @@ def _advance_rk_stage_mg(
                 rde=rde,
                 qs1=qs1,
                 use_rd=use_rd,
+                rf_lag=lag,
                 **mg_kw,
                 tpool=_buffers.omp_pool((ni - 1) * (nj - 1) * 12),
             )
@@ -1193,7 +1208,7 @@ def _rk_step(grid, conf, i_step=0):
     # holds last step's starting state plus its final coarse correction (W):
     # the capture restricts the change since then and writes the snapshot in
     # the same call. The first step of a march has no W, and only records.
-    lag = conf.lag_mgrid and conf.n_levels > 0 and conf.fac_mgrid > 0.0
+    lag = conf.lag_mgrid > 0.0 and conf.n_levels > 0 and conf.fac_mgrid > 0.0
     for block in grid:
         if lag and min(conf.n_levels, block.n_levels_max) > 0:
             rde, _ = _lag_stage_sums(block, conf.n_stage)
@@ -1221,6 +1236,7 @@ def _rk_step(grid, conf, i_step=0):
             sf_irs=conf.sf_resid,
             dampin=conf.dampin,
             mg_sensor=mg_sensor,
+            lag=conf.lag_mgrid,
             lag_stage=i_stage if lag else None,
             lag_last=i_stage == conf.n_stage - 1,
         )

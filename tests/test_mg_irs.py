@@ -100,6 +100,7 @@ def _run(
         rde=Z(nc1i, nc1j, nc1k, NP),
         qs1=Z(nc1i, nc1j, nc1k, NP),
         use_rd=0,
+        rf_lag=0.0,
     )
     return cons
 

@@ -1244,6 +1244,25 @@ above 1 where a slow mode grows).
 - Wall times are not comparable: the six ran together, and the two on cores
   8 to 15 took 28 minutes against 44 for the rest.
 
+### Relaxing the lag (`lag_mgrid` 0.5, the default)
+
+Added 20 December. The tip mode that lagN2R5 grows flips sign every step
+(correlation between successive changes about -0.95), and the correction
+`L = A - s_prev` is a step old, so `L` is now relaxed: `lag_mgrid` is the weight on
+its new value, 1 being the correction as above and 0 off. From cleanL0's field
+converged further without multigrid, at 2 levels with no sensor, 1 diverged at step
+105 and 0.5, 0.25 and 0.1 each held for the 300 steps run. Not run on this case: a
+cold start, a full-length march, or 3 levels.
+
+`L` and `s_prev` enter the next step only as `(1 - f) L - f s`, which the saved-sums
+array holds, so the relaxation needs no storage of its own. It starts from
+`L = -s`, its value at a fixed point.
+
+On `examples/run_stage.py`, which without the lag and without selective frequency
+damping diverges at step 19 after its soft start, 0.5 and 1 both complete, as does
+selective frequency damping without the lag. At 4 threads the lag costs 4 per cent of
+a step there, 9 before its kernels were threaded on smaller blocks and vectorised.
+
 ## Open
 
 - `Solver.sf2_max` (default infinity, so off): a cap on the adaptive
@@ -1293,7 +1312,7 @@ above 1 where a slow mode grows).
   coarse operator and dissipation, as FAS has, or a coarse selective
   frequency damping consistent at steady state), or to coarsen less at the
   tip.
-- Before `lag_mgrid` could be a default: the H mesh and the 3-level axial
-  turbine sweep as regressions, and a timing pair on a quiet machine.
+- `lag_mgrid` became a default on ember's three flow examples. Still to run with
+  it: the H mesh and the 3-level axial turbine sweep as regressions.
 - The per-step cost of 2 levels against none on a quiet machine with the
   cores swapped (see the matched pair above).

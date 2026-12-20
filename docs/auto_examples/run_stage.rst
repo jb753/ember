@@ -369,7 +369,7 @@ ends give the performance.
  .. code-block:: none
 
                               ember  measured
-    Mass flow [kg/s]          11.89    11.70
+    Mass flow [kg/s]          11.87    11.70
     Stage loading              2.29     2.26
     Stage pressure ratio      1.354    1.350
     Stage efficiency          0.893    0.910
@@ -425,7 +425,7 @@ The relative Mach number at mid-span, over two passages of each row.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (5 minutes 54.550 seconds)
+   **Total running time of the script:** (6 minutes 18.756 seconds)
 
 
 .. _sphx_glr_download_auto_examples_run_stage.py:

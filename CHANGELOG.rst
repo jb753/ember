@@ -33,6 +33,9 @@ Unreleased
   ``n_levels`` 2; ``adaptive_smoothing`` on, with ``sf2`` 1 and ``sf4`` 0.005;
   ``dampin`` 25; and ``delta_filt`` 0.1, for when ``gain_filt`` is set. They were 0, 5,
   3, off, 0.002, 0.008, 0 and 1. The scree scheme, ``n_stage=0``, still needs a lower ``cfl``
+* Change ``Solver.lag_mgrid`` from a switch to a relaxation factor, on by default at
+  0.5; 0 turns it off, and 1 is the old ``True``. Relaxing it holds a mode at a blade
+  tip that grew with a change of sign every step
 * Remove ``Solver.damp_shared``: the limiter ``dampin`` always clips a cell's five
   changes by one factor
 * Remove ``Solver.sf2_max`` and the ``sf2_max`` of ``Grid.smooth``. The adaptive

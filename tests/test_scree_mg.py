@@ -137,6 +137,7 @@ def _run_mg(
         rde=Z(nc1i, nc1j, nc1k, NP),
         qs1=Z(nc1i, nc1j, nc1k, NP),
         use_rd=0,
+        rf_lag=0.0,
     )
     return cons_out, store_out
 
@@ -794,6 +795,7 @@ def test_run_returns_trimmed_history_on_divergence(duct_grid_builder):
         n_stage=0,
         n_levels=2,
         fac_mgrid=0.4,
+        lag_mgrid=0.0,  # with it the march blows up without the warning below
         sf_resid=0.0,
         inviscid=False,
     )

@@ -213,8 +213,8 @@ As much flow leaves as enters, less some of its stagnation pressure.
 
  .. code-block:: none
 
-    Mass flow error: -0.01%
-    Loss coefficient: 0.038
+    Mass flow error: -0.00%
+    Loss coefficient: 0.037
 
 
 
@@ -250,7 +250,7 @@ At the outlet, the stagnation pressure is lost next to the walls.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 4.229 seconds)
+   **Total running time of the script:** (0 minutes 4.373 seconds)
 
 
 .. _sphx_glr_download_auto_examples_run_duct.py:
