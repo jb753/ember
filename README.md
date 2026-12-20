@@ -84,7 +84,7 @@ grid = ember.grid.Grid([block])
 grid.calculate_wdist()
 
 # Choose solver settings and run
-solver = ember.solver.Solver(n_step=500, cfl=3.0, n_stage=4, n_levels=3)
+solver = ember.solver.Solver(n_step=500, cfl=3.0)
 solver.run(grid)
 
 ```

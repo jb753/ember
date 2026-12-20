@@ -26,6 +26,17 @@ cent of its final value were:
 
 It made `fac_mgrid` 0.4 stable, but no faster than 0.3 without it.
 
+At `fac_mgrid` 0.25 without the sensor, steps to 1 per cent against `cfl`:
+
+| cfl | 3.5 | 4 | 4.25 | 4.5 | 4.75 | 5 |
+|---|---|---|---|---|---|---|
+| 2 levels | 2160 | 1880 | 1780 | 1680 | diverged at 92 | diverged at 29 |
+| 3 levels | 1780 | 1540 | 1460 | 1400 | diverged at 35 | diverged at 20 |
+
+The final residual is the same at 3.5 and 4, and by 4.5 up to 75 per cent higher.
+The defaults became 3 levels at `fac_mgrid` 0.25 and `cfl` 4, on which turbigen's
+six examples all settle.
+
 The runs are in turbigen's `runs/mgcap`, which is gitignored and so only on the
 machine they ran on: `<case>.out` is each console log, `<case>/` its run
 directory (diverged runs keep `grid.emb`), and `capped_run.py` the wrapper the

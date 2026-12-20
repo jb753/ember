@@ -425,7 +425,7 @@ The relative Mach number at mid-span, over two passages of each row.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (6 minutes 18.756 seconds)
+   **Total running time of the script:** (5 minutes 55.445 seconds)
 
 
 .. _sphx_glr_download_auto_examples_run_stage.py:

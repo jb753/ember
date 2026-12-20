@@ -350,7 +350,7 @@ the exit plane gives the flow angle, against 74.5 degrees measured.
 
  .. code-block:: none
 
-    Mass flow error: -0.03%
+    Mass flow error: 0.03%
     Exit flow angle: -74.8 deg
 
 
@@ -438,7 +438,7 @@ one pitch.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 19.424 seconds)
+   **Total running time of the script:** (0 minutes 19.029 seconds)
 
 
 .. _sphx_glr_download_auto_examples_run_cascade.py:

@@ -550,12 +550,17 @@ class Solver(BaseSolver):
     :attr:`gain_filt`, since the filter advances in the time step pass and
     needs every step: pass ``n_step_dt=1`` to use it."""
 
-    n_levels: int = 2
-    """Number of coarse multigrid levels; 0 disables multigrid. Honored by
-    both integrators."""
+    n_levels: int = 3
+    """Number of coarse multigrid levels; 0 disables multigrid. A block whose cells
+    cannot be halved that many times takes as many as it can. Honored by both
+    integrators."""
 
-    fac_mgrid: float = 0.2
-    """Scaling factor on multigrid corrections. Honored by both integrators."""
+    fac_mgrid: float = 0.25
+    """Scaling factor on multigrid corrections. Honored by both integrators.
+
+    Raising it settles a march in fewer steps and lowers the CFL number it is stable
+    at: at the default a radial compressor ran at a :attr:`cfl` of 4.5 and not 4.75,
+    and at 4 it ran with 0.3 and not 0.4."""
 
     expon_mgrid: float = 2.0
     """Base of the per-level multigrid decay, ``coef_l ~ expon_mgrid**-(l-1)``.

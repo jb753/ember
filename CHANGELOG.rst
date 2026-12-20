@@ -30,9 +30,9 @@ Unreleased
   than ``Solver.rf_exchange``, the mass flow across a mixing plane kept swinging
 * Change the defaults of ``Solver`` to a set proved on a duct, a turbine cascade and a
   turbine of three rows: four-stage Runge--Kutta (``n_stage`` 4) at ``cfl`` 4 with
-  ``n_levels`` 2; ``adaptive_smoothing`` on, with ``sf2`` 1 and ``sf4`` 0.005;
+  ``fac_mgrid`` 0.25; ``adaptive_smoothing`` on, with ``sf2`` 1 and ``sf4`` 0.005;
   ``dampin`` 25; and ``delta_filt`` 0.1, for when ``gain_filt`` is set. They were 0, 5,
-  3, off, 0.002, 0.008, 0 and 1. The scree scheme, ``n_stage=0``, still needs a lower ``cfl``
+  0.2, off, 0.002, 0.008, 0 and 1. The scree scheme, ``n_stage=0``, still needs a lower ``cfl``
 * Change ``Solver.lag_mgrid`` from a switch to a relaxation factor, on by default at
   0.5; 0 turns it off, and 1 is the old ``True``. Relaxing it holds a mode at a blade
   tip that grew with a change of sign every step
