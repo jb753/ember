@@ -154,63 +154,6 @@ class UnsupportedMeanStateWarning(UserWarning):
     """
 
 
-def calc_backflow_rho(fluid, snapshot, rho_soln_nd, rho_nd, Max, rf):
-    r"""Relaxed boundary density for reversed-flow nodes, capped to keep :math:`V_x` real.
-
-    A reversed node takes its stagnation enthalpy, entropy and transverse
-    velocities from the prescribed backflow state, which leaves density as the
-    one quantity still free to come from the interior. It
-    is relaxed from the start-of-step value toward the current one at a rate
-    that falls away with the local axial Mach number,
-
-    .. math::
-
-        \rho^\mathrm{new} = \rho^n
-            + \min\left(\mathit{rf}\,\left|M_x\right|,\, 0.8\right)
-              \left(\rho - \rho^n\right),
-
-    then capped just below the density at which the static enthalpy would reach
-    :math:`h_0 - \tfrac{1}{2}(V_r^2 + V_\theta^2)`. Static enthalpy rises with
-    density at fixed entropy, so under that cap the radicand of the axial
-    velocity the caller recovers from the energy equation,
-    :math:`V_x = \sqrt{2(h_0 - h) - V_r^2 - V_\theta^2}`, is non-negative.
-
-    Parameters
-    ----------
-    fluid : ember.fluid.Fluid
-        Fluid the equation of state is evaluated on.
-    snapshot : sequence of array
-        Nondimensional ``[ho, s, Vr, Vt]`` to impose, taken from the target
-        rows; they need only broadcast against ``rho_nd``.
-    rho_soln_nd : array
-        Nondimensional density at the start of the step, the anchor the
-        relaxation runs from.
-    rho_nd : array
-        Nondimensional density the relaxation runs toward.
-    Max : array
-        Axial Mach number, setting the local relaxation rate.
-    rf : float
-        Relaxation factor.
-
-    Returns
-    -------
-    array
-        Nondimensional density, of the shape the inputs broadcast to. Computed
-        over the whole array; the caller selects the reversed nodes.
-
-    See Also
-    --------
-    ember.patch.OutletPatch.set_backflow_ho_s : Prescribes the state this relaxes against
-    """
-    ho_snap, s_snap, Vr_snap, Vt_snap = snapshot
-    h_max_nd = ho_snap - 0.5 * (Vr_snap**2 + Vt_snap**2)
-    rho_cap_nd = fluid.set_h_s(h_max_nd, s_snap)[0]
-    rho_new_nd = rho_soln_nd + np.minimum(rf * np.abs(Max), 0.8) * (
-        rho_nd - rho_soln_nd
-    )
-    return np.minimum(rho_new_nd, 0.9999 * rho_cap_nd)
-
-
 def _sized(buf, shape):
     """``buf`` if it already has ``shape``, else a fresh zeroed float32 array."""
     if buf is None or buf.shape != shape:
@@ -307,15 +250,6 @@ class NonReflectingPatch(RevolutionPatch):
     # the two splits.
     _frac_rev_off = 0.02
 
-    # Whether to impose the entering state on individual nodes the interior is
-    # pushing flow in through, within a station the flow leaves; see
-    # _calc_override. Off for a condition whose target rows 2-3 are angles
-    # rather than velocities, which cannot express the state to impose.
-    _nodal_backflow = True
-
-    # Relaxation factor for the density of such a node.
-    _rf_backflow = 1.0
-
     sigma = 0.05
     """Under-relaxation of the characteristic correction, Giles Eq. 5.25,
     needed for wellposedness. He suggests 1/N for N pitchwise nodes, applied
@@ -353,17 +287,6 @@ class NonReflectingPatch(RevolutionPatch):
     tanAlpha = _TargetRow()
     sinBeta = _TargetRow()
     P_nd = _TargetRow()
-
-    def _backflow(self):
-        """The entering state as a tuple of four span-indexed arrays.
-
-        Rows 0-3 of the target, in the ``[ho, s, Vr, Vt]`` order
-        :func:`~ember.nonreflecting.calc_backflow_rho` and :meth:`_calc_override` read
-        them in -- so only meaningful in a mix target space, which is why
-        :attr:`_nodal_backflow` gates its only caller. Each has a pitch axis of
-        length one, so they broadcast against the patch-shaped face state.
-        """
-        return tuple(self._target[..., row] for row in range(4))
 
     def _calc_dchic(self, dchic, prim):
         """Change in the incoming characteristics, taken station by station.
@@ -746,72 +669,6 @@ class NonReflectingPatch(RevolutionPatch):
             mask_leaving,
         )
 
-    @util.profile
-    def _calc_override(self, prim):
-        """Impose the entering state on nodes the interior is pushing flow in through.
-
-        The node-level counterpart of the station-level split: within a station
-        the mean flow leaves there is no split to change, since the split is a
-        property of that mean and the Hilbert transform couples every node of
-        the station to every other. So this is frankly a limiter on the linear
-        theory rather than an extension of it, and it is kept out of the state
-        the solve carries forward.
-
-        Off unless :attr:`_nodal_backflow` is set, since the state imposed is
-        rows 0-3 read as ``[ho, s, Vr, Vt]``, which a target space carrying
-        angles in rows 2-3 cannot express.
-        """
-        if not self._nodal_backflow:
-            return prim
-
-        # Detected from the interior layer, the physical signal of flow
-        # entering the domain, and never from the face: this method authors
-        # that face, and a face-based test would latch every node it flagged
-        # permanently into backflow. Stations the characteristic solve is
-        # already carrying as entering are left to it rather than treated
-        # twice, once here and once there.
-        inflow = self._normal_momentum_offset_1() * self._sign_interior > 0.0
-        if self._entering.any():
-            inflow = inflow & ~self._span_bcast(self._entering)
-        if not inflow.any():
-            return prim
-
-        b = self.block_view
-        fluid = b.fluid
-        if self._rho_nd_soln is None:
-            self._rho_nd_soln = b.rho_nd.copy()
-
-        backflow = self._backflow()
-        ho_snap, s_snap, Vr_snap, Vt_snap = backflow
-        rho_nd, u_nd = fluid.set_rho_s(
-            calc_backflow_rho(
-                fluid,
-                backflow,
-                self._rho_nd_soln,
-                prim[..., 0],
-                b.Max,
-                self._rf_backflow,
-            ),
-            s_snap,
-        )
-
-        # The cap inside calc_backflow_rho holds the radicand non-negative over
-        # the whole face, not only on the flagged nodes, so the sqrt is sound
-        # everywhere it is evaluated; the errstate is float32 insurance for
-        # nodes sitting on the cap itself, which can land a few ulp below zero.
-        with np.errstate(invalid="ignore"):
-            Vx_nd = self._sign_interior * np.sqrt(
-                2.0 * (ho_snap - fluid.get_h(rho_nd, u_nd)) - Vr_snap**2 - Vt_snap**2
-            )
-
-        prim_back = np.empty_like(prim)
-        prim_back[..., 0] = rho_nd
-        prim_back[..., 1] = Vx_nd
-        prim_back[..., 2] = Vr_snap
-        prim_back[..., 3] = Vt_snap
-        prim_back[..., 4] = fluid.get_P(rho_nd, u_nd)
-        return np.where(inflow[..., np.newaxis], prim_back, prim)
-
     def _calc_reference(self):
         """Freeze the pitchwise-mean state and everything derived from it.
 
@@ -1183,9 +1040,8 @@ class NonReflectingPatch(RevolutionPatch):
     def _normal_momentum_offset_1(self):
         r"""Momentum along the frame axis in the first interior layer.
 
-        The two tests that ask which way the interior is pushing flow --
-        :meth:`_calc_entering` and :meth:`_calc_override` -- read the layer one
-        node in from the face, and that layer is *not* part of
+        :meth:`_calc_entering`, which asks which way the interior is pushing
+        flow, reads the layer one node in from the face, and that layer is *not* part of
         :attr:`~ember.patch.RevolutionPatch.block_view`, so it is still in
         :math:`(x, r)` coordinates while the face around them has been rotated
         into the interface frame. Projecting it here is what keeps the two
@@ -1413,9 +1269,6 @@ class NonReflectingPatch(RevolutionPatch):
         self._ref_prim_buf = None
         self._ref_p2c_buf = None
         self._ref_c2p_buf = None
-        # Start-of-step density the reversed-node relaxation runs from, taken
-        # by update_soln.
-        self._rho_nd_soln = None
         # Whether the mean state has already been reported outside the
         # implemented envelope, so the warning is one per excursion rather than
         # one per timestep; cleared when it comes back inside.
@@ -1586,12 +1439,6 @@ class NonReflectingPatch(RevolutionPatch):
         incoming ones are the state :meth:`update_soln` last authored. The
         :attr:`sigma`-relaxed correction that advances that state is taken there,
         once per timestep, not here.
-
-        A node-level override is then given the chance to change what actually
-        reaches the block, and its result is deliberately not carried back into
-        the state the solve is still working from, so a condition that has to
-        depart from its own linear theory somewhere does not thereby corrupt
-        the characteristic state it is still solving on.
         """
         if not self._target_set[list(self._target_setters)].all():
             self._raise_unset()
@@ -1601,11 +1448,8 @@ class NonReflectingPatch(RevolutionPatch):
 
             b = self.block_view
             _, prim = self._recombine()
-            prim_write = self._calc_override(prim)
-            rho_nd, u_nd = b.fluid.set_P_rho(prim_write[..., 4], prim_write[..., 0])
-            b.set_rho_u_Vxrt_nd(
-                rho_nd, u_nd, prim_write[..., 1], prim_write[..., 2], prim_write[..., 3]
-            )
+            rho_nd, u_nd = b.fluid.set_P_rho(prim[..., 4], prim[..., 0])
+            b.set_rho_u_Vxrt_nd(rho_nd, u_nd, prim[..., 1], prim[..., 2], prim[..., 3])
 
     def attach_to_block(self, block):
         """Attach to a block, validate the boundary plane and build the transform.
@@ -1710,7 +1554,6 @@ class NonReflectingPatch(RevolutionPatch):
 
         self._ref = None
         self._prim_prev = None
-        self._rho_nd_soln = None
 
         if self._target is None:
             return
@@ -1724,13 +1567,10 @@ class NonReflectingPatch(RevolutionPatch):
 
         Re-derives the pitchwise-mean state and every Jacobian evaluated on it,
         which :meth:`apply` then holds fixed across the Runge-Kutta stages of
-        the step. Snapshots the density first, so a reversed node's density is
-        relaxed from the start-of-step value rather than from whatever the last
-        stage happened to leave.
+        the step.
 
         Pairs with :meth:`advance`, which takes the boundary condition's own
         step on the reference this leaves behind.
         """
         with self._resolved():
-            self._rho_nd_soln = self.block_view.rho_nd.copy()
             self._calc_reference()

@@ -3,18 +3,19 @@
 The smoothing filter acts outside the residual, so at a converged state the
 residual balances it instead of vanishing, and plain block-sum multigrid keeps
 pushing. The correction replaces the level-1 sums ``s`` of the fine quantity by
-``s + A - s_prev``, ``A`` the previous step's realised change less its coarse
-part, converted back to residual units (mg_lag.f90), so that the coarse
-correction vanishes at a converged state.
+``s + L``, ``L`` following ``A - s_prev`` with a relaxation factor, ``A`` the
+previous step's realised change less its coarse part, converted back to residual
+units (mg_lag.f90), so that the coarse correction vanishes at a converged state.
 
 Test cases:
-- test_default_off: the setting
+- test_default, test_out_of_range_raises: the setting
 - test_capture_matches_numpy, test_add_coarse_matches_numpy: the two kernels
 - test_capture_returns_a_uniform_increment_exactly: a fine increment of
   uniform q converts back to q on any dt field, the property that keeps the
   clustered wall stable
 - test_save_only_does_not_change_the_march, test_equal_terms_cancel: the
   engine's use_rd = 1 and 2
+- test_relaxation_matches_its_recursion: L over several steps, against numpy
 - test_first_step_runs_multigrid_free: the first step only records, with no
   coarse correction, scree and RK
 - test_lag_holds_a_converged_state: from a state converged without multigrid,
@@ -30,7 +31,7 @@ import pytest
 import ember.fortran
 import ember.grid  # noqa: F401  binds ember.fortran
 import ember.solver
-from ember import util
+from ember import _buffers
 from ember.cases import build_duct_grid, er_for_duct_yplus
 
 NP = 5
@@ -110,8 +111,14 @@ def _random_block(seed, shape=(13, 9, 17)):
     return rng, cons, w, dt
 
 
-def test_default_off():
-    assert ember.solver.Solver(n_step=1).lag_mgrid is False
+def test_default():
+    assert ember.solver.Solver(n_step=1).lag_mgrid == 0.5
+
+
+@pytest.mark.parametrize("factor", [-0.1, 1.1])
+def test_out_of_range_raises(factor):
+    with pytest.raises(ValueError, match="lag_mgrid"):
+        ember.solver.Solver(n_step=1, lag_mgrid=factor)
 
 
 def test_capture_matches_numpy():
@@ -169,7 +176,7 @@ def test_capture_returns_a_uniform_increment_exactly():
     np.testing.assert_allclose(rde, np.broadcast_to(8.0 * q, rde.shape), rtol=2e-4)
 
 
-def _scree_call(inp, use_rd, rde, qs1, n_levels=2):
+def _scree_call(inp, use_rd, rde, qs1, n_levels=2, rf_lag=1.0):
     """One scree_mg_noirs call on copies of the inputs."""
     residual, store, dt, vol, cons = (inp[k] for k in ("r", "h", "dt", "vol", "u"))
     ni, nj, nk = cons.shape[:3]
@@ -193,7 +200,7 @@ def _scree_call(inp, use_rd, rde, qs1, n_levels=2):
         sf_irs=0.0,
         n_levels=n_levels,
         rbuf=Z(ni - 1, nj - 1, NP + 1, 2),
-        tpool=util.omp_pool((ni - 1) * (nj - 1) * (NP + 1) * 2),
+        tpool=_buffers.omp_pool((ni - 1) * (nj - 1) * (NP + 1) * 2),
         dtblk=Z(*nc1),
         rawbuf=Z(*nc1, NP),
         sdt=Z(*nc1),
@@ -206,6 +213,7 @@ def _scree_call(inp, use_rd, rde, qs1, n_levels=2):
         rde=rde,
         qs1=qs1,
         use_rd=use_rd,
+        rf_lag=rf_lag,
     )
     return cons, store
 
@@ -229,7 +237,7 @@ def _nc1(inp):
 
 
 def test_save_only_does_not_change_the_march():
-    """use_rd = 1 records the level-1 sums of q = 2 r - h and changes nothing else."""
+    """use_rd = 1 records minus the level-1 sums of q = 2 r - h, and only that."""
     inp = _scree_inputs()
     off = _scree_call(inp, 0, _F(np.zeros(_nc1(inp))), _F(np.zeros(_nc1(inp))))
     qs1 = _F(np.zeros(_nc1(inp)))
@@ -237,27 +245,55 @@ def test_save_only_does_not_change_the_march():
     assert np.array_equal(off[0], on[0])
     assert np.array_equal(off[1], on[1])
     q = 2.0 * inp["r"].astype(np.float64) - inp["h"]
-    np.testing.assert_allclose(qs1, _cube_sum(q), rtol=1e-5, atol=1e-5)
+    np.testing.assert_allclose(qs1, -_cube_sum(q), rtol=1e-5, atol=1e-5)
 
 
 def test_equal_terms_cancel():
-    """use_rd = 2 with A equal to the saved sums marches as use_rd = 0.
+    """Unrelaxed, use_rd = 2 with A equal to the saved sums marches as use_rd = 0.
 
-    s + A - s_prev is s when A = s_prev, to rounding; and the saved sums are
-    rolled to this call's s.
+    s + A - s_prev is s when A = s_prev, to rounding; and the saved sums, held
+    negated, are rolled to this call's s.
     """
     inp = _scree_inputs(5)
     rng = np.random.default_rng(6)
     off = _scree_call(inp, 0, _F(np.zeros(_nc1(inp))), _F(np.zeros(_nc1(inp))))
     a = _F(rng.standard_normal(_nc1(inp)))
-    qs1 = a.copy(order="F")
+    qs1 = -a
     on = _scree_call(inp, 2, a, qs1)
     np.testing.assert_allclose(on[0], off[0], rtol=1e-5, atol=1e-5)
     q = 2.0 * inp["r"].astype(np.float64) - inp["h"]
-    np.testing.assert_allclose(qs1, _cube_sum(q), rtol=1e-5, atol=1e-5)
+    np.testing.assert_allclose(qs1, -_cube_sum(q), rtol=1e-5, atol=1e-5)
     # And a different A does change the march
-    on2 = _scree_call(inp, 2, _F(a + 1.0), a.copy(order="F"))
+    on2 = _scree_call(inp, 2, _F(a + 1.0), -a)
     assert not np.allclose(on2[0], off[0], rtol=1e-5, atol=1e-5)
+
+
+@pytest.mark.parametrize("rf", [1.0, 0.5, 0.2])
+def test_relaxation_matches_its_recursion(rf):
+    """Several calls restrict s + L, L = rf (A - s_prev) + (1 - rf) L_prev.
+
+    From L = -s after the first, recording, call. The engine folds L and s_prev
+    into one array, so this checks that against holding them apart: adding L to
+    the plain sums through A, unrelaxed and with no history, marches the same.
+    """
+    inps = [_scree_inputs(seed) for seed in (7, 8, 9, 10)]
+    zero = _F(np.zeros(_nc1(inps[0])))
+    rng = np.random.default_rng(11)
+
+    def sums(inp):
+        return _cube_sum(2.0 * inp["r"].astype(np.float64) - inp["h"])
+
+    qs1 = zero.copy(order="F")
+    _scree_call(inps[0], 1, zero, qs1, rf_lag=rf)
+    s_prev = sums(inps[0])
+    L = -s_prev
+    for inp in inps[1:]:
+        a = _F(rng.standard_normal(_nc1(inp)))
+        on = _scree_call(inp, 2, a, qs1, rf_lag=rf)
+        L = rf * (a - s_prev) + (1.0 - rf) * L
+        ref = _scree_call(inp, 2, _F(L), zero.copy(order="F"))
+        np.testing.assert_allclose(on[0], ref[0], rtol=1e-5, atol=2e-5)
+        s_prev = sums(inp)
 
 
 def _duct(ncell=2048, nj=9, nk=9):
@@ -277,6 +313,12 @@ def _conf(**kwargs):
         sf_resid=1.0,
         n_levels=2,
         fac_mgrid=0.4,
+        sf4=0.008,
+        sf2=0.002,
+        adaptive_smoothing=False,
+        dampin=0.0,
+        gain_filt=0.0,
+        n_step_dt=5,
     )
     settings.update(kwargs)
     return ember.solver.Solver(**settings)
@@ -294,7 +336,7 @@ def test_first_step_runs_multigrid_free(n_stage):
     """
     off, on = _duct(), _duct()
     _conf(n_stage=n_stage, n_levels=0, fac_mgrid=0.0).run(off)
-    _conf(n_stage=n_stage, lag_mgrid=True).run(on)
+    _conf(n_stage=n_stage, lag_mgrid=0.5).run(on)
     np.testing.assert_allclose(
         on[0].conserved_nd, off[0].conserved_nd, rtol=1e-6, atol=1e-7
     )
@@ -332,12 +374,13 @@ def _march(path, **kwargs):
     return u0, np.array(grid[0].conserved_nd, dtype=np.float64)
 
 
+@pytest.mark.parametrize("factor", [1.0, 0.5])
 @pytest.mark.parametrize(
     "integrator",
     [dict(n_stage=0, cfl=0.8), dict(n_stage=4, cfl=1.0)],
     ids=["scree", "rk4"],
 )
-def test_lag_holds_a_converged_state(converged_duct, integrator):
+def test_lag_holds_a_converged_state(converged_duct, integrator, factor):
     """From a converged state, multigrid with the lag ends where multigrid off does.
 
     The state is scree's fixed point and not exactly converged, so multigrid
@@ -349,7 +392,9 @@ def test_lag_holds_a_converged_state(converged_duct, integrator):
     u0, off = _march(converged_duct, n_levels=0, fac_mgrid=0.0, **integrator)
     scale = _rms(off - u0)
     for n_levels in (1, 2):
-        _, lag = _march(converged_duct, lag_mgrid=True, n_levels=n_levels, **integrator)
+        _, lag = _march(
+            converged_duct, lag_mgrid=factor, n_levels=n_levels, **integrator
+        )
         assert _rms(lag - off) < 0.6 * scale
-    _, plain = _march(converged_duct, **integrator)
+    _, plain = _march(converged_duct, lag_mgrid=0.0, **integrator)
     assert _rms(plain - off) > 5.0 * scale

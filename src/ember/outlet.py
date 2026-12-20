@@ -36,9 +36,9 @@ stands at the first timestep and frozen there, which for a run started from a
 design guess is the design exit state. :math:`V_s` is the exception: it is
 pinned at zero rather than prescribed or seeded, so backflow enters normal to
 the exit surface whatever that surface's orientation. Reversal confined to nodes within a
-station whose mean still runs forward is left to the interior march: the base
-class's node-level limiter is disabled here, having proved a closed positive
-feedback at the non-reflecting mixing plane rather than a safeguard.
+station whose mean still runs forward is left to the interior march. Imposing the
+backflow state on such nodes one by one was tried and removed: its rate depended on
+the Mach number it drove, a positive feedback with nothing damping it.
 
 See Also
 --------
@@ -102,16 +102,6 @@ class OutletPatch(NonReflectingPatch):
     # called. Row 2, the velocity in the surface, is not seeded and not
     # settable; attach_to_block pins it at zero.
     _target_seeded = (0, 1, 3)
-
-    # No nodal backflow limiter. It imposes a state on a node the interior is
-    # pushing flow in through, derives its axial velocity from an energy
-    # balance with no bearing on how hard the node was actually reversed, and
-    # sets a correction rate that is a function of the very Mach number it
-    # drives -- a closed positive feedback with nothing damping it. A station
-    # whose mean reverses is still carried by the characteristic split; this
-    # gives up only the node-level patch on top of it, which was never part of
-    # the Giles/Saxer theory to begin with.
-    _nodal_backflow = False
 
     def _clear_throttle(self):
         """Forget the throttle: no setpoint, no gains, no controller memory."""

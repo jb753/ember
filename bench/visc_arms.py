@@ -45,7 +45,7 @@ import numpy as np
 
 import ember.block
 import ember.block_util
-from ember import util
+from ember import _buffers
 import ember.fortran as F
 
 from residual_arms import build_case, swirl  # noqa: F401  (re-export)
@@ -119,7 +119,7 @@ def _k2_kwargs(b):
         planes=planes,
         rows=rows,
         vel=vel,
-        tpool=util.omp_pool(
+        tpool=_buffers.omp_pool(
             (b.ni + 1) * (b.nj + 1) * 18
             + b.ni * b.nj * 8
             + b.ni * 12
@@ -185,7 +185,7 @@ def callers_pair(grid, b):
         njv = min(b.nj, jbw + 3)
         if njv > kw_k2["vel"].shape[1]:
             kw["vel"] = np.zeros((b.ni, njv, 3, 3), dtype=np.float32, order="F")
-            kw["tpool"] = util.omp_pool(
+            kw["tpool"] = _buffers.omp_pool(
                 (b.ni + 1) * (b.nj + 1) * 18 + b.ni * b.nj * 8 + b.ni * 12 + b.ni * njv * 9
             )
         out[f"jbw{jbw}"] = lambda kw=kw: k2(**kw)

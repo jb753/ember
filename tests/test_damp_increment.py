@@ -21,6 +21,7 @@ Correctness contract:
 import numpy as np
 import pytest
 
+import ember._buffers
 import ember.grid  # noqa: F401  binds ember.fortran
 import ember.solver
 
@@ -101,7 +102,7 @@ def _run_mg(
         sf_irs=0.0,
         n_levels=n_levels,
         rbuf=_Z(ni - 1, nj - 1, NP + 1, 2),
-        tpool=ember.util.omp_pool((ni - 1) * (nj - 1) * (NP + 1) * 2),
+        tpool=ember._buffers.omp_pool((ni - 1) * (nj - 1) * (NP + 1) * 2),
         dtblk=_Z(nc1i, nc1j, nc1k),
         rawbuf=_Z(nc1i, nc1j, nc1k, NP),
         sdt=_Z(nc1i, nc1j, nc1k),
@@ -114,6 +115,7 @@ def _run_mg(
         rde=_Z(nc1i, nc1j, nc1k, NP),
         qs1=_Z(nc1i, nc1j, nc1k, NP),
         use_rd=0,
+        rf_lag=0.0,
     )
     return cons, store
 

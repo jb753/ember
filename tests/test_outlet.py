@@ -22,8 +22,8 @@ Test cases:
   mean, convergence to the prescribed pressure
 - Backflow: what set_backflow accepts and what is seeded when it is not called,
   the split switched at a reversed span station and the state that station is
-  driven to, the exit pressure it stops imposing there, the node-level override
-  and what it leaves alone, the hysteresis on release
+  driven to, the exit pressure it stops imposing there, a lone reversed node
+  left to the interior, the hysteresis on release
 """
 
 import numpy as np
@@ -1211,7 +1211,7 @@ def _backflow_patch(block, P=P_MEAN, sigma=1.0, backflow=True):
 
 def _backflow_state(patch, j=0):
     """The four prescribed backflow quantities at one span station, as floats."""
-    return [float(np.asarray(row).ravel()[j]) for row in patch._backflow()]
+    return [float(patch._target[..., row].ravel()[j]) for row in range(4)]
 
 
 def test_set_backflow_stores_the_state_nondimensionally():
@@ -1313,7 +1313,7 @@ def test_set_backflow_accepts_a_spanwise_profile():
     patch.set_backflow_ho_s(ho, s)
     patch.set_backflow_Vt(Vt)
 
-    got = np.asarray(patch._backflow()[3]).ravel()
+    got = patch._target[..., 3].ravel()
     np.testing.assert_allclose(got, Vt.ravel() / FLUID.V_ref, rtol=1e-6)
 
 
@@ -1354,7 +1354,6 @@ def test_copy_carries_the_backflow_state():
     np.testing.assert_array_equal(clone._target, patch._target)
     np.testing.assert_array_equal(clone._target_set, patch._target_set)
     assert clone._entering is None
-    assert clone._rho_nd_soln is None
 
 
 @pytest.mark.parametrize("span_dim", [1, 2])
@@ -1418,7 +1417,7 @@ def test_reversed_station_does_not_impose_the_exit_pressure():
 
 
 def test_a_reversed_node_gets_no_special_treatment():
-    """The node-level override is off (:attr:`OutletPatch._nodal_backflow`).
+    """A lone reversed node is left to the interior march.
 
     A node the interior is locally pushing flow in through, at a station whose
     mean still runs forward, used to be diverted to the backflow state as an
@@ -1453,8 +1452,7 @@ def test_a_reversed_node_gets_no_special_treatment():
 def test_nodal_backflow_defers_to_a_reversed_station():
     """A reversed station's characteristic solve is unaffected by a nearby node
     that is locally reversed but sits on a station whose mean still runs
-    forward -- that node is carried by the forward extrapolation now, not by
-    any node-level override (:attr:`OutletPatch._nodal_backflow` is off)."""
+    forward -- that node is carried by the forward extrapolation."""
     block = _backflow_block(rev_span=(2,), rev_node=((3, 5),))
     patch = _backflow_patch(block, sigma=0.5)
     patch.update_soln()
@@ -1540,8 +1538,6 @@ def test_backflow_runs_through_the_solver_loop():
     grid.update_bconds()
     grid.apply_bconds()
 
-    # update_bconds reached the new update_soln, so the relaxation is anchored.
-    assert outlet._rho_nd_soln is not None
     b = outlet.block_view
 
     # The reversed station is carried by the characteristic solve.
@@ -1549,9 +1545,8 @@ def test_backflow_runs_through_the_solver_loop():
     assert _span_profile(outlet, b.Vx_nd)[3] < 0.0
 
     # The lone reversed node, at a station whose mean still runs forward, gets
-    # no special treatment: it is carried the same as the rest of its station
-    # (the node-level override is off, see OutletPatch._nodal_backflow), not
-    # diverted to the backflow state.
+    # no special treatment: it is carried the same as the rest of its
+    # station, not diverted to the backflow state.
     assert not outlet._entering[1]
     assert float(b.Vt_nd[0, 1, 4]) == pytest.approx(float(b.Vt_nd[0, 1, 3]))
     assert float(b.Vt_nd[0, 1, 4]) != pytest.approx(

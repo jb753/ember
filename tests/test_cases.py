@@ -1,9 +1,11 @@
 """Tests for the case-construction scaffolding in :mod:`ember.cases`."""
 
+import hashlib
+
 import numpy as np
 import pytest
 
-from ember import util
+from ember import cases, util
 from ember.cases import build_duct_grid, er_for_duct_yplus
 
 # Smallest duct that still clears build_duct_grid's ni >= 25 floor at these
@@ -52,3 +54,36 @@ def test_er_for_duct_yplus_builds():
     b = build_duct_grid(cluster=True, ER=ER, **SETTINGS)[0]
     dr = float(b.r[0, 1, 0] - b.r[0, 0, 0])
     assert dr == pytest.approx(first_spacing(ER), rel=1e-4)
+
+
+@pytest.fixture
+def served(tmp_path, monkeypatch):
+    """A folder in place of where `fetch` downloads from, with one file it knows."""
+    source, data = tmp_path / "source", b"mesh"
+    source.mkdir()
+    (source / "a.p3d").write_bytes(data)
+    monkeypatch.setattr(cases, "_URL", source.as_uri() + "/")
+    monkeypatch.setattr(cases, "_SHA256", {"a.p3d": hashlib.sha256(data).hexdigest()})
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    return source / "a.p3d"
+
+
+def test_fetch_downloads_once(served):
+    path = cases.fetch("a.p3d")
+    assert path.read_bytes() == b"mesh"
+    served.unlink()
+    assert cases.fetch("a.p3d") == path
+
+
+def test_fetch_replaces_a_file_of_another_version(served):
+    path = cases.fetch("a.p3d")
+    path.write_bytes(b"old mesh")
+    assert cases.fetch("a.p3d").read_bytes() == b"mesh"
+
+
+def test_fetch_refuses_what_it_does_not_expect(served):
+    served.write_bytes(b"not found")
+    with pytest.raises(ValueError, match="did not arrive as expected"):
+        cases.fetch("a.p3d")
+    with pytest.raises(ValueError, match="No file 'b.p3d'"):
+        cases.fetch("b.p3d")

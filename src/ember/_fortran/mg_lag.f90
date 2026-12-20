@@ -9,7 +9,8 @@
 !
 ! The correction restricts instead
 !
-!     S1(q^{n+1}) + A - S1(q^n),   A = S1(M e^n) / (cfl dt_vol),
+!     S1(q^{n+1}) + L^{n+1},
+!     L^{n+1} = rf (A - S1(q^n)) + (1 - rf) L^n,   A = S1(M e^n) / (cfl dt_vol),
 !
 ! with e^n = U^{n+1} - U^n - P(c^n) the realised total nodal change of step n
 ! without its coarse part c^n, P the cell-to-node scatter (cell_to_node) and M
@@ -18,6 +19,10 @@
 ! correction, whatever M is: only e is converted, and e vanishes at
 ! convergence. Away from one, the input is about q + M d / (cfl dt), d the
 ! filter and boundary change, plus a cube-face leakage fix.
+!
+! L is a step old, and at rf = 1 that delay can drive a mode whose sign flips
+! every step, as at the blade tip of an O-H compressor. rf < 1 averages it out
+! of L. mg_restrict_levels does the relaxing, stage by stage.
 !
 ! W holds U^n + P(c^n) between steps: mg_lag_capture forms A from cons - W and
 ! then copies W = cons, mg_lag_add_coarse adds P(c^n) after the march.
@@ -51,9 +56,14 @@
 ! block: a clamped duplicate keeps each direction's mean, so the mean of the
 ! eight is the scatter's weighted mean, with no branch per node.
 !
-! Three passes: gn, the cube sums, and w = cons. The copy is its own pass
-! because nodes on cube faces are read by both neighbouring cubes, so w must
-! not change under the second.
+! Four passes: gn, w = g (cons - w), the cube sums, and w = cons. Forming the
+! scaled change in w itself leaves the cube sums, which read each node up to
+! eight times, one array to read rather than three. The copy is its own
+! pass because nodes on cube faces are read by both neighbouring cubes, so w
+! must not change under the second.
+!
+! The threading thresholds are lower than for a plain copy, at about 20 ns of
+! work per node: blocks of a few thousand nodes already gain.
 subroutine mg_lag_capture(cons, w, dt_vol, cfl, rde, gn, &
         ni, nj, nk, np, nc1i, nc1j, nc1k)
     implicit none
@@ -72,7 +82,7 @@ subroutine mg_lag_capture(cons, w, dt_vol, cfl, rde, gn, &
 
     ! g at every node
     !$omp parallel do schedule(static) default(shared) &
-    !$omp private(j, i, j0, j1, k0, k1, i0, i1) if(ni*nj*nk >= 32768)
+    !$omp private(j, i, j0, j1, k0, k1, i0, i1) if(ni*nj*nk >= 4096)
     do k = 1, nk
         k0 = max(k-1, 1)
         k1 = min(k, nk-1)
@@ -99,10 +109,24 @@ subroutine mg_lag_capture(cons, w, dt_vol, cfl, rde, gn, &
     end do
     !$omp end parallel do
 
+    ! The scaled change, in place
+    !$omp parallel do collapse(2) schedule(static) default(shared) &
+    !$omp private(i, j) if(ni*nj*nk >= 4096)
+    do ip = 1, np
+        do k = 1, nk
+            do j = 1, nj
+                do i = 1, ni
+                    w(i,j,k,ip) = gn(i,j,k) * (cons(i,j,k,ip) - w(i,j,k,ip))
+                end do
+            end do
+        end do
+    end do
+    !$omp end parallel do
+
     ! Cube sums, node rows along i at stride 2
     !$omp parallel do collapse(2) schedule(static) default(shared) &
     !$omp private(jb, ib, i, j, k, oj, ok, ka0, ka1, ka2, kj, kk, wjk) &
-    !$omp if(nc1i*nc1j*nc1k >= 4096)
+    !$omp if(nc1i*nc1j*nc1k >= 512)
     do ip = 1, np
         do kb = 1, nc1k
             call kweights(kb, nc1k, kk(0), kk(1), kk(2))
@@ -120,9 +144,8 @@ subroutine mg_lag_capture(cons, w, dt_vol, cfl, rde, gn, &
                             call kweights(ib, nc1i, ka0, ka1, ka2)
                             i = 2*ib - 1
                             rde(ib,jb,kb,ip) = rde(ib,jb,kb,ip) + wjk * ( &
-                                ka0 * gn(i,j,k) * (cons(i,j,k,ip) - w(i,j,k,ip)) &
-                                + ka1 * gn(i+1,j,k) * (cons(i+1,j,k,ip) - w(i+1,j,k,ip)) &
-                                + ka2 * gn(i+2,j,k) * (cons(i+2,j,k,ip) - w(i+2,j,k,ip)))
+                                ka0 * w(i,j,k,ip) + ka1 * w(i+1,j,k,ip) &
+                                + ka2 * w(i+2,j,k,ip))
                         end do
                     end do
                 end do
@@ -132,7 +155,7 @@ subroutine mg_lag_capture(cons, w, dt_vol, cfl, rde, gn, &
     !$omp end parallel do
 
     !$omp parallel do collapse(2) schedule(static) default(shared) &
-    !$omp private(i, j) if(ni*nj*nk >= 32768)
+    !$omp private(i, j) if(ni*nj*nk >= 4096)
     do ip = 1, np
         do k = 1, nk
             do j = 1, nj
@@ -171,15 +194,20 @@ end subroutine mg_lag_capture
 ! clamped to the block: one cube inside a cube, two on a cube face. A clamped
 ! duplicate keeps each direction's mean, so the eight-term mean is the
 ! scatter's, with no branch per node.
+!
+! Along i the nodes are taken in pairs, 2 ib in the middle of cube ib and
+! 2 ib + 1 on its face with the next, so that the loop's subscripts are linear
+! in ib and it vectorises. The block's end nodes lie in one cube each.
 subroutine mg_lag_add_coarse(w, c1, ni, nj, nk, np, nc1i, nc1j, nc1k)
     implicit none
     integer, intent(in) :: ni, nj, nk, np, nc1i, nc1j, nc1k
     real, intent(inout) :: w(ni, nj, nk, np)
     real, intent(in)    :: c1(nc1i, nc1j, nc1k, np)
-    integer :: ip, i, j, k, a0, a1, b0, b1, d0, d1
+    integer :: ip, ib, j, k, b0, b1, d0, d1
+    real :: s0, s1
 
     !$omp parallel do collapse(2) schedule(static) default(shared) &
-    !$omp private(i, j, a0, a1, b0, b1, d0, d1) if(ni*nj*nk >= 32768)
+    !$omp private(ib, j, b0, b1, d0, d1, s0, s1) if(ni*nj*nk >= 4096)
     do ip = 1, np
         do k = 1, nk
             do j = 1, nj
@@ -187,15 +215,22 @@ subroutine mg_lag_add_coarse(w, c1, ni, nj, nk, np, nc1i, nc1j, nc1k)
                 d1 = min((k+1)/2, nc1k)
                 b0 = max(j/2, 1)
                 b1 = min((j+1)/2, nc1j)
-                do i = 1, ni
-                    a0 = max(i/2, 1)
-                    a1 = min((i+1)/2, nc1i)
-                    w(i,j,k,ip) = w(i,j,k,ip) + 0.125e0 * ( &
-                        c1(a0,b0,d0,ip) + c1(a1,b0,d0,ip) &
-                        + c1(a0,b1,d0,ip) + c1(a1,b1,d0,ip) &
-                        + c1(a0,b0,d1,ip) + c1(a1,b0,d1,ip) &
-                        + c1(a0,b1,d1,ip) + c1(a1,b1,d1,ip))
+                w(1,j,k,ip) = w(1,j,k,ip) + 0.25e0 * ( &
+                    c1(1,b0,d0,ip) + c1(1,b1,d0,ip) &
+                    + c1(1,b0,d1,ip) + c1(1,b1,d1,ip))
+                do ib = 1, nc1i-1
+                    s0 = c1(ib,b0,d0,ip) + c1(ib,b1,d0,ip) &
+                        + c1(ib,b0,d1,ip) + c1(ib,b1,d1,ip)
+                    s1 = c1(ib+1,b0,d0,ip) + c1(ib+1,b1,d0,ip) &
+                        + c1(ib+1,b0,d1,ip) + c1(ib+1,b1,d1,ip)
+                    w(2*ib,j,k,ip) = w(2*ib,j,k,ip) + 0.25e0 * s0
+                    w(2*ib+1,j,k,ip) = w(2*ib+1,j,k,ip) + 0.125e0 * (s0 + s1)
                 end do
+                s0 = 0.25e0 * ( &
+                    c1(nc1i,b0,d0,ip) + c1(nc1i,b1,d0,ip) &
+                    + c1(nc1i,b0,d1,ip) + c1(nc1i,b1,d1,ip))
+                w(ni-1,j,k,ip) = w(ni-1,j,k,ip) + s0
+                w(ni,j,k,ip) = w(ni,j,k,ip) + s0
             end do
         end do
     end do

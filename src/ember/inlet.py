@@ -90,12 +90,6 @@ class InletPatch(NonReflectingPatch):
     # required: seeded from the face if set_backflow_P is never called.
     _target_seeded = (4,)
 
-    # The node-level limiter imposes rows 0-3 read as [ho, s, Vr, Vt], which
-    # this patch's angle rows cannot express. It is also the wrong shape of
-    # problem here: a node the flow enters at an inflow face is the normal
-    # case, not the pathology the limiter exists for.
-    _nodal_backflow = False
-
     def _target_from_prim(self, prim):
         r"""The target-space quantities (ho, s, tanAlpha, sinBeta, P) of a primitive state.
 

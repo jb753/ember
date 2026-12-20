@@ -14,6 +14,7 @@ Correctness contract:
 import numpy as np
 import pytest
 
+import ember._buffers
 import ember.grid  # noqa: F401  binds ember.fortran
 import ember
 import ember.solver
@@ -84,7 +85,7 @@ def _run(
         sf_irs=sf_irs,
         n_levels=n_levels,
         rbuf=Z(ni - 1, nj - 1, NP + 1, 2),
-        tpool=ember.util.omp_pool((ni - 1) * (nj - 1) * (NP + 1) * 2),
+        tpool=ember._buffers.omp_pool((ni - 1) * (nj - 1) * (NP + 1) * 2),
         dtblk=Z(nc1i, nc1j, nc1k),
         rawbuf=Z(nc1i, nc1j, nc1k, NP),
         sdt=Z(nc1i, nc1j, nc1k),
@@ -94,11 +95,10 @@ def _run(
         rfac=Z(NP),
         dampin=0.0,
         damp_shared=0,
-        w1=Z(nc1i, nc1j, nc1k),
-        use_w1=0,
         rde=Z(nc1i, nc1j, nc1k, NP),
         qs1=Z(nc1i, nc1j, nc1k, NP),
         use_rd=0,
+        rf_lag=0.0,
     )
     return cons
 
@@ -120,7 +120,7 @@ def test_sf_irs_positive_changes_result():
 def test_noirs_kernel_matches_fused_at_sf_zero():
     """rk_mg_noirs must reproduce rk_mg_irs with sf_irs=0 to float32 rounding.
     The two share mg_coarse_correction and differ only in the smoother passed,
-    so the plain kernel is the non-IRS engine that solver.advance_rk_stage_mg
+    so the plain kernel is the non-IRS engine that solver._advance_rk_stage_mg
     dispatches to when sf_irs==0; the branch-free q-engine reorders some
     floating-point sums between the two paths, so equality is only to a
     tolerance rather than byte-for-byte."""
@@ -150,7 +150,7 @@ def test_rk_plain_matches_mg_at_fac_mgrid_zero():
     (mg_prolong2x_fine_scatter, rolling k-planes) while rk_plain writes the full
     increment and scatters it with cell_to_node_generic -- so the averaging is
     reassociated by ~1 ulp, matching to a tolerance rather than byte-for-byte.
-    (In production advance_rk_stage_mg routes fac_mgrid=0 to rk_plain itself, so
+    (In production _advance_rk_stage_mg routes fac_mgrid=0 to rk_plain itself, so
     this cross-kernel comparison only bounds the scatter reassociation.)"""
     residual, dt_vol, vol, snapshot = _make_inputs(NI, NJ, NK, seed=9)
 
@@ -222,7 +222,7 @@ def test_sf_irs_damps_checkerboard_coarse_correction():
 
 
 def _make_block(shape):
-    """Minimal block for exercising ember.solver.advance_rk_stage_mg directly.
+    """Minimal block for exercising ember.solver._advance_rk_stage_mg directly.
 
     Only geometry/fluid/thermodynamic state are set up (mirrors
     conftest._make_block); residual_nd/dt_vol_nd/store are poked directly
@@ -244,7 +244,7 @@ def _make_block(shape):
 
 
 def test_advance_rk_stage_mg_sf_irs_wiring():
-    """ember.solver.advance_rk_stage_mg threads sf_irs through to the kernel.
+    """ember.solver._advance_rk_stage_mg threads sf_irs through to the kernel.
 
     sf_irs=0 (the default) must reproduce omitting it exactly (the coarse
     smoothing is an exact no-op); sf_irs>0 must actually change the result.
@@ -269,20 +269,20 @@ def test_advance_rk_stage_mg_sf_irs_wiring():
         return ember.grid.Grid([block])
 
     grid_default = _build()
-    ember.solver.advance_rk_stage_mg(
+    ember.solver._advance_rk_stage_mg(
         grid_default, alpha=1.0, cfl=0.4, fac_mgrid=0.2, n_levels=n_levels
     )
     cons_default = grid_default[0].conserved_nd.copy()
 
     grid_zero = _build()
-    ember.solver.advance_rk_stage_mg(
+    ember.solver._advance_rk_stage_mg(
         grid_zero, alpha=1.0, cfl=0.4, fac_mgrid=0.2, n_levels=n_levels, sf_irs=0.0
     )
     cons_zero = grid_zero[0].conserved_nd.copy()
     np.testing.assert_array_equal(cons_default, cons_zero)
 
     grid_irs = _build()
-    ember.solver.advance_rk_stage_mg(
+    ember.solver._advance_rk_stage_mg(
         grid_irs, alpha=1.0, cfl=0.4, fac_mgrid=0.2, n_levels=n_levels, sf_irs=0.6
     )
     cons_irs = grid_irs[0].conserved_nd.copy()
@@ -315,19 +315,19 @@ def test_advance_rk_stage_mg_fac_mgrid_zero_skips_coarse():
         return ember.grid.Grid([block])
 
     grid_off = _build()
-    ember.solver.advance_rk_stage_mg(
+    ember.solver._advance_rk_stage_mg(
         grid_off, alpha=1.0, cfl=0.4, fac_mgrid=0.2, n_levels=0
     )
     cons_off = grid_off[0].conserved_nd.copy()
 
     grid_zero_strength = _build()
-    ember.solver.advance_rk_stage_mg(
+    ember.solver._advance_rk_stage_mg(
         grid_zero_strength, alpha=1.0, cfl=0.4, fac_mgrid=0.0, n_levels=n_levels
     )
     np.testing.assert_array_equal(cons_off, grid_zero_strength[0].conserved_nd)
 
     grid_zero_irs = _build()
-    ember.solver.advance_rk_stage_mg(
+    ember.solver._advance_rk_stage_mg(
         grid_zero_irs, alpha=1.0, cfl=0.4, fac_mgrid=0.0, n_levels=n_levels, sf_irs=0.6
     )
     np.testing.assert_array_equal(cons_off, grid_zero_irs[0].conserved_nd)

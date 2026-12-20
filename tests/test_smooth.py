@@ -31,7 +31,7 @@ fields are now preserved at every node including the faces.
 import numpy as np
 import pytest
 
-from ember import fortran, util
+from ember import _buffers, fortran
 
 typ = np.float32
 
@@ -70,7 +70,7 @@ def run_const(x, sf4, sf2):
         sf4=typ(sf4),
         sf2=typ(sf2),
         xs=xs,
-        tpool=util.omp_pool(int(np.prod(xf.shape[:3]))),
+        tpool=_buffers.omp_pool(int(np.prod(xf.shape[:3]))),
     )
     return xf
 

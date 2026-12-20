@@ -1310,7 +1310,7 @@ end subroutine set_residual
 !
 ! Scratch: the Thomas solve is in place on dU; work is a 1D buffer holding
 ! the six coefficient vectors back-to-back, >= 2*((ni-1)+(nj-1)+(nk-1))
-! elements (e.g. a leading slice of block.scratch via util.carve_view).
+! elements (e.g. a leading slice of block.scratch via _buffers.carve_view).
 ! =====================================================================
 subroutine smooth_residual_tri_tiled(dU, sf, work, ni, nj, nk)
     implicit none

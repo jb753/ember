@@ -17,7 +17,7 @@ import pytest
 
 import ember.block
 import ember.fortran
-from ember import util
+from ember import _buffers
 from test_viscous_cusp_seam import _build_block
 
 
@@ -32,7 +32,7 @@ def _run_residual(block, i_cusp, j_cusp=None):
     ni, nj, nk = block.shape
     block.update_primitive()
     njp = nj + 1 if (ni * nj) % 1024 == 0 else nj
-    planes, rows = util.carve_view(block.scratch, (ni, njp, 5, 2), (ni, 5, 3))
+    planes, rows = _buffers.carve_view(block.scratch, (ni, njp, 5, 2), (ni, 5, 3))
     du = block.residual_nd
     du.flags.writeable = True
     du.fill(0.0)
@@ -61,7 +61,7 @@ def _run_residual(block, i_cusp, j_cusp=None):
         nk=nk,
         sf_i=0.0,
         irs=np.zeros(ember.fortran.residual_irs_len(ni), dtype=np.float32),
-        tpool=util.omp_pool(ni * njp * 10 + ni * 15),
+        tpool=_buffers.omp_pool(ni * njp * 10 + ni * 15),
     )
     du.flags.writeable = False
     return np.array(du)

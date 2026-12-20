@@ -9,7 +9,8 @@ import pytest
 import ember.block
 import ember.fluid
 import ember.set_iterative
-from ember import util
+from ember import _buffers, util
+from ember.block import _bcast_if_needed
 from ember.util import angles_to_components, components_to_angles
 
 
@@ -1233,7 +1234,7 @@ def test_tangential_velocity_consistency():
 
 
 class TestCarveView:
-    """Test zero-copy scratch-buffer carving (util.carve_view)."""
+    """Test zero-copy scratch-buffer carving (_buffers.carve_view)."""
 
     def _buf(self):
         # Oversized Fortran-contiguous buffer, distinct values per element.
@@ -1244,13 +1245,13 @@ class TestCarveView:
     def test_shares_memory(self):
         """Carved view aliases the source buffer (no copy)."""
         buf = self._buf()
-        view = util.carve_view(buf, (5, 4, 3, 5))
+        view = _buffers.carve_view(buf, (5, 4, 3, 5))
         assert np.shares_memory(view, buf)
 
     def test_writes_visible_in_source(self):
         """Writing through the view mutates the underlying buffer."""
         buf = self._buf()
-        view = util.carve_view(buf, (5, 4, 3, 5))
+        view = _buffers.carve_view(buf, (5, 4, 3, 5))
         view[...] = -1.0
         # The carved prefix in flat F-order must now be -1 in the source.
         n = 5 * 4 * 3 * 5
@@ -1259,21 +1260,21 @@ class TestCarveView:
     def test_shape_and_contiguity(self):
         """View has the requested shape and stays Fortran-contiguous."""
         buf = self._buf()
-        view = util.carve_view(buf, (5, 4, 3, 5))
+        view = _buffers.carve_view(buf, (5, 4, 3, 5))
         assert view.shape == (5, 4, 3, 5)
         assert view.flags.f_contiguous
 
     def test_single_shape_returns_bare_view(self):
         """One shape returns the array itself, not a length-1 list."""
         buf = self._buf()
-        view = util.carve_view(buf, (5, 4, 3, 5))
+        view = _buffers.carve_view(buf, (5, 4, 3, 5))
         assert isinstance(view, np.ndarray)
 
     def test_multi_shape_packs_at_matching_offsets(self):
         """Successive views land on their end-to-end flat slices, zero-copy."""
         buf = self._buf()
         flat = buf.reshape(-1, order="F")
-        a, b = util.carve_view(buf, (5, 4, 3, 3), (5, 4, 3))
+        a, b = _buffers.carve_view(buf, (5, 4, 3, 3), (5, 4, 3))
         n_a = 5 * 4 * 3 * 3
         n_b = 5 * 4 * 3
         assert np.shares_memory(a, buf) and np.shares_memory(b, buf)
@@ -1283,7 +1284,7 @@ class TestCarveView:
     def test_disjoint_slots_do_not_overlap(self):
         """Packed carved slots address non-overlapping memory."""
         buf = self._buf()
-        a, b = util.carve_view(buf, (5, 4, 3, 3), (5, 4, 3, 3))
+        a, b = _buffers.carve_view(buf, (5, 4, 3, 3), (5, 4, 3, 3))
         a[...] = 1.0
         b[...] = 2.0
         assert np.all(a == 1.0)
@@ -1294,19 +1295,19 @@ class TestCarveView:
         buf = self._buf()
         cap = buf.size
         with pytest.raises(ValueError):
-            util.carve_view(buf, (cap,), (1,))
+            _buffers.carve_view(buf, (cap,), (1,))
 
 
 def test_bcast_if_needed_already_right_shape_returns_same_object():
     """No broadcast_to call when the shape already matches -- same object back."""
     a = np.ones((3, 4, 5), dtype=np.float32)
-    assert util.bcast_if_needed(a, (3, 4, 5)) is a
+    assert _bcast_if_needed(a, (3, 4, 5)) is a
 
 
 def test_bcast_if_needed_broadcasts_when_shape_differs():
     """A smaller-shaped array is broadcast to the target shape."""
     a = np.arange(5, dtype=np.float32)
-    out = util.bcast_if_needed(a, (3, 5))
+    out = _bcast_if_needed(a, (3, 5))
     assert out.shape == (3, 5)
     np.testing.assert_array_equal(out, np.broadcast_to(a, (3, 5)))
 

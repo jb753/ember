@@ -9,8 +9,12 @@ repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
     hooks:
+      # Not the examples' output: as sphinx-gallery left it, or it takes a page for
+      # out of date and replaces it with one that has none
       - id: trailing-whitespace
+        exclude: ^docs/auto_examples/
       - id: end-of-file-fixer
+        exclude: ^docs/auto_examples/
       - id: check-merge-conflict
       - id: check-yaml
       - id: check-toml

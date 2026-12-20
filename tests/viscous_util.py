@@ -15,6 +15,7 @@ makes its two goldens fail independently.
 
 import numpy as np
 
+import ember._buffers
 import ember.block
 import ember.fortran
 
@@ -95,7 +96,7 @@ def run_visc_force(block, pr_turb, i_cusp=None, j_cusp=None, jbw=0):
         planes=planes,
         rows=rows,
         vel=vel,
-        tpool=ember.util.omp_pool(
+        tpool=ember._buffers.omp_pool(
             (block.ni + 1) * (block.nj + 1) * 18
             + block.ni * block.nj * 8
             + block.ni * 12

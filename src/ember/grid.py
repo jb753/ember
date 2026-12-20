@@ -181,7 +181,7 @@ import pickle
 import gzip
 from contextlib import contextmanager
 from dataclasses import dataclass
-from ember import util
+from ember import _buffers, util
 import ember.average
 import ember.block
 from ember.patch import (
@@ -209,6 +209,13 @@ _KB_SLAB = 8
 # Stand-in for conserved_filt_nd when SFD is off: set_timestep_sources takes the
 # filter state with its own extents and never touches it at zero gain, so a
 # zero-size array keeps the (cell-sized) filter buffer unallocated.
+_SF2_MAX = 0.25
+"""Most the adaptive smoother's local second-order factor, sensor times weight, may be. It
+amplifies a node-to-node wiggle instead of damping it past 2 / (3 * 2.366) = 0.282, with
+the factor that high in all three directions: -2.366 is the least eigenvalue of one
+direction's operator on a block of 5 nodes, the fewest there can be, its boundary rows
+included, and -2.25 on a long one. Less a tenth or so."""
+
 _NO_FILT = np.zeros((0, 0, 0, 5), dtype=np.float32, order="F")
 
 # The communicator that exchanges data across each kind of paired patch. Cusp
@@ -439,8 +446,11 @@ class Grid(_LabelledList):
         return grid
 
     @classmethod
-    def read_plot3d(cls, p3d_file, fvbnd_file=None, flip_k=True):
+    def read_plot3d(cls, p3d_file, fvbnd_file=None, flip_k=True, Nb=None):
         """Read grid from Plot3D format file with optional boundary patches.
+
+        Text, or Fortran unformatted binary in either precision and byte order, with
+        or without a flag for each node: which is found from the file.
 
         Parameters
         ----------
@@ -450,6 +460,10 @@ class Grid(_LabelledList):
             Input FVBND boundary file to read patches from
         flip_k : bool, optional
             Whether to flip the k-axis to match write_plot3d behavior (default True)
+        Nb : list of int, optional
+            Number of blades in the row each block is in, which the files do not
+            hold. By default one, or for a block with an inlet or an outlet, what
+            its extent round the annulus comes to, if a whole number.
 
         Returns
         -------
@@ -463,10 +477,16 @@ class Grid(_LabelledList):
 
         # Read the grid
         grid = read_plot3d(p3d_file, flip_k=flip_k)
+        if Nb is not None:
+            if len(Nb) != len(grid):
+                raise ValueError(f"Nb has {len(Nb)} values for {len(grid)} blocks.")
+            for block, n_blade in zip(grid, Nb):
+                block.set_Nb(n_blade)
 
         # Optionally read and assign patches
         if fvbnd_file is not None:
-            patches_by_block = read_fvbnd(fvbnd_file)
+            nk = [block.shape[2] for block in grid] if flip_k else None
+            patches_by_block = read_fvbnd(fvbnd_file, nk)
 
             # Assign patches to blocks
             for block_id, patch_list in patches_by_block.items():
@@ -478,10 +498,12 @@ class Grid(_LabelledList):
                 block = grid[block_id]
                 # Before the patches: attaching an inlet or outlet reads the
                 # pitch, which the file did not carry.
-                if any(isinstance(p, (InletPatch, OutletPatch)) for p in patch_list):
-                    Nb = infer_Nb(block)
-                    if Nb is not None:
-                        block.set_Nb(Nb)
+                if Nb is None and any(
+                    isinstance(p, (InletPatch, OutletPatch)) for p in patch_list
+                ):
+                    n_blade = infer_Nb(block)
+                    if n_blade is not None:
+                        block.set_Nb(n_blade)
 
                 for patch in patch_list:
                     block.patches.append(patch)
@@ -642,7 +664,7 @@ class Grid(_LabelledList):
         def _block_residual(b):
             # abs into a cell-shaped view of block.scratch (free during logging,
             # residual_nd already built) to avoid a full-field |residual| temp.
-            absres = util.carve_view(b.scratch, b.residual_nd.shape)
+            absres = _buffers.carve_view(b.scratch, b.residual_nd.shape)
             res = np.abs(b.residual_nd, out=absres).mean(axis=(0, 1, 2))
             res[3] /= b.r_mid_nd
             return res
@@ -1221,7 +1243,7 @@ class Grid(_LabelledList):
         )
 
     @util.profile
-    def smooth(self, sf4, sf2, adaptive=False, sf2_T=None, sf2_max=np.inf):
+    def smooth(self, sf4, sf2, adaptive=False, sf2_T=None):
         """Apply blended 2nd/4th-order artificial dissipation to every block.
 
         Both kernels share one stencil family and one set of biased boundary
@@ -1237,7 +1259,8 @@ class Grid(_LabelledList):
             ``adaptive`` is False; the *ceiling* a JST shock sensor scales when
             it is True.
         adaptive : bool
-            Use the sensor-driven kernel. ``sf2`` is the pressure sensor
+            Use the sensor-driven kernel, whose local second-order factor is kept
+            under the most that is stable. ``sf2`` is the pressure sensor
             weight, and the temperature sensor weight too unless ``sf2_T`` is
             given, and the fourth-order factor is clipped against the sensor as
             ``max(sf4 - sf2n, 0)``, so the fourth-order term switches off
@@ -1258,10 +1281,6 @@ class Grid(_LabelledList):
             Temperature sensor weight for the adaptive kernel, ``sf2`` when
             omitted; zero senses on pressure alone. Ignored when ``adaptive``
             is False.
-        sf2_max : float, optional
-            Cap on the adaptive kernel's local second-order factor, the sensor
-            times its weight; unbounded when omitted. Ignored when
-            ``adaptive`` is False.
 
         Raises
         ------
@@ -1281,7 +1300,9 @@ class Grid(_LabelledList):
             ni, nj, nk = block.conserved_nd.shape[:3]
             if adaptive:
                 # Sensor factors (3 directions) and the accumulated delta.
-                sf2n, dx = util.carve_view(block.scratch, (ni, nj, nk, 3), (ni, nj, nk))
+                sf2n, dx = _buffers.carve_view(
+                    block.scratch, (ni, nj, nk, 3), (ni, nj, nk)
+                )
                 ember.fortran.smooth3d_adaptive(
                     x=block.conserved_nd,
                     p=block.P_nd,
@@ -1291,7 +1312,7 @@ class Grid(_LabelledList):
                     sf2t=sf2 if sf2_T is None else sf2_T,
                     sf2n=sf2n,
                     dx=dx,
-                    s2max=min(sf2_max, 1e30),
+                    s2max=_SF2_MAX,
                 )
             else:
                 # Rolling k-plane buffer for the in-place sweep: min(6,nk)
@@ -1303,11 +1324,11 @@ class Grid(_LabelledList):
                     x=block.conserved_nd,
                     sf4=sf4,
                     sf2=sf2,
-                    xs=util.carve_view(block.scratch, (ni, nj, kr)),
+                    xs=_buffers.carve_view(block.scratch, (ni, nj, kr)),
                     # Threaded path: one k-range of planes per thread. Sized
                     # for one thread's worth of all of them; pages a thread
                     # never reaches are never touched.
-                    tpool=util.omp_pool(ni * nj * nk),
+                    tpool=_buffers.omp_pool(ni * nj * nk),
                 )
 
     def snap_periodic(self):
@@ -1557,7 +1578,7 @@ class Grid(_LabelledList):
             # changes dU after the walk) applies; then the smoother does it.
             fuse_irs = sf > 0.0 and not (i_cusp_start > 0 and nk > 2)
             nirs = ember.fortran.residual_irs_len(ni)
-            planes, rows, irs = util.carve_view(
+            planes, rows, irs = _buffers.carve_view(
                 block.scratch, (ni, njp, 5, 2), (ni, 5, 3), (nirs,)
             )
             with _unlocked(block.residual_nd):
@@ -1586,7 +1607,7 @@ class Grid(_LabelledList):
                     nk=nk,
                     sf_i=sf if fuse_irs else 0.0,
                     irs=irs,
-                    tpool=util.omp_pool(ni * njp * 10 + ni * 15 + nirs),
+                    tpool=_buffers.omp_pool(ni * njp * 10 + ni * 15 + nirs),
                 )
                 if sf > 0.0:
                     # Exact factored-tridiagonal IRS (Jameson ADI): a direct
@@ -1604,7 +1625,7 @@ class Grid(_LabelledList):
                     smoother(
                         du=block.residual_nd,
                         sf=sf,
-                        work=util.carve_view(block.scratch, (nwork,)),
+                        work=_buffers.carve_view(block.scratch, (nwork,)),
                         ni=ni,
                         nj=nj,
                         nk=nk,
@@ -1652,7 +1673,7 @@ class Grid(_LabelledList):
             # viscous term reaches but the SFD force adds into, needs it.
             for block in self:
                 fill = block.F_body_nd if inviscid else block.F_body_nd[..., 0]
-                util.par_fill(fill, 0.0)
+                _buffers.par_fill(fill, 0.0)
 
             if not inviscid:
                 law = ember.block_util._wall_law_code(wall_law)
@@ -1762,7 +1783,7 @@ class Grid(_LabelledList):
                         planes=planes,
                         rows=rows,
                         vel=vel,
-                        tpool=util.omp_pool(
+                        tpool=_buffers.omp_pool(
                             (block.ni + 1) * (block.nj + 1) * 18
                             + block.ni * block.nj * 8
                             + block.ni * 12
@@ -1840,7 +1861,7 @@ class Grid(_LabelledList):
             # the tau/q faces and update_residual has not yet carved its
             # planes -- and one (ni,nj,nk) carve is a fifth of what that phase
             # takes anyway.
-            a = util.carve_view(block.scratch, block.shape)
+            a = _buffers.carve_view(block.scratch, block.shape)
             block.fluid.get_a(block._rho_nd_uninit, block.u_nd, out=a)
             P = block.P_nd
             f_body = block.F_body_nd
@@ -1895,7 +1916,7 @@ class Grid(_LabelledList):
         with opener(filename, "wb") as f:
             pickle.dump(self, f, protocol=pickle.HIGHEST_PROTOCOL)
 
-    def write_fvbnd(self, filename, region_id=0):
+    def write_fvbnd(self, filename, region_id=0, flip_k=True):
         """Write boundary conditions in FieldView boundary (.fvbnd) format.
 
         The FVBND format is used by FieldView to specify boundary regions for
@@ -1907,6 +1928,9 @@ class Grid(_LabelledList):
             Output filename for FieldView boundary file
         region_id : int, optional
             Region identifier for labeling patches (default 0)
+        flip_k : bool, optional
+            Whether to flip the k-axis, as :meth:`write_plot3d` does the coordinates
+            that go with it (default True)
 
         Raises
         ------
@@ -1917,9 +1941,11 @@ class Grid(_LabelledList):
         # to avoid a circular import.
         from ember._plot3d import write_fvbnd  # noqa: PLC0415
 
-        write_fvbnd(self, filename, iregion=region_id)
+        write_fvbnd(self, filename, iregion=region_id, flip_k=flip_k)
 
-    def write_plot3d(self, p3d_filename, fvbnd_filename=None, flip_k=True, iregion=0):
+    def write_plot3d(
+        self, p3d_filename, fvbnd_filename=None, flip_k=True, iregion=0, binary=False
+    ):
         """Write grid to Plot3D format with optional FVBND boundary file.
 
         Parameters
@@ -1932,6 +1958,9 @@ class Grid(_LabelledList):
             Whether to flip the k-axis for proper volume orientation in Pointwise (default True)
         iregion : int, optional
             Region number for labeling in FVBND file (default 0)
+        binary : bool, optional
+            Whether to write single precision, little endian Fortran unformatted
+            binary rather than text, a quarter of the size (default False)
 
         Raises
         ------
@@ -1943,11 +1972,11 @@ class Grid(_LabelledList):
         from ember._plot3d import write_plot3d, write_fvbnd  # noqa: PLC0415
 
         # Write coordinate file
-        write_plot3d(self, p3d_filename, flip_k=flip_k)
+        write_plot3d(self, p3d_filename, flip_k=flip_k, binary=binary)
 
         # Write boundary file if requested
         if fvbnd_filename is not None:
-            write_fvbnd(self, fvbnd_filename, iregion=iregion)
+            write_fvbnd(self, fvbnd_filename, iregion=iregion, flip_k=flip_k)
 
     @property
     def connectivity(self):

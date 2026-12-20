@@ -29,7 +29,7 @@ import pytest
 import ember.block
 import ember.grid  # noqa: F401  binds ember.fortran
 import ember.solver
-from ember import util
+from ember import _buffers, util
 from ember.block import Block
 from ember.fluid import PerfectFluid
 
@@ -92,7 +92,7 @@ def _rk_increment(shape, residual, dt_vol, *, fac_mgrid, cluster=False):
     grid = ember.grid.Grid([block])
     block.store[...] = block.conserved_nd
     snapshot = np.array(block.store, dtype=np.float64)
-    ember.solver.advance_rk_stage_mg(
+    ember.solver._advance_rk_stage_mg(
         grid,
         ALPHA,
         CFL,
@@ -267,7 +267,7 @@ def _dense_restriction(nc, np_):
             sf_irs=0.0,
             n_levels=1,
             rbuf=Z(nf, nf, np_ + 1, 2),
-            tpool=ember.util.omp_pool(nf * nf * (np_ + 1) * 2),
+            tpool=_buffers.omp_pool(nf * nf * (np_ + 1) * 2),
             dtblk=Z(nc, nc, nc),
             rawbuf=Z(nc, nc, nc, np_),
             sdt=Z(nc, nc, nc),
@@ -277,11 +277,10 @@ def _dense_restriction(nc, np_):
             rfac=Z(np_),
             dampin=0.0,
             damp_shared=0,
-            w1=Z(nc, nc, nc),
-            use_w1=0,
             rde=Z(nc, nc, nc, np_),
             qs1=Z(nc, nc, nc, np_),
             use_rd=0,
+            rf_lag=0.0,
         )
         rows.append(corr_all.reshape(nc, nc, nc, np_, order="F")[..., 0].ravel("F"))
     return np.stack(rows, axis=1)
@@ -386,7 +385,7 @@ def test_the_correction_reaches_conserved_rk(synthetic, sf_irs):
         _seed(block, residual, dt_vol)
         grid = ember.grid.Grid([block])
         block.store[...] = block.conserved_nd
-        ember.solver.advance_rk_stage_mg(
+        ember.solver._advance_rk_stage_mg(
             grid,
             ALPHA,
             CFL,
@@ -409,7 +408,7 @@ def test_the_correction_reaches_conserved_scree(synthetic, sf_irs):
         block = _make_block(SHAPE)
         _seed(block, residual, dt_vol)
         grid = ember.grid.Grid([block])
-        ember.solver.scree_step(
+        ember.solver._scree_step(
             grid,
             CFL,
             fac_mgrid=fac_mgrid,
@@ -439,7 +438,7 @@ def test_the_two_integrators_agree_on_the_correction(synthetic):
         _seed(block, residual, dt_vol)
         grid = ember.grid.Grid([block])
         block.store[...] = block.conserved_nd
-        ember.solver.advance_rk_stage_mg(
+        ember.solver._advance_rk_stage_mg(
             grid,
             1.0,
             CFL,
@@ -455,7 +454,7 @@ def test_the_two_integrators_agree_on_the_correction(synthetic):
         grid = ember.grid.Grid([block])
         # store (the Denton history) is zero, so q = 2*residual: halve the
         # residual and the two schemes see the same q.
-        ember.solver.scree_step(
+        ember.solver._scree_step(
             grid,
             CFL,
             fac_mgrid=fac_mgrid,
@@ -506,13 +505,13 @@ def test_golden_coarse_increment():
 
 
 def test_the_buffer_list_matches_the_shapes():
-    """MG_COARSE_NAMES and mg_coarse_shapes must not drift apart.
+    """_MG_COARSE_NAMES and _mg_coarse_shapes must not drift apart.
 
     They are zipped together at the carve, so a name added to one and not the
     other silently mislabels every buffer after it.
     """
-    names = ember.solver.MG_COARSE_NAMES
-    shapes = ember.solver.mg_coarse_shapes(*SHAPE, N_LEVELS)
+    names = ember.solver._MG_COARSE_NAMES
+    shapes = ember.solver._mg_coarse_shapes(*SHAPE, N_LEVELS)
     assert len(names) == len(shapes) == 6
     assert set(names) == {
         "dtblk",
@@ -529,7 +528,7 @@ def test_the_multigrid_carve_fits_the_arena():
     ni, nj, nk = SHAPE
     block = _make_block(SHAPE)
     need = (ni - 1) * (nj - 1) * NP * 2 + sum(
-        int(np.prod(s)) for s in ember.solver.mg_coarse_shapes(ni, nj, nk, N_LEVELS)
+        int(np.prod(s)) for s in ember.solver._mg_coarse_shapes(ni, nj, nk, N_LEVELS)
     )
     assert need <= block.scratch.size
 

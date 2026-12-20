@@ -20,7 +20,7 @@ These tests are the correctness gate for optimising the kernel:
 import numpy as np
 import pytest
 
-from ember import fortran, util
+from ember import _buffers, fortran
 
 typ = np.float32
 
@@ -39,7 +39,7 @@ def run(x, sf4, sf2):
         sf4=typ(sf4),
         sf2=typ(sf2),
         xs=xs,
-        tpool=util.omp_pool(int(np.prod(xf.shape[:3]))),
+        tpool=_buffers.omp_pool(int(np.prod(xf.shape[:3]))),
     )
     return xf
 
@@ -182,7 +182,7 @@ def _run_kr(x, sf4, sf2, kr):
         sf4=typ(sf4),
         sf2=typ(sf2),
         xs=xs,
-        tpool=util.omp_pool(int(np.prod(xf.shape[:3]))),
+        tpool=_buffers.omp_pool(int(np.prod(xf.shape[:3]))),
     )
     return xf
 

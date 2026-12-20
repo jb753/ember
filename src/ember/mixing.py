@@ -107,16 +107,6 @@ class MixingPatch(NonReflectingPatch):
 
     _desc = "non-reflecting mixing plane"
 
-    # Impose the mixed-out state directly instead of the characteristic
-    # exchange. What it does, and what it gives up, is written down in
-    # :attr:`ember.solver.Solver.mix_reflective`, the only supported way to set
-    # it: a march stamps every mixing patch of every level from its
-    # configuration, so neither the planes of a run nor the two sides of a
-    # plane can disagree -- :meth:`check_match` will not pair a reflective face
-    # with a Saxer one. It lives on the patch because its readers here and in
-    # :class:`~ember.mixing_communicator.MixingCommunicator` see no Solver.
-    _reflective = False
-
     # Either side of the plane. The geometry gives a provisional answer at
     # attach time and the flow settles it on the first step; see
     # _enter_resolved.
@@ -137,16 +127,6 @@ class MixingPatch(NonReflectingPatch):
 
     _target_seeded = (0, 1, 2, 3, 4)
 
-    # No nodal backflow limiter. The mix variables can express the state it
-    # imposes, unlike the inflow condition's angles, but what it would impose
-    # at a plane is the other row's pitch-uniform mixed-out state, whose axial
-    # velocity comes from an energy balance with no bearing on how hard the
-    # node was actually reversed -- deepening a reversed wake core rather than
-    # healing it, and feeding its own rate through the Mach number it drives.
-    # A station whose mean reverses is still carried by the characteristic
-    # split.
-    _nodal_backflow = False
-
     def _setup(self):
         super()._setup()
         self._flux_avg = None
@@ -159,16 +139,6 @@ class MixingPatch(NonReflectingPatch):
         # side's own characteristic correction. Kept low: the exchange is stiff
         # feedback, and its integrating form has a tight stability limit.
         self.rf_exchange = 0.02
-        # The endwall band, as a fraction of span measured in from hub and
-        # casing, over which the exchange relaxes more gently and this side
-        # drops the harmonic part of its own correction; and the fraction of
-        # rf_exchange left at the wall itself, rising linearly to all of it at
-        # the edge of the band. Follows SU2's GILES_EXTRA_RELAXFACTOR: the
-        # exchange is linearised about one state per station, and endwall flow
-        # is the first to put the two sides far from one. Zero span is off;
-        # both sides must agree, as for rf_exchange. See _endwall_weight.
-        self.endwall_span = 0.0
-        self.endwall_rf = 0.1
         # Per-station entering flag the communicator computed from the shared
         # symmetrised interface state, stamped here by
         # :class:`~ember.mixing_communicator.MixingCommunicator`
@@ -176,18 +146,6 @@ class MixingPatch(NonReflectingPatch):
         # first exchange has run, so attach-time and pre-exchange solves fall
         # back to this patch's own local reading.
         self._entering_shared = None
-        # Reflective mode: see the class attribute of the same name, and
-        # :attr:`ember.solver.Solver.mix_reflective`, which is what sets it.
-        # Set in _setup as well as on the class so that a patch pickled before
-        # the flag existed unpickles with it, rather than falling through to a
-        # class attribute a future edit might move.
-        self._reflective = False
-        # The pitch-uniform conserved state a reflective plane imposes, one
-        # five-vector per span station in the target's broadcast shape, and
-        # whether anything has filled it yet. Allocated on attach; see
-        # set_uniform. Unused, and left at zero, on the default plane.
-        self._uniform = None
-        self._uniform_set = False
         # Whether the frame axis has been settled against a flow; see
         # _enter_resolved. False means the provisional geometric frame the base
         # class built at attach is still in force.
@@ -219,64 +177,8 @@ class MixingPatch(NonReflectingPatch):
         # there.
         super()._copy(c)
         c.rf_exchange = self.rf_exchange
-        c.endwall_span = self.endwall_span
-        c.endwall_rf = self.endwall_rf
-        c._reflective = self._reflective
         # _sign_settled is deliberately not carried: the copy re-settles
         # against its own block's flow, as _ref and the splits are rebuilt.
-
-    def _endwall_ramp(self):
-        """Fraction of the way across the endwall band, shape ``(nspan,)``.
-
-        Zero at a wall, rising linearly with span fraction to one at
-        :attr:`endwall_span` in from it and staying there. Only meaningful
-        while the band is on.
-        """
-        spf = self.spf
-        return np.clip(np.minimum(spf, 1.0 - spf) / self.endwall_span, 0.0, 1.0)
-
-    def _endwall_weight(self):
-        """Factor on :attr:`rf_exchange` at each span station, shape ``(nspan,)``.
-
-        :attr:`endwall_rf` at a wall, rising linearly to one at
-        :attr:`endwall_span` in from it, and one everywhere while the band is
-        off. Symmetric in span, so the two sides of a plane read the same
-        weights whichever way round their span axes run.
-        """
-        if self.endwall_span <= 0.0:
-            return np.ones_like(self.spf)
-        return self.endwall_rf + (1.0 - self.endwall_rf) * self._endwall_ramp()
-
-    def _calc_dchic(self, dchic, prim):
-        """Change in the incoming characteristics, harmonics ramped out near the endwalls.
-
-        Inside the band set by :attr:`endwall_span` the harmonic part of the
-        inherited correction is scaled by the distance to the nearer wall over
-        the width of the band: none of it at the wall, which is left reflective
-        to its harmonics, and all of it at the edge of the band. The pitchwise
-        mean is always taken whole. SU2 zeroes the harmonics across the whole
-        band and restores them in one step at its edge; ramped here instead,
-        because a station that is reflective beside one that is not is itself a
-        spanwise discontinuity in the boundary condition, and a short spanwise
-        wavelength is exactly what the band is there to damp. Elsewhere, and
-        whenever the band is off, this is the inherited correction unchanged.
-        """
-        dchic_new = super()._calc_dchic(dchic, prim)
-        if self.endwall_span <= 0.0:
-            return dchic_new
-        weight = self._endwall_ramp()
-        band = weight < 1.0
-        if not band.any():
-            return dchic_new
-        # _pitch_mean takes a patch-shaped field, so the weights are given the
-        # trailing characteristic axis here rather than there.
-        mean = (dchic_new * self.weight_pitch[..., np.newaxis]).sum(
-            axis=self.pitch_dim, keepdims=True
-        )
-        ramped = mean + self._span_bcast(weight)[..., np.newaxis] * (dchic_new - mean)
-        return np.where(
-            self._span_bcast(band)[..., np.newaxis], ramped, dchic_new
-        ).astype(dchic_new.dtype, copy=False)
 
     def _enter_resolved(self):
         r"""Settle the frame axis against the flow, once, before the first rotation.
@@ -345,27 +247,13 @@ class MixingPatch(NonReflectingPatch):
             self._prim_prev[..., 1:3] = -self._prim_prev[..., 1:3]
 
     def set_block_avg(self):
-        r"""Pitch-average the face, in interface coordinates unless the plane is reflective.
+        """Pitch-average the face, in interface coordinates.
 
         Overridden only to hold the rotation: the communicator calls this from
         outside any of the boundary condition's own entry points, and the
         cross-plane average it builds has to be in the same frame on both
         sides. See :meth:`set_flux_avg`.
-
-        A reflective plane takes the average in ``(x, r)`` instead, and wants
-        to. Its conserved variables are the absolute-frame
-        :math:`[\rho, \rho V_x, \rho V_r, \rho r V_\theta, \rho e]`, which
-        the two sides can compare directly: they share a meridional geometry and
-        a radius, so nothing has to be resolved into a common frame first. The
-        rotation would in fact be actively wrong before the frame has settled,
-        since until then the two sides' provisional axes are antiparallel and
-        their normal components carry opposite signs; and the frame never does
-        settle on a reflective plane, because settling happens inside the very
-        window this skips.
         """
-        if self._reflective:
-            super().set_block_avg()
-            return
         with self._resolved():
             super().set_block_avg()
 
@@ -421,30 +309,6 @@ class MixingPatch(NonReflectingPatch):
             self._target[...] = target.reshape(self._target_shape())
             self._target_set[:] = True
 
-    def set_uniform(self, cons=None):
-        """Set the pitch-uniform conserved state a reflective plane imposes.
-
-        Called by
-        :class:`~ember.mixing_communicator.MixingCommunicator`
-        after each exchange, with the average of the two sides' circumferential
-        means. Omitting ``cons`` seeds from this side's own circumferential mean
-        instead, which is how a face that has not yet been exchanged has
-        something physical to impose; :meth:`apply` does that for itself rather
-        than imposing zeros.
-
-        Parameters
-        ----------
-        cons : array of shape ``(nspan, 5)``, optional
-            Nondimensional conserved variables, in ``(x, r)`` components and
-            in this patch's own span order.
-        """
-        self._check_attached()
-        if cons is None:
-            self.set_block_avg()
-            cons = self.block_avg.conserved_nd
-        self._uniform[...] = np.asarray(cons).reshape(self._target_shape())
-        self._uniform_set = True
-
     def get_target(self):
         """Return the exchanged target, a nondimensional ``(nspan, 5)`` array.
 
@@ -457,36 +321,6 @@ class MixingPatch(NonReflectingPatch):
         self._check_attached()
         self._seed_target()
         return self._target.squeeze()
-
-    def advance(self):
-        """Take the boundary condition's step; a no-op on a reflective plane.
-
-        A reflective plane has no state of its own between exchanges: what it
-        imposes is settled entirely by the communicator, and :meth:`apply`
-        imposes it outright.
-        """
-        if self._reflective:
-            return
-        super().advance()
-
-    def apply(self):
-        """Impose the condition on the face.
-
-        The plain plane runs the non-reflecting condition of
-        :meth:`~ember.patch.NonReflectingPatch.apply`. A reflective one
-        overwrites the whole face with the pitch-uniform state the last exchange
-        left, span station by span station and every stage, hub and casing
-        nodes included -- there is no characteristic content to preserve and no
-        relaxation to take, so there is nothing here to be gradual about.
-        """
-        if not self._reflective:
-            super().apply()
-            return
-        if not self._uniform_set:
-            self.set_uniform()
-        b = self.block_view
-        b.conserved_nd[...] = self._uniform
-        b.update_cached_conserved()
 
     def attach_to_block(self, block):
         """Attach to a block, validate the plane, and allocate the flux average.
@@ -502,20 +336,12 @@ class MixingPatch(NonReflectingPatch):
         nspan = self._block_view.shape[self.span_dim]
         self._flux_avg = util.zeros((nspan, 5))
 
-        # Re-seeded rather than carried across a re-attach: the new block's
-        # span count may differ -- this is how a patch follows its block onto a
-        # coarser multigrid level -- and a stale state of the old length would
-        # be imposed on the wrong stations.
-        self._uniform = util.zeros(self._target_shape())
-        self._uniform_set = False
-
     def check_match(self, other, rtol=1e-5):
         """Check whether this patch pairs with another across a mixing plane.
 
-        Pairs only with the opposite side of a mixing plane running the same
-        treatment, which the inward face normal and the
-        reflective flag identify between them: the two sides of one plane
-        face each other, so their interiors lie on opposite sides of it.
+        Pairs only with the opposite side of a mixing plane, which the inward
+        face normal identifies: the two sides of one plane face each other, so
+        their interiors lie on opposite sides of it.
         Matching is then on meridional geometry alone, so the two sides may
         differ in pitchwise resolution and blade count but not in spanwise
         resolution.
@@ -538,12 +364,6 @@ class MixingPatch(NonReflectingPatch):
         if not isinstance(other, MixingPatch):
             return None
 
-        # The exchange is one thing or the other, so the pair has to be too:
-        # a reflective face opposite a Saxer one leaves the communicator with
-        # no answer to which of the two it is carrying out.
-        if other._reflective != self._reflective:
-            return None
-
         if other._sign_interior == self._sign_interior:
             return None
 
@@ -551,16 +371,6 @@ class MixingPatch(NonReflectingPatch):
             return None
 
         return self._check_match_xr(other, rtol)
-
-    def update_soln(self):
-        """Refresh the frozen reference state; a no-op on a reflective plane.
-
-        Nothing on a reflective plane is linearised about a mean state, so
-        there is no reference to freeze.
-        """
-        if self._reflective:
-            return
-        super().update_soln()
 
     @property
     def flux_avg_nd(self):

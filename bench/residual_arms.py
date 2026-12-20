@@ -25,7 +25,7 @@ for real timing.
 import numpy as np
 
 import ember.fortran as F
-from ember import util
+from ember import _buffers
 from ember.cases import build_duct_grid
 
 ARMS = ("prod", "padnjp", "alias4k", "irs_split", "irs_fused")
@@ -104,7 +104,7 @@ def build_kwargs(b):
 
     # Production's 5-wide rolling buffers, carved as grid.py carves them.
     nirs = F.residual_irs_len(ni)
-    planes5, rows5, irs = util.carve_view(
+    planes5, rows5, irs = _buffers.carve_view(
         b.scratch, (ni, njp, 5, 2), (ni, 5, 3), (nirs,)
     )
     assert planes5.flags["F_CONTIGUOUS"] and not planes5.flags["OWNDATA"]
@@ -130,7 +130,7 @@ def build_kwargs(b):
         nk=nk,
         sf_i=0.0,
         irs=irs,
-        tpool=util.omp_pool(ni * njp * 10 + ni * 15 + nirs),
+        tpool=_buffers.omp_pool(ni * njp * 10 + ni * 15 + nirs),
     )
     # The two njp arms, which ask whether production's conditional pad rule
     # (grid.py: pad by one j-row iff ni*nj is a multiple of 1024, so the ten

@@ -1,0 +1,2781 @@
+{
+ "O": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block"
+  }
+ ],
+ "O.nj": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block.nj"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block.nj"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.nj"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.nj"
+  }
+ ],
+ "O.r": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block.r"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block.r"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.r"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.r"
+  }
+ ],
+ "O.t": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block.t"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block.t"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.t"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.t"
+  }
+ ],
+ "O.x": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.x"
+  }
+ ],
+ "Omega": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  }
+ ],
+ "P": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "P.mean": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
+  }
+ ],
+ "P_block": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "Po": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "Po1": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  }
+ ],
+ "Rgas": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  }
+ ],
+ "T": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "T.mean": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
+  }
+ ],
+ "T_block": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "To": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "To1": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  }
+ ],
+ "U": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  }
+ ],
+ "Vt": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "Vt_block": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "Vt_wall": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "Vx": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "Vx_block": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "average": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  }
+ ],
+ "ax": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes"
+  }
+ ],
+ "ax.contourf": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.contourf"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.contourf"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.contourf"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.contourf"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.contourf"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.contourf"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.contourf"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.contourf"
+  }
+ ],
+ "ax.plot": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.plot"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.plot"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.plot"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.plot"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.plot"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.plot"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.plot"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.plot"
+  }
+ ],
+ "ax.set_aspect": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.set_aspect"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.set_aspect"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.set_aspect"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.set_aspect"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.set_aspect"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.set_aspect"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.set_aspect"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.set_aspect"
+  }
+ ],
+ "ax.set_xlabel": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.set_xlabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.set_xlabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.set_xlabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.set_xlabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.set_xlabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.set_xlabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.set_xlabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.set_xlabel"
+  }
+ ],
+ "ax.set_ylabel": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.set_ylabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "Axes.set_ylabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Axes.set_ylabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes._base",
+   "module_short": "matplotlib.axes._base",
+   "name": "_AxesBase.set_ylabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.axes",
+   "module_short": "matplotlib.axes",
+   "name": "_AxesBase.set_ylabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "_AxesBase.set_ylabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.set_ylabel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.set_ylabel"
+  }
+ ],
+ "block": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block"
+  }
+ ],
+ "block.Ma_rel": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block.Ma_rel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block.Ma_rel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.Ma_rel"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.Ma_rel"
+  }
+ ],
+ "block.Nb": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block.Nb"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block.Nb"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.Nb"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.Nb"
+  }
+ ],
+ "block.Omega": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block.Omega"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block.Omega"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.Omega"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.Omega"
+  }
+ ],
+ "block.nj": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block.nj"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block.nj"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.nj"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.nj"
+  }
+ ],
+ "block.patches": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block.patches"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block.patches"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.patches"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.patches"
+  }
+ ],
+ "block.patches.append": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block.patches"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block.patches"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.patches"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.patches"
+  }
+ ],
+ "block.r": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block.r"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block.r"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.r"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.r"
+  }
+ ],
+ "block.set_Omega": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block.set_Omega"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block.set_Omega"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.set_Omega"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.set_Omega"
+  }
+ ],
+ "block.set_P_T": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block.set_P_T"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block.set_P_T"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.set_P_T"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.set_P_T"
+  }
+ ],
+ "block.set_Vr": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block.set_Vr"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block.set_Vr"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.set_Vr"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.set_Vr"
+  }
+ ],
+ "block.set_Vt": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block.set_Vt"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block.set_Vt"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.set_Vt"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.set_Vt"
+  }
+ ],
+ "block.set_Vx": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block.set_Vx"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block.set_Vx"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.set_Vx"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.set_Vx"
+  }
+ ],
+ "block.size": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block.size"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block.size"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.size"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.size"
+  }
+ ],
+ "block.t": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block.t"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block.t"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.t"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.t"
+  }
+ ],
+ "block.wdist": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block.wdist"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block.wdist"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.wdist"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.wdist"
+  }
+ ],
+ "block.wdist.max": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block.wdist"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block.wdist"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.wdist"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.wdist"
+  }
+ ],
+ "block.x": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.x"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.x"
+  }
+ ],
+ "contours": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.contour",
+   "module_short": "matplotlib.contour",
+   "name": "QuadContourSet"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "QuadContourSet"
+  }
+ ],
+ "cp": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  }
+ ],
+ "d_wall": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "dataclasses.replace": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "dataclasses",
+   "module_short": "dataclasses",
+   "name": "replace"
+  }
+ ],
+ "deficit": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "ember.average.flow_mass": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.average",
+   "module_short": "ember.average",
+   "name": "flow_mass"
+  }
+ ],
+ "ember.average.mass_average": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.average",
+   "module_short": "ember.average",
+   "name": "mass_average"
+  }
+ ],
+ "ember.fluid.PerfectFluid": [
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "ember.fluid",
+   "module_short": "ember.fluid",
+   "name": "PerfectFluid"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "PerfectFluid"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "ember.fluid",
+   "module_short": "ember.fluid",
+   "name": "Fluid"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Fluid"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "abc",
+   "module_short": "abc",
+   "name": "ABC"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.fluid",
+   "module_short": "ember.fluid",
+   "name": "PerfectFluid"
+  }
+ ],
+ "ember.grid.Grid.read_plot3d": [
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "ember.grid",
+   "module_short": "ember.grid",
+   "name": "Grid.read_plot3d"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Grid.read_plot3d"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "ember.collections",
+   "module_short": "ember.collections",
+   "name": "_LabelledList.read_plot3d"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "_LabelledList.read_plot3d"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.grid.Grid",
+   "module_short": "ember.grid.Grid",
+   "name": "read_plot3d"
+  }
+ ],
+ "ember.patch.RotatingPatch": [
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "ember.rotating",
+   "module_short": "ember.rotating",
+   "name": "RotatingPatch"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "RotatingPatch"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "ember.basepatch",
+   "module_short": "ember.basepatch",
+   "name": "Patch"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Patch"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "abc",
+   "module_short": "abc",
+   "name": "ABC"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.patch",
+   "module_short": "ember.patch",
+   "name": "RotatingPatch"
+  }
+ ],
+ "ember.solver.Solver": [
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "ember.solver",
+   "module_short": "ember.solver",
+   "name": "Solver"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Solver"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "ember.solver",
+   "module_short": "ember.solver",
+   "name": "BaseSolver"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "BaseSolver"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "abc",
+   "module_short": "abc",
+   "name": "ABC"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.solver",
+   "module_short": "ember.solver",
+   "name": "Solver"
+  }
+ ],
+ "ends": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "eta": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float32"
+  }
+ ],
+ "exit_face": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block"
+  }
+ ],
+ "fetch": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.cases",
+   "module_short": "ember.cases",
+   "name": "fetch"
+  }
+ ],
+ "fig": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.figure",
+   "module_short": "matplotlib.figure",
+   "name": "Figure"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Figure"
+  }
+ ],
+ "fig.colorbar": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.figure",
+   "module_short": "matplotlib.figure",
+   "name": "Figure.colorbar"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Figure.colorbar"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.figure",
+   "module_short": "matplotlib.figure",
+   "name": "FigureBase.colorbar"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "FigureBase.colorbar"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.artist",
+   "module_short": "matplotlib.artist",
+   "name": "Artist.colorbar"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib",
+   "module_short": "matplotlib",
+   "name": "Artist.colorbar"
+  }
+ ],
+ "fluid": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.fluid",
+   "module_short": "ember.fluid",
+   "name": "PerfectFluid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "PerfectFluid"
+  }
+ ],
+ "fluid.change_datum": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.fluid",
+   "module_short": "ember.fluid",
+   "name": "PerfectFluid.change_datum"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "PerfectFluid.change_datum"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.fluid",
+   "module_short": "ember.fluid",
+   "name": "Fluid.change_datum"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Fluid.change_datum"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "abc",
+   "module_short": "abc",
+   "name": "ABC.change_datum"
+  }
+ ],
+ "fluid.change_ref": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.fluid",
+   "module_short": "ember.fluid",
+   "name": "PerfectFluid.change_ref"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "PerfectFluid.change_ref"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.fluid",
+   "module_short": "ember.fluid",
+   "name": "Fluid.change_ref"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Fluid.change_ref"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "abc",
+   "module_short": "abc",
+   "name": "ABC.change_ref"
+  }
+ ],
+ "gamma": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  }
+ ],
+ "grid": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.grid",
+   "module_short": "ember.grid",
+   "name": "Grid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Grid"
+  }
+ ],
+ "grid.calculate_wdist": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.grid",
+   "module_short": "ember.grid",
+   "name": "Grid.calculate_wdist"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Grid.calculate_wdist"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.collections",
+   "module_short": "ember.collections",
+   "name": "_LabelledList.calculate_wdist"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "_LabelledList.calculate_wdist"
+  }
+ ],
+ "grid.patches.inlet": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.grid",
+   "module_short": "ember.grid",
+   "name": "Grid.patches"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Grid.patches"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.collections",
+   "module_short": "ember.collections",
+   "name": "_LabelledList.patches"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "_LabelledList.patches"
+  }
+ ],
+ "grid.patches.outlet": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.grid",
+   "module_short": "ember.grid",
+   "name": "Grid.patches"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Grid.patches"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.collections",
+   "module_short": "ember.collections",
+   "name": "_LabelledList.patches"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "_LabelledList.patches"
+  }
+ ],
+ "grid.set_L_ref": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.grid",
+   "module_short": "ember.grid",
+   "name": "Grid.set_L_ref"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Grid.set_L_ref"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.collections",
+   "module_short": "ember.collections",
+   "name": "_LabelledList.set_L_ref"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "_LabelledList.set_L_ref"
+  }
+ ],
+ "grid.set_fluid": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.grid",
+   "module_short": "ember.grid",
+   "name": "Grid.set_fluid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Grid.set_fluid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.collections",
+   "module_short": "ember.collections",
+   "name": "_LabelledList.set_fluid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "_LabelledList.set_fluid"
+  }
+ ],
+ "history": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.convergence_history",
+   "module_short": "ember.convergence_history",
+   "name": "ConvergenceHistory"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "ConvergenceHistory"
+  }
+ ],
+ "history.diverged": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.convergence_history",
+   "module_short": "ember.convergence_history",
+   "name": "ConvergenceHistory.diverged"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "ConvergenceHistory.diverged"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember._struct",
+   "module_short": "ember._struct",
+   "name": "StructuredData.diverged"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "StructuredData.diverged"
+  }
+ ],
+ "inlet": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.inlet",
+   "module_short": "ember.inlet",
+   "name": "InletPatch"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "InletPatch"
+  }
+ ],
+ "inlet.set_Alpha": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.inlet",
+   "module_short": "ember.inlet",
+   "name": "InletPatch.set_Alpha"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "InletPatch.set_Alpha"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.nonreflecting",
+   "module_short": "ember.nonreflecting",
+   "name": "NonReflectingPatch.set_Alpha"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "NonReflectingPatch.set_Alpha"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.basepatch",
+   "module_short": "ember.basepatch",
+   "name": "RevolutionPatch.set_Alpha"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "RevolutionPatch.set_Alpha"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.basepatch",
+   "module_short": "ember.basepatch",
+   "name": "Patch.set_Alpha"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Patch.set_Alpha"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "abc",
+   "module_short": "abc",
+   "name": "ABC.set_Alpha"
+  }
+ ],
+ "inlet.set_Beta": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.inlet",
+   "module_short": "ember.inlet",
+   "name": "InletPatch.set_Beta"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "InletPatch.set_Beta"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.nonreflecting",
+   "module_short": "ember.nonreflecting",
+   "name": "NonReflectingPatch.set_Beta"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "NonReflectingPatch.set_Beta"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.basepatch",
+   "module_short": "ember.basepatch",
+   "name": "RevolutionPatch.set_Beta"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "RevolutionPatch.set_Beta"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.basepatch",
+   "module_short": "ember.basepatch",
+   "name": "Patch.set_Beta"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Patch.set_Beta"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "abc",
+   "module_short": "abc",
+   "name": "ABC.set_Beta"
+  }
+ ],
+ "inlet.set_Po_To": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.inlet",
+   "module_short": "ember.inlet",
+   "name": "InletPatch.set_Po_To"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "InletPatch.set_Po_To"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.nonreflecting",
+   "module_short": "ember.nonreflecting",
+   "name": "NonReflectingPatch.set_Po_To"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "NonReflectingPatch.set_Po_To"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.basepatch",
+   "module_short": "ember.basepatch",
+   "name": "RevolutionPatch.set_Po_To"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "RevolutionPatch.set_Po_To"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.basepatch",
+   "module_short": "ember.basepatch",
+   "name": "Patch.set_Po_To"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Patch.set_Po_To"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "abc",
+   "module_short": "abc",
+   "name": "ABC.set_Po_To"
+  }
+ ],
+ "inlet.spf": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.inlet",
+   "module_short": "ember.inlet",
+   "name": "InletPatch.spf"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "InletPatch.spf"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.nonreflecting",
+   "module_short": "ember.nonreflecting",
+   "name": "NonReflectingPatch.spf"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "NonReflectingPatch.spf"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.basepatch",
+   "module_short": "ember.basepatch",
+   "name": "RevolutionPatch.spf"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "RevolutionPatch.spf"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.basepatch",
+   "module_short": "ember.basepatch",
+   "name": "Patch.spf"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Patch.spf"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "abc",
+   "module_short": "abc",
+   "name": "ABC.spf"
+  }
+ ],
+ "inlet_face": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block"
+  }
+ ],
+ "j": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "int"
+  }
+ ],
+ "mdot": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float32"
+  }
+ ],
+ "n": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "int"
+  }
+ ],
+ "n_blade": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "tuple"
+  }
+ ],
+ "n_block": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "tuple"
+  }
+ ],
+ "np.array": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "array"
+  }
+ ],
+ "np.clip": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "clip"
+  }
+ ],
+ "np.cumsum": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "cumsum"
+  }
+ ],
+ "np.hypot": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ufunc"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "hypot"
+  }
+ ],
+ "np.interp": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "interp"
+  }
+ ],
+ "np.linspace": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "linspace"
+  }
+ ],
+ "np.minimum": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ufunc"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "minimum"
+  }
+ ],
+ "np.pi": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "float"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "pi"
+  }
+ ],
+ "np.repeat": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "_ArrayFunctionDispatcher"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "repeat"
+  }
+ ],
+ "np.sqrt": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ufunc"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "sqrt"
+  }
+ ],
+ "outlet": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.outlet",
+   "module_short": "ember.outlet",
+   "name": "OutletPatch"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "OutletPatch"
+  }
+ ],
+ "outlet.set_P": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.outlet",
+   "module_short": "ember.outlet",
+   "name": "OutletPatch.set_P"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "OutletPatch.set_P"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.nonreflecting",
+   "module_short": "ember.nonreflecting",
+   "name": "NonReflectingPatch.set_P"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "NonReflectingPatch.set_P"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.basepatch",
+   "module_short": "ember.basepatch",
+   "name": "RevolutionPatch.set_P"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "RevolutionPatch.set_P"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.basepatch",
+   "module_short": "ember.basepatch",
+   "name": "Patch.set_P"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Patch.set_P"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "abc",
+   "module_short": "abc",
+   "name": "ABC.set_P"
+  }
+ ],
+ "outlet.set_adjustment": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.outlet",
+   "module_short": "ember.outlet",
+   "name": "OutletPatch.set_adjustment"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "OutletPatch.set_adjustment"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.nonreflecting",
+   "module_short": "ember.nonreflecting",
+   "name": "NonReflectingPatch.set_adjustment"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "NonReflectingPatch.set_adjustment"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.basepatch",
+   "module_short": "ember.basepatch",
+   "name": "RevolutionPatch.set_adjustment"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "RevolutionPatch.set_adjustment"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.basepatch",
+   "module_short": "ember.basepatch",
+   "name": "Patch.set_adjustment"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Patch.set_adjustment"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "abc",
+   "module_short": "abc",
+   "name": "ABC.set_adjustment"
+  }
+ ],
+ "plt.show": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.pyplot",
+   "module_short": "matplotlib.pyplot",
+   "name": "show"
+  }
+ ],
+ "plt.subplots": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "function"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "matplotlib.pyplot",
+   "module_short": "matplotlib.pyplot",
+   "name": "subplots"
+  }
+ ],
+ "psi": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "float32"
+  }
+ ],
+ "rotor": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.grid",
+   "module_short": "ember.grid",
+   "name": "Grid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Grid"
+  }
+ ],
+ "rotor_exit": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.block",
+   "module_short": "ember.block",
+   "name": "Block"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Block"
+  }
+ ],
+ "row": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.grid",
+   "module_short": "ember.grid",
+   "name": "Grid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Grid"
+  }
+ ],
+ "slow": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "soft": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.solver",
+   "module_short": "ember.solver",
+   "name": "Solver"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Solver"
+  }
+ ],
+ "soft.run": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.solver",
+   "module_short": "ember.solver",
+   "name": "Solver.run"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Solver.run"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.solver",
+   "module_short": "ember.solver",
+   "name": "BaseSolver.run"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "BaseSolver.run"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "abc",
+   "module_short": "abc",
+   "name": "ABC.run"
+  }
+ ],
+ "solver": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.solver",
+   "module_short": "ember.solver",
+   "name": "Solver"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Solver"
+  }
+ ],
+ "solver.run": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.solver",
+   "module_short": "ember.solver",
+   "name": "Solver.run"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Solver.run"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.solver",
+   "module_short": "ember.solver",
+   "name": "BaseSolver.run"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "BaseSolver.run"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "abc",
+   "module_short": "abc",
+   "name": "ABC.run"
+  }
+ ],
+ "solver.soft": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.solver",
+   "module_short": "ember.solver",
+   "name": "Solver.soft"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Solver.soft"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.solver",
+   "module_short": "ember.solver",
+   "name": "BaseSolver.soft"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "BaseSolver.soft"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "abc",
+   "module_short": "abc",
+   "name": "ABC.soft"
+  }
+ ],
+ "station": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "list"
+  }
+ ],
+ "stator1": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.grid",
+   "module_short": "ember.grid",
+   "name": "Grid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Grid"
+  }
+ ],
+ "stator2": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.grid",
+   "module_short": "ember.grid",
+   "name": "Grid"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "Grid"
+  }
+ ],
+ "theta": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "numpy",
+   "module_short": "numpy",
+   "name": "ndarray"
+  }
+ ],
+ "x_edge": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "list"
+  }
+ ],
+ "x_edge.extend": [
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "builtins",
+   "module_short": "builtins",
+   "name": "builtin_function_or_method"
+  }
+ ]
+}

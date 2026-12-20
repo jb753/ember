@@ -88,6 +88,10 @@ def _march(n_stage, inviscid):
         gain_filt=GAIN_FILT,
         delta_filt=DELTA_FILT,
         n_step_dt=1,
+        sf4=0.008,
+        sf2=0.002,
+        adaptive_smoothing=False,
+        dampin=0.0,
     ).run(grid)
     assert not hist.diverged
     block = grid[0]

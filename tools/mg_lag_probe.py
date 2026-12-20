@@ -39,7 +39,7 @@ import numpy as np
 
 import ember.fortran
 import ember.solver
-from ember import util
+from ember import _buffers
 from ember.cases import build_duct_grid, er_for_duct_yplus
 from ember.grid import Grid
 
@@ -180,7 +180,7 @@ def step_by_hand(grid, conf, i_step):
     step_top(grid, conf, i_step)
     snap["U0"] = _copy(grid, "conserved_nd")
     for block in grid:
-        util.par_copy(block.store, block.conserved_nd)
+        _buffers.par_copy(block.store, block.conserved_nd)
     for i_stage in range(conf.n_stage):
         alpha = 1.0 / (conf.n_stage - i_stage)
         last = i_stage == conf.n_stage - 1
@@ -188,7 +188,7 @@ def step_by_hand(grid, conf, i_step):
         if last:
             snap["q_last"] = snap["q"][-1]
             snap["dt_last"] = _copy(grid, "dt_vol_nd")
-        ember.solver.advance_rk_stage_mg(
+        ember.solver._advance_rk_stage_mg(
             grid,
             alpha,
             conf.cfl,
@@ -196,7 +196,7 @@ def step_by_hand(grid, conf, i_step):
             0,
             sf_irs=conf.sf_resid,
             dampin=conf.dampin,
-            damp_shared=conf.damp_shared,
+            damp_shared=1,
         )
         if last:
             snap["Upost"] = _copy(grid, "conserved_nd")
@@ -210,7 +210,6 @@ def step_by_hand(grid, conf, i_step):
         conf.sf2 * conf.cfl,
         adaptive=conf.adaptive_smoothing,
         sf2_T=None if conf.sf2_T is None else conf.sf2_T * conf.cfl,
-        sf2_max=conf.sf2_max,
     )
     snap["Usm"] = _copy(grid, "conserved_nd")
     # The next step's top: bconds and the residual the multigrid would restrict

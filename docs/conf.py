@@ -32,6 +32,7 @@ extensions = [
     "trim_module_prefix",
     "sphinxcontrib.bibtex",
     "sphinx_gallery.gen_gallery",
+    "example_defaults",
 ]
 
 bibtex_bibfiles = ["refs.bib"]
@@ -48,7 +49,7 @@ sphinx_gallery_conf = {
     # Their generated docs/auto_examples/run_* output is committed to git (see
     # .gitignore) so a clean checkout, e.g. Read the Docs, reuses it via
     # sphinx-gallery's md5 cache instead of re-running it. After changing a
-    # run_*.py example: `make docs-full`, then `git add` the regenerated
+    # run_*.py example, or a default of the solver (see _ext/example_defaults.py): `make docs-full`, then `git add` the regenerated
     # docs/auto_examples/run_* files and commit them.
     "filename_pattern": r"[\\/]plot_",
     "within_subsection_order": "FileNameSortKey",
