@@ -36,6 +36,9 @@ Unreleased
 * Change ``Solver.lag_mgrid`` from a switch to a relaxation factor, on by default at
   0.5; 0 turns it off, and 1 is the old ``True``. Relaxing it holds a mode at a blade
   tip that grew with a change of sign every step
+* Remove ``Solver.sensor_mgrid``, the pressure sensor that cut the multigrid correction
+  back where the flow is sharply curved. It slowed every march, and relaxing the
+  lagged correction holds what it was added for
 * Remove ``Solver.damp_shared``: the limiter ``dampin`` always clips a cell's five
   changes by one factor
 * Remove ``Solver.sf2_max`` and the ``sf2_max`` of ``Grid.smooth``. The adaptive

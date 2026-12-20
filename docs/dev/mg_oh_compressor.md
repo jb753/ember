@@ -12,6 +12,20 @@ deepest level (`_CUBE` 0), no dilation (`_DILATE` 0) and a refresh every 10
 steps (`_EVERY`); the weight is written s0/(s0 + s), the same as
 1/(1 + s/s0).
 
+The sensor was removed on 2026-12-20, so what follows on it is history. On
+turbigen's `examples/radial_compressor.yaml`, an H mesh of one block, with
+`lag_mgrid` 0.5, the steps of a cold start until the loss stayed within 1 per
+cent of its final value were:
+
+| sensor_mgrid | L2 fac 0.2 | L2 0.3 | L2 0.4 | L3 0.2 | L3 0.3 | L3 0.4 |
+|---|---|---|---|---|---|---|
+| off | 2080 | 1720 | diverged at 50 | 1740 | 1420 | diverged at 26 |
+| 0.004 | 2260 | 1920 | 1700 | 2060 | 1720 | 1520 |
+| 0.002 | 2360 | 2040 | 1820 | 2220 | 1880 | 1680 |
+| 0.001 | 2520 | 2220 | 2000 | 2420 | 2120 | 1900 |
+
+It made `fac_mgrid` 0.4 stable, but no faster than 0.3 without it.
+
 The runs are in turbigen's `runs/mgcap`, which is gitignored and so only on the
 machine they ran on: `<case>.out` is each console log, `<case>/` its run
 directory (diverged runs keep `grid.emb`), and `capped_run.py` the wrapper the

@@ -198,10 +198,6 @@ two knobs:
   at the default 2 every level adds the same, above 2 coarser levels add less,
   and below 2 they add more.
 
-The RK integrator also honours :attr:`~Solver.sensor_mgrid`, which turns the
-coarse correction down cube by cube where a JST pressure sensor finds the flow
-sharply curved, the places a uniform block-sum correction can drive unstable.
-
 The smoothing filter acts outside the residual, so a converged residual
 balances it rather than vanishing, and plain block sums keep pushing a
 converged solution. :attr:`~Solver.lag_mgrid` corrects the sums by the
@@ -566,23 +562,6 @@ class Solver(BaseSolver):
     At 2 each level adds the same gain, ``2 * fac_mgrid``, to a smooth mode;
     below 2 the coarsest level adds the most. Honored by both integrators."""
 
-    sensor_mgrid: float = 0.0
-    """Threshold of the multigrid pressure sensor; 0 disables it.
-
-    The block-sum coarse correction can drive the march unstable where the
-    flow turns hard round a convex edge, such as a blade tip over its leading
-    edge or the hub corner of a round trailing edge. The sensor finds those
-    places by the JST pressure sensor, ``|P+ - 2P + P-| / (P+ + 2P + P-)``,
-    taken as its largest value ``s`` over each cube of cells the coarsest
-    correction is summed over, and weights the cube's multigrid by
-    ``w = sensor_mgrid / (sensor_mgrid + s)``: about 1 where the flow is
-    smooth, falling where it is sharply curved. The residual entering the
-    coarse sums and the correction injected back are both scaled by ``w``; the
-    fine term is untouched, so a converged solution does not depend on it. The
-    weights are refreshed every 10 steps from the step-top pressure. Typical
-    values are 0.001 to 0.002. RK integrator only (:attr:`n_stage` ``> 0``),
-    and read only with multigrid on."""
-
     lag_mgrid: float = 0.5
     """Relaxation factor on the lagged multigrid correction, from 0 to 1; 0 disables it.
 
@@ -611,9 +590,9 @@ class Solver(BaseSolver):
     multigrid block. Read only with multigrid on. It does not raise the multigrid
     CFL limit.
 
-    Unrelaxed and without :attr:`sensor_mgrid` it can be unstable where one
-    coarsest cube spans a block's whole cross-section: the tip-gap block of an O-H
-    radial compressor, 8 cells by 8 across, diverged at 3 levels."""
+    Unrelaxed it can be unstable where one coarsest cube spans a block's whole
+    cross-section: the tip-gap block of an O-H radial compressor, 8 cells by 8
+    across, diverged at 3 levels."""
 
     dampin: float = 25.0
     """Negative-feedback change limiter (multall's ``DAMP``); 0 disables it.
@@ -683,13 +662,6 @@ class Solver(BaseSolver):
             raise ValueError(f"n_step_avg must be >= 0, got {self.n_step_avg}.")
         if not 0.0 <= self.lag_mgrid <= 1.0:
             raise ValueError(f"lag_mgrid must be from 0 to 1, got {self.lag_mgrid}.")
-        if self.sensor_mgrid < 0.0:
-            raise ValueError(f"sensor_mgrid must be >= 0, got {self.sensor_mgrid}.")
-        if self.sensor_mgrid > 0.0 and self.n_stage == 0:
-            raise ValueError(
-                "sensor_mgrid is honoured by the RK integrator only: set "
-                "n_stage > 0, or sensor_mgrid=0 for the scree integrator."
-            )
         if self.n_step_avg > self.n_step:
             raise ValueError(
                 f"n_step_avg={self.n_step_avg} exceeds n_step={self.n_step}: the "
@@ -936,8 +908,8 @@ def _lag_stage_sums(block, n_stage):
 def _lag_add_coarse(block, w, corr_all):
     """W += P(c): the coarse correction the kernel just injected, scattered to the nodes.
 
-    The kernel leaves the collapsed correction, sensor weighting included, in
-    corr_all's last (level-1) slot. Marks the block's capture valid.
+    The kernel leaves the collapsed correction in corr_all's last (level-1) slot.
+    Marks the block's capture valid.
     """
     nc1 = [(n - 1) // 2 for n in block.shape]
     n1 = nc1[0] * nc1[1] * nc1[2] * 5
@@ -1002,48 +974,6 @@ def _mg_coarse_shapes(ni, nj, nk, n_levels):
     )
 
 
-# Steps between refreshes of the Solver.sensor_mgrid weights. Weights frozen
-# after the soft start did worse on the OH radial compressor; refreshing
-# costs about 3 ms per million cells.
-_MG_SENSOR_EVERY = 10
-
-
-def _mg_sensor_update(grid, conf):
-    """Refresh every multigrid block's :attr:`Solver.sensor_mgrid` weights.
-
-    Returns the number of fine cells weighted below 0.5, and of cells in
-    multigrid blocks. The weights are held per level-1 cell, which is what the
-    RK kernels take (the weight is uniform over each level-1 cell, so scaling
-    the level-1 sums and the collapsed correction by it is the same as
-    weighting every fine cell); they and the cube maxima are kept on the block
-    and allocated once.
-    """
-    nlow = ncell = 0
-    for block in grid:
-        depth = min(conf.n_levels, block.n_levels_max)
-        if depth <= 0:
-            block._mg_w1 = None
-            continue
-        b = 2**depth
-        shape_cube = [(n - 1) // b for n in block.shape]
-        if getattr(block, "_mg_w1", None) is None:
-            nc = [(n - 1) // 2 for n in block.shape]
-            block._mg_w1 = np.ones(nc, dtype=np.float32, order="F")
-        if list(getattr(block, "_mg_cube", np.empty(0)).shape) != shape_cube:
-            block._mg_cube = np.zeros(shape_cube, dtype=np.float32, order="F")
-        nlow += int(
-            ember.fortran.mg_sensor_weight(
-                p=block.P_nd,
-                w1=block._mg_w1,
-                cube=block._mg_cube,
-                s0=conf.sensor_mgrid,
-                b=b,
-            )
-        )
-        ncell += 8 * block._mg_w1.size
-    return nlow, ncell
-
-
 def _advance_rk_stage_mg(
     grid,
     alpha,
@@ -1053,7 +983,6 @@ def _advance_rk_stage_mg(
     expon_mgrid=2.0,
     sf_irs=0.0,
     dampin=0.0,
-    mg_sensor=False,
     lag=0.0,
     lag_stage=None,
     lag_last=False,
@@ -1114,11 +1043,6 @@ def _advance_rk_stage_mg(
                 ember.fortran.rk_mg_irs if sf_irs > 0.0 else ember.fortran.rk_mg_noirs
             )
             mg_kw = dict(zip(_MG_COARSE_NAMES, mg_bufs))
-            # The sensor weight per level-1 cell, or any array of that shape
-            # with use_w1 = 0, when it is off.
-            w1, use_w1 = mg_kw["dtblk"], 0
-            if mg_sensor and getattr(block, "_mg_w1", None) is not None:
-                w1, use_w1 = block._mg_w1, 1
             # lag_stage, the stage index, turns on the lagged total-change
             # correction (Solver.lag_mgrid) at the relaxation factor lag, whose
             # buffers _rk_step has set up.
@@ -1156,8 +1080,6 @@ def _advance_rk_stage_mg(
                 rfac=block.damp_rfac,
                 dampin=dampin,
                 damp_shared=1,
-                w1=w1,
-                use_w1=use_w1,
                 rde=rde,
                 qs1=qs1,
                 use_rd=use_rd,
@@ -1194,16 +1116,6 @@ def _rk_step(grid, conf, i_step=0):
     # caller's residual build did not touch conserved_nd); every stage marches
     # off this frozen snapshot. Smoothing is not applied here -- Grid.smooth runs
     # once on the post-step state, shared with the scree path.
-    # Refresh the multigrid sensor weights every _MG_SENSOR_EVERY steps, from
-    # the step-top pressure.
-    mg_sensor = conf.sensor_mgrid > 0.0 and conf.n_levels > 0 and conf.fac_mgrid > 0.0
-    if mg_sensor and i_step % _MG_SENSOR_EVERY == 0:
-        nlow, ncell = _mg_sensor_update(grid, conf)
-        if i_step % conf.n_step_log == 0:
-            logger.info(
-                f"MG sensor: {100 * nlow / max(ncell, 1):.2f}% of multigrid "
-                f"cells weighted below 0.5"
-            )
     # With the lagged correction, the snapshot of a multigrid block still
     # holds last step's starting state plus its final coarse correction (W):
     # the capture restricts the change since then and writes the snapshot in
@@ -1235,7 +1147,6 @@ def _rk_step(grid, conf, i_step=0):
             expon_mgrid=conf.expon_mgrid,
             sf_irs=conf.sf_resid,
             dampin=conf.dampin,
-            mg_sensor=mg_sensor,
             lag=conf.lag_mgrid,
             lag_stage=i_stage if lag else None,
             lag_last=i_stage == conf.n_stage - 1,
