@@ -6,7 +6,7 @@
 
 Computation times
 =================
-**00:00.878** total execution time for 9 files **from auto_examples**:
+**00:00.860** total execution time for 9 files **from auto_examples**:
 
 .. container::
 
@@ -33,22 +33,22 @@ Computation times
      - Time
      - Mem (MB)
    * - :ref:`sphx_glr_auto_examples_plot_block_basics.py` (``plot_block_basics.py``)
-     - 00:00.173
-     - 0.0
-   * - :ref:`sphx_glr_auto_examples_plot_isentropic_nozzle.py` (``plot_isentropic_nozzle.py``)
      - 00:00.171
      - 0.0
+   * - :ref:`sphx_glr_auto_examples_plot_isentropic_nozzle.py` (``plot_isentropic_nozzle.py``)
+     - 00:00.167
+     - 0.0
    * - :ref:`sphx_glr_auto_examples_plot_cut_average.py` (``plot_cut_average.py``)
-     - 00:00.157
+     - 00:00.152
      - 0.0
    * - :ref:`sphx_glr_auto_examples_plot_patches.py` (``plot_patches.py``)
-     - 00:00.151
+     - 00:00.149
      - 0.0
    * - :ref:`sphx_glr_auto_examples_plot_shocked_nozzle.py` (``plot_shocked_nozzle.py``)
-     - 00:00.134
+     - 00:00.131
      - 0.0
    * - :ref:`sphx_glr_auto_examples_plot_joule_cycle.py` (``plot_joule_cycle.py``)
-     - 00:00.092
+     - 00:00.091
      - 0.0
    * - :ref:`sphx_glr_auto_examples_run_cascade.py` (``run_cascade.py``)
      - 00:00.000
