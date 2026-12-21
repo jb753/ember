@@ -225,8 +225,10 @@ to :meth:`Solver.run`.
 a lower CFL, heavier second-difference smoothing, the increment limiter on, no
 coarse correction -- whose converged answer is an initial guess the production
 settings can survive. The detuned values are one fixed known-robust
-configuration, not a factor on what came in, and the march length and the model
-choices are left alone: it is the same problem on the same grid. It is a
+configuration, not a factor on what came in, and the model choices are left
+alone: it is the same problem on the same grid. The march length is kept unless
+given, ``solver.soft(n_step=500)``, as how long a start needs depends on the
+guess more than on the production run. It is a
 configuration transform, not a march, so the schedule is written at the call
 site (``solver.soft().run(grid)`` then ``solver.run(grid)``, the grid carrying
 the guess between them in place). It is compulsory on the interface because
@@ -418,7 +420,7 @@ class BaseSolver(ABC):
         raise NotImplementedError
 
     @abstractmethod
-    def soft(self):
+    def soft(self, n_step=None):
         """Return a copy of this solver configured for a soft start.
 
         A soft configuration trades convergence rate for robustness: the same
@@ -431,6 +433,11 @@ class BaseSolver(ABC):
 
             solver.soft().run(grid)   # robust startup, in place
             hist = solver.run(grid)   # production settings from there
+
+        Parameters
+        ----------
+        n_step : int, optional
+            Length of the soft march. Defaults to this solver's own.
 
         """
         raise NotImplementedError
@@ -692,8 +699,13 @@ class Solver(BaseSolver):
         """
         return _run_full_mgrid(grid, self)
 
-    def soft(self):
+    def soft(self, n_step=None):
         """Return a copy detuned for a robust start; see :meth:`BaseSolver.soft`.
+
+        Parameters
+        ----------
+        n_step : int, optional
+            Length of the soft march. Defaults to this solver's own.
 
         Returns
         -------
@@ -702,6 +714,7 @@ class Solver(BaseSolver):
         """
         return replace(
             self,
+            n_step=self.n_step if n_step is None else n_step,
             # Each integrator's own robust value: 1.5 is about half RK4's
             # limit but past the scree march's, about 1.1 on the duct with IRS
             cfl=1.5 if self.n_stage > 0 else 0.4,

@@ -15,6 +15,7 @@ Test cases:
 - test_soft_leaves_the_model_choices_alone: what it must not change, and why
 - test_soft_does_not_change_the_original: replace(), not assignment
 - test_soft_is_a_usable_configuration: __post_init__ accepts what it builds
+- test_soft_takes_its_own_march_length: n_step kept unless given
 - test_soft_then_run_marches_in_place: the two-call schedule works end to end
 """
 
@@ -154,6 +155,16 @@ def test_soft_is_a_usable_configuration():
 
     assert soft.n_step >= 1
     assert soft.n_step_avg <= soft.n_step
+
+
+def test_soft_takes_its_own_march_length():
+    """n_step is the solver's own unless given, and nothing else moves with it."""
+    solver = ember.solver.Solver(n_step=1000, n_step_avg=250)
+
+    assert solver.soft().n_step == 1000
+    shorter = solver.soft(n_step=200)
+    assert shorter.n_step == 200
+    assert shorter == dataclasses.replace(solver.soft(), n_step=200)
 
 
 def test_soft_then_run_marches_in_place():

@@ -23,6 +23,8 @@ public API without a deprecation period.
   built from them are still composed in double and rounded once. Properties
   move by about two single precision ulps, and ``to_dict`` writes the rounded
   coefficients
+* ``Solver.soft`` takes an optional ``n_step`` for the length of the soft
+  march, which used to need ``dataclasses.replace``
 * ``block_util.concatenate`` accepts two blocks whose fluids are separate but
   equal objects, which it used to refuse
 * Make ``util.unwrap_meridional`` about 17 times faster: it finds where each
