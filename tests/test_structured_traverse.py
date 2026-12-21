@@ -11,6 +11,9 @@ Test cases:
 - test_axis_crossing_matches_numpy: kernel crossing counts along each axis,
   positive nodes, and the data at each line's first crossing agree with
   numpy
+- test_kernels_agree_on_the_side_of_nodes_on_a_cut: blocks with many nodes
+  on an inclined cut to within round-off; axis_crossing, surface_cut and
+  marching_cubes put every node on the side crossing_counts wrote
 - test_polyline_arc_matches_numpy: kernel arc lengths agree with a direct
   projection, beyond both ends included
 - test_a_ring_comes_back_on_the_blocks_own_lines: one block a pitch wide,
@@ -29,6 +32,15 @@ Test cases:
   boundary loops of two small meshes
 - test_fill_hole_reproduces_a_linear_field: kernel slicing of sloped rows
   through triangles, every interior node hit
+- test_fill_hole_with_leaning_sides_hits_every_node: a hole whose sides
+  lean far across tall triangles, rows on lines of their vertices and the
+  triangles whole pitches away; every interior node hit, a linear field
+  reproduced
+- test_fill_hole_of_random_leaning_holes_hits_every_node: random jittered
+  triangulations, each triangle its own whole pitches away, rows on vertex
+  lines, off them by round-off, sloped or steep, sides leaning either way,
+  holes anywhere round the annulus and up to nearly a pitch wide; every
+  interior node hit, periodic data reproduced to the triangles' accuracy
 - test_a_hole_between_chains_is_filled: three blocks round the pitch, the
   middle one split streamwise and crossed part-way; its sides exact, fields
   linear in x and r reproduced
@@ -71,11 +83,24 @@ Test cases:
   come through the interpolation along the rows exactly
 - test_slide_rows_does_not_overshoot_a_step: the monotone cubic stays within
   the data either side of a jump
+- test_a_cut_through_grid_nodes_is_exact: cuts on a grid plane, through
+  nodes on a diagonal and on the block's first face, its lines leaning or
+  not; linear fields reproduced
+- test_a_cut_on_or_through_an_interface_is_exact: on the interface inside
+  the middle block of three, and through its node on the hub, either way
+  round; never cut again the other way
+- test_a_cut_on_a_face_the_grid_ends_at: on the inlet, outlet, hub and
+  casing faces, either way round; the face, its rows along the cut as
+  given, the area vectors to the cut's left, the same as run the other way
+- test_a_repeated_point_in_the_cut_changes_nothing: first, last or middle
+  point given twice, the cut running up or down; both cuts as with it once
+- test_a_cut_of_no_length_is_refused: every point the same
 """
 
 import numpy as np
 import pytest
 
+import ember._traverse
 import ember.cut
 import ember.fluid
 import ember.fortran
@@ -232,6 +257,77 @@ def test_axis_crossing_matches_numpy(ax):
         np.testing.assert_allclose(out[p, q], want, rtol=1e-5, atol=1e-6)
 
 
+def _on_an_inclined_cut(rng, shape):
+    """Fields x and r of a block, the coefficients of an inclined cut, and
+    many of the block's nodes moved onto the cut in double precision: in
+    single precision they lie on it to within round-off, either side."""
+    ni, nj, nk = shape
+    x = np.cumsum(rng.uniform(0.5, 1.5, shape), axis=0) / ni
+    r = 1.0 + np.cumsum(rng.uniform(0.5, 1.5, shape), axis=1) / nj
+    phi = rng.uniform(0.1, 1.4)
+    na, nb = np.cos(phi), np.sin(phi)
+    c0 = float(np.median(na * x + nb * r))
+    on = rng.random(shape) < rng.uniform(0.2, 0.9)
+    x[on] = (c0 - nb * r[on]) / na
+    f32 = np.float32
+    return (
+        np.asfortranarray(x, dtype=f32),
+        np.asfortranarray(r, dtype=f32),
+        f32(na),
+        f32(nb),
+        f32(c0),
+    )
+
+
+@pytest.mark.parametrize("seed", range(24))
+def test_kernels_agree_on_the_side_of_nodes_on_a_cut(seed):
+    # Every kernel works out the distance itself, in its own loops, and the
+    # pieces they make must still join: the side each puts a node on must be
+    # the side crossing_counts wrote, for nodes on the cut to within
+    # round-off too, however the compiler contracts or vectorises each loop
+    rng = np.random.default_rng(seed)
+    shape = tuple(int(n) for n in rng.integers(3, 12, 3))
+    ni, nj, nk = shape
+    a, b, na, nb, c0 = _on_an_inclined_cut(rng, shape)
+    sgn, cnt, n_pos = ember._traverse._counts((a, b, (na, nb, c0)), shape)
+    assert np.array_equal(cnt[0], np.abs(np.diff(sgn.astype(int), axis=0)).sum(0))
+    data = np.asfortranarray(np.stack([a, b], axis=-1))
+
+    for ax in range(3):
+        n1, n2 = (shape[x] for x in range(3) if x != ax)
+        out = np.zeros((n1, n2, 2), dtype=np.float32, order="F")
+        c = np.zeros((n1, n2), dtype=np.int32, order="F")
+        e = np.zeros((n1, n2), dtype=np.int32, order="F")
+        prev = np.zeros((ni, nj), dtype=np.int8, order="F")
+        got = ember.fortran.axis_crossing(
+            a, b, na, nb, c0, data, ax + 1, out, c, e, prev
+        )
+        assert got[0] == n_pos
+        np.testing.assert_array_equal(c, cnt[ax])
+
+    for s_ax in range(3):
+        n1, n2 = (shape[x] for x in range(3) if x != s_ax)
+        for js in range(1, shape[s_ax] + 1):
+            d2 = np.zeros((n1, n2), dtype=np.float32, order="F")
+            eid = np.zeros((n1, n2, 2), dtype=np.int32, order="F")
+            vert = np.zeros((2, (n1 - 1) * n2 + n1 * (n2 - 1)), np.float32, order="F")
+            seg = np.zeros((2, 2 * (n1 - 1) * (n2 - 1)), np.int32, order="F")
+            ember.fortran.surface_cut(
+                a, b, na, nb, c0, data, s_ax + 1, js, d2, eid, vert, seg
+            )
+            np.testing.assert_array_equal(d2 >= 0, np.take(sgn, js - 1, s_ax) == 1)
+
+    # The triangles marching cubes makes are those of crossing_counts' signs
+    neg = (sgn == 0).astype(int)
+    pattern = np.zeros((ni - 1, nj - 1, nk - 1), dtype=int)
+    for v, (oi, oj, ok) in enumerate(ember.cut._VERT_IJK):
+        pattern += neg[oi : oi + ni - 1, oj : oj + nj - 1, ok : ok + nk - 1] << v
+    per_pattern = (ember.cut._TRITABLE >= 0).sum(axis=1) // 3
+    cut = ember.cut._marching_cubes(data, a, b, (na, nb, c0))
+    n_face = 0 if cut is None else len(cut[1])
+    assert n_face == per_pattern[pattern].sum()
+
+
 def test_polyline_arc_matches_numpy():
     xr = np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 2.0]], dtype=np.float32)
     xq = np.array(
@@ -368,14 +464,43 @@ def test_edge_topology_of_a_disc_and_an_annulus():
     assert sorted(loops) == [[0, 1, 2, 3], [4, 5, 6, 7]]
 
 
+def _fill_hole(z, t, faces, var, zl, tl, zr, tr, T):
+    """Run the hole-filling kernel in single precision; return its output and
+    the hits at each node."""
+    n, m = T.shape
+    out = np.zeros((n, m, var.shape[1]), dtype=np.float32, order="F")
+    hits = np.zeros((n, m), dtype=np.int32, order="F")
+    f32 = np.float32
+    ember.fortran.fill_hole(
+        np.asarray(z, dtype=f32),
+        np.asarray(t, dtype=f32),
+        np.asfortranarray(var, dtype=f32),
+        np.asfortranarray(np.asarray(faces).T, dtype=np.int32),
+        *(np.asarray(v, dtype=f32) for v in (zl, tl, zr, tr)),
+        np.asfortranarray(T.T, dtype=f32),
+        f32(1e-5),
+        out,
+        hits,
+    )
+    return out, hits
+
+
+def _quads_to_faces(idx, flip=None):
+    """Two triangles per quad of a grid of vertex indices, each quad split
+    along its own diagonal if `flip` says so."""
+    q = np.stack([idx[:-1, :-1], idx[1:, :-1], idx[1:, 1:], idx[:-1, 1:]], -1)
+    q = q.reshape(-1, 4)
+    flip = np.zeros(len(q), dtype=bool) if flip is None else flip.ravel()
+    a = np.where(flip[:, None], q[:, [0, 1, 3]], q[:, [0, 1, 2]])
+    b = np.where(flip[:, None], q[:, [1, 2, 3]], q[:, [0, 2, 3]])
+    return np.concatenate([a, b])
+
+
 def test_fill_hole_reproduces_a_linear_field():
     # Triangles over the unit square in (zeta, theta), data linear in both
     nz, nt = 7, 9
     z, t = np.meshgrid(np.linspace(0, 1, nz), np.linspace(0, 1, nt), indexing="ij")
-    idx = np.arange(nz * nt).reshape(nz, nt)
-    q = np.stack([idx[:-1, :-1], idx[1:, :-1], idx[1:, 1:], idx[:-1, 1:]], -1)
-    q = q.reshape(-1, 4)
-    faces = np.concatenate([q[:, [0, 1, 2]], q[:, [0, 2, 3]]])
+    faces = _quads_to_faces(np.arange(nz * nt).reshape(nz, nt))
     var = np.stack([1 + 2 * z.ravel() - t.ravel(), 3 * t.ravel()], axis=-1)
 
     # Sloped rows from the left side to the right, nodes clustered
@@ -385,24 +510,91 @@ def test_fill_hole_reproduces_a_linear_field():
     tl, tr = np.full(n, 0.1), np.full(n, 0.9)
     u = np.linspace(0, 1, m) ** 1.5
     T = tl[:, None] + u[None] * (tr - tl)[:, None]
-    out = np.zeros((n, m, 2), dtype=np.float32, order="F")
-    hits = np.zeros((n, m), dtype=np.int32, order="F")
-    f32 = np.float32
-    ember.fortran.fill_hole(
-        z.ravel().astype(f32),
-        t.ravel().astype(f32),
-        np.asfortranarray(var, dtype=f32),
-        np.asfortranarray(faces.T, dtype=np.int32),
-        *(v.astype(f32) for v in (zl, tl, zr, tr)),
-        np.asfortranarray(T.T, dtype=f32),
-        f32(1e-5),
-        out,
-        hits,
-    )
+    out, hits = _fill_hole(z.ravel(), t.ravel(), faces, var, zl, tl, zr, tr, T)
     assert (hits[1:-1] > 0).all()
     Z = zl[:, None] + u[None] * (zr - zl)[:, None]
     want = np.stack([1 + 2 * Z - T, 3 * T], axis=-1)
     np.testing.assert_allclose(out[1:-1], want[1:-1], atol=1e-5)
+
+
+def test_fill_hole_with_leaning_sides_hits_every_node():
+    # Triangles four rows of the hole tall over one pitch, given three pitches
+    # on, so the kernel must move them back. Every fourth row lies on a line
+    # of their vertices, and the sides lean so far that a triangle right of
+    # the hole at its centroid's row still reaches into it a row up
+    nz, nt = 4, 41
+    z, t = np.meshgrid(np.linspace(0, 1, nz), np.linspace(0, 1, nt), indexing="ij")
+    faces = _quads_to_faces(np.arange(nz * nt).reshape(nz, nt))
+    var = np.stack([1 + 2 * z.ravel() - t.ravel(), 3 * t.ravel()], axis=-1)
+
+    n, m = 13, 21
+    zl = zr = np.linspace(0.0, 1.0, n)
+    tl = 0.05 + 0.4 * zl
+    tr = tl + 0.45
+    T = tl[:, None] + np.linspace(0, 1, m)[None] * (tr - tl)[:, None]
+    out, hits = _fill_hole(z.ravel(), t.ravel() + 3, faces, var, zl, tl, zr, tr, T)
+    assert (hits[1:-1] > 0).all(), np.argwhere(hits[1:-1] == 0) + [1, 0]
+    want = np.stack([1 + 2 * zl[:, None] - T, 3 * T], axis=-1)
+    np.testing.assert_allclose(out[1:-1], want[1:-1], atol=1e-5)
+
+
+@pytest.mark.parametrize("seed", range(48))
+def test_fill_hole_of_random_leaning_holes_hits_every_node(seed):
+    # Triangles over one pitch with vertices jittered round the pitch on
+    # level lines, diagonals either way, each triangle given whole pitches of
+    # its own. Rows of the hole on those lines, off them by round-off, sloped
+    # or steep; sides leaning either way; the hole anywhere round the
+    # annulus, across the seam too, and up to nearly a pitch wide, as the
+    # holes between two copies of the seam are. Every node is on some
+    # triangle, so every node must be hit; the data are periodic, as a flow
+    # is, so it does not matter which copy of a triangle hits it
+    rng = np.random.default_rng(seed)
+    nz, nt = rng.integers(2, 8), rng.integers(8, 30)
+    zg = np.linspace(0.0, 1.0, nz)
+    tg = np.linspace(0.0, 1.0, nt)
+    t = np.tile(tg, (nz, 1))
+    t[:, 1:-1] += rng.uniform(-0.3, 0.3, (nz, nt - 2)) / (nt - 1)
+    z = np.repeat(zg[:, None], nt, axis=1)
+    flip = rng.random((nz - 1, nt - 1)) < 0.5
+    faces = _quads_to_faces(np.arange(nz * nt).reshape(nz, nt), flip)
+
+    # A copy of the vertices for each triangle, moved its own whole pitches
+    shift = rng.integers(-3, 4, len(faces))
+    zv = z.ravel()[faces].ravel()
+    t0 = t.ravel()[faces].ravel()
+    tv = t0 + np.repeat(shift, 3)
+    phase = 2 * np.pi * t0
+    var = np.stack([1 + 2 * zv, np.sin(phase), np.cos(phase)], -1)
+    tri = np.arange(3 * len(faces)).reshape(-1, 3)
+
+    inner = rng.uniform(0.02, 0.98, rng.integers(3, 19))
+    if nz > 2:
+        on = rng.random(inner.size) < 0.4
+        inner[on] = rng.choice(zg[1:-1], on.sum())
+    zl = np.unique(np.concatenate([[0.0], inner, [1.0]]))
+    slope = rng.choice([0.0, 1e-6, -1e-6, 0.01, 0.2, -0.2], zl.size)
+    slope[[0, -1]] = 0.0
+    zr = np.clip(zl + slope, 0.0, 1.0)
+    if (np.diff(zr) <= 0).any():
+        zr = zl.copy()
+    lean = rng.uniform(-0.6, 0.6)
+    width = rng.uniform(0.85, 0.999) if seed % 3 == 0 else rng.uniform(0.15, 0.5)
+    tl = rng.uniform(-2.0, 3.0) - 0.5 * (width + lean) + lean * zl
+    tr = tl + width
+    m = rng.integers(5, 25)
+    u = np.concatenate([[0.0], np.sort(rng.random(m - 2)), [1.0]])
+    T = tl[:, None] + u[None] * (tr - tl)[:, None]
+
+    out, hits = _fill_hole(zv, tv, tri, var, zl, tl, zr, tr, T)
+    assert (hits[1:-1] > 0).all(), np.argwhere(hits[1:-1] == 0) + [1, 0]
+    Z = zl[:, None] + u[None] * (zr - zl)[:, None]
+    np.testing.assert_allclose(out[1:-1, :, 0], 1 + 2 * Z[1:-1], atol=1e-5)
+    # Linear across each triangle, a sine is out by at most an eighth of its
+    # second derivative times the square of the triangle's width in theta
+    width_t = 1.6 / (nt - 1)
+    bound = (2 * np.pi * width_t) ** 2 / 8 + 1e-5
+    for q, f in ((1, np.sin), (2, np.cos)):
+        assert np.abs(out[1:-1, :, q] - f(2 * np.pi * T[1:-1])).max() < bound
 
 
 def _three_round_the_pitch():
@@ -770,3 +962,119 @@ def test_slide_rows_does_not_overshoot_a_step():
     ember.fortran.slide_rows(tn, data, 0.0, 2 * np.pi, 1, 4, out)
     assert out[..., 1].min() >= 1.0 - 1e-6
     assert out[..., 1].max() <= 2.0 + 1e-6
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        [[0.5, 0.4], [0.5, 1.1]],
+        [[0.5, 0.5], [0.5, 1.0]],
+        [[0.25, 0.5], [0.75, 1.0]],
+        [[0.375, 0.5], [0.5, 1.0]],
+        [[0.0, 0.4], [0.0, 1.1]],
+    ],
+    ids=["i-plane", "i-plane-to-walls", "diagonal", "steep-diagonal", "first-face"],
+)
+@pytest.mark.parametrize("lean", [0.0, 1.3])
+def test_a_cut_through_grid_nodes_is_exact(line, lean):
+    # Every node on the cut is exactly on it, on neither side, and the
+    # kernels must all put it on the same one: on a grid plane, through
+    # nodes on a diagonal, and on the face the block starts at
+    block = _block([0.0, 1.0], [0.0, PITCH], (9, 6, 13), lean=lean, ct=0.0)
+    sheet = ember.cut.structured_traverse(block, line)
+    assert sheet.shape == (6, 13)
+    _assert_linear(sheet)
+
+
+@pytest.mark.parametrize("down", [False, True], ids=["up", "down"])
+@pytest.mark.parametrize(
+    "line", [[[0.5, 0.4], [0.5, 1.1]], [[0.3, 0.5], [0.7, 1.0]]], ids=["on", "through"]
+)
+def test_a_cut_on_or_through_an_interface_is_exact(line, down, monkeypatch):
+    # On the interface between the two halves of the middle block, and
+    # through the node where it meets the hub, run either way: each node of
+    # it once, from the block one side or the other, and never by the retry
+    # that a cut on a face the grid ends at needs
+    def no_retry(sheet):
+        raise AssertionError("cut again the other way")
+
+    monkeypatch.setattr(ember._traverse, "_rows_reversed", no_retry)
+    line = np.array(line[::-1] if down else line)
+    sheet = ember.cut.structured_traverse(_three_round_the_pitch(), line, untwist=0)
+    assert sheet.shape == (6, 12)
+    _assert_linear(sheet)
+
+
+FACES = {
+    "inlet": ([[0.0, 0.4], [0.0, 1.1]], (6, 13)),
+    "outlet": ([[1.0, 0.4], [1.0, 1.1]], (6, 13)),
+    "hub": ([[-0.1, 0.5], [1.1, 0.5]], (9, 13)),
+    "casing": ([[-0.1, 1.0], [1.1, 1.0]], (9, 13)),
+}
+"""A cut on each face a block over x in [0, 1] and r in [0.5, 1] ends at,
+and the shape of its sheet."""
+
+
+@pytest.mark.parametrize("down", [False, True], ids=["one-way", "other-way"])
+@pytest.mark.parametrize("face", FACES)
+def test_a_cut_on_a_face_the_grid_ends_at(face, down):
+    # Nodes on the cut count as positive, so one way round the rest of the
+    # block is positive too and nothing changes sign: that way the cut is
+    # run again the other way and turned back. Either way it is the face,
+    # its rows running along the cut as given and its faces' area vectors
+    # pointing to the cut's left, as any other cut's do
+    line, shape = FACES[face]
+    line = np.array(line[::-1] if down else line, dtype=float)
+    block = _block([0.0, 1.0], [0.0, PITCH], (9, 6, 13), ct=0.0)
+    sheet = ember.cut.structured_traverse(block, line)
+    assert sheet.shape == shape
+    _assert_linear(sheet)
+    along = line[1] - line[0]
+    xr = np.stack([np.asarray(sheet.x, float), np.asarray(sheet.r, float)], axis=-1)
+    off = (xr - line[0]) @ np.array([along[1], -along[0]])
+    np.testing.assert_allclose(off, 0.0, atol=1e-6)
+    s = (xr - line[0]) @ along
+    assert (np.diff(s, axis=0) > 0).all()
+    assert (np.diff(np.asarray(sheet.t, float), axis=1) > 0).all()
+
+    # The cut run the other way is the same sheet, its rows reversed
+    back = ember.cut.structured_traverse(block, line[::-1])
+    np.testing.assert_allclose(sheet._data, back._data[::-1], rtol=1e-6)
+
+    [cut] = ember.cut.unstructured(block, line)
+    [cut_back] = ember.cut.unstructured(block, line[::-1])
+    dA = np.asarray(cut.dA, float).sum(axis=0)
+    np.testing.assert_allclose(
+        dA, -np.asarray(cut_back.dA, float).sum(axis=0), rtol=1e-5
+    )
+    left = np.array([-along[1], along[0]]) / np.linalg.norm(along)
+    np.testing.assert_allclose(dA[:2] / np.linalg.norm(dA), left, atol=1e-6)
+
+
+@pytest.mark.parametrize("down", [False, True], ids=["up", "down"])
+@pytest.mark.parametrize("where", ["first", "last", "middle"])
+def test_a_repeated_point_in_the_cut_changes_nothing(where, down):
+    # A point on top of the one before it leaves a segment of no length: at
+    # an end there is then nothing to carry the cut on along, and the
+    # triangles past that end all came out at the same arc length. The cut
+    # runs either way, so each end of it is at the hub once
+    line = np.array([[0.4, 0.4], [0.5, 0.75], [0.6, 1.1]])
+    if down:
+        line = line[::-1].copy()
+    k = {"first": 0, "last": 2, "middle": 1}[where]
+    doubled = np.insert(line, k, line[k], axis=0)
+    blocks = _three_round_the_pitch()
+    want = ember.cut.structured_traverse(blocks, line, untwist=0)
+    got = ember.cut.structured_traverse(blocks, doubled, untwist=0)
+    np.testing.assert_array_equal(got._data, want._data)
+
+    [want] = ember.cut.unstructured(blocks, line)
+    [got] = ember.cut.unstructured(blocks, doubled)
+    np.testing.assert_array_equal(got.i_face, want.i_face)
+    np.testing.assert_array_equal(got.nodes._data, want.nodes._data)
+
+
+def test_a_cut_of_no_length_is_refused():
+    block = _block([0.0, 1.0], [0.0, PITCH])
+    with pytest.raises(ValueError, match="no length"):
+        ember.cut.structured_traverse(block, [[0.5, 0.7], [0.5, 0.7]])

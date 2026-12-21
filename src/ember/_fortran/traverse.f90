@@ -258,10 +258,12 @@ subroutine fill_hole( &
     ! and f_j falls as j rises, the rows stacking from hub to casing.
     !
     ! Each triangle is first moved whole pitches to the hole's middle at its
-    ! own span, the middle and half-width read off the row nearest its
-    ! centroid; it and its copies a pitch either side are each skipped if
-    ! their theta range misses the hole. Its vertices
-    ! are bracketed between rows by bisection on f_j, and it is sliced
+    ! own span, the middle read off the row nearest its centroid. Its
+    ! vertices are bracketed between rows by bisection on f_j; it and its
+    ! copies a pitch either side are each skipped if their theta range misses
+    ! the hole along every row they can meet, since the sides lean and the
+    ! row at the centroid alone can cut off a triangle that reaches the next
+    ! row up. What is left is sliced
     ! exactly against each row it spans: a segment with ends on two of its
     ! edges, along which every node of the row within eps of the segment
     ! takes the value linear in theta. Rows 1 and n, on the endwalls, are
@@ -280,11 +282,12 @@ subroutine fill_hole( &
     integer, intent(inout) :: hits(n, m)
 
     integer :: f, c, j, jlo, jhi, jv(3), e, k, ka, kb, n_pt, idx(3), p
-    real :: tz(3), tq(3), t0q(3), zc, tc, mid, half, s, fv(3), w
+    real :: tz(3), tq(3), t0q(3), zc, tc, mid, s, fv(3), w
     integer :: ds
     real :: pt_t(2), pt_w(2)
     integer :: pt_a(2), pt_b(2)
     real :: ta, tb, a, b, wt
+    real :: t_lo, t_hi
     integer :: lo, hi
 
     hits = 0
@@ -296,11 +299,10 @@ subroutine fill_hole( &
             tq(c) = tv(idx(c))
         end do
 
-        ! Middle and half-width of the hole at the triangle's span
+        ! Middle of the hole at the triangle's span
         zc = (tz(1) + tz(2) + tz(3)) / 3.0
         j = side_row(zc)
         mid = 0.5 * (tl(j) + tr(j))
-        half = 0.5 * (tr(j) - tl(j))
         tc = (tq(1) + tq(2) + tq(3)) / 3.0
         s = real(nint(mid - tc))
         do c = 1, 3
@@ -312,8 +314,6 @@ subroutine fill_hole( &
         do c = 1, 3
             tq(c) = t0q(c) + real(ds)
         end do
-        if (max(tq(1), tq(2), tq(3)) < mid - half - 1.0e-3) cycle
-        if (min(tq(1), tq(2), tq(3)) > mid + half + 1.0e-3) cycle
 
         ! Rows the triangle can meet
         do c = 1, 3
@@ -321,6 +321,19 @@ subroutine fill_hole( &
         end do
         jlo = max(min(jv(1), jv(2), jv(3)), 2)
         jhi = min(max(jv(1), jv(2), jv(3)) + 1, n - 1)
+        if (jlo > jhi) cycle
+
+        ! Skipped if it misses the hole along every one of those rows. A loop
+        ! from row jlo, not minval over the slice, whose temporary some
+        ! gfortran warns may be used uninitialized, not seeing it is never empty
+        t_lo = tl(jlo)
+        t_hi = tr(jlo)
+        do j = jlo + 1, jhi
+            t_lo = min(t_lo, tl(j))
+            t_hi = max(t_hi, tr(j))
+        end do
+        if (max(tq(1), tq(2), tq(3)) < t_lo - 1.0e-3) cycle
+        if (min(tq(1), tq(2), tq(3)) > t_hi + 1.0e-3) cycle
 
         do j = jlo, jhi
             do c = 1, 3
