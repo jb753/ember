@@ -5,6 +5,27 @@ ember roughly follows `semantic versioning <https://semver.org/>`_ starting at
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.
 
+.. _v0.9.0:
+
+0.9.0 (unreleased)
+------------------
+
+* Make ``Fluid`` immutable. Setting or deleting an attribute of a built fluid
+  raises, and every array it holds is read-only; ``change_datum``,
+  ``change_ref`` and ``change_visc`` already returned new fluids. Fluids now
+  compare and hash by value: two of the same class built from the same stored
+  values, each scalar rounded to the single precision it is kept in, are equal,
+  so a fluid can key a cache. ``RealFluid`` copies the coefficient arrays it is
+  given rather than viewing them, so locking its own leaves the caller's
+  writeable
+* Keep the coefficients of a ``RealFluid`` in single precision, as a
+  ``PerfectFluid`` keeps its constants, rounding them on input. The surfaces
+  built from them are still composed in double and rounded once. Properties
+  move by about two single precision ulps, and ``to_dict`` writes the rounded
+  coefficients
+* ``block_util.concatenate`` accepts two blocks whose fluids are separate but
+  equal objects, which it used to refuse
+
 .. _v0.8.1:
 
 0.8.1 (2026-12-21)

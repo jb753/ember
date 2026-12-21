@@ -74,6 +74,7 @@ We can get a new instance with different reference scales using the :meth:`Fluid
 
 """
 
+import functools
 import inspect
 
 import numpy as np
@@ -162,6 +163,28 @@ def _plain(value):
     return float(value)
 
 
+def _hashable(value):
+    """Return `value` as something hashable that compares equal exactly when it
+    does: an array by its dtype, shape and bytes, a tuple item by item."""
+    if isinstance(value, np.ndarray):
+        return (value.dtype.str, value.shape, value.tobytes())
+    if isinstance(value, (tuple, list)):
+        return tuple(_hashable(item) for item in value)
+    return value
+
+
+def _lock(value):
+    """Make every array in `value`, a nest of tuples, lists and dicts, read-only."""
+    if isinstance(value, np.ndarray):
+        value.flags.writeable = False
+    elif isinstance(value, (tuple, list)):
+        for item in value:
+            _lock(item)
+    elif isinstance(value, dict):
+        for item in value.values():
+            _lock(item)
+
+
 class Fluid(ABC):
     r"""The equation-of-state interface: density and internal energy to and from other thermodynamic properties.
 
@@ -184,6 +207,13 @@ class Fluid(ABC):
     densities positive, every value finite. This layer does not check;
     :meth:`ember.block.Block.set_P_T` and its siblings are the validated entry
     points.
+
+    A fluid is immutable. Once built, setting or deleting an attribute raises,
+    and every array it holds is read-only; :meth:`change_datum`,
+    :meth:`change_ref` and :meth:`change_visc` return a new fluid instead. Two
+    fluids are equal, and hash alike, when they are the same class built from
+    the same stored values --- exactly, after each scalar is rounded to the
+    single precision it is kept in --- so a fluid can key a cache.
 
     A new equation of state is a subclass implementing the abstract methods
     below; :meth:`from_dict` then reconstructs it by class name.
@@ -281,6 +311,69 @@ class Fluid(ABC):
     def _rebuild(self, **over):
         """New instance with the same properties and selected overrides."""
         return type(self)(**{**self._kwargs(), **over})
+
+    def __init_subclass__(cls, **kwargs):
+        # Each subclass constructor is wrapped to freeze the fluid as it returns,
+        # but only the outermost: a subclass that calls super().__init__ and
+        # then sets attributes of its own, as both concrete fluids do, is
+        # frozen after the last of them. Wrapped rather than done by a
+        # metaclass, which would hide the constructor's signature from
+        # inspect, and so from from_dict.
+        super().__init_subclass__(**kwargs)
+        init = cls.__dict__.get("__init__")
+        if init is None:
+            # Inheriting a wrapped constructor is enough; only one that has
+            # come straight from here needs wrapping
+            if cls.__init__ is not Fluid.__init__:
+                return
+            init = Fluid.__init__
+
+        @functools.wraps(init)
+        def __init__(self, *args, **kwargs):
+            init(self, *args, **kwargs)
+            if type(self).__init__ is __init__:
+                self._freeze()
+
+        cls.__init__ = __init__
+
+    def _freeze(self):
+        """Lock every array this fluid holds and refuse further attributes."""
+        _lock(self.__dict__)
+        object.__setattr__(self, "_frozen", True)
+
+    def __setattr__(self, name, value):
+        if self.__dict__.get("_frozen", False):
+            raise AttributeError(
+                f"{type(self).__name__} is immutable, so cannot set {name!r}; "
+                "use change_datum, change_ref or change_visc, or build a new one."
+            )
+        object.__setattr__(self, name, value)
+
+    def __delattr__(self, name):
+        if self.__dict__.get("_frozen", False):
+            raise AttributeError(
+                f"{type(self).__name__} is immutable, so cannot delete {name!r}."
+            )
+        object.__delattr__(self, name)
+
+    def __setstate__(self, state):
+        # An unpickled fluid skips the constructor, and the metaclass with it,
+        # and its arrays come back writeable, so they are locked again here
+        self.__dict__.update(state)
+        _lock(self.__dict__)
+
+    def _key(self):
+        """The class and stored constructor arguments that define this fluid,
+        hashable, for :meth:`__eq__` and :meth:`__hash__`."""
+        return (type(self), _hashable(tuple(self._kwargs().items())))
+
+    def __eq__(self, other):
+        if not isinstance(other, Fluid):
+            return NotImplemented
+        return self._key() == other._key()
+
+    def __hash__(self):
+        return hash(self._key())
 
     @staticmethod
     def _const_nd(rho_nd, u_nd, value, out):
@@ -1605,7 +1698,9 @@ class RealFluid(Fluid):
     alpha : array_like
         Two-dimensional Legendre coefficients of the compressibility factor
         :math:`Z(\hat\rho, \hat u)` [--], in density and internal energy each
-        scaled onto :math:`[-1, 1]` by the fit-box bounds.
+        scaled onto :math:`[-1, 1]` by the fit-box bounds. This and the other
+        coefficient arrays are kept in single precision, like every stored
+        property of a fluid.
     beta : array_like
         One-dimensional Legendre coefficients of :math:`s/R` along the reference
         isochor, the one through the centre of the density box.
@@ -1706,12 +1801,17 @@ class RealFluid(Fluid):
     ):
         super().__init__(rho_ref, V_ref, Rgas_ref)
 
-        self._alpha = np.atleast_2d(np.asarray(alpha, dtype=np.float64))
-        self._beta = np.atleast_1d(np.asarray(beta, dtype=np.float64))
+        # Kept in the single precision everything else is, as PerfectFluid keeps
+        # its constants, so a fluid is what it stores and compares on that;
+        # the one-off arithmetic in _configure is done in double from these.
+        # Copied, not viewed: the fluid locks its arrays once built, and that
+        # must not lock the caller's
+        self._alpha = np.atleast_2d(np.array(alpha, dtype=np.float32))
+        self._beta = np.atleast_1d(np.array(beta, dtype=np.float32))
         self._rho_lim = (float(rho_lim[0]), float(rho_lim[1]))
         self._u_lim = (float(u_lim[0]), float(u_lim[1]))
-        self._delta = np.atleast_2d(np.asarray(delta, dtype=np.float64))
-        self._gamma = np.atleast_2d(np.asarray(gamma, dtype=np.float64))
+        self._delta = np.atleast_2d(np.array(delta, dtype=np.float32))
+        self._gamma = np.atleast_2d(np.array(gamma, dtype=np.float32))
         self._Rgas = np.float32(Rgas)
         self._mu_c = np.float32(mu_c)
         self._kappa_c = np.float32(kappa_c)
@@ -1850,8 +1950,10 @@ class RealFluid(Fluid):
             * float(self._scale_visc)
             / (rho_ref * V_ref * Rgas_ref)
         )
-        self._mu_surf = (self._delta * mu_c_nd).astype(dtype)
-        self._kappa_surf = (self._gamma * kappa_c_nd).astype(dtype)
+        # The stored coefficients are single precision; composed in double and
+        # rounded once, like every other surface here
+        self._mu_surf = (self._delta.astype(np.float64) * mu_c_nd).astype(dtype)
+        self._kappa_surf = (self._gamma.astype(np.float64) * kappa_c_nd).astype(dtype)
 
         # Characteristic magnitudes, used to scale convergence tests where a
         # target may legitimately pass through zero at the datum.
@@ -1860,7 +1962,7 @@ class RealFluid(Fluid):
 
         # Density integral of the compressibility surface, in closed form, from
         # the reference isochor at the centre of the density box.
-        D, Lam = entropy_integral(self._alpha, rho_m / rho_f)
+        D, Lam = entropy_integral(self._alpha.astype(np.float64), rho_m / rho_f)
 
         # Assemble the non-dimensional entropy surface,
         #     s = legval2d(x, y, Sc) + legval(y, Sl)*log(rho)

@@ -8,8 +8,24 @@ multi-block structured meshes, using an evolution of the fast and robust Denton
 algorithms. Pre- and post-processing is handled through a numpy-like Python
 interface, while the heavy computations run through compiled Fortran for speed.
 
+.. container:: front-row
 
+   .. figure:: _static/front/hmesh.svg
+      :alt: Mach number contours on the skewed H-mesh around a turbine blade
+            leading edge.
 
+      Robust
+
+   .. figure:: _static/front/speed.svg
+      :alt: Loss against wall time on a duct; ember converges 5.2 times sooner
+            than TBLOCK.
+
+      Fast
+
+   .. figure:: _static/front/turbine.svg
+      :alt: Mid-span Mach number through a stator, rotor and stator.
+
+      Multistage
 
 .. toctree::
    :maxdepth: 2

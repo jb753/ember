@@ -693,17 +693,17 @@ class TestConcatenateValidation:
             ember.block_util.concatenate(block1, block2, axis=-1)
 
     def test_incompatible_fluids(self, block1):
-        """Test that different fluid objects cause errors."""
-        # Create block with different fluid object (even with same properties)
+        """Test that different fluids cause errors."""
+        # Create block with a fluid of a different viscosity
         block2 = ember.block.Block(shape=(5, 4, 5))
         xrt2 = util.linmesh3([1.0, 2.0], [0.5, 1.5], [0.0, 0.2], (5, 4, 5))
         block2.set_x(xrt2[..., 0])
         block2.set_r(xrt2[..., 1])
         block2.set_t(xrt2[..., 2])
 
-        # Different fluid object (even with same properties) should cause error
+        # A different fluid should cause an error
         different_fluid = ember.fluid.PerfectFluid(
-            cp=1005.0, gamma=1.4, mu=1e-5, Pr=0.72
+            cp=1005.0, gamma=1.4, mu=2e-5, Pr=0.72
         )
         block2.set_fluid(different_fluid)
         block2.set_P_T(101325.0, 300.0)
@@ -711,7 +711,7 @@ class TestConcatenateValidation:
         block2.set_Omega(1000.0)
         block2.set_Nb(24)
 
-        # Should error due to different fluid object identity
+        # Should error because the fluids differ
         with pytest.raises(ValueError, match="Metadata mismatch for 'fluid'"):
             ember.block_util.concatenate(block1, block2, axis=0)
 
@@ -1036,7 +1036,7 @@ class TestConcatenateEdgeCases:
     """Test edge cases and error conditions."""
 
     def test_different_fluid_objects_error(self, block1):
-        """Test that different fluid objects cause errors."""
+        """Test that a fluid differing in viscosity causes errors."""
         # Create block with different fluid object
         block2 = ember.block.Block(shape=(5, 4, 5))
         xrt2 = util.linmesh3([1.0, 2.0], [0.5, 1.5], [0.0, 0.2], (5, 4, 5))
@@ -1044,9 +1044,9 @@ class TestConcatenateEdgeCases:
         block2.set_r(xrt2[..., 1])
         block2.set_t(xrt2[..., 2])
 
-        # Different fluid object should cause error
+        # A different fluid should cause an error
         different_fluid = ember.fluid.PerfectFluid(
-            cp=1005.0, gamma=1.4, mu=1e-5, Pr=0.72
+            cp=1005.0, gamma=1.4, mu=2e-5, Pr=0.72
         )
         block2.set_fluid(different_fluid)
         block2.set_P_T(101325.0, 300.0)
@@ -1054,9 +1054,28 @@ class TestConcatenateEdgeCases:
         block2.set_Omega(1000.0)
         block2.set_Nb(24)
 
-        # Should error due to different fluid object identity
+        # Should error because the fluids differ
         with pytest.raises(ValueError, match="Metadata mismatch for 'fluid'"):
             ember.block_util.concatenate(block1, block2, axis=0)
+
+    def test_equal_fluid_objects_concatenate(self, block1):
+        """A separate fluid built alike is the same fluid, so blocks join."""
+        block2 = ember.block.Block(shape=(5, 4, 5))
+        xrt2 = util.linmesh3([1.0, 2.0], [0.5, 1.5], [0.0, 0.2], (5, 4, 5))
+        block2.set_x(xrt2[..., 0])
+        block2.set_r(xrt2[..., 1])
+        block2.set_t(xrt2[..., 2])
+
+        equal_fluid = ember.fluid.PerfectFluid(cp=1005.0, gamma=1.4, mu=1e-5, Pr=0.72)
+        assert equal_fluid is not block1.fluid
+        block2.set_fluid(equal_fluid)
+        block2.set_P_T(101325.0, 300.0)
+        block2.set_Omega(1000.0)
+        block2.set_Nb(24)
+
+        joined = ember.block_util.concatenate(block1, block2, axis=0)
+        assert joined.shape == (8, 4, 5)
+        assert joined.fluid == block1.fluid
 
     def test_single_dimension_blocks(self, perfect_fluid):
         """Test concatenating minimal 1D blocks."""

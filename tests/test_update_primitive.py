@@ -531,8 +531,9 @@ def test_real_kernel_declines_an_order_it_cannot_hold():
     assert fluid._kernel_fits(), "the fitted fluid should reach the kernel"
 
     over = ember.fluid._REAL_KERNEL_MAXORD + 2
-    fluid._Sl = np.zeros(over, dtype=np.float32)
-    fluid._Sl_y = np.zeros(over - 1, dtype=np.float32)
+    # A fluid is immutable, so its surface is swapped past the guard
+    object.__setattr__(fluid, "_Sl", np.zeros(over, dtype=np.float32))
+    object.__setattr__(fluid, "_Sl_y", np.zeros(over - 1, dtype=np.float32))
     assert not fluid._kernel_fits()
 
     # Proved by making the kernel impossible to call rather than by comparing
