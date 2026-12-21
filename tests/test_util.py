@@ -1431,6 +1431,39 @@ class TestUnwrapMeridional:
         with pytest.raises(ValueError, match="at least two points"):
             util.unwrap_meridional(np.array([[0.0, 1.0]]), np.zeros(2))
 
+    def test_no_query_points_give_an_empty_result(self):
+        curve = np.array([[0.0, 2.0], [1.0, 2.0]])
+        assert util.unwrap_meridional(curve, np.zeros((0, 2))).shape == (0,)
+
+    def test_a_repeated_vertex_changes_nothing(self):
+        """A zero-length segment is never the one a point lands on."""
+        curve = np.array([[0.0, 1.0], [1.0, 2.0], [2.0, 2.0]])
+        doubled = np.array([[0.0, 1.0], [1.0, 2.0], [1.0, 2.0], [2.0, 2.0]])
+        query = np.array([[0.0, 1.0], [0.5, 1.5], [1.0, 2.0], [1.5, 2.0], [2.0, 2.0]])
+
+        np.testing.assert_allclose(
+            util.unwrap_meridional(doubled, query),
+            util.unwrap_meridional(curve, query),
+            rtol=1e-6,
+        )
+
+    def test_a_long_curve_agrees_with_the_closed_form(self):
+        """Many short segments of a cone, against the integral in one piece.
+
+        A point far along a curve of hundreds of segments is where single
+        precision in finding its foot would show, if anywhere.
+        """
+        x = np.linspace(0.0, 1.0, 501)
+        curve = np.stack([x, 1.0 + x], axis=1)
+        # Offset across the cone, so each foot is the vertex it is beside
+        query = curve[::7] + np.array([1e-3, -1e-3])
+        # On r = 1 + x, dm = sqrt(2) dx, so m' = sqrt(2) ln(r)
+        expected = np.sqrt(2.0) * np.log(curve[::7, 1])
+
+        np.testing.assert_allclose(
+            util.unwrap_meridional(curve, query), expected, rtol=1e-5, atol=1e-6
+        )
+
 
 class TestCurves:
     """Cumulative sums, integrals and arc lengths, each starting from zero."""

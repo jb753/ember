@@ -920,37 +920,40 @@ def unwrap_meridional(xr_curve, xr_query):
     delta = end - start
     ds = np.sqrt(np.sum(delta**2, axis=-1))
 
-    # Cumulative conformal distance at each vertex, zero at the first.
-    mp_start = np.concatenate(
+    # Arc length and conformal distance at each vertex, zero at the first.
+    arc_vertex = np.concatenate([[0.0], np.cumsum(ds)])
+    mp_vertex = np.concatenate(
         [[0.0], np.cumsum(_segment_conformal(ds, start[:, 1], end[:, 1]))]
-    )[:-1]
+    )
 
+    # Where each query point's foot on the curve is, as arc length, found by
+    # the kernel the cuts use: every point against every segment, but compiled,
+    # where a loop of numpy over the segments made a dozen passes over the
+    # query for each one. The kernel carries the end segments on past the
+    # ends, so a point beyond one comes back past it and is clamped onto it.
     query = xr_query.reshape(-1, 2)
-    mp = np.zeros(len(query))
-    nearest = np.full(len(query), np.inf)
+    arc = np.empty(len(query), dtype=np.float32)
+    if len(query):
+        # f2py refuses an empty array, and there is nothing to find
+        ember.fortran.polyline_arc(
+            np.asfortranarray(xr_curve, dtype=np.float32),
+            np.asfortranarray(query, dtype=np.float32),
+            arc,
+        )
+    arc = np.clip(arc.astype(np.float64), 0.0, arc_vertex[-1])
 
-    # Looped over segments rather than broadcast against them: a curve is
-    # short and a grid is not, so this costs one pass per segment but never
-    # materialises an (n_query, n_segment) array.
-    for i, (p0, d, length) in enumerate(zip(start, delta, ds)):
-        if length == 0.0:
-            continue
-
-        # Position along this segment of the closest point on it, clamped to
-        # the segment so the ends extrapolate flat rather than off the curve.
-        offset = query - p0
-        t = np.clip(offset @ d / (length**2), 0.0, 1.0)
-
-        distance = np.sqrt(np.sum((offset - t[:, None] * d) ** 2, axis=-1))
-        closer = distance < nearest
-
-        # The same closed form as the whole segment, stopped at the projected
-        # point, so a query at t = 1 gives exactly the next vertex's value.
-        r_projected = p0[1] + t * d[1]
-        mp_partial = _segment_conformal(t * length, p0[1], r_projected)
-
-        nearest = np.where(closer, distance, nearest)
-        mp = np.where(closer, mp_start[i] + mp_partial, mp)
+    # The segment each foot lies on, the first that reaches it, so a foot on a
+    # vertex takes the segment ending there and a zero-length one is never
+    # picked over the one before it; then the same closed form as the whole
+    # segment, stopped at the foot, so a foot on a vertex gives its value.
+    i_seg = np.minimum(np.searchsorted(arc_vertex[1:], arc, side="left"), len(ds) - 1)
+    length = ds[i_seg]
+    t = np.divide(
+        arc - arc_vertex[i_seg], length, out=np.zeros_like(arc), where=length > 0.0
+    )
+    t = np.clip(t, 0.0, 1.0)
+    r0 = start[i_seg, 1]
+    mp = mp_vertex[i_seg] + _segment_conformal(t * length, r0, r0 + t * delta[i_seg, 1])
 
     return array(mp.reshape(xr_query.shape[:-1]))
 

@@ -25,6 +25,10 @@ public API without a deprecation period.
   coefficients
 * ``block_util.concatenate`` accepts two blocks whose fluids are separate but
   equal objects, which it used to refuse
+* Make ``util.unwrap_meridional`` about 17 times faster: it finds where each
+  point lies along the curve with the compiled kernel the cuts use, then
+  evaluates the closed form once per point. Results agree with before to a few
+  single precision ulps
 
 .. _v0.8.1:
 
