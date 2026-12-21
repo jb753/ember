@@ -323,9 +323,15 @@ subroutine fill_hole( &
         jhi = min(max(jv(1), jv(2), jv(3)) + 1, n - 1)
         if (jlo > jhi) cycle
 
-        ! Skipped if it misses the hole along every one of those rows
-        t_lo = minval(tl(jlo:jhi))
-        t_hi = maxval(tr(jlo:jhi))
+        ! Skipped if it misses the hole along every one of those rows. A loop
+        ! from row jlo, not minval over the slice, whose temporary some
+        ! gfortran warns may be used uninitialized, not seeing it is never empty
+        t_lo = tl(jlo)
+        t_hi = tr(jlo)
+        do j = jlo + 1, jhi
+            t_lo = min(t_lo, tl(j))
+            t_hi = max(t_hi, tr(j))
+        end do
         if (max(tq(1), tq(2), tq(3)) < t_lo - 1.0e-3) cycle
         if (min(tq(1), tq(2), tq(3)) > t_hi + 1.0e-3) cycle
 
