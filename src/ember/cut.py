@@ -630,10 +630,19 @@ _CUT_EXTEND = 0.1
 
 
 def _extend_ends(xr_cut, frac):
-    """Return `xr_cut` with its first and last segments lengthened by `frac`."""
+    """Return `xr_cut` with its first and last segments lengthened by `frac`.
+
+    A point on top of the one before it is dropped first: it says nothing of
+    the curve, and at an end it would leave a segment of no length to carry
+    the curve on along, so the cut would stop short at that end.
+    """
     if xr_cut.ndim != 2 or xr_cut.shape[0] < 2:
         return xr_cut
-    xr_cut = xr_cut.copy()
+    step = np.hypot(*np.diff(xr_cut, axis=0).T)
+    keep = np.concatenate([[True], step > 1e-9 * np.abs(xr_cut).max()])
+    if keep.sum() < 2:
+        raise ValueError("The cut curve has no length: all its points coincide.")
+    xr_cut = xr_cut[keep]
     xr_cut[0] += frac * (xr_cut[0] - xr_cut[1])
     xr_cut[-1] += frac * (xr_cut[-1] - xr_cut[-2])
     return xr_cut
@@ -739,6 +748,17 @@ def unstructured(grid, xr_cut):
 
     cuts = [_unstructured_row(row, xr_cut) for row in rows]
     cuts = [cut for cut in cuts if cut is not None]
+    if not cuts:
+        # A cut lying exactly on a face the grid ends at can have no node on
+        # its negative side, and is cut run the other way, as
+        # ember._traverse.multiblock explains; each face is then turned back,
+        # so its area vector points the way the cut given would make it
+        back = [_unstructured_row(row, xr_cut[::-1]) for row in rows]
+        cuts = [
+            UnstructuredBlock(cut.nodes, cut.i_face[:, ::-1])
+            for cut in back
+            if cut is not None
+        ]
     if not cuts:
         raise ValueError("The cut misses the grid.")
     return cuts

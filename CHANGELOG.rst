@@ -5,6 +5,27 @@ ember roughly follows `semantic versioning <https://semver.org/>`_ starting at
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.
 
+.. _v0.8.1:
+
+0.8.1 (2026-12-21)
+------------------
+
+* Fix ``cut.structured_traverse`` and ``cut.structured_multiblock`` failing with
+  "nodes of a hole lie on no triangle" where the sides of a hole between exact
+  patches lean across the pitch: a triangle was tested against the hole's width
+  at its own centroid only, and dropped though it reached the next row
+* Fix a cut curve whose first or last point is given twice: the cut was not carried
+  on past that end, and a row of a structured cut came out in the wrong place. A
+  point on top of the one before it is now dropped, and a cut whose points all
+  coincide is refused
+* Fix a cut lying exactly on a face the grid ends at, as its inlet, outlet or an
+  endwall, missing the grid when its curve ran one way round. Such a cut is now
+  taken run the other way and turned back, so its rows run along the curve as given
+  and its area vectors point the same way as any other cut's
+* Test the cut kernels against hard cases: holes across the periodic seam and
+  nearly a pitch wide, nodes on a cut to within round-off, cuts through grid
+  nodes, along block interfaces and on the grid's faces
+
 .. _v0.8.0:
 
 0.8.0 (2026-12-20)

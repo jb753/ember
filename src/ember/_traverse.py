@@ -1225,6 +1225,27 @@ def multiblock(grid, xr_cut, factor=1, untwist=0):
     """The cut through every blade row of `grid` that it meets, as a list of
     2D sheets: see :func:`_row_multiblock`, which cuts one row."""
     rows = grid.rows if isinstance(grid, ember.grid.Grid) else [grid]
+    xr_cut = np.asarray(xr_cut, dtype=float)
+    sheets, missed = _rows_multiblock(rows, xr_cut, factor, untwist)
+    if not sheets:
+        # A cut lying exactly on a face the grid ends at, as its inlet,
+        # outlet or an endwall, can have no node on its negative side: nodes
+        # on the cut count as positive, so where the rest of the block is too
+        # nothing changes sign. Run the other way, the rest is negative and
+        # the face is cut. Only a cut that misses everything is tried again,
+        # so one on an interface between blocks, which the block one side or
+        # the other always crosses, comes out as it did; the sheets of the
+        # cut run the other way are turned back to run along the cut given.
+        back, _ = _rows_multiblock(rows, xr_cut[::-1], factor, untwist)
+        sheets = [_rows_reversed(sheet) for sheet in back]
+    if not sheets:
+        raise missed
+    return sheets
+
+
+def _rows_multiblock(rows, xr_cut, factor, untwist):
+    """The sheets of every row the cut crosses, and the error of the last
+    row it missed."""
     sheets, missed = [], None
     for row in rows:
         try:
@@ -1233,9 +1254,15 @@ def multiblock(grid, xr_cut, factor=1, untwist=0):
             if "does not cross" not in str(exc):
                 raise
             missed = exc
-    if not sheets:
-        raise missed
-    return sheets
+    return sheets, missed
+
+
+def _rows_reversed(sheet):
+    """A sheet with its axis 0 the other way round, theta still rising on
+    axis 1."""
+    out = sheet.empty(shape=sheet.shape)
+    out._data = np.asfortranarray(sheet._data[::-1])
+    return out
 
 
 def _endwall_axis(block):
