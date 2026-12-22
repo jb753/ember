@@ -33,6 +33,9 @@ Test cases for set_ho_s_rhoVm_Alpha_Beta:
 - test_set_ho_s_rhoVm_Vt_Beta_round_trip_both_branches: Subsonic and supersonic states recovered
 - test_set_ho_s_rhoVm_Vt_Beta_choke_raises_on_either_branch: Above the sonic mass flux, either branch chokes
 - test_set_ho_s_rhoVm_Vt_Beta_branch_per_element: An array of branches solves each state on its own
+- test_set_ho_s_rhoVm_Vt_Beta_choke_is_a_choked_error: Choking raises ChokedError, on either branch
+- test_set_ho_s_rhoVm_Vt_Beta_solves_double_in_double: Double inputs are solved in double
+- test_set_ho_s_rhoVm_Vt_Beta_subsonic_needs_no_sonic_state: A fit stopping short of sonic still solves a subsonic state
 """
 
 import numpy as np
@@ -1623,6 +1626,95 @@ def test_set_ho_s_rhoVm_Vt_Beta_choke_raises_on_either_branch(supersonic):
             0.0,
             supersonic=supersonic,
         )
+
+
+@pytest.mark.parametrize("supersonic", [False, True])
+def test_set_ho_s_rhoVm_Vt_Beta_choke_is_a_choked_error(supersonic):
+    """Choking raises its own error, so a caller can tell it from a failed
+    solve, on either branch."""
+    fluid = ember.fluid.PerfectFluid(cp=1005.0, gamma=1.4, mu=1e-5, Pr=0.72)
+    ref = ember.block.Block()
+    ref.set_fluid(fluid)
+    ref.set_P_T(1e5, 300.0)
+    ref.set_Vx(float(ref.a))
+    ref.set_Vr(0.0)
+    ref.set_Vt(0.0)
+    block = ember.block.Block()
+    block.set_fluid(fluid)
+    with pytest.raises(ember.set_iterative.ChokedError):
+        ember.set_iterative.set_ho_s_rhoVm_Vt_Beta(
+            block,
+            ref.ho,
+            ref.s,
+            1.01 * ref.rho * ref.Vm,
+            0.0,
+            supersonic=supersonic,
+        )
+
+
+@pytest.mark.parametrize("fluid_kind", ["perfect", "real"])
+def test_set_ho_s_rhoVm_Vt_Beta_solves_double_in_double(fluid_kind):
+    """Double precision inputs are solved in double, so near sonic, where a
+    single precision solve loses digits to the conditioning of the mass flux,
+    the state is still as exact as the block's own storage."""
+    from conftest import VanDerWaals, fit_real_fluid
+
+    # The reference is built along the path the solve evaluates, density and
+    # entropy to internal energy, so that it tests the solve alone and not
+    # how closely the fluid's other setters agree with that one
+    if fluid_kind == "perfect":
+        fluid = ember.fluid.PerfectFluid(cp=1005.0, gamma=1.4, mu=1e-5, Pr=0.72)
+        rho = np.float64(1.2)
+    else:
+        fluid = fit_real_fluid(VanDerWaals(), (1.0, 150.0), (3.0e5, 5.0e5))
+        rho = np.float64(25.0)
+    s = np.float64(0.0)
+    rho, u = fluid.set_rho_s(rho, s)
+    Mam = 0.95
+    a = fluid.get_a(rho, u)
+    Vm, Vt = Mam * a, 0.4 * a
+    ho = fluid.get_h(rho, u) + 0.5 * (Vm**2 + Vt**2)
+    assert np.asarray(ho).dtype == np.float64
+
+    block = ember.block.Block(shape=(1,))
+    block.set_fluid(fluid)
+    ember.set_iterative.set_ho_s_rhoVm_Vt_Beta(
+        block, np.array([ho]), np.array([s]), np.array([rho * Vm]), np.array([Vt])
+    )
+    eps = float(np.finfo(np.float32).eps)
+    np.testing.assert_allclose(block.rho, rho, rtol=4 * eps)
+    np.testing.assert_allclose(block.Vm, Vm, rtol=4 * eps)
+
+
+def test_set_ho_s_rhoVm_Vt_Beta_subsonic_needs_no_sonic_state():
+    """A subsonic state is solved by a real fluid fitted only as far as the
+    flow reaches, its box holding the static and stagnation states but
+    stopping short of sonic: the subsonic branch evaluates no state beyond
+    its own root."""
+    from conftest import VanDerWaals, fit_real_fluid
+
+    model = VanDerWaals()
+    wide = fit_real_fluid(model, (1.0, 150.0), (3.0e5, 5.0e5))
+    # Holds 25 to 28 kg/m^3, static to stagnation at Ma 0.5; sonic is at 17
+    narrow = fit_real_fluid(model, (22.0, 32.0), (3.98e5, 4.04e5))
+    static = ember.block.Block()
+    static.set_fluid(wide)
+    static.set_rho_u(25.0, 0.0)
+
+    ref = ember.block.Block()
+    ref.set_fluid(narrow)
+    ref.set_P_T(float(static.P), float(static.T))
+    ref.set_Vx(0.5 * float(ref.a))
+    ref.set_Vr(0.0)
+    ref.set_Vt(0.0)
+
+    block = ember.block.Block()
+    block.set_fluid(narrow)
+    ember.set_iterative.set_ho_s_rhoVm_Vt_Beta(
+        block, ref.ho, ref.s, ref.rho * ref.Vm, ref.Vt
+    )
+    np.testing.assert_allclose(block.Vm, ref.Vm, rtol=1e-5)
+    np.testing.assert_allclose(block.P, ref.P, rtol=1e-5)
 
 
 @pytest.mark.parametrize("fluid_kind", ["perfect", "real"])

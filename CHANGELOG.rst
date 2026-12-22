@@ -31,6 +31,20 @@ public API without a deprecation period.
   point lies along the curve with the compiled kernel the cuts use, then
   evaluates the closed form once per point. Results agree with before to a few
   single precision ulps
+* ``set_iterative.set_ho_s_rhoVm_Vt_Beta`` no longer evaluates the sonic state
+  on the subsonic branch: it detects choking on its way to the root instead, so
+  a ``RealFluid`` fitted only as far as a subsonic flow reaches can be solved.
+  Its Newton steps are no longer capped relative to the residual, which slowed
+  them to a crawl near sonic. The subsonic branch is 1.4 to 1.7 times faster
+  for a perfect gas and 4 to 7 times faster for a real one; the supersonic
+  branch is unchanged
+* ``set_iterative.set_ho_s_rhoVm_Vt_Beta`` solves in double precision when any
+  of its array inputs is double, as the fluid methods follow their inputs, with
+  a default tolerance of 1e-10 there. Single precision inputs are solved as
+  before
+* Choking in ``set_iterative.set_ho_s_rhoVm_Vt_Beta`` raises the new
+  ``set_iterative.ChokedError``, a ``RuntimeError``, so a caller can tell a
+  choked flow from a failed solve
 
 .. _v0.8.1:
 
