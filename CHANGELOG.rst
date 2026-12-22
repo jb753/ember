@@ -42,6 +42,13 @@ public API without a deprecation period.
   of its array inputs is double, as the fluid methods follow their inputs, with
   a default tolerance of 1e-10 there. Single precision inputs are solved as
   before
+* ``Fluid.change_datum`` takes an optional ``u_dtm``, the internal energy at
+  the datum state, and both fluids take it as a constructor argument and
+  report it as ``Fluid.u_dtm``. The datum state is still where entropy is
+  zero, but the zero of energy can now sit anywhere: a ``RealFluid`` can put
+  the stagnation enthalpy of a flow near zero even when the state with zero
+  internal energy is far outside its fit box. With ``u_dtm`` zero, the
+  default, every fluid is exactly as before
 * Choking in ``set_iterative.set_ho_s_rhoVm_Vt_Beta`` raises the new
   ``set_iterative.ChokedError``, a ``RuntimeError``, so a caller can tell a
   choked flow from a failed solve
