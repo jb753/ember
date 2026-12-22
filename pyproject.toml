@@ -119,6 +119,7 @@ docs = [
     "sphinx-gallery",
     "autodocsumm",
     "matplotlib",
+    "coolprop>=8.0.0",
 ]
 dev = [
     {"include-group" = "docs"},

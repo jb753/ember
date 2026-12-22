@@ -372,6 +372,7 @@ fit = [
 [package.dev-dependencies]
 dev = [
     { name = "autodocsumm" },
+    { name = "coolprop" },
     { name = "line-profiler" },
     { name = "matplotlib" },
     { name = "memray" },
@@ -390,6 +391,7 @@ dev = [
 ]
 docs = [
     { name = "autodocsumm" },
+    { name = "coolprop" },
     { name = "matplotlib" },
     { name = "sphinx" },
     { name = "sphinx-autodoc-typehints" },
@@ -409,6 +411,7 @@ provides-extras = ["fit"]
 [package.metadata.requires-dev]
 dev = [
     { name = "autodocsumm" },
+    { name = "coolprop", specifier = ">=8.0.0" },
     { name = "line-profiler", specifier = ">=5.0.0" },
     { name = "matplotlib" },
     { name = "memray", specifier = ">=1.19.3" },
@@ -427,6 +430,7 @@ dev = [
 ]
 docs = [
     { name = "autodocsumm" },
+    { name = "coolprop", specifier = ">=8.0.0" },
     { name = "matplotlib" },
     { name = "sphinx", specifier = ">=8.2.3" },
     { name = "sphinx-autodoc-typehints", specifier = ">=3.2.0" },

@@ -28,6 +28,8 @@ _SHA256 = {
     "ls89_mach.txt": "de2fc9c32865bdd06d9d33aac364ef2739a8337e76ad58b1d0f313706972c9d2",
     "lisa.p3d": "92dc4819c6ea9b7ae555baf879b376ae40939c3286f7e1300ce40ea1ceb3f355",
     "lisa.fvbnd": "8f728ba35728567c35acbbceb7e854a5af946b6010f2bde3c70e76dac57f7a90",
+    "sco2_cascade.p3d": "8422ec6e8b225e54197d09990da4c4c4d51ab305dbf449020a19d24e5f4e3eac",
+    "sco2_cascade.fvbnd": "ef95124751c8f4d4b78a8c421dab14f8953f5d76810429ee6f85bbded4428728",
 }
 """Files :func:`fetch` knows of, and what each should hash to."""
 

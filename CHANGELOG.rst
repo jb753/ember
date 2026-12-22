@@ -49,6 +49,12 @@ public API without a deprecation period.
   the stagnation enthalpy of a flow near zero even when the state with zero
   internal energy is far outside its fit box. With ``u_dtm`` zero, the
   default, every fluid is exactly as before
+* A new example solves a compressor cascade in carbon dioxide just above its
+  critical point: the equation of state fitted with CoolProp, a guess built
+  through the fluid rather than perfect-gas formulae, and the outlet throttled
+  to a lower mass flow. ``cases.fetch`` knows its mesh, ``sco2_cascade.p3d``
+  and ``sco2_cascade.fvbnd``, and the ``docs`` dependency group now includes
+  CoolProp to run it
 * Choking in ``set_iterative.set_ho_s_rhoVm_Vt_Beta`` raises the new
   ``set_iterative.ChokedError``, a ``RuntimeError``, so a caller can tell a
   choked flow from a failed solve
