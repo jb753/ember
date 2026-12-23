@@ -7,11 +7,16 @@ public API without a deprecation period.
 
 .. _v0.9.1:
 
-0.9.1 (unreleased)
+0.9.1 (2026-12-23)
 ------------------
 
-* Change the default ``Solver.n_step_log`` from 10 to 50. The convergence history
-  has a record for each message, so a march that sets nothing has five times fewer
+* Change the default ``Solver.n_step_log`` from 10 to 50
+* Fix cuts clear of any solid being refused as meeting one, when a node of the cut
+  curve fell in line with nodes of the grid and round-off put part of the grid on
+  the wrong side of the cut
+* Fix matching mixing planes being refused as unmatched on fine pitchwise grids
+* ``block_util.to_tm3`` raises a ``TypeError``, not a ``ValueError``, for a block
+  that is not unstructured
 
 .. _v0.9.0:
 
