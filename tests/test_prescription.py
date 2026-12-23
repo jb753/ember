@@ -23,10 +23,10 @@ import pickle
 
 import numpy as np
 import pytest
+from nonreflecting_util import attached, make_block
 
 from ember import block_util
 from ember.patch import InletPatch, OutletPatch
-from nonreflecting_util import attached, make_block
 
 
 def _rescaled(fluid):
@@ -116,7 +116,7 @@ def test_resampled_profiles_are_interpolated_by_span_fraction(kind):
     assert clone.shape[clone.span_dim] < patch.shape[patch.span_dim]
 
     # The same profiles prescribed on the coarse block from the start
-    fresh = type(clone)(**{"i": 0 if kind == "inlet" else -1})
+    fresh = type(clone)(i=0 if kind == "inlet" else -1)
     reference = coarse.copy(keep_patches=False)
     reference.patches.append(fresh)
     configure(fresh)

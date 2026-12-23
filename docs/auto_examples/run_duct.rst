@@ -250,7 +250,7 @@ At the outlet, the stagnation pressure is lost next to the walls.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 8.243 seconds)
+   **Total running time of the script:** (0 minutes 9.079 seconds)
 
 
 .. _sphx_glr_download_auto_examples_run_duct.py:

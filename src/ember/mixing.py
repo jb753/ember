@@ -77,6 +77,8 @@ ember.mixing_communicator.MixingCommunicator : The exchange
 ember.patch.NonReflectingPatch : The condition itself
 """
 
+from types import MappingProxyType
+
 import numpy as np
 
 import ember.fortran as ft
@@ -123,7 +125,7 @@ class MixingPatch(NonReflectingPatch):
 
     # The exchange fills every row, so nothing is required of the user, and
     # every row is seeded from this side's own mean until it has run once.
-    _target_setters = {}
+    _target_setters = MappingProxyType({})
 
     _target_seeded = (0, 1, 2, 3, 4)
 

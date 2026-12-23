@@ -23,10 +23,7 @@ a relative-frame average.
 
 import numpy as np
 
-from ember import util
-from ember import block_util
-from ember import perturbation
-from ember import set_iterative
+from ember import block_util, perturbation, set_iterative, util
 from ember.block import Block
 from ember.unstructured import UnstructuredBlock
 

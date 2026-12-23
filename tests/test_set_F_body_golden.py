@@ -22,9 +22,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from conftest import cell_conserved
 
 import ember.block
-from conftest import cell_conserved
 import ember.grid
 from ember import util
 from ember.fluid import PerfectFluid
@@ -146,7 +146,7 @@ def test_set_F_body_matches_golden(region, inviscid):
 
 
 def _duct(periodic_k):
-    from ember.cases import build_duct_grid  # noqa: PLC0415 - only this test
+    from ember.cases import build_duct_grid
 
     grid = build_duct_grid(100_000, periodic_k=periodic_k)
     grid.update_cached_conserved()

@@ -18,11 +18,12 @@ Test cases:
 
 import numpy as np
 import pytest
-from ember.grid import Grid
-from ember.block import Block
-from ember.patch import CoolingPatch, InviscidPatch, MixingPatch, PeriodicPatch
-from ember.fluid import PerfectFluid
+
 from ember import block_util, util
+from ember.block import Block
+from ember.fluid import PerfectFluid
+from ember.grid import Grid
+from ember.patch import CoolingPatch, InviscidPatch, MixingPatch, PeriodicPatch
 
 
 def _make_state_block(shape, P=101325.0, T=300.0, Vx=50.0, mu_turb=1e-4):

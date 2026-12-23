@@ -23,15 +23,14 @@ here: the viscous, residual and SFD goldens run with the default zero field
 and are the gate for it.
 """
 
+import ember.fortran
 import numpy as np
 import pytest
+import viscous_util
+from test_viscous_phases_golden import _build_block
 
 import ember.block
 import ember.block_util
-import ember.fortran
-
-import viscous_util
-from test_viscous_phases_golden import _build_block
 
 _HELPERS = ember.fortran.viscous_helpers
 

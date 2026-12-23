@@ -41,28 +41,28 @@ _SPAN = np.linspace(5.0, 10.0, _N)
 # same slot the later wins, and both are called so both are covered.
 CONFIGURATIONS = {
     "CoolingPatch": (
-        dict(i=(0, 2), j=-1, k=(0, 2)),
+        {"i": (0, 2), "j": -1, "k": (0, 2)},
         [
             (
                 "set_cool",
                 (),
-                dict(
-                    type=1,
-                    mass=0.01,
-                    pstag=1.2e5,
-                    tstag=400.0,
-                    sangle=10.0,
-                    xangle=20.0,
-                    mach=0.3,
-                    angle_def=0,
-                ),
+                {
+                    "type": 1,
+                    "mass": 0.01,
+                    "pstag": 1.2e5,
+                    "tstag": 400.0,
+                    "sangle": 10.0,
+                    "xangle": 20.0,
+                    "mach": 0.3,
+                    "angle_def": 0,
+                },
             )
         ],
         {},
     ),
-    "CuspPatch": (dict(i=(0, 2), j=(0, 2), k=0), [], {}),
+    "CuspPatch": ({"i": (0, 2), "j": (0, 2), "k": 0}, [], {}),
     "InletPatch": (
-        dict(i=0),
+        {"i": 0},
         [
             ("set_ho_s", (3.0e5, 10.0), {}),
             ("set_Po_To", (1.1e5, 310.0), {}),
@@ -72,26 +72,26 @@ CONFIGURATIONS = {
         ],
         {},
     ),
-    "InviscidPatch": (dict(i=(0, 2), j=(0, 2), k=0), [], {}),
-    "MixingPatch": (dict(i=-1), [], {"rf_exchange": 0.3}),
-    "NonMatchPatch": (dict(i=0, j=(0, 2), k=(0, 2)), [], {}),
-    "NotWallPatch": (dict(i=(0, 2), j=0, k=(0, 2)), [], {}),
+    "InviscidPatch": ({"i": (0, 2), "j": (0, 2), "k": 0}, [], {}),
+    "MixingPatch": ({"i": -1}, [], {"rf_exchange": 0.3}),
+    "NonMatchPatch": ({"i": 0, "j": (0, 2), "k": (0, 2)}, [], {}),
+    "NotWallPatch": ({"i": (0, 2), "j": 0, "k": (0, 2)}, [], {}),
     "OutletPatch": (
-        dict(i=-1),
+        {"i": -1},
         [
             ("set_P", (0.95e5,), {}),
-            ("set_adjustment", (), dict(rf=0.2)),
+            ("set_adjustment", (), {"rf": 0.2}),
             ("set_backflow_ho_s", (3.0e5, 10.0), {}),
             ("set_backflow_Po_To", (1.05e5, 305.0), {}),
             ("set_backflow_Vt", (_SPAN,), {}),
-            ("set_throttle", (1.5,), dict(Kp=0.4, Ki=0.003)),
+            ("set_throttle", (1.5,), {"Kp": 0.4, "Ki": 0.003}),
         ],
         {},
     ),
-    "PeriodicPatch": (dict(i=(0, 2), j=(0, 2), k=0), [], {}),
-    "ProbePatch": (dict(i=(0, 2), j=(0, 2), k=-1), [], {}),
+    "PeriodicPatch": ({"i": (0, 2), "j": (0, 2), "k": 0}, [], {}),
+    "ProbePatch": ({"i": (0, 2), "j": (0, 2), "k": -1}, [], {}),
     "RotatingPatch": (
-        dict(i=(0, -1), j=0, k=(0, -1)),
+        {"i": (0, -1), "j": 0, "k": (0, -1)},
         [("set_rpm", (3000.0,), {}), ("set_Omega", (123.0,), {})],
         {},
     ),

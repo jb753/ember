@@ -7,9 +7,8 @@ Test cases:
 - test_cell_to_node: Cell to node distribution operations
 """
 
-import numpy as np
 import ember.fortran
-
+import numpy as np
 
 f32 = np.float32
 

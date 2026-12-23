@@ -275,7 +275,7 @@ def _wall_yplus_reference(block, law):
 
     # i faces are frictionless (InviscidPatch) -> expect exact zero, not
     # compared against a reference formula.
-    ni, nj, nk = block.shape
+    _, nj, nk = block.shape
     yplus_i1 = np.zeros((nj - 1, nk - 1))
     yplus_ni = np.zeros((nj - 1, nk - 1))
 

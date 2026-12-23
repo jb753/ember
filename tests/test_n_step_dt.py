@@ -30,21 +30,21 @@ NCELL = 150000
 
 
 def _conf(**kwargs):
-    settings = dict(
-        n_step=11,
-        n_step_log=11,
-        cfl=0.4,
-        n_stage=0,
-        n_levels=0,
-        fac_mgrid=0.0,
-        inviscid=True,
-        sf4=0.008,
-        sf2=0.002,
-        adaptive_smoothing=False,
-        dampin=0.0,
-        gain_filt=0.0,
-        n_step_dt=5,
-    )
+    settings = {
+        "n_step": 11,
+        "n_step_log": 11,
+        "cfl": 0.4,
+        "n_stage": 0,
+        "n_levels": 0,
+        "fac_mgrid": 0.0,
+        "inviscid": True,
+        "sf4": 0.008,
+        "sf2": 0.002,
+        "adaptive_smoothing": False,
+        "dampin": 0.0,
+        "gain_filt": 0.0,
+        "n_step_dt": 5,
+    }
     settings.update(kwargs)
     return ember.solver.Solver(**settings)
 
@@ -134,7 +134,7 @@ def test_rk_one_never_adds_polar_source_alone(monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "kwargs", [dict(n_step_dt=0), dict(n_step_dt=5, gain_filt=0.5)]
+    "kwargs", [{"n_step_dt": 0}, {"n_step_dt": 5, "gain_filt": 0.5}]
 )
 def test_rejects_bad_values(kwargs):
     with pytest.raises(ValueError):

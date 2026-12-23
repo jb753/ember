@@ -27,12 +27,12 @@ Test cases:
 
 import logging
 
+import ember.fortran
 import numpy as np
 import pytest
 
 import ember._multigrid
-import ember.fortran
-import ember.grid  # noqa: F401  binds ember.fortran
+import ember.grid
 import ember.solver
 from ember import _buffers
 from ember.cases import build_duct_grid, er_for_duct_yplus
@@ -224,13 +224,13 @@ def _scree_inputs(seed=4, shape=(17, 9, 13)):
     rng = np.random.default_rng(seed)
     ni, nj, nk = shape
     cell = (ni - 1, nj - 1, nk - 1)
-    return dict(
-        r=_F(rng.standard_normal(cell + (NP,))),
-        h=_F(rng.standard_normal(cell + (NP,))),
-        dt=_F(0.5 + rng.random(cell)),
-        vol=_F(0.5 + rng.random(cell)),
-        u=_F(rng.standard_normal(shape + (NP,))),
-    )
+    return {
+        "r": _F(rng.standard_normal(cell + (NP,))),
+        "h": _F(rng.standard_normal(cell + (NP,))),
+        "dt": _F(0.5 + rng.random(cell)),
+        "vol": _F(0.5 + rng.random(cell)),
+        "u": _F(rng.standard_normal(shape + (NP,))),
+    }
 
 
 def _nc1(inp):
@@ -299,29 +299,29 @@ def test_relaxation_matches_its_recursion(rf):
 
 
 def _duct(ncell=2048, nj=9, nk=9):
-    settings = dict(ncell=ncell, nj=nj, nk=nk)
+    settings = {"ncell": ncell, "nj": nj, "nk": nk}
     return build_duct_grid(
         cluster=True, ER=er_for_duct_yplus(30.0, **settings), **settings
     )
 
 
 def _conf(**kwargs):
-    settings = dict(
-        n_step=1,
-        n_step_log=1,
-        n_step_avg=1,
-        cfl=0.8,
-        n_stage=0,
-        sf_resid=1.0,
-        n_levels=2,
-        fac_mgrid=0.4,
-        sf4=0.008,
-        sf2=0.002,
-        adaptive_smoothing=False,
-        dampin=0.0,
-        gain_filt=0.0,
-        n_step_dt=5,
-    )
+    settings = {
+        "n_step": 1,
+        "n_step_log": 1,
+        "n_step_avg": 1,
+        "cfl": 0.8,
+        "n_stage": 0,
+        "sf_resid": 1.0,
+        "n_levels": 2,
+        "fac_mgrid": 0.4,
+        "sf4": 0.008,
+        "sf2": 0.002,
+        "adaptive_smoothing": False,
+        "dampin": 0.0,
+        "gain_filt": 0.0,
+        "n_step_dt": 5,
+    }
     settings.update(kwargs)
     return ember.solver.Solver(**settings)
 
@@ -396,7 +396,7 @@ def _march(path, **kwargs):
 @pytest.mark.parametrize("factor", [1.0, 0.5])
 @pytest.mark.parametrize(
     "integrator",
-    [dict(n_stage=0, cfl=0.8), dict(n_stage=4, cfl=1.0)],
+    [{"n_stage": 0, "cfl": 0.8}, {"n_stage": 4, "cfl": 1.0}],
     ids=["scree", "rk4"],
 )
 def test_lag_holds_a_converged_state(converged_duct, integrator, factor):

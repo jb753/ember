@@ -45,25 +45,28 @@ Test cases:
 - TestCutField: the narrow-band field the cutting kernels take a polyline from
 """
 
+from types import MappingProxyType
+
 import numpy as np
 import pytest
+
 import ember.average
-import ember.grid
 import ember.block
 import ember.fluid
+import ember.grid
 from ember import util
-from ember.unstructured import UnstructuredBlock
 from ember.cut import (
-    _marching_cubes,
     _TRITABLE,
-    unstructured,
-    _vijk,
-    _eijk,
+    _cut_field,
     _cut_reaches_block,
+    _eijk,
     _line_distance,
     _line_normal,
-    _cut_field,
+    _marching_cubes,
+    _vijk,
+    unstructured,
 )
+from ember.unstructured import UnstructuredBlock
 
 
 @pytest.fixture
@@ -1293,18 +1296,20 @@ class TestCutField:
 
     SHAPE = (60, 50, 7)
 
-    CURVES = {
-        "radial_wiggle": np.stack(
-            [0.5 + 0.1 * np.sin(np.linspace(0, 3, 17)), np.linspace(0.6, 1.4, 17)],
-            -1,
-        ),
-        "along_x": np.stack(
-            [np.linspace(0.1, 0.9, 9), 1.0 + 0.1 * np.sin(np.linspace(0, 3, 9))], -1
-        ),
-        "hook": np.array([[0.3, 0.6], [0.4, 1.0], [0.6, 1.2], [0.8, 1.1]]),
-        "single": np.array([[0.2, 0.7], [0.6, 1.3]]),
-        "u_turn": np.array([[0.2, 0.8], [0.7, 0.8], [0.7, 1.2], [0.2, 1.2]]),
-    }
+    CURVES = MappingProxyType(
+        {
+            "radial_wiggle": np.stack(
+                [0.5 + 0.1 * np.sin(np.linspace(0, 3, 17)), np.linspace(0.6, 1.4, 17)],
+                -1,
+            ),
+            "along_x": np.stack(
+                [np.linspace(0.1, 0.9, 9), 1.0 + 0.1 * np.sin(np.linspace(0, 3, 9))], -1
+            ),
+            "hook": np.array([[0.3, 0.6], [0.4, 1.0], [0.6, 1.2], [0.8, 1.1]]),
+            "single": np.array([[0.2, 0.7], [0.6, 1.3]]),
+            "u_turn": np.array([[0.2, 0.8], [0.7, 0.8], [0.7, 1.2], [0.2, 1.2]]),
+        }
+    )
 
     @classmethod
     def _query(cls):
@@ -1357,6 +1362,24 @@ class TestCutField:
         outside = (r < 0.75) | (r > 1.25) | (x > 0.75)
         assert np.all(d[inside] > 0.0)
         assert np.all(d[outside] < 0.0)
+
+    @pytest.mark.parametrize("side", [-1.0, 1.0])
+    def test_nodes_in_line_with_a_curve_node_are_signed_by_side(self, side):
+        """Nodes just below or above a node of the curve, where the ray that
+        signs a tile passes through the end two segments share.
+
+        Beside x = 0, where a segment's end rebuilt from its start and its
+        direction rounds differently from the start of the next, and with
+        straight axial ends, which send the ray straight up or down.
+        """
+        for dx in np.linspace(0.01, 0.03, 41):
+            for x0 in (-3e-6, -1e-6, 1e-6, 3e-6):
+                xr = np.ones((21, 2))
+                xr[:, 0] = x0 + dx * np.arange(-10, 11)
+                q = np.empty((1, 4, 1, 2))
+                q[..., 0] = x0
+                q[0, :, 0, 1] = 1.0 + side * np.linspace(0.002, 0.005, 4)
+                assert np.all(np.sign(_cut_field(xr, q)) == side), (dx, x0)
 
     def test_no_sign_change_off_the_cut(self):
         """Where the nearest segment switches, the sign does not.

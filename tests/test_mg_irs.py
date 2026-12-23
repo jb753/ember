@@ -14,10 +14,10 @@ Correctness contract:
 import numpy as np
 import pytest
 
-import ember._multigrid
-import ember._buffers
-import ember.grid  # noqa: F401  binds ember.fortran
 import ember
+import ember._buffers
+import ember._multigrid
+import ember.grid
 import ember.solver
 from ember.block import Block
 from ember.fluid import PerfectFluid
@@ -222,16 +222,16 @@ def test_sf_irs_damps_checkerboard_coarse_correction():
 
 def _conf(**kwargs):
     """Settings of one bare step: no multigrid, smoothing or limiter unless asked."""
-    settings = dict(
-        n_step=1,
-        cfl=0.4,
-        n_stage=1,
-        n_levels=0,
-        fac_mgrid=0.0,
-        lag_mgrid=0.0,
-        sf_resid=0.0,
-        dampin=0.0,
-    )
+    settings = {
+        "n_step": 1,
+        "cfl": 0.4,
+        "n_stage": 1,
+        "n_levels": 0,
+        "fac_mgrid": 0.0,
+        "lag_mgrid": 0.0,
+        "sf_resid": 0.0,
+        "dampin": 0.0,
+    }
     settings.update(kwargs)
     return ember.solver.Solver(**settings)
 
@@ -247,7 +247,7 @@ def _make_block(shape):
     block = Block(shape=shape)
     fluid = PerfectFluid(cp=1005.0, gamma=1.4, mu=1.8e-5, Pr=0.72)
     block.set_fluid(fluid)
-    ni, nj, nk = shape
+    _, nj, nk = shape
     x = np.linspace(0.0, 1.0, nj).reshape(1, -1, 1) * np.ones(shape)
     r = np.ones(shape) * 0.5
     t = np.linspace(0.0, 0.2, nk).reshape(1, 1, -1) * np.ones(shape)

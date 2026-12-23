@@ -15,10 +15,10 @@ Test cases:
 
 import numpy as np
 import pytest
+
 import ember.block
 import ember.fluid
-from ember import util, perturbation
-
+from ember import perturbation, util
 
 # Relative size of the finite-difference perturbation. Small enough that the
 # second-order truncation error stays well under _LIN_RTOL, large enough that

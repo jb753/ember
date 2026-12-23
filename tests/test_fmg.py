@@ -19,9 +19,8 @@ import pytest
 
 import ember._multigrid
 import ember.block
-
-from ember.cases import build_duct_grid
 import ember.solver
+from ember.cases import build_duct_grid
 
 logging.disable(logging.CRITICAL)  # silence per-step convergence logging
 

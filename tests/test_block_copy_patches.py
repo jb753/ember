@@ -7,6 +7,7 @@ original block.
 
 import numpy as np
 import pytest
+
 from ember.block import Block
 from ember.fluid import PerfectFluid
 from ember.patch import (

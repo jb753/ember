@@ -24,12 +24,18 @@ Test cases:
 - test_grid_write_plot3d_interface: Grid.write_plot3d() method interface and parameters
 """
 
+import inspect
+import os
+
 import numpy as np
 import pytest
-import os
-import inspect
-from ember.grid import Grid
+
+from ember import util
+from ember._plot3d import read_plot3d, write_fvbnd, write_plot3d
 from ember.block import Block
+from ember.block_util import to_tm3
+from ember.fluid import PerfectFluid
+from ember.grid import Grid
 from ember.patch import (
     CoolingPatch,
     InletPatch,
@@ -38,11 +44,6 @@ from ember.patch import (
     OutletPatch,
     PeriodicPatch,
 )
-from ember._plot3d import write_plot3d, read_plot3d, write_fvbnd
-from ember.block_util import to_tm3
-from ember.fluid import PerfectFluid
-from ember import util
-
 
 # EMB (Ember Binary) Format Tests
 
@@ -213,8 +214,8 @@ def test_emb_with_patches_roundtrip(tmp_path):
     assert len([p for p in block2_patches if isinstance(p, PeriodicPatch)]) == 1
 
     # Verify patch labels and properties were preserved
-    recon_inlet = [p for p in block1_patches if isinstance(p, InletPatch)][0]
-    recon_outlet = [p for p in block2_patches if isinstance(p, OutletPatch)][0]
+    recon_inlet = next(p for p in block1_patches if isinstance(p, InletPatch))
+    recon_outlet = next(p for p in block2_patches if isinstance(p, OutletPatch))
 
     # Check basic patch properties that are preserved in serialization
     assert recon_inlet.label == inlet1.label, "Inlet patch label not preserved"
@@ -837,7 +838,7 @@ def test_to_tm3_roundtrip(tmp_path):
 
 
 def test_to_tm3_requires_unstructured(tmp_path):
-    """to_tm3 raises ValueError on a structured block."""
+    """to_tm3 raises TypeError on a structured block."""
     b = Block(shape=(3, 4, 5))
     _xrt = util.linmesh3([0.0, 1.0], [0.5, 1.5], [0.0, 0.2], (3, 4, 5))
     b.set_x(_xrt[..., 0])
@@ -845,7 +846,7 @@ def test_to_tm3_requires_unstructured(tmp_path):
     b.set_t(_xrt[..., 2])
     fluid = PerfectFluid(cp=1005.0, gamma=1.4, mu=1e-5, Pr=0.72)
     b.set_fluid(fluid)
-    with pytest.raises(ValueError, match="UnstructuredBlock"):
+    with pytest.raises(TypeError, match="UnstructuredBlock"):
         to_tm3(b, str(tmp_path / "out.tm3"), Ma=np.ones(b.shape))
 
 

@@ -36,14 +36,14 @@ def _grid():
 
 
 def _conf(**kwargs):
-    settings = dict(
-        n_step=N_STEP,
-        n_step_log=N_STEP,
-        cfl=2.0,
-        n_stage=4,
-        n_levels=0,
-        fac_mgrid=0.0,
-    )
+    settings = {
+        "n_step": N_STEP,
+        "n_step_log": N_STEP,
+        "cfl": 2.0,
+        "n_stage": 4,
+        "n_levels": 0,
+        "fac_mgrid": 0.0,
+    }
     settings.update(kwargs)
     return ember.solver.Solver(**settings)
 

@@ -28,10 +28,11 @@ Test cases:
 - test_cp_nd_is_a_field_for_a_real_gas: cp follows the state, not the datum
 """
 
-import ember.block
-import pytest
-import ember.fluid
 import numpy as np
+import pytest
+
+import ember.block
+import ember.fluid
 from ember import util
 
 
@@ -341,7 +342,7 @@ def test_Vt_independent_of_L_ref():
 
 def test_rhorVt_property_L_ref():
     """rhorVt property returns dimensional rho * r * Vt."""
-    b, xrt = _make_block_with_L_ref(2.0)
+    b, _ = _make_block_with_L_ref(2.0)
     b.set_P_T(101325.0, 300.0)
     Vt = 30.0
     b.set_Vt(Vt)
@@ -353,7 +354,7 @@ def test_rhorVt_property_L_ref():
 
 def test_set_conserved_L_ref():
     """set_conserved accepts dimensional rhorVt and round-trips correctly."""
-    b, xrt = _make_block_with_L_ref(2.0)
+    b, _ = _make_block_with_L_ref(2.0)
     b.set_P_T(101325.0, 300.0)
     b.set_Vx(50.0)
     b.set_Vr(10.0)

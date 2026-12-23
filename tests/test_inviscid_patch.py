@@ -12,8 +12,9 @@ Test cases:
 
 import numpy as np
 import pytest
-import ember.patch
+
 import ember.block
+import ember.patch
 from ember import util
 from ember.fluid import PerfectFluid
 
@@ -51,7 +52,7 @@ def test_inviscid_patch_wall_detection():
 @pytest.fixture
 def block():
     """Create a test block with simple geometry."""
-    shape = ni, nj, nk = (6, 4, 4)
+    shape = (6, 4, 4)
     b = ember.block.Block(shape=shape)
     L = 0.1
     rm = 1.0

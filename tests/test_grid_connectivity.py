@@ -24,6 +24,7 @@ Test cases:
 
 import numpy as np
 import pytest
+
 import ember.block
 import ember.fluid
 from ember.grid import Grid, GridConnectivity
@@ -490,6 +491,30 @@ class TestGridMixingConnectivity:
         assert all_pairs[(0, 0)][0] == (1, 0)
         assert all_pairs[(1, 0)][0] == (0, 0)
 
+    def test_sides_of_very_different_pitchwise_counts_pair(self):
+        """The span fractions of a side with over a thousand pitchwise nodes
+        are as exact as the other's, so the two sides still match."""
+        r = 0.94 + 0.12 * np.linspace(0.0, 1.0, 81) ** 2
+        grid = Grid()
+        for x_lim, npitch, Nb in (((0.0, 0.13), 1193, 2), ((0.13, 0.3), 65, 73)):
+            block = ember.block.Block(shape=(3, 81, npitch))
+            block.set_Nb(Nb)
+            xv, rv, tv = np.meshgrid(
+                np.linspace(*x_lim, 3),
+                r,
+                np.linspace(0.0, 2 * np.pi / Nb, npitch),
+                indexing="ij",
+            )
+            block.set_x(xv)
+            block.set_r(rv)
+            block.set_t(tv)
+            grid.append(block)
+        self.block1, self.block2 = grid
+        patch1, patch2 = self._add_plane()
+
+        assert len(grid.connectivity.mixing.pair()) == 2
+        np.testing.assert_allclose(patch1.spf, patch2.spf, rtol=0, atol=1e-6)
+
     def test_mixing_connectivity_with_no_patches(self):
         """Test mixing connectivity when no mixing patches exist."""
         # Don't add any mixing patches
@@ -537,8 +562,8 @@ class TestGridMixingConnectivity:
 def _cusp_block(Nb=40):
     """One passage, its k faces a pitch apart, joined periodically up to the
     trailing edge at i = 2 and by a cusp from there to the outlet."""
-    from ember.patch import CuspPatch
     from ember import util
+    from ember.patch import CuspPatch
 
     shape = (5, 4, 5)
     pitch = 2 * np.pi / Nb
@@ -573,8 +598,8 @@ def test_manager_pair_includes_every_kind():
 
 def _cusp_only_block(t0, t1, k_faces=(0, -1), Nb=40):
     """Block spanning theta t0..t1, with cusps on the given k faces."""
-    from ember.patch import CuspPatch
     from ember import util
+    from ember.patch import CuspPatch
 
     shape = (5, 4, 5)
     xrt = util.linmesh3([0.0, 0.1], [1.0, 1.1], [t0, t1], shape)
@@ -620,9 +645,9 @@ class TestCuspSameBlock:
     def test_one_sided_cusp_refused_by_kernel_limits(self, k_faces):
         block = _cusp_only_block(0.0, self.pitch, k_faces=k_faces)
         with pytest.raises(ValueError, match="same block"):
-            block.i_cusp
+            _ = block.i_cusp
         with pytest.raises(ValueError, match="same block"):
-            block.j_cusp
+            _ = block.j_cusp
 
     def test_cusp_pair_gives_kernel_limits(self):
         block = _cusp_only_block(0.0, self.pitch)

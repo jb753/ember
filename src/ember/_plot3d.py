@@ -15,9 +15,11 @@ includes optional k-axis flipping for proper volume orientation in external tool
 Pointwise, and supports reading and writing multiple blocks with arbitrary grid dimensions.
 """
 
-import numpy as np
 from collections import defaultdict
-from ember.patch import InletPatch, OutletPatch, MixingPatch, PeriodicPatch
+
+import numpy as np
+
+from ember.patch import InletPatch, MixingPatch, OutletPatch, PeriodicPatch
 
 
 def _parse_boundary_line(label, line, nk=None):
@@ -71,7 +73,7 @@ def read_fvbnd(fname, nk=None):
     """
 
     with open(fname, "r") as f:
-        lines = [line.strip() for line in f.readlines() if line.strip()]
+        lines = [line.strip() for line in f if line.strip()]
 
     # Validate header
     if not lines[0].startswith("FVBND"):
@@ -241,8 +243,8 @@ def read_plot3d(filename, flip_k=True):
     """
     # grid.py imports this module back, so this import must stay lazy to
     # avoid a circular import.
-    from ember.grid import Grid  # noqa: PLC0415
     from ember.block import Block  # noqa: PLC0415
+    from ember.grid import Grid  # noqa: PLC0415
 
     order = _byte_order(filename)
     coords = _read_text(filename) if order is None else _read_binary(filename, order)
@@ -454,7 +456,7 @@ def write_fvbnd(grid, filename, iregion=0, flip_k=True):
         f.write("FVBND 1 4\n")
 
         # Labels
-        for label in patches.keys():
+        for label in patches:
             f.write(f"{label}\n")
 
         # BOUNDARIES section

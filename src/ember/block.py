@@ -494,16 +494,18 @@ Indexing and slicing return a view over a sub-region::
 
 import logging
 import math
+from functools import wraps
+from types import MappingProxyType
+
+import numpy as np
 
 import ember._struct
-import ember.perturbation
 import ember.collections
-import numpy as np
-from ember.util import pol_to_pseudocart
+import ember.fortran
+import ember.perturbation
 from ember import _buffers, _multigrid, util
 from ember._struct import cached_array, cached_object, derived_array, scratch_array
-from functools import wraps
-import ember.fortran
+from ember.util import pol_to_pseudocart
 
 logger = logging.getLogger(__name__)
 
@@ -3170,7 +3172,7 @@ class Block(ember._struct.StructuredData):
         return self._ho_rel_nd * self.fluid.u_ref
 
     @derived_array
-    def I(self):  # noqa: E743
+    def I(self):
         r"""Rothalpy :math:`I` [J/kg], nodal array.
 
         .. math::
@@ -4135,12 +4137,14 @@ class Block(ember._struct.StructuredData):
         "fac_lam",
     )
 
-    _defaults = {
-        "Nb": 1,
-        "Omega": np.float32(0.0),
-        "label": None,
-        "L_ref": np.float32(1.0),
-    }
+    _defaults = MappingProxyType(
+        {
+            "Nb": 1,
+            "Omega": np.float32(0.0),
+            "label": None,
+            "L_ref": np.float32(1.0),
+        }
+    )
 
     cp = _make_fluid_property(
         "cp",

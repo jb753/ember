@@ -18,9 +18,10 @@ Test cases:
 """
 
 import numpy as np
+from conftest import _make_block
+
 import ember.block
 from ember.patch import CoolingPatch, InviscidPatch, NonMatchPatch, PeriodicPatch
-from conftest import _make_block
 
 
 class TestNonMatchPatchCheckMatch:
@@ -185,7 +186,7 @@ class TestNonMatchPatchCheckMatch:
         transform = patch1.check_match(patch2)
         assert transform is not None
         # Should include flipping in the transform
-        perm, flip = transform
+        _, flip = transform
         assert 1 in flip  # j-dimension should be flipped
 
     def test_nonmatch_patch_same_xr_different_theta(self):

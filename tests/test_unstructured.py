@@ -20,8 +20,8 @@ import numpy as np
 import pytest
 
 import ember.average
-import ember.cut
 import ember.block_util
+import ember.cut
 import ember.fluid
 from ember import util
 from ember.block import Block

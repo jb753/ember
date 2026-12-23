@@ -6,16 +6,18 @@ Test cases:
 - test_periodic_apply_all_perm_flip: All permutation and flip combinations testing
 """
 
-import pytest
-import numpy as np
-import ember.block
-import ember.grid
-from ember.patch import PeriodicPatch
-import ember.patch
-from ember.periodic_communicator import PeriodicCommunicator
-import ember.fluid
-from ember import util
 import itertools
+
+import numpy as np
+import pytest
+
+import ember.block
+import ember.fluid
+import ember.grid
+import ember.patch
+from ember import util
+from ember.patch import PeriodicPatch
+from ember.periodic_communicator import PeriodicCommunicator
 
 
 @pytest.fixture

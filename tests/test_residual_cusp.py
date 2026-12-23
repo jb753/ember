@@ -12,13 +12,13 @@ These tests do not pin values; they pin that the correction fires, and that it
 lands where the deferred scheme says it can land and nowhere else.
 """
 
+import ember.fortran
 import numpy as np
 import pytest
+from test_viscous_cusp_seam import _build_block
 
 import ember.block
-import ember.fortran
 from ember import _buffers
-from test_viscous_cusp_seam import _build_block
 
 
 def _run_residual(block, i_cusp, j_cusp=None):

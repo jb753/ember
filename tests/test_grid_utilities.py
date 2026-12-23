@@ -38,11 +38,12 @@ Test cases:
 
 import numpy as np
 import pytest
-from ember.grid import Grid
+
+from ember import util
 from ember.block import Block
 from ember.block_util import concatenate
+from ember.grid import Grid
 from ember.patch import InletPatch, MixingPatch, OutletPatch, PeriodicPatch
-from ember import util
 
 
 def _flatten(grid):
@@ -259,22 +260,22 @@ class TestGridNRow:
 
     def test_rows_raise_for_an_unmatched_patch(self):
         # One stray periodic patch must not split every block into its own row
-        L, b1, b2 = self._two_rows()
+        _, b1, b2 = self._two_rows()
         b1.patches.extend([InletPatch(i=0), PeriodicPatch(j=0)])
         with pytest.raises(ValueError, match="Unmatched"):
-            Grid([b1, b2]).rows
+            _ = Grid([b1, b2]).rows
 
     def test_rows_raise_without_an_inlet(self):
-        L, b1, b2 = self._two_rows()
+        _, b1, b2 = self._two_rows()
         with pytest.raises(ValueError, match="no inlet"):
-            Grid([b1, b2]).rows
+            _ = Grid([b1, b2]).rows
 
     def test_rows_raise_for_an_orphan_block(self):
         # A row of its own that no mixing plane joins to the others
         L, b1, b2 = self._two_rows()
         b1.patches.append(InletPatch(i=0))
         with pytest.raises(ValueError, match=r"Blocks \[2\]"):
-            Grid([b1, b2, _make_row(5 * L, 6 * L, L)]).rows
+            _ = Grid([b1, b2, _make_row(5 * L, 6 * L, L)]).rows
 
 
 class TestGridCalculateWdistLimit:
@@ -1161,7 +1162,7 @@ class TestGridCartesianUnstructured:
     """
 
     # Parametrization for coordinate transformations
-    COORD_TRANSFORMS = [
+    COORD_TRANSFORMS = (
         # (perm, signs, description)
         ((0, 1, 2), (1, 1, 1), "identity"),
         ((1, 0, 2), (1, 1, 1), "swap_xy"),
@@ -1171,7 +1172,7 @@ class TestGridCartesianUnstructured:
         ((0, 1, 2), (1, -1, 1), "flip_y"),
         ((0, 1, 2), (1, 1, -1), "flip_z"),
         ((1, 2, 0), (-1, 1, -1), "complex_transform"),
-    ]
+    )
 
     @pytest.fixture
     def test_grid(self):
@@ -1386,9 +1387,7 @@ class TestAlignCartesian:
         xyz_original = np.stack([_f.x, _f.y, _f.z], axis=-1)
         xyz_input = xyz_original[:, list(perm)]
 
-        detected_perm, signs, block_indices = align_test_grid.align_cart_unstr(
-            xyz_input
-        )
+        detected_perm, signs, _ = align_test_grid.align_cart_unstr(xyz_input)
 
         # Should detect inverse permutation
         inverse_perm = tuple(np.argsort(perm))
@@ -1414,9 +1413,7 @@ class TestAlignCartesian:
         xyz_original = np.stack([_f.x, _f.y, _f.z], axis=-1)
         xyz_input = xyz_original * np.array(signs)
 
-        perm, detected_signs, block_indices = align_test_grid.align_cart_unstr(
-            xyz_input
-        )
+        perm, detected_signs, _ = align_test_grid.align_cart_unstr(xyz_input)
 
         assert perm == (0, 1, 2)
         assert detected_signs == signs
@@ -1430,9 +1427,7 @@ class TestAlignCartesian:
 
         xyz_input = xyz_original[:, list(perm)] * np.array(signs)
 
-        detected_perm, detected_signs, block_indices = align_test_grid.align_cart_unstr(
-            xyz_input
-        )
+        detected_perm, detected_signs, _ = align_test_grid.align_cart_unstr(xyz_input)
 
         # Should detect inverse transformation
         inverse_perm = tuple(np.argsort(perm))
@@ -1473,7 +1468,7 @@ class TestAlignCartesian:
         _f = _flatten(align_test_grid)
         xyz_input = np.stack([_f.x, _f.y, _f.z], axis=-1)
 
-        perm, signs, block_indices = align_test_grid.align_cart_unstr(xyz_input)
+        _, _, block_indices = align_test_grid.align_cart_unstr(xyz_input)
 
         # Check structure
         assert len(block_indices) == len(align_test_grid)

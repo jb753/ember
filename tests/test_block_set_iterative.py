@@ -40,10 +40,10 @@ Test cases for set_ho_s_rhoVm_Alpha_Beta:
 
 import numpy as np
 import pytest
-import ember.fluid
-import ember.block
-import ember.set_iterative
 
+import ember.block
+import ember.fluid
+import ember.set_iterative
 
 # ============================================================================
 # Tests for set_ho_s_Ma_Alpha_Beta (Mach number constraint)
@@ -757,7 +757,7 @@ def test_physical_properties_ref_independent():
         try:
             v1 = np.asarray(getattr(b1, p))
             v2 = np.asarray(getattr(b2, p))
-        except Exception:
+        except (AttributeError, IndexError, ValueError):
             skipped.append(p)
             continue
 
@@ -1417,53 +1417,53 @@ def _bcast_cases():
     return {
         "set_ho_s_Ma_Alpha_Beta": (
             False,
-            dict(
-                ho=ho,
-                s=s,
-                Ma=_bcast_lin(0.35, 0.60),
-                Alpha=_bcast_lin(-6.0, 6.0),
-                Beta=_bcast_lin(-5.0, 5.0),
-            ),
+            {
+                "ho": ho,
+                "s": s,
+                "Ma": _bcast_lin(0.35, 0.60),
+                "Alpha": _bcast_lin(-6.0, 6.0),
+                "Beta": _bcast_lin(-5.0, 5.0),
+            },
         ),
         "set_ho_s_rhoVm_Alpha_Beta": (
             False,
-            dict(
-                ho=ho,
-                s=s,
-                rhoVm=_bcast_lin(40.0, 80.0),
-                Alpha=_bcast_lin(-6.0, 6.0),
-                Beta=_bcast_lin(-5.0, 5.0),
-            ),
+            {
+                "ho": ho,
+                "s": s,
+                "rhoVm": _bcast_lin(40.0, 80.0),
+                "Alpha": _bcast_lin(-6.0, 6.0),
+                "Beta": _bcast_lin(-5.0, 5.0),
+            },
         ),
         "set_ho_s_rhoVm_Vt_Beta": (
             False,
-            dict(
-                ho=ho,
-                s=s,
-                rhoVm=_bcast_lin(40.0, 80.0),
-                Vt=_bcast_lin(20.0, 50.0),
-                Beta=_bcast_lin(-5.0, 5.0),
-            ),
+            {
+                "ho": ho,
+                "s": s,
+                "rhoVm": _bcast_lin(40.0, 80.0),
+                "Vt": _bcast_lin(20.0, 50.0),
+                "Beta": _bcast_lin(-5.0, 5.0),
+            },
         ),
         "set_I_s_Ma_rel_Alpha_rel_Beta": (
             True,
-            dict(
-                I=_bcast_lin(88000.0, 92000.0),
-                s=s,
-                Ma_rel=_bcast_lin(0.40, 0.55),
-                Alpha_rel=_bcast_lin(-4.0, 4.0),
-                Beta=_bcast_lin(84.0, 90.0),
-            ),
+            {
+                "I": _bcast_lin(88000.0, 92000.0),
+                "s": s,
+                "Ma_rel": _bcast_lin(0.40, 0.55),
+                "Alpha_rel": _bcast_lin(-4.0, 4.0),
+                "Beta": _bcast_lin(84.0, 90.0),
+            },
         ),
         "set_Po_To_Ma_rel_Alpha_rel_Beta": (
             True,
-            dict(
-                Po=_bcast_lin(0.98e5, 1.02e5),
-                To=_bcast_lin(295.0, 305.0),
-                Ma_rel=_bcast_lin(0.40, 0.55),
-                Alpha_rel=_bcast_lin(6.0, 14.0),
-                Beta=_bcast_lin(-4.0, 4.0),
-            ),
+            {
+                "Po": _bcast_lin(0.98e5, 1.02e5),
+                "To": _bcast_lin(295.0, 305.0),
+                "Ma_rel": _bcast_lin(0.40, 0.55),
+                "Alpha_rel": _bcast_lin(6.0, 14.0),
+                "Beta": _bcast_lin(-4.0, 4.0),
+            },
         ),
     }
 
@@ -1878,7 +1878,7 @@ def test_set_Po_To_Ma_rel_rejects_bad_stagnation_state(which, bad):
     Po, To, Ma_rel, Alpha_rel, Beta = _round_trip_args(
         ref, "set_Po_To_Ma_rel_Alpha_rel_Beta"
     )
-    kwargs = dict(Po=Po, To=To)
+    kwargs = {"Po": Po, "To": To}
     kwargs[which] = np.where(np.arange(3) == 1, bad, kwargs[which])
     with pytest.raises(ValueError, match="positive and finite"):
         ember.set_iterative.set_Po_To_Ma_rel_Alpha_rel_Beta(

@@ -27,17 +27,18 @@ Test cases:
   and non-positive pressure, with where they are
 """
 
-import pytest
 import numpy as np
+import pytest
+
 import ember.block
 import ember.fluid
 import ember.grid
-from ember.grid import Grid
-from ember.block import Block
 from ember import util
-from ember.patch import GridPatchCollection
+from ember.block import Block
+from ember.grid import Grid
 from ember.patch import (
     CoolingPatch,
+    GridPatchCollection,
     InletPatch,
     InviscidPatch,
     OutletPatch,

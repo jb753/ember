@@ -51,7 +51,7 @@ def test_run_full_mgrid_derives_its_levels_by_replacement():
     n_levels=i)` rather than assigning to the one it was given, so no caller
     ever sees a solver whose settings changed under it.
     """
-    import inspect  # noqa: PLC0415
+    import inspect
 
     source = inspect.getsource(ember.solver._run_full_mgrid)
 

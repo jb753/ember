@@ -106,6 +106,8 @@ A natural cubic spline, with a choice of how it continues beyond the data.
    interp1d
 """
 
+import itertools
+
 import numpy as np
 
 import ember.fortran
@@ -1478,7 +1480,7 @@ def _pchip_segments(y, i_crit, idx):
     # Slopes into each interval at its two ends, from its own segment
     m0 = np.empty(n - 1)
     m1 = np.empty(n - 1)
-    for a, b in zip(i_crit[:-1], i_crit[1:]):
+    for a, b in itertools.pairwise(i_crit):
         s = _pchip_slopes(y[a : b + 1])
         m0[a:b] = s[:-1]
         m1[a:b] = s[1:]

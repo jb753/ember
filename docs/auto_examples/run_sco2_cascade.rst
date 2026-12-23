@@ -313,7 +313,7 @@ The solver's defaults suit this case as they did the perfect gas.
 
  .. code-block:: none
 
-    Mass flow error: 0.05%
+    Mass flow error: -0.00%
 
 
 
@@ -579,7 +579,7 @@ rise across the blade is much as it was, but the loss has grown.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (17 minutes 55.747 seconds)
+   **Total running time of the script:** (17 minutes 58.985 seconds)
 
 
 .. _sphx_glr_download_auto_examples_run_sco2_cascade.py:

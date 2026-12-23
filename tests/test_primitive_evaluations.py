@@ -34,10 +34,10 @@ from math import ceil
 
 import numpy as np
 import pytest
+from test_solver_relaxation import make_grid
 
 import ember.grid
 import ember.solver
-from test_solver_relaxation import make_grid
 
 N_BLOCK = 2
 

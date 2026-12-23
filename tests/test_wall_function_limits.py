@@ -40,12 +40,12 @@ means what it claims. It also reaches the ``Re < 127.53`` branch, which no
 other fixture in the suite does.
 """
 
+import ember.fortran
 import numpy as np
 import pytest
 
 import ember.block
 import ember.block_util
-import ember.fortran
 import ember.solver
 from ember import util
 from ember.cases import build_duct_grid

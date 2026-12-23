@@ -170,20 +170,25 @@ working fluid, reference length, and total node count.
 
 """
 
-from ember.collections import _LabelledList, GridPatchCollection
-from pykdtree.kdtree import KDTree
-import ember.block_util
-import ember.fortran
-import numpy as np
-import itertools
-from collections import deque
-import pickle
 import gzip
+import itertools
+import pickle
+from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass
-from ember import _buffers, util
+
+import numpy as np
+from pykdtree.kdtree import KDTree
+
 import ember.average
 import ember.block
+import ember.block_util
+import ember.fortran
+import ember.mixing_communicator
+import ember.nonmatch_communicator
+import ember.periodic_communicator
+from ember import _buffers, util
+from ember.collections import GridPatchCollection, _LabelledList
 from ember.patch import (
     CuspPatch,
     InletPatch,
@@ -192,10 +197,6 @@ from ember.patch import (
     OutletPatch,
     PeriodicPatch,
 )
-import ember.periodic_communicator
-import ember.mixing_communicator
-import ember.nonmatch_communicator
-
 
 # k-slab depth for the tiled kernels (set_visc_force, set_residual), in cell
 # planes per slab. INERT, and kept only as a dummy the bench arms can share
@@ -476,7 +477,7 @@ class Grid(_LabelledList):
         """
         # _plot3d.py imports Grid/Block back, so this import must stay lazy
         # to avoid a circular import.
-        from ember._plot3d import read_plot3d, read_fvbnd, infer_Nb  # noqa: PLC0415
+        from ember._plot3d import infer_Nb, read_fvbnd, read_plot3d  # noqa: PLC0415
 
         # Read the grid
         grid = read_plot3d(p3d_file, flip_k=flip_k)
@@ -1971,7 +1972,7 @@ class Grid(_LabelledList):
         """
         # _plot3d.py imports Grid/Block back, so this import must stay lazy
         # to avoid a circular import.
-        from ember._plot3d import write_plot3d, write_fvbnd  # noqa: PLC0415
+        from ember._plot3d import write_fvbnd, write_plot3d  # noqa: PLC0415
 
         # Write coordinate file
         write_plot3d(self, p3d_filename, flip_k=flip_k, binary=binary)

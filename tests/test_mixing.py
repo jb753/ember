@@ -25,16 +25,11 @@ Test cases:
   middle block carrying an inflow side and an outflow side at once
 """
 
+import itertools
 import pickle
 
 import numpy as np
 import pytest
-
-import ember.solver
-from ember import average
-from ember.grid import Grid
-from ember.mixing_communicator import MixingCommunicator
-from ember.patch import InletPatch, MixingPatch, OutletPatch, PeriodicPatch
 from nonreflecting_util import (
     LEN_M,
     harmonic,
@@ -43,6 +38,12 @@ from nonreflecting_util import (
     span_stretch,
     turn,
 )
+
+import ember.solver
+from ember import average
+from ember.grid import Grid
+from ember.mixing_communicator import MixingCommunicator
+from ember.patch import InletPatch, MixingPatch, OutletPatch, PeriodicPatch
 
 # The exchange and the boundary conditions are both heavily under-relaxed by
 # default, which is right for a solver run and far too slow for a test that
@@ -79,7 +80,7 @@ def make_chain(states, npitch=17, chi=0.0, bow=0.0):
         blocks.append(block)
 
     planes = []
-    for i, (block_up, block_dn) in enumerate(zip(blocks[:-1], blocks[1:])):
+    for i, (block_up, block_dn) in enumerate(itertools.pairwise(blocks)):
         patch_up = MixingPatch(i=-1, label=f"plane{i}_up")
         patch_dn = MixingPatch(i=0, label=f"plane{i}_dn")
         block_up.patches.append(patch_up)
@@ -172,7 +173,7 @@ def flux_gap(patch_up, patch_dn):
 
 def test_pairs_across_the_plane():
     """The two sides of the plane pair with each other, in both directions."""
-    grid, patch_up, patch_dn = make_pair()
+    grid, _, _ = make_pair()
     pairs = grid.connectivity.mixing.pair()
     assert pairs == {(0, 0): ((1, 0), False), (1, 0): ((0, 0), False)}
 
@@ -212,7 +213,7 @@ def test_side_is_read_off_the_geometry():
     are attached to, so nothing is left for a caller to get right that the mesh
     does not already say.
     """
-    grid, patch_up, patch_dn = make_pair()
+    _, patch_up, patch_dn = make_pair()
     assert type(patch_up) is type(patch_dn)
     # Interior on the -x side of the upstream block's exit face, on the +x side
     # of the downstream block's inlet face.
@@ -225,7 +226,7 @@ def test_side_is_read_off_the_geometry():
 
 def test_pairs_with_unequal_pitchwise_resolution():
     """Only pitch means cross the plane, so the two sides may be resolved differently."""
-    grid, patch_up, patch_dn = make_pair(npitch_up=17, npitch_dn=13)
+    grid, _, _ = make_pair(npitch_up=17, npitch_dn=13)
     assert grid.connectivity.mixing.pair()
 
 
@@ -266,7 +267,7 @@ def test_collections_separate_from_plain_nonreflecting():
 
 def test_row_stations_find_both_sides():
     """Each row's mixing face is its own upstream or downstream station."""
-    grid, patch_up, patch_dn = make_pair()
+    grid, _, _ = make_pair()
     grid[0].patches.append(InletPatch(i=0))
     grid[1].patches.append(OutletPatch(i=-1))
     for face in (0, -1):
@@ -293,7 +294,7 @@ def test_communicator_is_the_nonreflecting_one():
 
 def test_target_is_pitch_uniform():
     """The exchange writes one value per span station, not a nodal field."""
-    grid, patch_up, patch_dn, comm = exchanged()
+    _, patch_up, patch_dn, comm = exchanged()
     comm.exchange()
 
     nspan = patch_dn.shape[patch_dn.span_dim]
@@ -306,7 +307,7 @@ def test_target_is_pitch_uniform():
 
 def test_target_seeds_from_own_pitch_mean():
     """An unexchanged patch seeds its target from the face it is attached to."""
-    grid, patch_up, patch_dn = make_pair()
+    _, _, patch_dn = make_pair()
     assert not patch_dn._target_set.any()
 
     target = patch_dn.get_target()
@@ -319,7 +320,7 @@ def test_target_seeds_from_own_pitch_mean():
 
 def test_copy_keeps_target_views_live():
     """A copied patch keeps its target, with the published attributes still views on it."""
-    grid, patch_up, patch_dn, comm = exchanged()
+    grid, _, patch_dn, comm = exchanged()
     comm.exchange()
 
     clone = patch_dn.copy()
@@ -350,7 +351,7 @@ def test_update_bconds_refreshes_the_frozen_mean_state():
     correct behaviour but not what this test is after -- see
     :func:`test_shared_direction_overrides_local` for the partial case.
     """
-    grid, patch_up, patch_dn, comm = exchanged()
+    grid, patch_up, _, _ = exchanged()
     grid.update_bconds()
     assert not patch_up._entering[3]
 
@@ -507,7 +508,7 @@ def test_rf_exchange_sets_the_rate_the_target_moves_at():
     """
     increments = {}
     for rf_exchange in (0.5, 0.25):
-        grid, patch_up, patch_dn, comm = exchanged(
+        _, _, _, comm = exchanged(
             rf_exchange=rf_exchange, up={"P": 1.05e5}, dn={"P": 0.95e5}
         )
         ((increments[rf_exchange]),) = exchange_increments(comm).values()
@@ -523,9 +524,7 @@ def test_rf_exchange_is_read_at_every_exchange_not_cached():
     This is what lets the solver retune a plane on a grid whose communicator was
     already built and cached by an earlier apply_bconds.
     """
-    grid, patch_up, patch_dn, comm = exchanged(
-        rf_exchange=0.5, up={"P": 1.05e5}, dn={"P": 0.95e5}
-    )
+    _, _, _, comm = exchanged(rf_exchange=0.5, up={"P": 1.05e5}, dn={"P": 0.95e5})
     ((du_before),) = exchange_increments(comm).values()
 
     # Same baseline again, so only the factor differs between the two calls.
@@ -586,14 +585,14 @@ def test_no_setters_of_its_own(name):
     now: this class is not an inlet or an outlet, it is the condition plus an
     exchange.
     """
-    grid, patch_up, patch_dn = make_pair()
+    _, patch_up, patch_dn = make_pair()
     for patch in (patch_up, patch_dn):
         assert not hasattr(patch, name)
 
 
 def test_angle_rows_are_not_addressable():
     """The mix target space carries velocities in rows 2-3, so the angles are not there."""
-    grid, patch_up, patch_dn = make_pair()
+    _, _, patch_dn = make_pair()
     for name in ("tanAlpha", "sinBeta"):
         with pytest.raises(AttributeError, match="so it has no"):
             getattr(patch_dn, name)
@@ -646,7 +645,7 @@ def test_the_frame_settles_along_the_flow_at_any_orientation(chi):
     while reflecting every harmonic that reached it -- and at chi = 270 the
     provisional frame the geometry gives does point upstream.
     """
-    grid, patch_up, patch_dn, comm = exchanged(chi=chi)
+    _, patch_up, patch_dn, comm = exchanged(chi=chi)
     comm.exchange()
 
     # Settled, and the two sides are still opposite, which is what pairing
@@ -705,7 +704,7 @@ def test_a_turned_plane_conserves_mass_across_the_interface(chi):
     either way, and it is the quantity a canted or radial interface would get
     wrong if it were resolving the velocity onto the wrong normal.
     """
-    grid, patch_up, patch_dn, comm = exchanged(
+    _, patch_up, patch_dn, comm = exchanged(
         chi=chi, up={"P": 1.05e5, "Vx": 105.0}, dn={"P": 0.95e5, "Vx": 95.0}
     )
     gap_before = abs(_mdot_gap(patch_up, patch_dn))
@@ -723,7 +722,7 @@ def test_an_axial_chain_still_matches_its_mean_fluxes_exactly(chi=0.0):
     The stronger statement the turned cases cannot make, kept so the weaker one
     above is not the only thing standing behind Saxer Eq. 5.65.
     """
-    grid, patch_up, patch_dn, comm = exchanged(
+    _, patch_up, patch_dn, comm = exchanged(
         chi=chi, up={"P": 1.05e5, "Vx": 105.0}, dn={"P": 0.95e5, "Vx": 95.0}
     )
     relax((patch_up, patch_dn), comm, 100)
@@ -738,7 +737,7 @@ def test_a_grid_at_rest_does_not_freeze_an_arbitrary_frame():
     whole life, and half the time it would be the reflecting one.
     """
     # Cross-flow but no through-flow, so the face carries no net mass flux.
-    grid, patch_up, patch_dn, comm = exchanged(chi=270.0, Vx=0.0, Vr=20.0)
+    _, patch_up, patch_dn, comm = exchanged(chi=270.0, Vx=0.0, Vr=20.0)
     comm.exchange()
     assert not patch_up._sign_settled
     assert not patch_dn._sign_settled
@@ -805,7 +804,7 @@ def test_the_frame_does_not_re_settle_when_a_station_reverses():
 
 def test_matched_flow_is_a_fixed_point():
     """With the same state either side, the exchange and both conditions do nothing."""
-    grid, patch_up, patch_dn, comm = exchanged()
+    _, patch_up, patch_dn, comm = exchanged()
     before = [patch.block_view.conserved_nd.copy() for patch in (patch_up, patch_dn)]
 
     relax((patch_up, patch_dn), comm, 20)
@@ -820,7 +819,7 @@ def test_mismatch_relaxes_to_matched_mean_fluxes():
     This is the property Saxer Eq. 5.65 asserts: mass, momentum and energy
     fluxes match across the interface once the exchange has converged.
     """
-    grid, patch_up, patch_dn, comm = exchanged(
+    _, patch_up, patch_dn, comm = exchanged(
         up={"P": 1.05e5, "Vx": 105.0}, dn={"P": 0.95e5, "Vx": 95.0}
     )
     gap_before = flux_gap(patch_up, patch_dn)
@@ -877,7 +876,7 @@ def test_span_varying_pitch_relaxes_to_matched_mean_fluxes():
     The two sides stretch oppositely, so no station has the same nodes either
     side and neither side shares one Hilbert matrix across its span.
     """
-    grid, patch_up, patch_dn, comm = exchanged(
+    _, patch_up, patch_dn, comm = exchanged(
         up={"P": 1.05e5, "Vx": 105.0, "stretch": span_stretch(top=0.4)},
         dn={"P": 0.95e5, "Vx": 95.0, "stretch": span_stretch(top=-0.3)},
     )
@@ -937,7 +936,7 @@ def test_a_reversed_station_relaxes_like_any_other():
 
 def test_exchange_leaves_harmonics_alone():
     """Only the pitch mean crosses the plane; the exchange must not touch harmonics."""
-    grid, patch_up, patch_dn, comm = exchanged()
+    _, patch_up, _, comm = exchanged()
     patch_up.update_soln()
 
     wave = np.zeros(patch_up.shape + (5,), dtype=np.float32)
@@ -963,7 +962,7 @@ def test_harmonic_acoustic_is_absorbed():
     target coming from the exchange rather than from ``set_P``, which is the
     only thing this class changes.
     """
-    grid, patch_up, patch_dn, comm = exchanged(sigma=1.0, Vt=0.0)
+    _, patch_up, patch_dn, comm = exchanged(sigma=1.0, Vt=0.0)
     relax((patch_up, patch_dn), comm, 5)
 
     wave = np.zeros(patch_up.shape + (5,), dtype=np.float32)
@@ -1104,7 +1103,7 @@ def test_chain_relaxes_every_plane():
 
 def test_chain_stats_are_kept_per_plane():
     """Diagnostics are keyed per pair, so two planes do not share one record."""
-    grid, planes = make_chain(CHAIN_SKEWED)
+    grid, _ = make_chain(CHAIN_SKEWED)
     comm = communicator(grid)
     du = list(exchange_increments(comm).values())
     assert len(du) == 2
@@ -1115,7 +1114,7 @@ def test_chain_stats_are_kept_per_plane():
 
 def test_solver_run_stays_finite():
     """A two-block run across the plane completes without NaN or non-physical values."""
-    grid, patch_up, patch_dn = make_pair(npitch_up=9, npitch_dn=9, ni=9, nspan=9)
+    grid, _, _ = make_pair(npitch_up=9, npitch_dn=9, ni=9, nspan=9)
     grid[0].patches.append(InletPatch(i=0))
     grid[1].patches.append(OutletPatch(i=-1))
     for block in grid:

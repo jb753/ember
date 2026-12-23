@@ -22,12 +22,11 @@ must skip that pass and still produce the rest, rather than corrupt it.
 
 import numpy as np
 import pytest
+import viscous_util
 
 import ember.block
 from ember import util
 from ember.fluid import PerfectFluid
-
-import viscous_util
 
 PR_TURB = 1.0
 

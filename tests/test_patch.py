@@ -84,24 +84,26 @@ Test cases:
 - test_block_flat_removes_patches: Patches cleared when flattening blocks
 """
 
-import pytest
 import numpy as np
+import pytest
+
 import ember.block
 import ember.set_iterative
+from ember.basepatch import _corners
+from ember.fluid import PerfectFluid
 from ember.patch import (
+    BlockPatchCollection,
+    CoolingPatch,
+    CuspPatch,
+    InletPatch,
+    InviscidPatch,
+    MixingPatch,
+    NonMatchPatch,
     Patch,
     PeriodicPatch,
-    InletPatch,
-    MixingPatch,
+    RevolutionPatch,
     RotatingPatch,
-    InviscidPatch,
-    CuspPatch,
-    NonMatchPatch,
-    CoolingPatch,
 )
-from ember.patch import BlockPatchCollection, RevolutionPatch
-from ember.fluid import PerfectFluid
-from ember.basepatch import _corners
 
 
 class _RevolutionVehicle(RevolutionPatch):
@@ -3607,7 +3609,7 @@ class TestPatchSurfaceOfRevolution:
     # (const_dim, span_dim, pitch_dim) for every assignment of the block axes,
     # so each of the three averaging kernels runs with span either side of
     # pitch.
-    AXIS_PERMS = [(0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0)]
+    AXIS_PERMS = ((0, 1, 2), (0, 2, 1), (1, 0, 2), (1, 2, 0), (2, 0, 1), (2, 1, 0))
 
     @staticmethod
     def _span_varying_t_frac(nspan, npitch):
@@ -3854,7 +3856,7 @@ class TestPatchSurfaceOfRevolution:
         block.patches.append(_RevolutionVehicle(i=0))
         patch = block.patches[0]
         with pytest.raises(ValueError):
-            patch.block_avg.fluid
+            _ = patch.block_avg.fluid
 
         fluid = PerfectFluid(gamma=1.4, cp=1004.5, mu=1.8e-5, Pr=0.7)
         block.set_fluid(fluid)
@@ -4403,11 +4405,12 @@ def _exec_patch_example(name):
     """Find the '::' code block tagged '# example: <name>' in the ember.patch
     module docstring, exec it, and assert all '# value' annotations against
     captured print output.  Returns the execution namespace."""
-    import ember.patch
-    import textwrap
-    import re
-    import io
     import contextlib
+    import io
+    import re
+    import textwrap
+
+    import ember.patch
 
     blocks = re.findall(r"::\n\n((?:    .+\n|\n)+)", ember.patch.__doc__)
     for raw in blocks:
@@ -4450,7 +4453,7 @@ def _exec_patch_example(name):
             import re as _re
 
             s = _re.sub(r"(?<=[\d.])\s+(?=[-\d.])", ", ", s)
-            return np.array(eval(s, {"np": np}))  # noqa: S307
+            return np.array(eval(s, {"np": np}))
 
         for actual_str, expected_str in zip(actual_outputs, expected_outputs):
             actual = _parse(actual_str)
@@ -4470,7 +4473,7 @@ def _exec_patch_example(name):
         }
         for expr_str, exc_name in raises:
             with pytest.raises(exc_map[exc_name]):
-                eval(expr_str, ns)  # noqa: S307
+                eval(expr_str, ns)
 
         return ns
     raise KeyError(f"No docstring example named {name!r}")

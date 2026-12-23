@@ -62,11 +62,12 @@ import functools
 
 import numpy as np
 import pytest
-from ember.block import Block
+
+import ember.average
+import ember.fluid
 from ember import average, util
 from ember.average import _node_to_face_2d as node_to_face_2d
-import ember.fluid
-import ember.average
+from ember.block import Block
 
 
 def _get_atol(conserved, r_av, rtol):
@@ -388,8 +389,8 @@ def test_total_area():
 
 def test_total_area_triangulated():
     """Test total_area function returns shape (3,) for triangulated cuts."""
-    from ember.unstructured import UnstructuredBlock
     import ember.fluid
+    from ember.unstructured import UnstructuredBlock
 
     # Create a 2D block
     block_2d = create_test_block()
@@ -1242,7 +1243,7 @@ def test_mix_out_nan_input_raises():
         average.mix_out(cut)
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _fluid(name):
     """A perfect gas, or a real gas fitted to a van der Waals model."""
     if name == "perfect":
@@ -1549,7 +1550,7 @@ def test_mix_out_shear_layer_branch(fluid_name, Ma_fast, Ma_slow, supersonic):
     assert float(mix.s) > s_cut - 1e-4 * float(mix.Rgas)
 
     if fluid_name == "perfect":
-        (Ma_sub, s_sub), (Ma_sup, s_sup) = _perfect_gas_roots(cut)
+        (Ma_sub, _), (Ma_sup, s_sup) = _perfect_gas_roots(cut)
         assert Ma_mix == pytest.approx(Ma_sup if supersonic else Ma_sub, abs=1e-3)
         assert (s_sup >= s_cut - 1e-4 * float(mix.Rgas)) == supersonic
 
@@ -1698,9 +1699,9 @@ def _annulus_plane(x_wave=0.0, x_ramp=0.0, lean=0.0, x_noise=0.0, nk=41):
 @pytest.mark.parametrize(
     "kwargs",
     [
-        dict(x_wave=5e-3),  # Cancels round the pitch: zero total theta area
-        dict(x_wave=5e-4),
-        dict(x_ramp=1e-3),  # A tilted plane, theta area all one sign
+        {"x_wave": 5e-3},  # Cancels round the pitch: zero total theta area
+        {"x_wave": 5e-4},
+        {"x_ramp": 1e-3},  # A tilted plane, theta area all one sign
     ],
 )
 @pytest.mark.parametrize("triangulated", [False, True])
@@ -1720,9 +1721,9 @@ def test_mix_out_refuses_cut_not_of_revolution(kwargs, triangulated):
 @pytest.mark.parametrize(
     "kwargs",
     [
-        dict(),
-        dict(lean=1.5),  # Grid lines lean round the annulus: still of revolution
-        dict(x_noise=1e-7),  # float32 noise in x on a fine pitchwise mesh
+        {},
+        {"lean": 1.5},  # Grid lines lean round the annulus: still of revolution
+        {"x_noise": 1e-7},  # float32 noise in x on a fine pitchwise mesh
     ],
 )
 @pytest.mark.parametrize("triangulated", [False, True])

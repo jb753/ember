@@ -30,12 +30,12 @@ import pickle
 
 import numpy as np
 import pytest
+from test_mixing import communicator, make_pair, relax
 
 import ember.block
 from ember import util
 from ember.grid import Grid
 from ember.patch import PeriodicPatch
-from test_mixing import communicator, make_pair, relax
 
 
 def _block(shape=(5, 4, 6)):
@@ -60,7 +60,7 @@ def _assert_attached(block):
 
 
 def test_write_emb_leaves_live_patches_alone(tmp_path):
-    grid, patch_up, patch_dn = make_pair(up=dict(Vx=150.0), dn=dict(Vx=140.0, T=310.0))
+    grid, patch_up, patch_dn = make_pair(up={"Vx": 150.0}, dn={"Vx": 140.0, "T": 310.0})
     relax((patch_up, patch_dn), communicator(grid), 6)
     patches = (patch_up, patch_dn)
     assert all(p._sign_settled for p in patches)
@@ -93,9 +93,9 @@ def test_attached_patch_pickles_unattached():
     loose = pickle.loads(pickle.dumps(block.patches[0]))
 
     with pytest.raises(ValueError, match="not attached"):
-        loose.block
+        _ = loose.block
     with pytest.raises(ValueError, match="not attached"):
-        loose.block_view
+        _ = loose.block_view
     loose.attach_to_block(block)
     assert loose.block is block
 

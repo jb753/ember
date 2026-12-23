@@ -31,12 +31,12 @@ Two properties matter and are pinned here:
     correct, just slow, so nothing else in the suite would catch it.
 """
 
+import ember.fortran
 import numpy as np
 import pytest
 
 import ember.block
 import ember.fluid
-import ember.fortran
 import ember.grid
 from ember import util
 from ember.fluid import PerfectFluid
@@ -268,7 +268,7 @@ def test_fluid_batched_getter_falls_back():
     np.testing.assert_allclose(P, fluid.get_P(rho, u))
 
     # no outputs supplied at all
-    P, h, T = fluid.get_P_h_T(rho.astype(np.float32), u.astype(np.float32))
+    P, _, _ = fluid.get_P_h_T(rho.astype(np.float32), u.astype(np.float32))
     np.testing.assert_allclose(P, fluid.get_P(rho, u), rtol=1e-6)
 
     # non-contiguous views
@@ -481,7 +481,7 @@ def test_real_fluid_batched_getter_falls_back():
 
     # no outputs supplied at all
     r32, u32 = rho64.astype(np.float32), u64.astype(np.float32)
-    P, h, T = fluid.get_P_h_T(r32, u32)
+    P, _, _ = fluid.get_P_h_T(r32, u32)
     np.testing.assert_allclose(P, fluid.get_P(r32, u32), rtol=1e-6)
 
     # non-contiguous views

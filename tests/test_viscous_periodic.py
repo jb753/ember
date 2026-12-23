@@ -25,17 +25,16 @@ itself cannot: with both ends the same block, filling only one side still
 leaves every value right.
 """
 
+import ember.fortran
 import numpy as np
+import viscous_util
 
 import ember.block
-import ember.fortran
 import ember.grid
 from ember import util
 from ember.fluid import PerfectFluid
 from ember.periodic import PeriodicPatch
 from ember.periodic_communicator import PeriodicCommunicator
-
-import viscous_util
 
 # Turbulent Prandtl number for the pair. Any fixed value does: the fixture
 # is laminar (zero wall distance, so zero mixing length) and it only

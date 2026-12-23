@@ -20,8 +20,6 @@ is configured, and then fails again until its ``_copy`` hook carries it.
 """
 
 import pytest
-
-import ember.patch
 from patch_configurations import (
     BASE_SETTERS,
     CONFIGURATIONS,
@@ -32,6 +30,8 @@ from patch_configurations import (
     patch_classes,
     state,
 )
+
+import ember.patch
 
 
 def test_every_patch_class_isconfigured():

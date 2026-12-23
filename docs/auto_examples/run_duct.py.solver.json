@@ -1,7 +1,7 @@
 {
   "solver": {
     "n_step": 1,
-    "n_step_log": 10,
+    "n_step_log": 50,
     "n_step_avg": 1,
     "cfl": 4.0,
     "sf4": 0.005,
@@ -28,7 +28,7 @@
   },
   "soft": {
     "n_step": 1,
-    "n_step_log": 10,
+    "n_step_log": 50,
     "n_step_avg": 1,
     "cfl": 1.5,
     "sf4": 0.01,

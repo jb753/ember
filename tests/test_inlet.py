@@ -20,12 +20,10 @@ Test cases:
 
 import numpy as np
 import pytest
-
-from ember.patch import InletPatch
 from nonreflecting_util import (
     FLUID,
-    PITCH,
     P_MEAN,
+    PITCH,
     T_MEAN,
     VT_MEAN,
     VX_MEAN,
@@ -39,6 +37,8 @@ from nonreflecting_util import (
     span_stretch,
     turn,
 )
+
+from ember.patch import InletPatch
 
 
 def _attached(**kwargs):
@@ -181,7 +181,7 @@ def test_Po_To_properties_agree_however_prescribed():
 
 def test_Po_To_properties_recover_the_prescribed_state():
     """Po and To round-trip back through set_Po_To to the values passed in."""
-    block, patch = attached("inlet")
+    _, patch = attached("inlet")
     state = reference_state()
     np.testing.assert_allclose(patch.Po, state.Po, rtol=1e-4)
     np.testing.assert_allclose(patch.To, state.To, rtol=1e-4)
@@ -189,7 +189,7 @@ def test_Po_To_properties_recover_the_prescribed_state():
 
 def test_Alpha_Beta_properties_recover_the_prescribed_angles():
     """Alpha and Beta round-trip back through set_Alpha/set_Beta."""
-    block, patch = attached("inlet")
+    _, patch = attached("inlet")
     state = reference_state()
     np.testing.assert_allclose(patch.Alpha, state.Alpha, atol=1e-3)
     np.testing.assert_allclose(patch.Beta, state.Beta, atol=1e-3)
@@ -202,7 +202,7 @@ def test_Beta_property_accounts_for_a_canted_face():
     block was built at, so a nonzero chi_node exercises the correction
     :attr:`~ember.inlet.InletPatch.Beta` adds back.
     """
-    block, patch = attached("inlet", chi=45.0)
+    _, patch = attached("inlet", chi=45.0)
     assert np.any(patch.chi_node != 0.0)
     # attached() turns the duct-frame velocity it is given into the machine
     # frame before prescribing, exactly as the geometry itself turns; redo

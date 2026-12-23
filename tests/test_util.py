@@ -4,8 +4,10 @@ Module tested: ember.util
 """
 
 import itertools
+
 import numpy as np
 import pytest
+
 import ember.block
 import ember.fluid
 import ember.set_iterative
@@ -696,7 +698,7 @@ def test_angles_to_components_numerical_stability():
     near_90_angles = [89.9, 89.99, 89.999, 90.0, -89.9, -89.99, -89.999, -90.0]
 
     for beta in near_90_angles:
-        Vx, Vr, Vt_rel = angles_to_components(V_rel, 0.0, beta)
+        Vx, Vr, _ = angles_to_components(V_rel, 0.0, beta)
 
         # For Beta near ±90°, Vx should be near 0 and Vr should dominate
         if abs(beta) > 89.0:
@@ -960,15 +962,15 @@ def test_roundtrip_consistency_arrays():
 def test_negative_angle_handling():
     """Test proper handling of negative angles."""
     # Test negative Alpha (reverse swirl)
-    V_rel, Alpha_rel_deg, Beta_deg = components_to_angles(50.0, 0.0, -30.0)
+    _, Alpha_rel_deg, Beta_deg = components_to_angles(50.0, 0.0, -30.0)
     assert Alpha_rel_deg < 0, "Negative Vt_rel should give negative Alpha"
 
     # Test negative Beta (inward radial)
-    V_rel, Alpha_rel_deg, Beta_deg = components_to_angles(0.0, -50.0, 0.0)
+    _, Alpha_rel_deg, Beta_deg = components_to_angles(0.0, -50.0, 0.0)
     assert Beta_deg < 0, "Negative Vr should give negative Beta"
 
     # Test negative Vx (reverse axial)
-    V_rel, Alpha_rel_deg, Beta_deg = components_to_angles(-50.0, 0.0, 0.0)
+    _, Alpha_rel_deg, Beta_deg = components_to_angles(-50.0, 0.0, 0.0)
     # atan2(0, -50) is exactly pi, but degrees(atan2(...)) in float32 lands
     # a few ULP off 180.0 depending on the platform's libm (observed
     # 179.99998 on arm64 vs exactly 180.0 on x86_64) -- not a formula bug,
@@ -1138,7 +1140,7 @@ def test_tangential_velocity_consistency():
     Alpha_rel_block = block.Alpha_rel
 
     # Use utility function to get components
-    Vx_calc, Vr_calc, Vt_rel_calc = angles_to_components(
+    _, _, Vt_rel_calc = angles_to_components(
         V_rel_block,
         Alpha_rel_block,
         90.0,  # Beta=90° for pure radial rotor

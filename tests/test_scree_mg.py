@@ -23,14 +23,14 @@ import pytest
 import ember._multigrid
 import ember.block
 import ember.fluid
-import ember.grid  # noqa: F401  binds ember.fortran
+import ember.grid
 import ember.patch
 import ember.set_iterative
 import ember.solver
 from ember import _buffers, util
-from ember.nonreflecting import UnsupportedMeanStateWarning
 from ember.block import Block
 from ember.fluid import PerfectFluid
+from ember.nonreflecting import UnsupportedMeanStateWarning
 
 NP = 5
 CFL = 0.4
@@ -361,7 +361,7 @@ def _make_block(shape):
     block = Block(shape=shape)
     fluid = PerfectFluid(cp=1005.0, gamma=1.4, mu=1.8e-5, Pr=0.72)
     block.set_fluid(fluid)
-    ni, nj, nk = shape
+    _, nj, nk = shape
     x = np.linspace(0.0, 1.0, nj).reshape(1, -1, 1) * np.ones(shape)
     r = np.ones(shape) * 0.5
     t = np.linspace(0.0, 0.2, nk).reshape(1, 1, -1) * np.ones(shape)
@@ -374,16 +374,16 @@ def _make_block(shape):
 
 def _conf(**kwargs):
     """Settings of one bare step: no multigrid, smoothing or limiter unless asked."""
-    settings = dict(
-        n_step=1,
-        cfl=CFL,
-        n_stage=0,
-        n_levels=0,
-        fac_mgrid=0.0,
-        lag_mgrid=0.0,
-        sf_resid=0.0,
-        dampin=0.0,
-    )
+    settings = {
+        "n_step": 1,
+        "cfl": CFL,
+        "n_stage": 0,
+        "n_levels": 0,
+        "fac_mgrid": 0.0,
+        "lag_mgrid": 0.0,
+        "sf_resid": 0.0,
+        "dampin": 0.0,
+    }
     settings.update(kwargs)
     return ember.solver.Solver(**settings)
 
@@ -673,16 +673,16 @@ def test_adaptive_smoothing_marches_without_diverging(duct_grid_builder):
     cache, an undersized arena or an overlapping carve would show up here as a
     divergence or a non-finite state rather than a wrong number.
     """
-    common = dict(
-        n_step=50,
-        n_step_log=10,
-        n_step_avg=1,
-        cfl=0.17,
-        n_stage=0,
-        inviscid=True,
-        n_levels=0,
-        fac_mgrid=0.0,
-    )
+    common = {
+        "n_step": 50,
+        "n_step_log": 10,
+        "n_step_avg": 1,
+        "cfl": 0.17,
+        "n_stage": 0,
+        "inviscid": True,
+        "n_levels": 0,
+        "fac_mgrid": 0.0,
+    }
 
     grid_const = duct_grid_builder()
     hist_const = ember.solver.Solver(adaptive_smoothing=False, **common).run(grid_const)
@@ -707,17 +707,17 @@ def test_adaptive_smoothing_marches_without_diverging(duct_grid_builder):
 def test_scree_mg_converges_faster_than_plain_scree(duct_grid_builder):
     """A small synthetic duct converges further with multigrid than without."""
     n_step = 100
-    common = dict(
-        n_step=n_step,
-        n_step_log=10,
-        n_step_avg=1,
+    common = {
+        "n_step": n_step,
+        "n_step_log": 10,
+        "n_step_avg": 1,
         # cfl in true-Courant units after the max-of-directional-radii timestep
         # normalisation (~0.17 here reproduces the physical step the old
         # sum-normalised cfl=0.4 gave, comfortably below the ~0.577 scree limit).
-        cfl=0.17,
-        n_stage=0,
-        inviscid=True,
-    )
+        "cfl": 0.17,
+        "n_stage": 0,
+        "inviscid": True,
+    }
 
     grid_plain = duct_grid_builder()
     hist_plain = ember.solver.Solver(n_levels=0, fac_mgrid=0.0, **common).run(
@@ -777,9 +777,11 @@ def test_run_returns_trimmed_history_on_divergence(duct_grid_builder):
     # warn about and march on through. Both are expected of a run that is
     # blowing up, and the suite turns warnings into errors, so scope them to
     # the march itself.
-    with np.errstate(invalid="ignore", divide="ignore", over="ignore"):
-        with pytest.warns(UnsupportedMeanStateWarning):
-            hist = conf.run(grid)
+    with (
+        np.errstate(invalid="ignore", divide="ignore", over="ignore"),
+        pytest.warns(UnsupportedMeanStateWarning),
+    ):
+        hist = conf.run(grid)
 
     assert hist.diverged
     assert hist.shape[0] < n_alloc  # the unwritten tail is gone

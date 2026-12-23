@@ -40,12 +40,12 @@ Regenerate the golden after an *intentional* change to either pass:
 
 from pathlib import Path
 
+import ember.fortran
 import numpy as np
 import pytest
 
 import ember._buffers
 import ember.block
-import ember.fortran
 from ember import util
 from ember.fluid import PerfectFluid
 from ember.periodic import PeriodicPatch
@@ -219,7 +219,7 @@ def _run_phase2(jbw=0, mu=None, kappa=None):
     j_cusp_start, j_cusp_end = block.j_cusp
     # One carve for the whole viscous phase: every buffer below reaches this
     # one call, so carving them together is what makes them disjoint.
-    faces, tq, planes, rows, vel, transport = ember.block._carve_viscous(block)
+    faces, tq, planes, rows, vel, _ = ember.block._carve_viscous(block)
     ember.fortran.set_visc_force(
         cons=block.conserved_nd,
         vol=block.vol_nd,
@@ -393,7 +393,7 @@ def test_phase1_reads_the_transport_fields_cell_by_cell():
     kernel's output now), evaluated on the same state and the same transport.
     """
     block = _build_block()
-    ni, nj, nk = SHAPE
+    ni, nj, _ = SHAPE
     mu0 = np.asarray(block.mu_nd, dtype=np.float64)
     ka0 = np.asarray(block.kappa_nd, dtype=np.float64)
     ramp_i = (np.arange(ni) / (ni - 1.0))[:, None, None]

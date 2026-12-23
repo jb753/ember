@@ -77,8 +77,9 @@ derivative properties.
 """
 
 import numpy as np
-from ember import util
+
 import ember.fortran
+from ember import util
 
 
 def _angle_derivs(Vx, Vr, Vt):

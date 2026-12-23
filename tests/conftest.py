@@ -1,13 +1,14 @@
 """Shared test fixtures for ember tests."""
 
 import ast
-import pytest
-import numpy as np
+
 import ember.fortran
+import numpy as np
+import pytest
+
 from ember import util
 from ember.block import Block
 from ember.fluid import PerfectFluid
-
 
 # ---------------------------------------------------------------------------
 # Class member ordering checker
@@ -127,7 +128,7 @@ def _make_block(shape):
     block = Block(shape=shape)
     fluid = PerfectFluid(cp=1005.0, gamma=1.4, mu=1.8e-5, Pr=0.72)
     block.set_fluid(fluid)
-    ni, nj, nk = shape
+    _, nj, nk = shape
     x = np.linspace(0.0, 1.0, nj).reshape(1, -1, 1) * np.ones(shape)
     r = np.ones(shape) * 0.5
     t = np.linspace(0.0, 0.2, nk).reshape(1, 1, -1) * np.ones(shape)

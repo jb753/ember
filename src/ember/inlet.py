@@ -32,6 +32,8 @@ ember.patch.OutletPatch : The outflow counterpart
 ember.perturbation.chic_to_bcond : Jacobian this patch's mean-mode solve is built on
 """
 
+from types import MappingProxyType
+
 import numpy as np
 
 from ember import perturbation
@@ -79,12 +81,14 @@ class InletPatch(NonReflectingPatch):
 
     _target_names = ("ho_nd", "s_nd", "tanAlpha", "sinBeta", "P_nd")
 
-    _target_setters = {
-        0: "set_ho_s or set_Po_To",
-        1: "set_ho_s or set_Po_To",
-        2: "set_Alpha",
-        3: "set_Beta",
-    }
+    _target_setters = MappingProxyType(
+        {
+            0: "set_ho_s or set_Po_To",
+            1: "set_ho_s or set_Po_To",
+            2: "set_Alpha",
+            3: "set_Beta",
+        }
+    )
 
     # The static pressure imposed at a station whose inflow has reversed. Not
     # required: seeded from the face if set_backflow_P is never called.
