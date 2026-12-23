@@ -7,65 +7,31 @@ public API without a deprecation period.
 
 .. _v0.9.0:
 
-0.9.0 (unreleased)
+0.9.0 (2026-12-23)
 ------------------
 
-* Make ``Fluid`` immutable. Setting or deleting an attribute of a built fluid
-  raises, and every array it holds is read-only; ``change_datum``,
-  ``change_ref`` and ``change_visc`` already returned new fluids. Fluids now
-  compare and hash by value: two of the same class built from the same stored
-  values, each scalar rounded to the single precision it is kept in, are equal,
-  so a fluid can key a cache. ``RealFluid`` copies the coefficient arrays it is
-  given rather than viewing them, so locking its own leaves the caller's
-  writeable
-* Keep the coefficients of a ``RealFluid`` in single precision, as a
-  ``PerfectFluid`` keeps its constants, rounding them on input. The surfaces
-  built from them are still composed in double and rounded once. Properties
-  move by about two single precision ulps, and ``to_dict`` writes the rounded
-  coefficients
-* ``Solver.soft`` takes an optional ``n_step`` for the length of the soft
-  march, which used to need ``dataclasses.replace``
-* ``block_util.concatenate`` accepts two blocks whose fluids are separate but
-  equal objects, which it used to refuse
-* Make ``util.unwrap_meridional`` about 17 times faster: it finds where each
-  point lies along the curve with the compiled kernel the cuts use, then
-  evaluates the closed form once per point. Results agree with before to a few
-  single precision ulps
-* ``set_iterative.set_ho_s_rhoVm_Vt_Beta`` no longer evaluates the sonic state
-  on the subsonic branch: it detects choking on its way to the root instead, so
-  a ``RealFluid`` fitted only as far as a subsonic flow reaches can be solved.
-  Its Newton steps are no longer capped relative to the residual, which slowed
-  them to a crawl near sonic. The subsonic branch is 1.4 to 1.7 times faster
-  for a perfect gas and 4 to 7 times faster for a real one; the supersonic
-  branch is unchanged
-* ``set_iterative.set_ho_s_rhoVm_Vt_Beta`` solves in double precision when any
-  of its array inputs is double, as the fluid methods follow their inputs, with
-  a default tolerance of 1e-10 there. Single precision inputs are solved as
-  before
-* ``Fluid.change_datum`` takes an optional ``u_dtm``, the internal energy at
-  the datum state, and both fluids take it as a constructor argument and
-  report it as ``Fluid.u_dtm``. The datum state is still where entropy is
-  zero, but the zero of energy can now sit anywhere: a ``RealFluid`` can put
-  the stagnation enthalpy of a flow near zero even when the state with zero
-  internal energy is far outside its fit box. With ``u_dtm`` zero, the
-  default, every fluid is exactly as before
-* A new example solves a compressor cascade in carbon dioxide just above its
-  critical point: the equation of state fitted with CoolProp, a guess built
-  through the fluid rather than perfect-gas formulae, and the outlet throttled
-  to a lower mass flow. ``cases.fetch`` knows its mesh, ``sco2_cascade.p3d``
-  and ``sco2_cascade.fvbnd``, and the ``docs`` dependency group now includes
-  CoolProp to run it
-* Choking in ``set_iterative.set_ho_s_rhoVm_Vt_Beta`` raises the new
-  ``set_iterative.ChokedError``, a ``RuntimeError``, so a caller can tell a
-  choked flow from a failed solve
-* Fix ``Block.masked`` letting through the setters of whole-block properties, such
-  as ``set_fluid``, ``set_L_ref`` and ``set_Omega``. They changed the block outside
-  the mask too, and a new fluid or length scale left wrong values there. They now
-  raise an ``AttributeError``
+* Make ``Fluid`` immutable, and compare and hash fluids by value
+* Store the coefficients of a ``RealFluid`` in single precision. Properties move
+  by about two single precision ulps
+* Add ``u_dtm``, the internal energy at the datum state, to both fluids and to
+  ``Fluid.change_datum``. The default of zero changes nothing
 * Change the default ``Solver.n_levels`` from 3 to 2
-* Accept numpy from 2.3 up to but not including 3, where only 2.5 was allowed, and
-  later releases of pykdtree and PyYAML. The ``fit`` extra now asks for
-  CoolProp 8 or later
+* Add an optional ``n_step`` to ``Solver.soft``
+* ``set_iterative.set_ho_s_rhoVm_Vt_Beta`` no longer evaluates the sonic state on
+  the subsonic branch, so a ``RealFluid`` need only be fitted over the subsonic
+  range. That branch is 1.4 to 1.7 times faster for a perfect gas and 4 to 7
+  times for a real one
+* ``set_iterative.set_ho_s_rhoVm_Vt_Beta`` solves in double precision when any
+  input array is double, and raises the new ``set_iterative.ChokedError``, a
+  ``RuntimeError``, when the flow chokes
+* Make ``util.unwrap_meridional`` about 17 times faster
+* ``block_util.concatenate`` accepts blocks whose fluids are equal but separate
+  objects
+* Fix ``Block.masked`` letting setters of whole-block properties change the block
+  outside the mask. They now raise an ``AttributeError``
+* Add an example of a compressor cascade in supercritical carbon dioxide
+* Accept numpy from 2.3 up to but not including 3, and later releases of pykdtree
+  and PyYAML. The ``fit`` extra requires CoolProp 8 or later
 
 .. _v0.8.1:
 
