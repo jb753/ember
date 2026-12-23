@@ -1,4 +1,4 @@
-/* Multigrid fine-grid plane kernels, in C (EXPERIMENT).
+/* Multigrid fine-grid plane kernels, in C.
  *
  * The two places the multigrid stage touches the fine grid, called one plane
  * at a time from scree.f90, which keeps the OpenMP decomposition:

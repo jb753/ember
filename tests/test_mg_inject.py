@@ -36,7 +36,7 @@ from ember.fluid import PerfectFluid
 
 NP = 5
 CFL = 0.4
-ALPHA = 0.5
+ALPHA = 0.5  # of the first of two stages
 FAC_MGRID = 0.3
 EXPON_MGRID = 2.0
 N_LEVELS = 3
@@ -86,6 +86,22 @@ def _seed(block, residual, dt_vol):
     block.dt_vol_nd.flags.writeable = False
 
 
+def _conf(**kwargs):
+    """Settings of one bare step: no multigrid, smoothing or limiter unless asked."""
+    settings = dict(
+        n_step=1,
+        cfl=CFL,
+        n_stage=0,
+        n_levels=0,
+        fac_mgrid=0.0,
+        lag_mgrid=0.0,
+        sf_resid=0.0,
+        dampin=0.0,
+    )
+    settings.update(kwargs)
+    return ember.solver.Solver(**settings)
+
+
 def _rk_increment(shape, residual, dt_vol, *, fac_mgrid, cluster=False):
     """One RK stage's node increment ``cons - snapshot``."""
     block = _make_block(shape, cluster=cluster)
@@ -93,15 +109,10 @@ def _rk_increment(shape, residual, dt_vol, *, fac_mgrid, cluster=False):
     grid = ember.grid.Grid([block])
     block.store[...] = block.conserved_nd
     snapshot = np.array(block.store, dtype=np.float64)
-    ember.solver._advance_rk_stage_mg(
-        grid,
-        ALPHA,
-        CFL,
-        fac_mgrid,
-        N_LEVELS,
-        expon_mgrid=EXPON_MGRID,
-        sf_irs=0.0,
+    conf = _conf(
+        n_stage=2, fac_mgrid=fac_mgrid, n_levels=N_LEVELS, expon_mgrid=EXPON_MGRID
     )
+    ember.solver._advance_rk_stage_mg(grid, conf, i_stage=0, i_step=0)
     return np.array(block.conserved_nd, dtype=np.float64) - snapshot, block
 
 
@@ -385,15 +396,14 @@ def test_the_correction_reaches_conserved_rk(synthetic, sf_irs):
         _seed(block, residual, dt_vol)
         grid = ember.grid.Grid([block])
         block.store[...] = block.conserved_nd
-        ember.solver._advance_rk_stage_mg(
-            grid,
-            ALPHA,
-            CFL,
-            fac_mgrid,
-            N_LEVELS,
+        conf = _conf(
+            n_stage=2,
+            fac_mgrid=fac_mgrid,
+            n_levels=N_LEVELS,
             expon_mgrid=EXPON_MGRID,
-            sf_irs=sf_irs,
+            sf_resid=sf_irs,
         )
+        ember.solver._advance_rk_stage_mg(grid, conf, i_stage=0, i_step=0)
         return np.array(block.conserved_nd, dtype=np.float64)
 
     off, on = run(0.0), run(FAC_MGRID)
@@ -408,14 +418,13 @@ def test_the_correction_reaches_conserved_scree(synthetic, sf_irs):
         block = _make_block(SHAPE)
         _seed(block, residual, dt_vol)
         grid = ember.grid.Grid([block])
-        ember.solver._scree_step(
-            grid,
-            CFL,
+        conf = _conf(
             fac_mgrid=fac_mgrid,
-            expon_mgrid=EXPON_MGRID,
             n_levels=N_LEVELS,
-            sf_irs=sf_irs,
+            expon_mgrid=EXPON_MGRID,
+            sf_resid=sf_irs,
         )
+        ember.solver._scree_step(grid, conf, i_step=0)
         return np.array(block.conserved_nd, dtype=np.float64)
 
     off, on = run(0.0), run(FAC_MGRID)
@@ -438,14 +447,10 @@ def test_the_two_integrators_agree_on_the_correction(synthetic):
         _seed(block, residual, dt_vol)
         grid = ember.grid.Grid([block])
         block.store[...] = block.conserved_nd
-        ember.solver._advance_rk_stage_mg(
-            grid,
-            1.0,
-            CFL,
-            fac_mgrid,
-            N_LEVELS,
-            expon_mgrid=EXPON_MGRID,
+        conf = _conf(
+            n_stage=1, fac_mgrid=fac_mgrid, n_levels=N_LEVELS, expon_mgrid=EXPON_MGRID
         )
+        ember.solver._advance_rk_stage_mg(grid, conf, i_stage=0, i_step=0)
         return np.array(block.conserved_nd, dtype=np.float64)
 
     def scree(fac_mgrid):
@@ -454,13 +459,8 @@ def test_the_two_integrators_agree_on_the_correction(synthetic):
         grid = ember.grid.Grid([block])
         # store (the Denton history) is zero, so q = 2*residual: halve the
         # residual and the two schemes see the same q.
-        ember.solver._scree_step(
-            grid,
-            CFL,
-            fac_mgrid=fac_mgrid,
-            expon_mgrid=EXPON_MGRID,
-            n_levels=N_LEVELS,
-        )
+        conf = _conf(fac_mgrid=fac_mgrid, n_levels=N_LEVELS, expon_mgrid=EXPON_MGRID)
+        ember.solver._scree_step(grid, conf, i_step=0)
         return np.array(block.conserved_nd, dtype=np.float64)
 
     d_rk = rk(FAC_MGRID) - rk(0.0)

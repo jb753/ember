@@ -182,22 +182,12 @@ def step_by_hand(grid, conf, i_step):
     for block in grid:
         _buffers.par_copy(block.store, block.conserved_nd)
     for i_stage in range(conf.n_stage):
-        alpha = 1.0 / (conf.n_stage - i_stage)
         last = i_stage == conf.n_stage - 1
         snap.setdefault("q", []).append(_copy(grid, "residual_nd"))
         if last:
             snap["q_last"] = snap["q"][-1]
             snap["dt_last"] = _copy(grid, "dt_vol_nd")
-        ember.solver._advance_rk_stage_mg(
-            grid,
-            alpha,
-            conf.cfl,
-            0.0,
-            0,
-            sf_irs=conf.sf_resid,
-            dampin=conf.dampin,
-            damp_shared=1,
-        )
+        ember.solver._advance_rk_stage_mg(grid, conf, i_stage, i_step)
         if last:
             snap["Upost"] = _copy(grid, "conserved_nd")
         grid.update_cached_conserved()

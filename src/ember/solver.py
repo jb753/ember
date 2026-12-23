@@ -732,28 +732,78 @@ class Solver(BaseSolver):
         )
 
 
-def _scree_step(
-    grid,
-    cfl,
-    fac_mgrid=0.0,
-    expon_mgrid=2.0,
-    n_levels=0,
-    sf_irs=0.0,
-    dampin=0.0,
-    lag=0.0,
-    i_step=0,
-):
+def _block_levels(block, conf):
+    """Multigrid levels a block runs: as many as asked, or as its cells divide into.
+
+    None at zero ``fac_mgrid``, which scales every coarse correction to nothing:
+    the plain kernel then saves forming them.
+    """
+    return min(conf.n_levels, block.n_levels_max) if conf.fac_mgrid > 0.0 else 0
+
+
+def _mg_kwargs(block, conf, n_levels, lag_bufs, i_step):
+    """The arguments the multigrid kernels of both integrators share.
+
+    Their scratch comes from ONE carve, as it all reaches one call: the rolling
+    pair of increment planes, whose sixth slot is the limiter's factor, then the
+    coarse levels. ``lag_bufs`` is the captured change and the previous sums of
+    the lagged correction, or None without it.
+    """
+    ni, nj, nk = block.shape
+    rbuf, *coarse = _buffers.carve_view(
+        block.scratch,
+        (ni - 1, nj - 1, 6, 2),
+        *_multigrid.coarse_shapes(ni, nj, nk, n_levels),
+    )
+    coarse = dict(zip(_multigrid.COARSE_NAMES, coarse))
+    fmgrid = conf.fac_mgrid
+    if lag_bufs is None:
+        # Never read with use_rd = 0; any arrays of the shape will do
+        rde = qs1 = coarse["rawbuf"]
+        use_rd = 0
+    else:
+        rde, qs1 = lag_bufs
+        use_rd = 2 if i_step > 0 else 1
+        # The first step of a march has no capture to correct the sums with,
+        # and on a converged field the plain sums are the whole persistent
+        # push, largest where the field is most fragile: it runs
+        # multigrid-free, still recording the sums and W.
+        if i_step == 0:
+            fmgrid = 0.0
+    return dict(
+        cons=block.conserved_nd,
+        residual=block.residual_nd,
+        dt_vol=block.dt_vol_nd,
+        vol=block.vol_nd,
+        cfl=conf.cfl,
+        fmgrid=fmgrid,
+        expon_mgrid=conf.expon_mgrid,
+        sf_irs=conf.sf_resid,
+        n_levels=n_levels,
+        rbuf=rbuf,
+        rfac=block.damp_rfac,
+        dampin=conf.dampin,
+        rde=rde,
+        qs1=qs1,
+        use_rd=use_rd,
+        rf_lag=conf.lag_mgrid,
+        tpool=_buffers.omp_pool((ni - 1) * (nj - 1) * 12),
+        **coarse,
+    )
+
+
+def _scree_step(grid, conf, i_step):
     """Advance every block one Denton scree step in place.
 
-    Nonzero ``lag`` turns on the lagged total-change correction of the coarse
-    sums, relaxed by that factor
-    (:attr:`Solver.lag_mgrid`), for the blocks that run multigrid. Each keeps
+    Nonzero :attr:`Solver.lag_mgrid` turns on the lagged total-change correction
+    of the coarse sums, relaxed by that factor, for the blocks that run multigrid.
+    Each keeps
     ``W``, the previous step's starting state plus its coarse correction
     scattered to the nodes, so that ``cons - W`` at the top of a step is the
     realised change of the last one without its coarse part, smoothing and
     boundary conditions included. ``mg_lag_capture`` restricts that change
     into ``A``, and the kernel replaces the level-1 sums ``s`` of the fine
-    quantity by ``s + L``, ``L`` following ``A - s_prev`` at the rate ``lag``
+    quantity by ``s + L``, ``L`` following ``A - s_prev`` at that rate
     and ``s_prev`` the previous step's sums. ``qs1`` carries what the next
     step needs of both. All three are carved from ``block.store_mgrid``. The first
     step of every march, ``i_step`` 0, only records.
@@ -762,17 +812,10 @@ def _scree_step(
     # conserved_nd on entry. The caller invalidates caches and applies boundary
     # conditions between steps, and smooths once on the post-step state
     # (Grid.smooth, shared with the RK path); no smoothing happens here.
-    #
-    # fac_mgrid == 0 scales every coarse correction to identically zero, so
-    # collapse to the plain no-MG dispatch (which also makes sf_irs inert)
-    # rather than paying restrict/prolong per level for a guaranteed-zero push.
-    n_levels_eff = n_levels if fac_mgrid > 0.0 else 0
-
     for block in grid:
         ni, nj, nk = block.shape
         cell_shape = (ni - 1, nj - 1, nk - 1, 5)
-        # As deep as asked, or as the block's cell counts divide into
-        n_levels_block = min(n_levels_eff, block.n_levels_max)
+        n_levels = _block_levels(block, conf)
         # block.store is sized to the nodal shape (shared with the RK path) but
         # the Denton residual history is cell-shaped, so carve a leading
         # cell-shaped view of it. It is a separate, persistent buffer from the
@@ -784,68 +827,32 @@ def _scree_step(
         # flow buffers, and the kernels below reuse the same arena, so it must
         # be fully materialised first -- passing it as an argument guarantees
         # that ordering.
-        if n_levels_block > 0:
+        if n_levels > 0:
             # Denton block-sum multigrid over the scheme-agnostic engine
             # (mg_restrict_levels), like _advance_rk_stage_mg's coarse path at
             # alpha=1 but for the scree fine term: every level uses the
             # Denton-lagged q = 2*residual - store, and the correction is
             # injected into the fine cell increment, fused with its cell->node
-            # scatter, so a rolling two-plane buffer serves. sf_irs > 0 picks
-            # the coarse-IRS kernel. ONE carve: rbuf (sixth slot: the shared
-            # limiter's factor) and coarse scratch reach one call.
-            rbuf, *mg_bufs = _buffers.carve_view(
-                block.scratch,
-                (ni - 1, nj - 1, 6, 2),
-                *_multigrid.coarse_shapes(ni, nj, nk, n_levels_block),
-            )
-            kernel = (
-                ember.fortran.scree_mg_irs
-                if sf_irs > 0.0
-                else ember.fortran.scree_mg_noirs
-            )
-            mg_kw = dict(zip(_multigrid.COARSE_NAMES, mg_bufs))
-            fmgrid = fac_mgrid
-            if lag:
+            # scatter, so a rolling two-plane buffer serves.
+            lag_bufs = None
+            if conf.lag_mgrid:
                 shape = _lag_shape(block)
-                w, rde, qs1 = _buffers.carve_view(
+                w, *lag_bufs = _buffers.carve_view(
                     block.store_mgrid, block.shape + (5,), shape, shape
                 )
                 if i_step > 0:
                     # A from the realised change, then W <- cons
-                    _lag_capture(block, w, rde, cfl)
-                    use_rd = 2
+                    _lag_capture(block, w, lag_bufs[0], conf.cfl)
                 else:
-                    # First step: no capture yet, so multigrid-free, recording
-                    # the sums and W (see _advance_rk_stage_mg)
                     _buffers.par_copy(w, block.conserved_nd)
-                    use_rd = 1
-                    fmgrid = 0.0
-            else:
-                # Never read with use_rd = 0; any arrays of the shape will do
-                rde = qs1 = mg_kw["rawbuf"]
-                use_rd = 0
-            kernel(
-                cons=block.conserved_nd,
-                residual=block.residual_nd,
-                store=store_cell,
-                dt_vol=block.dt_vol_nd,
-                vol=block.vol_nd,
-                cfl=cfl,
-                fmgrid=fmgrid,
-                expon_mgrid=expon_mgrid,
-                sf_irs=sf_irs,
-                n_levels=n_levels_block,
-                rbuf=rbuf,
-                rfac=block.damp_rfac,
-                dampin=dampin,
-                rde=rde,
-                qs1=qs1,
-                use_rd=use_rd,
-                rf_lag=lag,
-                **mg_kw,
-                tpool=_buffers.omp_pool((ni - 1) * (nj - 1) * 12),
+            mg_kw = _mg_kwargs(block, conf, n_levels, lag_bufs, i_step)
+            kernel = (
+                ember.fortran.scree_mg_irs
+                if conf.sf_resid > 0.0
+                else ember.fortran.scree_mg_noirs
             )
-            if lag:
+            kernel(store=store_cell, **mg_kw)
+            if conf.lag_mgrid:
                 _lag_add_coarse(block, w, mg_kw["corr_all"])
         else:
             # Multigrid off: fine term only, no coarse scratch. Forms
@@ -862,11 +869,11 @@ def _scree_step(
                 residual=block.residual_nd,
                 store=store_cell,
                 dt_vol=block.dt_vol_nd,
-                cfl=cfl,
+                cfl=conf.cfl,
                 tmp=tmp,
                 drow=drow,
                 rfac=block.damp_rfac,
-                dampin=dampin,
+                dampin=conf.dampin,
             )
 
 
@@ -902,20 +909,7 @@ def _lag_add_coarse(block, w, corr_all):
     ember.fortran.mg_lag_add_coarse(w=w, c1=c1)
 
 
-def _advance_rk_stage_mg(
-    grid,
-    alpha,
-    cfl,
-    fac_mgrid,
-    n_levels,
-    expon_mgrid=2.0,
-    sf_irs=0.0,
-    dampin=0.0,
-    lag=0.0,
-    lag_stage=None,
-    lag_last=False,
-    i_step=0,
-):
+def _advance_rk_stage_mg(grid, conf, i_stage, i_step):
     r"""One Jameson RK stage, optionally with Denton block-sum multigrid.
 
     Each stage marches every block off its step-start snapshot (``block.store``,
@@ -926,7 +920,7 @@ def _advance_rk_stage_mg(
                 + sum_l  inject_l( coef_l * dt_coarse_l * restrict_l(residual) )
         cons    = snapshot + cell_to_node(dU_cell)
 
-    ``n_levels`` counts coarse levels only; at the default 0 the coarse loop is
+    ``n_levels`` counts coarse levels only; at 0 the coarse loop is
     empty and this is a plain Jameson RK step. Level ``l`` has block size
     ``b = 2**l`` and ``coef_l = alpha*cfl*fac_mgrid/b**2 * expon_mgrid**-(l-1)``,
     so coarser levels damp further. ``dt_coarse_l`` is the volume-weighted
@@ -940,83 +934,39 @@ def _advance_rk_stage_mg(
     The per-block body is one fused Fortran kernel (``rk_plain`` with no coarse
     levels, else ``rk_mg_irs``/``rk_mg_noirs`` over the shared engine
     ``mg_restrict_levels``), taking all its scratch from ``block.scratch`` in ONE
-    ``carve_view``, which is what makes the pieces disjoint. ``sf_irs`` (default
-    0, off) smooths the coarse residual as the caller already smoothed the fine.
+    ``carve_view``, which is what makes the pieces disjoint. ``sf_resid``,
+    where nonzero, smooths the coarse residual as the caller did the fine.
 
     The scatter reads ``block.store`` and writes ``conserved_nd`` directly
     (frozen pressure, bypassing the P/T cache). Unmasked: ``grid.apply_bconds``
     re-imposes the targets between stages. Assumes ``dt_vol_nd`` and
     ``residual_nd`` are populated.
     """
-    # fac_mgrid == 0 makes the coarse loop a no-op; collapse to no-MG dispatch.
-    n_levels_eff = n_levels if fac_mgrid > 0.0 else 0
+    # Each stage marches the full step's 1/n_stage, 1/(n_stage - 1), ..., 1
+    alpha = 1.0 / (conf.n_stage - i_stage)
     for block in grid:
         ni, nj, nk = block.shape
-        # As deep as asked, or as the block's cell counts divide into
-        n_levels_block = min(n_levels_eff, block.n_levels_max)
-        if n_levels_block > 0:
-            # Multigrid-on RK wrappers over the scheme-agnostic engine
-            # (mg_restrict_levels). sf_irs > 0 selects the coarse-IRS kernel,
-            # otherwise the plain _noirs kernel, which enters no smoothing code
-            # at all; the two share the engine and differ only in the smoother
-            # passed. mg_collapse_levels leaves the total in corr_all's finest
-            # slot and the fine scatter injects it alongside the fine term, so
-            # a rolling two-plane buffer serves in place of a full-volume
-            # increment. One carve, as in _scree_step; rbuf's sixth slot too.
-            rbuf, *mg_bufs = _buffers.carve_view(
-                block.scratch,
-                (ni - 1, nj - 1, 6, 2),
-                *_multigrid.coarse_shapes(ni, nj, nk, n_levels_block),
-            )
-            kernel = (
-                ember.fortran.rk_mg_irs if sf_irs > 0.0 else ember.fortran.rk_mg_noirs
-            )
-            mg_kw = dict(zip(_multigrid.COARSE_NAMES, mg_bufs))
-            # lag_stage, the stage index, turns on the lagged total-change
-            # correction. store_mgrid holds the change _rk_step captured, then
-            # each stage's own previous sums, as each restricts the residual of
-            # its own state. On the last stage (lag_last) the snapshot is free:
-            # the coarse correction scattered onto it makes it the W that the
-            # next step's capture subtracts.
-            fmgrid = fac_mgrid
-            if lag_stage is not None:
+        n_levels = _block_levels(block, conf)
+        if n_levels > 0:
+            # For the lagged correction, store_mgrid holds the change _rk_step
+            # captured, then each stage's own previous sums, as each restricts
+            # the residual of its own state. On the last stage the snapshot is
+            # free: the coarse correction scattered onto it makes it the W that
+            # the next step's capture subtracts.
+            lag_bufs = None
+            if conf.lag_mgrid:
                 rde, *_, qs1 = _buffers.carve_view(
-                    block.store_mgrid, *[_lag_shape(block)] * (2 + lag_stage)
+                    block.store_mgrid, *[_lag_shape(block)] * (2 + i_stage)
                 )
-                use_rd = 2 if i_step > 0 else 1
-                # The first step of a march has no capture to correct the sums
-                # with, and on a converged field the plain sums are the whole
-                # persistent push, largest where the field is most fragile: it
-                # runs multigrid-free, still recording the sums and W.
-                if i_step == 0:
-                    fmgrid = 0.0
-            else:
-                # Never read with use_rd = 0; any arrays of the shape will do
-                rde = qs1 = mg_kw["rawbuf"]
-                use_rd = 0
-            kernel(
-                cons=block.conserved_nd,
-                snapshot=block.store,
-                residual=block.residual_nd,
-                dt_vol=block.dt_vol_nd,
-                vol=block.vol_nd,
-                alpha=alpha,
-                cfl=cfl,
-                fmgrid=fmgrid,
-                expon_mgrid=expon_mgrid,
-                sf_irs=sf_irs,
-                n_levels=n_levels_block,
-                rbuf=rbuf,
-                rfac=block.damp_rfac,
-                dampin=dampin,
-                rde=rde,
-                qs1=qs1,
-                use_rd=use_rd,
-                rf_lag=lag,
-                **mg_kw,
-                tpool=_buffers.omp_pool((ni - 1) * (nj - 1) * 12),
+                lag_bufs = rde, qs1
+            mg_kw = _mg_kwargs(block, conf, n_levels, lag_bufs, i_step)
+            kernel = (
+                ember.fortran.rk_mg_irs
+                if conf.sf_resid > 0.0
+                else ember.fortran.rk_mg_noirs
             )
-            if lag_stage is not None and lag_last:
+            kernel(snapshot=block.store, alpha=alpha, **mg_kw)
+            if conf.lag_mgrid and i_stage == conf.n_stage - 1:
                 _lag_add_coarse(block, block.store, mg_kw["corr_all"])
         else:
             # Multigrid off: plain Jameson RK fine-term stage, no coarse scratch.
@@ -1029,11 +979,11 @@ def _advance_rk_stage_mg(
                 residual=block.residual_nd,
                 dt_vol=block.dt_vol_nd,
                 alpha=alpha,
-                cfl=cfl,
+                cfl=conf.cfl,
                 tmp=tmp,
                 drow=drow,
                 rfac=block.damp_rfac,
-                dampin=dampin,
+                dampin=conf.dampin,
             )
 
 
@@ -1048,37 +998,17 @@ def _rk_step(grid, conf, i_step):
     # holds last step's starting state plus its final coarse correction (W):
     # the capture restricts the change since then and writes the snapshot in
     # the same call. The first step of a march has no W, and only records.
-    lag = conf.lag_mgrid > 0.0 and conf.n_levels > 0 and conf.fac_mgrid > 0.0
     for block in grid:
-        if lag and i_step > 0 and block.n_levels_max > 0:
+        if conf.lag_mgrid and i_step > 0 and _block_levels(block, conf) > 0:
             rde = _buffers.carve_view(block.store_mgrid, _lag_shape(block))
             _lag_capture(block, block.store, rde, conf.cfl)
         else:
             _buffers.par_copy(block.store, block.conserved_nd)
     for i_stage in range(conf.n_stage):
-        # Stage coefficient alpha_k = 1/(n_stage - k); the final stage takes
-        # the full step. _advance_rk_stage_mg marches off the snapshot and folds
-        # in the Denton block-sum multigrid correction (an empty coarse loop at
-        # conf.n_levels == 0, i.e. a plain RK stage). A nonzero conf.sf_resid
-        # smooths both the fine residual and the coarse block-restricted one.
         # Stage 0 reuses the step-top P/T flush and residual; later stages
         # march off a changed conserved_nd, so P/T and bconds are refreshed
         # below before the next advance.
-        alpha = 1.0 / (conf.n_stage - i_stage)
-        _advance_rk_stage_mg(
-            grid,
-            alpha,
-            conf.cfl,
-            conf.fac_mgrid,
-            conf.n_levels,
-            expon_mgrid=conf.expon_mgrid,
-            sf_irs=conf.sf_resid,
-            dampin=conf.dampin,
-            lag=conf.lag_mgrid,
-            lag_stage=i_stage if lag else None,
-            lag_last=i_stage == conf.n_stage - 1,
-            i_step=i_step,
-        )
+        _advance_rk_stage_mg(grid, conf, i_stage, i_step)
         grid.update_cached_conserved()
         grid.apply_bconds()
         # The residual just feeds the next stage's advance. The final stage has
@@ -1304,17 +1234,7 @@ def _run(grid, conf):
         # Take a step with the selected integrator.  Both reuse the first
         # residual evaluated above, RK then recalculates each substep
         if conf.n_stage == 0:
-            _scree_step(
-                grid,
-                conf.cfl,
-                fac_mgrid=conf.fac_mgrid,
-                expon_mgrid=conf.expon_mgrid,
-                n_levels=conf.n_levels,
-                sf_irs=conf.sf_resid,
-                dampin=conf.dampin,
-                lag=conf.lag_mgrid,
-                i_step=i_step,
-            )
+            _scree_step(grid, conf, i_step)
         else:
             _rk_step(grid, conf, i_step)
 

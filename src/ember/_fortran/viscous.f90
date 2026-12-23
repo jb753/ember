@@ -102,7 +102,7 @@ module viscous_helpers
     ! set, not the traffic -- see the comment on the panel loop there.
     integer, parameter :: VISC_JAREA = 4400
 
-    ! EXPERIMENT: set_visc_force's stage-1 producer is in C (visc.c), which
+    ! set_visc_force's stage-1 producer is in C (visc.c), which
     ! fills one chunk of up to VISC_S1W cells of a cell row into s1(VISC_S1W,
     ! S1_N) for stage 2 to read. A compile-time row width keeps the 16 output
     ! rows on one base pointer. Must equal S1W in visc.c (checked there).
@@ -997,7 +997,7 @@ contains
     integer :: jprod0, jprod1, kstart
     real :: wf(4), wfac
     integer :: ta, tb
-    ! EXPERIMENT: the producer (both stages) and the three face loops are in C
+    ! The producer (both stages) and the three face loops are in C
     ! (visc.c). s1 carries stage 1 to stage 2 one chunk of a row at a time; a
     ! fixed-size local, so no allocation and no aliasing with a dummy.
     real :: s1(VISC_S1W, S1_N)

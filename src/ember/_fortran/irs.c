@@ -1,4 +1,4 @@
-/* IRS i-direction Thomas solve on one (k, m) plane, in C (EXPERIMENT).
+/* IRS i-direction Thomas solve on one (k, m) plane, in C.
  *
  * Drop-in for smooth_residual_tri_tiled's gather / irs_tile_solve / scatter
  * over all j-blocks of a plane. The recurrence runs along the unit-stride i

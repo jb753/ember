@@ -15,7 +15,7 @@ module mg_plane_helpers
     public :: mg_copy_plane, mg_scale_plane, mg_inject_plane
     public :: ember_restrict_q_plane, ember_restrict_dt_plane, ember_fine_assemble
 
-    ! EXPERIMENT: the fine-grid plane kernels in C, see mg.c. Each takes one
+    ! The fine-grid plane kernels in C, see mg.c. Each takes one
     ! contiguous plane (or plane pair) and is called from the threaded loops
     ! below exactly as the Fortran plane helpers were.
     interface
@@ -103,8 +103,8 @@ end module mg_plane_helpers
 
 ! No-op coarse-residual smoother: the plain (non-IRS) kernels pass this to
 ! mg_restrict_levels so the smoothing step is structurally absent (no sf_irs<=0
-! test, no tri_coeffs call), rather than relying on smooth_residual_tri's internal
-! guard. Signature matches smooth_residual_tri so either can be handed to the
+! test, no tri_coeffs call), rather than relying on the smoother's internal
+! guard. Signature matches smooth_residual_tri_tiled so either can be handed to the
 ! shared engine's `smoother` dummy argument.
 subroutine mg_smooth_noop(dU, sf, work, ni, nj, nk)
     implicit none
@@ -119,7 +119,7 @@ end subroutine mg_smooth_noop
 
 
 ! Gather the leading (nib,njb,nkb) corner of a level-1-strided accumulator into
-! a tightly packed contiguous slice (so it can be handed to smooth_residual_tri).
+! a tightly packed contiguous slice (so it can be handed to the smoother).
 subroutine mg_gather_corner(dst, src, ldi, ldj, ldk, nib, njb, nkb, np)
     use mg_plane_helpers
     implicit none
@@ -167,7 +167,7 @@ end subroutine mg_scale_corr
 
 ! Scheme-agnostic fine term (the multigrid-off increment):  tmp = scale*dt_vol*q.
 ! Grouping (scale*dt_vol)*q matches the fused fine term in
-! mg_prolong2x_fine_scatter, so an mg-off march is byte-identical to an mg-on
+! mg_fine_scatter, so an mg-off march is byte-identical to an mg-on
 ! march whose coarse correction is exactly zero (fmgrid == 0), up to that
 ! path's contraction of the added zero.
 subroutine fine_term(q, dt_vol, scale, tmp, ni, nj, nk, np)
@@ -382,9 +382,8 @@ end subroutine scree_form_q
 
 
 ! Roll the Denton history: store = residual, discarding the q it held. Called
-! only after the engine/fine-term has consumed q from store. Split out of
-! scree_roll_and_scatter so the fused scree tail, whose scatter happens inside
-! mg_prolong2x_fine_scatter, can roll without a second increment buffer.
+! only after the fine term has consumed q from store. Multigrid off only: with
+! it on, mg_fine_scatter rolls the history as it goes.
 subroutine scree_roll(residual, store, ni, nj, nk, np)
     implicit none
     integer, intent(in) :: ni, nj, nk, np
@@ -406,7 +405,7 @@ end subroutine scree_roll
 ! Roll the Denton history and frozen-pressure accumulate the full-volume
 ! increment onto cons. Tail of the multigrid-OFF scree wrapper, which still
 ! materialises the increment (as rk_plain does); the multigrid-on wrappers use
-! the fused mg_prolong2x_fine_scatter and scree_roll instead.
+! the fused mg_fine_scatter instead.
 subroutine scree_roll_and_scatter(cons, residual, store, tmp, ni, nj, nk, np)
     implicit none
     integer, intent(in) :: ni, nj, nk, np
@@ -679,7 +678,7 @@ end subroutine mg_restrict_levels
 ! unaltered. The whole of the piecewise-constant prolongation is this and the
 ! identical read in mg_fine_scatter.
 !
-! No bracket and no clamp, unlike mg_prolong2x_acc: (i+1)/2 is exact only
+! No bracket and no clamp: (i+1)/2 is exact only
 ! because ember.solver._validate_mg forces every cell dimension to be a multiple
 ! of 2**n_levels, so nfi == 2*nci in every direction. Relax that check and this
 ! reads past the end of src.
@@ -748,8 +747,7 @@ subroutine mg_collapse_levels(corr_all, n_levels, ni, nj, nk, np, n_corr)
 end subroutine mg_collapse_levels
 
 
-! Fused fine term + injected coarse correction + cell->node scatter: the
-! piecewise-constant counterpart of mg_prolong2x_fine_scatter, and the only
+! Fused fine term + injected coarse correction + cell->node scatter, the only
 ! place the fine grid is touched by the correction.
 !
 ! Under injection the correction is a CELL quantity, like the fine term, so
@@ -799,7 +797,7 @@ subroutine mg_fine_scatter_tile(src, nci, ncj, nck, base, cons, &
     real :: hist(ni-1, nj-1, nk-1, np)
     integer, intent(in) :: denton
     real, intent(in)    :: base(ni, nj, nk, np)
-    ! As in mg_prolong2x_fine_scatter: RK passes a snapshot distinct from cons,
+    ! RK passes a snapshot distinct from cons,
     ! scree passes cons itself and the aliasing is benign (every node is read
     ! and written at its own index within one statement).
     real, intent(inout) :: cons(ni, nj, nk, np)
@@ -825,7 +823,7 @@ subroutine mg_fine_scatter_tile(src, nci, ncj, nck, base, cons, &
     prev = 3 - cur
     do kc = max(1, c0-1), c1
         kb = (kc+1)/2
-        ! EXPERIMENT: the assembly plane in C (mg.c), which duplicates the
+        ! The assembly plane in C (mg.c), which duplicates the
         ! injected coarse values in registers instead of gathering them.
         mode = 0
         if (denton /= 0) then
