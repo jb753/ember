@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Version history &#8212; ember 0.8.2.dev16+gae949bed1 documentation</title>
+    <title>Version history &#8212; ember 0.9.1 documentation</title>
     <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="_static/alabaster.css?v=f6a572b4" />
@@ -14,7 +14,7 @@
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="_static/documentation_options.js?v=e1ee35ab"></script>
+    <script src="_static/documentation_options.js?v=9dc39874"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/sg-tags.js?v=d80f6fa4"></script>
@@ -37,7 +37,7 @@
 
 
 
-<p class="blurb">Version 0.8.2.dev16+gae949bed1</p>
+<p class="blurb">Version 0.9.1</p>
 
 
 
@@ -80,6 +80,7 @@
 <li class="toctree-l1"><a class="reference internal" href="api/yaml_util.html">YAML utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="references.html">Bibliography</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Version history</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#v0-9-1">0.9.1 (2026-12-23)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#v0-9-0">0.9.0 (2026-12-23)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#v0-8-1">0.8.1 (2026-12-21)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#v0-8-0">0.8.0 (2026-12-20)</a></li>
@@ -96,7 +97,7 @@
 <li class="toctree-l2"><a class="reference internal" href="#v0-4-3">0.4.3 (2026-09-16)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#v0-4-2">0.4.2 (2026-09-12)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#v0-4-1">0.4.1 (2026-09-10)</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#id17">0.4.0 (2026-09-01)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#id18">0.4.0 (2026-09-01)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#v0-3-0">0.3.0 (2026-08-31)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#v0-2-0">0.2.0 (2026-08-18)</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#v0-1-0">0.1.0 (2026-08-06)</a></li>
@@ -185,8 +186,20 @@
 <p>ember roughly follows <a class="reference external" href="https://semver.org/">semantic versioning</a> starting at
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.</p>
+<section id="v0-9-1">
+<span id="id1"></span><h2>0.9.1 (2026-12-23)<a class="headerlink" href="#v0-9-1" title="Link to this heading">¶</a></h2>
+<ul class="simple">
+<li><p>Change the default <code class="docutils literal notranslate"><span class="pre">Solver.n_step_log</span></code> from 10 to 50</p></li>
+<li><p>Fix cuts clear of any solid being refused as meeting one, when a node of the cut
+curve fell in line with nodes of the grid and round-off put part of the grid on
+the wrong side of the cut</p></li>
+<li><p>Fix matching mixing planes being refused as unmatched on fine pitchwise grids</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">block_util.to_tm3</span></code> raises a <code class="docutils literal notranslate"><span class="pre">TypeError</span></code>, not a <code class="docutils literal notranslate"><span class="pre">ValueError</span></code>, for a block
+that is not unstructured</p></li>
+</ul>
+</section>
 <section id="v0-9-0">
-<span id="id1"></span><h2>0.9.0 (2026-12-23)<a class="headerlink" href="#v0-9-0" title="Link to this heading">¶</a></h2>
+<span id="id2"></span><h2>0.9.0 (2026-12-23)<a class="headerlink" href="#v0-9-0" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Make <code class="docutils literal notranslate"><span class="pre">Fluid</span></code> immutable, and compare and hash fluids by value</p></li>
 <li><p>Store the coefficients of a <code class="docutils literal notranslate"><span class="pre">RealFluid</span></code> in single precision. Properties move
@@ -213,7 +226,7 @@ and PyYAML. The <code class="docutils literal notranslate"><span class="pre">fit
 </ul>
 </section>
 <section id="v0-8-1">
-<span id="id2"></span><h2>0.8.1 (2026-12-21)<a class="headerlink" href="#v0-8-1" title="Link to this heading">¶</a></h2>
+<span id="id3"></span><h2>0.8.1 (2026-12-21)<a class="headerlink" href="#v0-8-1" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Fix <code class="docutils literal notranslate"><span class="pre">cut.structured_traverse</span></code> and <code class="docutils literal notranslate"><span class="pre">cut.structured_multiblock</span></code> failing with
 “nodes of a hole lie on no triangle” where the sides of a hole between exact
@@ -233,7 +246,7 @@ nodes, along block interfaces and on the grid’s faces</p></li>
 </ul>
 </section>
 <section id="v0-8-0">
-<span id="id3"></span><h2>0.8.0 (2026-12-20)<a class="headerlink" href="#v0-8-0" title="Link to this heading">¶</a></h2>
+<span id="id4"></span><h2>0.8.0 (2026-12-20)<a class="headerlink" href="#v0-8-0" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Remove <code class="docutils literal notranslate"><span class="pre">ember.elliptic</span></code>, whose <code class="docutils literal notranslate"><span class="pre">winslow_sweeps</span></code> and <code class="docutils literal notranslate"><span class="pre">polish_cost</span></code> only the
 <cite>turbigen</cite> passage mesher called. The kernels its new version needs are in a
@@ -284,7 +297,7 @@ documentation</p></li>
 </ul>
 </section>
 <section id="v0-7-0">
-<span id="id4"></span><h2>0.7.0 (2026-12-16)<a class="headerlink" href="#v0-7-0" title="Link to this heading">¶</a></h2>
+<span id="id5"></span><h2>0.7.0 (2026-12-16)<a class="headerlink" href="#v0-7-0" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Rewrite viscous, residual, and smoothing Fortran kernels to call out to
 hand-optimized C kernels for better cache behaviour and improved performance</p></li>
@@ -368,7 +381,7 @@ faces for a solid and dropping it, rather than raising</p></li>
 </ul>
 </section>
 <section id="v0-6-0">
-<span id="id5"></span><h2>0.6.0 (2026-12-01)<a class="headerlink" href="#v0-6-0" title="Link to this heading">¶</a></h2>
+<span id="id6"></span><h2>0.6.0 (2026-12-01)<a class="headerlink" href="#v0-6-0" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Remove <code class="docutils literal notranslate"><span class="pre">elliptic.ttm_stencil</span></code> no longer used by the <cite>turbigen</cite> mesher</p></li>
 <li><p>Add block methods for isentropic relative velocity and Mach number:
@@ -432,7 +445,7 @@ revolution</p></li>
 </ul>
 </section>
 <section id="v0-5-0">
-<span id="id6"></span><h2>0.5.0 (2026-11-25)<a class="headerlink" href="#v0-5-0" title="Link to this heading">¶</a></h2>
+<span id="id7"></span><h2>0.5.0 (2026-11-25)<a class="headerlink" href="#v0-5-0" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Make <code class="docutils literal notranslate"><span class="pre">ember.outlet.calc_radial_equilibrium(patch)</span></code> a method
 <code class="docutils literal notranslate"><span class="pre">OutletPatch.calc_radial_equilibrium()</span></code></p></li>
@@ -465,7 +478,7 @@ a straight cut does no search over segments</p></li>
 </ul>
 </section>
 <section id="v0-4-10">
-<span id="id7"></span><h2>0.4.10 (2026-11-19)<a class="headerlink" href="#v0-4-10" title="Link to this heading">¶</a></h2>
+<span id="id8"></span><h2>0.4.10 (2026-11-19)<a class="headerlink" href="#v0-4-10" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Add optional spacing floor to elliptic Winslow sweeps that enforces
 a minimum spacing on wall-normal grid lines</p></li>
@@ -474,7 +487,7 @@ infinite, instead of hanging forever</p></li>
 </ul>
 </section>
 <section id="v0-4-9">
-<span id="id8"></span><h2>0.4.9 (2026-11-17)<a class="headerlink" href="#v0-4-9" title="Link to this heading">¶</a></h2>
+<span id="id9"></span><h2>0.4.9 (2026-11-17)<a class="headerlink" href="#v0-4-9" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Add a relaxation factor to elliptic Winslow sweeps to suppress instability</p></li>
 <li><p>Instead of erroring when a block does not divide evenly into the specified
@@ -483,7 +496,7 @@ multigrid levels, warn and allow blocks to run with fewer levels than requested<
 </ul>
 </section>
 <section id="v0-4-8">
-<span id="id9"></span><h2>0.4.8 (2026-11-09)<a class="headerlink" href="#v0-4-8" title="Link to this heading">¶</a></h2>
+<span id="id10"></span><h2>0.4.8 (2026-11-09)<a class="headerlink" href="#v0-4-8" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Add <code class="docutils literal notranslate"><span class="pre">merged</span></code> to <code class="docutils literal notranslate"><span class="pre">Grid.align_cart_unstr</span></code>, <code class="docutils literal notranslate"><span class="pre">set_primitive_cart_unstr</span></code>
 and <code class="docutils literal notranslate"><span class="pre">set_conserved_cart_unstr</span></code>, to accept a point cloud holding the
@@ -492,13 +505,13 @@ coincident nodes where blocks meet only once</p></li>
 </ul>
 </section>
 <section id="v0-4-7">
-<span id="id10"></span><h2>0.4.7 (2026-11-07)<a class="headerlink" href="#v0-4-7" title="Link to this heading">¶</a></h2>
+<span id="id11"></span><h2>0.4.7 (2026-11-07)<a class="headerlink" href="#v0-4-7" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Add an orthogonality option to the compiled elliptic smoothing kernel</p></li>
 </ul>
 </section>
 <section id="v0-4-6">
-<span id="id11"></span><h2>0.4.6 (2026-10-31)<a class="headerlink" href="#v0-4-6" title="Link to this heading">¶</a></h2>
+<span id="id12"></span><h2>0.4.6 (2026-10-31)<a class="headerlink" href="#v0-4-6" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Add <code class="docutils literal notranslate"><span class="pre">Solver.n_step_dt</span></code>, the number of steps between time step updates,
 defaulting to 5</p></li>
@@ -522,7 +535,7 @@ scattered vertices, and gaps in a cut skewed by more than a pitch</p></li>
 </ul>
 </section>
 <section id="v0-4-5">
-<span id="id12"></span><h2>0.4.5 (2026-10-13)<a class="headerlink" href="#v0-4-5" title="Link to this heading">¶</a></h2>
+<span id="id13"></span><h2>0.4.5 (2026-10-13)<a class="headerlink" href="#v0-4-5" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Allow the pitchwise node distribution of a surface-of-revolution patch to
 change along the span; a fast path remains for same distribution up span</p></li>
@@ -533,7 +546,7 @@ change along the span; a fast path remains for same distribution up span</p></li
 </ul>
 </section>
 <section id="v0-4-4">
-<span id="id13"></span><h2>0.4.4 (2026-09-30)<a class="headerlink" href="#v0-4-4" title="Link to this heading">¶</a></h2>
+<span id="id14"></span><h2>0.4.4 (2026-09-30)<a class="headerlink" href="#v0-4-4" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Add <code class="docutils literal notranslate"><span class="pre">ember.average.mass_band</span></code>, the part of a structured 2D cut carrying a
 given band of mass fraction, such as a midspan streamsurface</p></li>
@@ -550,7 +563,7 @@ adaptive smoothing sensor, defaulting to <code class="docutils literal notransla
 </ul>
 </section>
 <section id="v0-4-3">
-<span id="id14"></span><h2>0.4.3 (2026-09-16)<a class="headerlink" href="#v0-4-3" title="Link to this heading">¶</a></h2>
+<span id="id15"></span><h2>0.4.3 (2026-09-16)<a class="headerlink" href="#v0-4-3" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Match periodic patches on a difference in theta, instead of wrapping each
 face separately, relax tolerance slightly</p></li>
@@ -561,7 +574,7 @@ harmonic relaxation entirely</p></li>
 </ul>
 </section>
 <section id="v0-4-2">
-<span id="id15"></span><h2>0.4.2 (2026-09-12)<a class="headerlink" href="#v0-4-2" title="Link to this heading">¶</a></h2>
+<span id="id16"></span><h2>0.4.2 (2026-09-12)<a class="headerlink" href="#v0-4-2" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Add Jameson-style adaptive smoothing</p></li>
 <li><p>Allow cusp patches over partial j ranges</p></li>
@@ -570,14 +583,14 @@ harmonic relaxation entirely</p></li>
 </ul>
 </section>
 <section id="v0-4-1">
-<span id="id16"></span><h2>0.4.1 (2026-09-10)<a class="headerlink" href="#v0-4-1" title="Link to this heading">¶</a></h2>
+<span id="id17"></span><h2>0.4.1 (2026-09-10)<a class="headerlink" href="#v0-4-1" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Promote <cite>cut.signed_distance</cite> to public API</p></li>
 <li><p>Made performance improvements to cutting functions</p></li>
 </ul>
 </section>
-<section id="id17">
-<h2>0.4.0 (2026-09-01)<a class="headerlink" href="#id17" title="Link to this heading">¶</a></h2>
+<section id="id18">
+<h2>0.4.0 (2026-09-01)<a class="headerlink" href="#id18" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Multigrid now applies a uniform coarse correction to the fine nodes, instead
 of linearly interpolating through the coarse cell centers. This is more
@@ -591,7 +604,7 @@ Legendre/coordinate helpers move to the <code class="docutils literal notranslat
 </ul>
 </section>
 <section id="v0-3-0">
-<span id="id18"></span><h2>0.3.0 (2026-08-31)<a class="headerlink" href="#v0-3-0" title="Link to this heading">¶</a></h2>
+<span id="id19"></span><h2>0.3.0 (2026-08-31)<a class="headerlink" href="#v0-3-0" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Selective frequency damping is available again.</p></li>
 <li><p>Add <code class="docutils literal notranslate"><span class="pre">OutletPatch.P_throttle</span></code>, the static pressure level a throttled outlet
@@ -624,7 +637,7 @@ workspace for the Fortan kernels is carved out of it.</p></li>
 </ul>
 </section>
 <section id="v0-2-0">
-<span id="id19"></span><h2>0.2.0 (2026-08-18)<a class="headerlink" href="#v0-2-0" title="Link to this heading">¶</a></h2>
+<span id="id20"></span><h2>0.2.0 (2026-08-18)<a class="headerlink" href="#v0-2-0" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>Renamed <code class="docutils literal notranslate"><span class="pre">ember.set_iter</span></code> to <code class="docutils literal notranslate"><span class="pre">ember.set_iterative</span></code>.</p></li>
 <li><p>Removed <code class="docutils literal notranslate"><span class="pre">BlockRestart</span></code> and its helpers.</p></li>
@@ -690,7 +703,7 @@ resolved shear when built with gfortran 13.</p></li>
 </ul>
 </section>
 <section id="v0-1-0">
-<span id="id20"></span><h2>0.1.0 (2026-08-06)<a class="headerlink" href="#v0-1-0" title="Link to this heading">¶</a></h2>
+<span id="id21"></span><h2>0.1.0 (2026-08-06)<a class="headerlink" href="#v0-1-0" title="Link to this heading">¶</a></h2>
 <ul class="simple">
 <li><p>First public release on the Python Package Index.</p></li>
 </ul>

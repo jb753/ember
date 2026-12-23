@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.mixing &#8212; ember 0.8.2.dev16+gae949bed1 documentation</title>
+    <title>ember.mixing &#8212; ember 0.9.1 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=e1ee35ab"></script>
+    <script src="../../_static/documentation_options.js?v=9dc39874"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -35,7 +35,7 @@
 
 
 
-<p class="blurb">Version 0.8.2.dev16+gae949bed1</p>
+<p class="blurb">Version 0.9.1</p>
 
 
 
@@ -237,6 +237,8 @@
 <span class="sd">ember.patch.NonReflectingPatch : The condition itself</span>
 <span class="sd">"""</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">types</span><span class="w"> </span><span class="kn">import</span> <span class="n">MappingProxyType</span>
+
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">ember.fortran</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">ft</span>
@@ -285,7 +287,7 @@
 
     <span class="c1"># The exchange fills every row, so nothing is required of the user, and</span>
     <span class="c1"># every row is seeded from this side's own mean until it has run once.</span>
-    <span class="n">_target_setters</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="n">_target_setters</span> <span class="o">=</span> <span class="n">MappingProxyType</span><span class="p">({})</span>
 
     <span class="n">_target_seeded</span> <span class="o">=</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">4</span><span class="p">)</span>
 
