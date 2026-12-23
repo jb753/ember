@@ -29,17 +29,16 @@ working fluid and the operating point.
 The case is the LISA research turbine at ETH Zurich, at the design point given by
 Behr (Diss. ETH No. 17283, 2007).
 
-.. GENERATED FROM PYTHON SOURCE LINES 13-26
+.. GENERATED FROM PYTHON SOURCE LINES 13-25
 
 .. code-block:: Python
 
-
-    import dataclasses
 
     import matplotlib.pyplot as plt
     import numpy as np
 
     import ember.average
+    import ember.cut
     import ember.fluid
     import ember.grid
     import ember.patch
@@ -53,7 +52,7 @@ Behr (Diss. ETH No. 17283, 2007).
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 27-36
+.. GENERATED FROM PYTHON SOURCE LINES 26-35
 
 Reading the mesh
 ----------------
@@ -65,7 +64,7 @@ Neither says how many blades there are, which sets the pitch each
 passage repeats over, so we give that for every block. The stators have eight
 blocks each and the rotor ten, the last two of them filling its tip gap.
 
-.. GENERATED FROM PYTHON SOURCE LINES 36-48
+.. GENERATED FROM PYTHON SOURCE LINES 35-47
 
 .. code-block:: Python
 
@@ -94,12 +93,12 @@ blocks each and the rotor ten, the last two of them filling its tip gap.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 49-51
+.. GENERATED FROM PYTHON SOURCE LINES 48-50
 
 In each row the first block is an O-mesh wrapped round the blade, whose surface is
 where its last index is zero. Here are the three blades at mid-span.
 
-.. GENERATED FROM PYTHON SOURCE LINES 51-62
+.. GENERATED FROM PYTHON SOURCE LINES 50-61
 
 .. code-block:: Python
 
@@ -126,7 +125,7 @@ where its last index is zero. Here are the three blades at mid-span.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 63-69
+.. GENERATED FROM PYTHON SOURCE LINES 62-68
 
 Rotation
 --------
@@ -135,7 +134,7 @@ Every block is solved in a frame that turns at its own angular velocity, and its
 walls turn with it. The casing over the rotor does not, so it needs a patch that
 says so.
 
-.. GENERATED FROM PYTHON SOURCE LINES 69-77
+.. GENERATED FROM PYTHON SOURCE LINES 68-76
 
 .. code-block:: Python
 
@@ -154,7 +153,7 @@ says so.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 78-83
+.. GENERATED FROM PYTHON SOURCE LINES 77-82
 
 Mean line
 ---------
@@ -162,7 +161,7 @@ Mean line
 The design gives the flow at four stations: the inlet, and the exit of each row.
 We use it to choose the scales of the fluid, and to guess the flow field.
 
-.. GENERATED FROM PYTHON SOURCE LINES 83-98
+.. GENERATED FROM PYTHON SOURCE LINES 82-97
 
 .. code-block:: Python
 
@@ -188,12 +187,12 @@ We use it to choose the scales of the fluid, and to guess the flow field.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 99-101
+.. GENERATED FROM PYTHON SOURCE LINES 98-100
 
 The turbulence model needs the distance to the nearest wall, capped at 3% of the
 blade pitch.
 
-.. GENERATED FROM PYTHON SOURCE LINES 101-104
+.. GENERATED FROM PYTHON SOURCE LINES 100-103
 
 .. code-block:: Python
 
@@ -207,7 +206,7 @@ blade pitch.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 105-110
+.. GENERATED FROM PYTHON SOURCE LINES 104-109
 
 Boundary conditions
 -------------------
@@ -215,7 +214,7 @@ Boundary conditions
 Air enters along the axis, with a little less stagnation pressure in the boundary
 layers over the fifth of the span next to the hub and the casing.
 
-.. GENERATED FROM PYTHON SOURCE LINES 110-121
+.. GENERATED FROM PYTHON SOURCE LINES 109-120
 
 .. code-block:: Python
 
@@ -237,12 +236,12 @@ layers over the fifth of the span next to the hub and the casing.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 122-124
+.. GENERATED FROM PYTHON SOURCE LINES 121-123
 
 The flow leaves with a swirl, which makes the pressure rise from hub to casing. We
 fix it at the hub and have the solver find the rest from radial equilibrium.
 
-.. GENERATED FROM PYTHON SOURCE LINES 124-128
+.. GENERATED FROM PYTHON SOURCE LINES 123-127
 
 .. code-block:: Python
 
@@ -257,16 +256,15 @@ fix it at the hub and have the solver find the rest from radial equilibrium.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 129-135
+.. GENERATED FROM PYTHON SOURCE LINES 128-133
 
 Initial guess
 -------------
 
 Along each blade, the flow goes steadily from one station of the mean line to the
-next, and between blades it stays the same. In the O-mesh it slows to rest towards
-the walls: at full speed it would start by blowing into the trailing edge.
+next, and between blades it stays the same.
 
-.. GENERATED FROM PYTHON SOURCE LINES 135-155
+.. GENERATED FROM PYTHON SOURCE LINES 133-148
 
 .. code-block:: Python
 
@@ -280,11 +278,6 @@ the walls: at full speed it would start by blowing into the trailing edge.
         P_block, T_block, Vx_block, Vt_block = (
             np.interp(block.x, x_edge, value[station]) for value in (P, T, Vx, Vt)
         )
-        if block in (stator1[0], rotor[0], stator2[0]):
-            slow = np.sqrt(block.wdist / block.wdist.max())
-            Vx_block = Vx_block * slow
-            Vt_wall = block.Omega * block.r
-            Vt_block = Vt_wall + (Vt_block - Vt_wall) * slow
         block.set_P_T(P_block, T_block)
         block.set_Vx(Vx_block)
         block.set_Vr(0.0)
@@ -297,62 +290,119 @@ the walls: at full speed it would start by blowing into the trailing edge.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 156-161
+.. GENERATED FROM PYTHON SOURCE LINES 149-156
 
 Solution
 --------
 
-As for :doc:`the cascade <run_cascade>`, a soft start comes before the full solver. It
-is longer here, as the mixing planes between the rows take time to settle.
+The guess is too far from the answer to start with the solver's default settings,
+which suited :doc:`the cascade <run_cascade>`: the mixing planes between the rows
+take time to settle. So first comes a short march with
+:meth:`~ember.solver.Solver.soft`, the same solver made slower and more robust.
 
-.. GENERATED FROM PYTHON SOURCE LINES 161-169
+.. GENERATED FROM PYTHON SOURCE LINES 156-164
 
 .. code-block:: Python
 
 
     solver = ember.solver.Solver(n_step=1000, n_step_avg=250)
-    soft = dataclasses.replace(solver.soft(), n_step=500)
 
-    soft.run(grid)
+    solver.soft(n_step=500).run(grid)
     history = solver.run(grid)
     assert not history.diverged
+    print(f"Mass flow error: {history.err_mdot[-1]:.2%}")
 
 
 
 
 
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    Mass flow error: 0.44%
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 170-176
 
-Performance
------------
+.. GENERATED FROM PYTHON SOURCE LINES 165-171
 
-In each row the last of the eight blocks round the blade runs to the exit, and the one
-before it from the inlet, each right across the passage. Averages over their
-ends give the performance.
+Saving and restarting
+---------------------
 
-.. GENERATED FROM PYTHON SOURCE LINES 176-199
+That is only loosely converged: more flow leaves than enters. A grid is saved with
+everything needed to carry on from it, the mesh, the patches, the fluid and the flow,
+and can be read back in another session.
+
+.. GENERATED FROM PYTHON SOURCE LINES 171-175
 
 .. code-block:: Python
 
 
-
-    def average(face, name):
-        """Mass average of the property `name` over `face`."""
-        return ember.average.mass_average(getattr(face, name), face)
+    grid.write_emb("lisa.emb")
+    grid = ember.grid.Grid.read_emb("lisa.emb")
 
 
-    inlet_face, rotor_exit, exit_face = stator1[6][0], rotor[7][-1], stator2[7][-1]
-    Po, To = (
-        np.array([average(face, name) for face in (inlet_face, rotor_exit)])
-        for name in ("Po", "To")
+
+
+
+
+
+
+.. GENERATED FROM PYTHON SOURCE LINES 176-178
+
+:meth:`~ember.solver.BaseSolver.restart` gives the solver set up to continue a solution,
+rather than to start from a guess. Another 500 steps all but close the mass flow.
+
+.. GENERATED FROM PYTHON SOURCE LINES 178-184
+
+.. code-block:: Python
+
+
+    solver = ember.solver.Solver(n_step=500, n_step_avg=250)
+    history = solver.restart().run(grid)
+    assert not history.diverged
+    print(f"Mass flow error: {history.err_mdot[-1]:.2%}")
+
+
+
+
+
+.. rst-class:: sphx-glr-script-out
+
+ .. code-block:: none
+
+    Mass flow error: -0.06%
+
+
+
+
+.. GENERATED FROM PYTHON SOURCE LINES 185-193
+
+Performance
+-----------
+
+The performance is judged at three stations: the inlet, behind the rotor, and the
+exit. :func:`ember.cut.structured_traverse` cuts the grid along a meridional line,
+here from hub to casing at one axial distance, into a structured sheet that runs once
+round the pitch, whichever blocks it crosses. The functions of :mod:`ember.average`
+then reduce a sheet to single values.
+
+.. GENERATED FROM PYTHON SOURCE LINES 193-211
+
+.. code-block:: Python
+
+
+    stage_in, rotor_out, stage_out = (
+        ember.cut.structured_traverse(grid, [[x, 0.33], [x, 0.40]])
+        for x in (0.13, 0.32, 0.45)  # Axial distance [m]
     )
+    Po = np.array([ember.average.mass_average(c.Po, c) for c in (stage_in, rotor_out)])
+    To = np.array([ember.average.mass_average(c.To, c) for c in (stage_in, rotor_out)])
     U = Omega * 0.365  # Blade speed at mid-span [m/s]
     psi = cp * (To[0] - To[1]) / U**2
     eta = (1.0 - To[1] / To[0]) / (1.0 - (Po[1] / Po[0]) ** (1.0 - 1.0 / gamma))
-    mdot = ember.average.flow_mass(exit_face) * stator2[0].Nb
+    mdot = ember.average.flow_mass(stage_out) * stage_out.Nb
 
     print("                          ember  measured")
     print(f"Mass flow [kg/s]          {mdot:5.2f}    11.70")
@@ -369,39 +419,42 @@ ends give the performance.
  .. code-block:: none
 
                               ember  measured
-    Mass flow [kg/s]          11.87    11.70
+    Mass flow [kg/s]          11.82    11.70
     Stage loading              2.29     2.26
     Stage pressure ratio      1.354    1.350
-    Stage efficiency          0.893    0.910
+    Stage efficiency          0.892    0.910
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 200-208
+.. GENERATED FROM PYTHON SOURCE LINES 212-222
 
-This is loosely converged, to keep the example short: about 1% more flow still leaves
-than enters, which more steps would close. The mesh is a coarse one too, with
-its first cells at a :math:`y^+` of about 30.
+The mesh is a coarse one, with its first cells at a :math:`y^+` of about 30.
 
 Flow field
 ----------
 
-The relative Mach number at mid-span, over two passages of each row.
+:func:`ember.cut.structured_multiblock` cuts the grid along a meridional line as
+:func:`~ember.cut.structured_traverse` does, but where the cut meets a blade it splits
+into several sheets. A line at constant radius through the whole machine gives the
+blade-to-blade surface at mid-span, here coloured by the relative Mach number over two
+passages of each row. Each sheet carries the number of blades of its row.
 
-.. GENERATED FROM PYTHON SOURCE LINES 208-226
+.. GENERATED FROM PYTHON SOURCE LINES 222-241
 
 .. code-block:: Python
 
 
+    b2b = ember.cut.structured_multiblock(grid, [[0.12, 0.365], [0.46, 0.365]])
+
     fig, ax = plt.subplots(figsize=(8.0, 4.0))
-    for block in (*stator1, *rotor[:8], *stator2):
-        j = block.nj // 2
+    for cut in b2b:
         for n in (0, 1):
-            theta = block.t[:, j] + n * 2.0 * np.pi / block.Nb
+            theta = cut.t + n * 2.0 * np.pi / cut.Nb
             contours = ax.contourf(
-                block.x[:, j],
-                block.r[:, j] * theta,
-                block.Ma_rel[:, j],
+                cut.x,
+                cut.r * theta,
+                cut.Ma_rel,
                 np.linspace(0.0, 0.8, 17),
                 extend="max",
             )
@@ -425,7 +478,7 @@ The relative Mach number at mid-span, over two passages of each row.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (5 minutes 55.445 seconds)
+   **Total running time of the script:** (15 minutes 34.404 seconds)
 
 
 .. _sphx_glr_download_auto_examples_run_stage.py:

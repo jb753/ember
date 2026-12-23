@@ -4,15 +4,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.rotating &#8212; ember 0.8.1 documentation</title>
+    <title>ember.rotating &#8212; ember 0.8.2.dev16+gae949bed1 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
-    <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery.css?v=fd6457a4" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sphinx_autodoc_typehints.css?v=057ac668" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery.css?v=c83e6b79" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=ec16d22d"></script>
+    <script src="../../_static/documentation_options.js?v=e1ee35ab"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +35,7 @@
 
 
 
-<p class="blurb">Version 0.8.1</p>
+<p class="blurb">Version 0.8.2.dev16+gae949bed1</p>
 
 
 
@@ -157,14 +158,14 @@
           <div class="body" role="main">
             
   <h1>Source code for ember.rotating</h1><div class="highlight"><pre>
-<span></span><span class="sd">&quot;&quot;&quot;Rotating wall boundary condition patch.</span>
+<span></span><span class="sd">"""Rotating wall boundary condition patch.</span>
 
 <span class="sd">RotatingPatch represents a rotating wall boundary with specified angular velocity.</span>
 
 <span class="sd">See Also</span>
 <span class="sd">--------</span>
 <span class="sd">ember.patch.Patch : Base class for all patches</span>
-<span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">"""</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
@@ -174,7 +175,7 @@
 <div class="viewcode-block" id="RotatingPatch">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.RotatingPatch">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">RotatingPatch</span><span class="p">(</span><span class="n">Patch</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Rotating wall boundary with a prescribed angular velocity.</span>
+<span class="w">    </span><span class="sd">"""Rotating wall boundary with a prescribed angular velocity.</span>
 
 <span class="sd">    Overrides the wall angular velocity on the patch face used by the Fortran</span>
 <span class="sd">    flux routines to compute wall-relative velocities. Faces without a</span>
@@ -183,7 +184,7 @@
 
 <span class="sd">    Angular velocity must be set via :meth:`set_Omega` or :meth:`set_rpm`</span>
 <span class="sd">    before the solver runs.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_copy</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">c</span><span class="p">):</span>
         <span class="n">c</span><span class="o">.</span><span class="n">_Omega</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_Omega</span>
@@ -194,23 +195,23 @@
 <div class="viewcode-block" id="RotatingPatch.set_Omega">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.RotatingPatch.set_Omega">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">set_Omega</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">Omega</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Set the wall angular velocity.</span>
+<span class="w">        </span><span class="sd">"""Set the wall angular velocity.</span>
 
 <span class="sd">        Parameters</span>
 <span class="sd">        ----------</span>
 <span class="sd">        Omega : float</span>
 <span class="sd">            Angular velocity [rad/s]. Must be a scalar.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">Omega_arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">Omega</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">Omega_arr</span><span class="o">.</span><span class="n">ndim</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Omega must be a scalar, not an array&quot;</span><span class="p">)</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Omega must be a scalar, not an array"</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_Omega</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">(</span><span class="n">Omega</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="RotatingPatch.set_rpm">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.RotatingPatch.set_rpm">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">set_rpm</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">rpm</span><span class="p">):</span>
-<span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Set the wall angular velocity from revolutions per minute.</span>
+<span class="w">        </span><span class="sa">r</span><span class="sd">"""Set the wall angular velocity from revolutions per minute.</span>
 
 <span class="sd">        Converts via :math:`\Omega = \mathrm{rpm} \cdot 2\pi / 60`.</span>
 
@@ -218,18 +219,18 @@
 <span class="sd">        ----------</span>
 <span class="sd">        rpm : float</span>
 <span class="sd">            Rotational speed [rev/min].</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">set_Omega</span><span class="p">(</span><span class="n">rpm</span> <span class="o">*</span> <span class="mf">2.0</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">pi</span> <span class="o">/</span> <span class="mf">60.0</span><span class="p">)</span></div>
 
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">Omega</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Angular velocity [rad/s].&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Angular velocity [rad/s]."""</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_Omega</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">rpm</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Angular velocity in revolutions per minute [rpm].&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Angular velocity in revolutions per minute [rpm]."""</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_Omega</span> <span class="o">*</span> <span class="mf">60.0</span> <span class="o">/</span> <span class="p">(</span><span class="mf">2.0</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">pi</span><span class="p">)</span></div>
 
 </pre></div>
@@ -244,7 +245,7 @@
       &#169;2023–2026, James Brind.
       
       |
-      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.0</a>
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.2.0</a>
       &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
       
     </div>

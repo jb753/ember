@@ -1,1 +1,32 @@
-/* This file intentionally left blank. */
+/* Three front-page figures side by side, stacking on narrow screens. */
+div.front-row {
+    display: flex;
+    gap: 1em;
+    margin: 1.5em 0;
+}
+div.front-row figure,
+div.front-row div.figure {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+}
+div.front-row img {
+    width: 100%;
+    height: auto;
+}
+div.front-row figcaption,
+div.front-row p.caption {
+    margin-top: 0.3em;
+    text-align: center;
+    font-size: 1.2em;
+    font-weight: bold;
+}
+div.front-row figcaption p {
+    margin: 0;
+}
+@media screen and (max-width: 600px) {
+    div.front-row {
+        flex-direction: column;
+    }
+}

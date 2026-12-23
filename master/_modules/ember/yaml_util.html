@@ -4,15 +4,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.yaml_util &#8212; ember 0.8.1 documentation</title>
+    <title>ember.yaml_util &#8212; ember 0.8.2.dev16+gae949bed1 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
-    <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery.css?v=fd6457a4" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sphinx_autodoc_typehints.css?v=057ac668" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery.css?v=c83e6b79" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=ec16d22d"></script>
+    <script src="../../_static/documentation_options.js?v=e1ee35ab"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +35,7 @@
 
 
 
-<p class="blurb">Version 0.8.1</p>
+<p class="blurb">Version 0.8.2.dev16+gae949bed1</p>
 
 
 
@@ -157,7 +158,7 @@
           <div class="body" role="main">
             
   <h1>Source code for ember.yaml_util</h1><div class="highlight"><pre>
-<span></span><span class="sd">&quot;&quot;&quot;Read and write YAML files with numpy and :class:`~pathlib.Path` support.</span>
+<span></span><span class="sd">"""Read and write YAML files with numpy and :class:`~pathlib.Path` support.</span>
 
 <span class="sd">This module is a convenience for plugins, not core code -- nothing</span>
 <span class="sd">in :mod:`ember` itself depends on it. A plugin that wants to load or save</span>
@@ -169,11 +170,11 @@
 <span class="sd">- Dump numpy arrays and scalars as plain YAML lists and scalars</span>
 <span class="sd">- :class:`~pathlib.Path` as an expanded string</span>
 <span class="sd">- Parse scientific notation without decimal points e.g. ``1e-5``</span>
-<span class="sd">- Use PyYAML&#39;s ``CSafeLoader``/``CSafeDumper`` for speed where</span>
+<span class="sd">- Use PyYAML's ``CSafeLoader``/``CSafeDumper`` for speed where</span>
 <span class="sd">  available, falling back to the pure-Python versions otherwise</span>
 <span class="sd">- Always read and write files as UTF-8 encoded</span>
 
-<span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">"""</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">yaml</span>
@@ -182,7 +183,7 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_represent_float</span><span class="p">(</span><span class="n">dumper</span><span class="p">,</span> <span class="n">data</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Represent a numpy float as a YAML float scalar.</span>
+<span class="w">    </span><span class="sd">"""Represent a numpy float as a YAML float scalar.</span>
 
 <span class="sd">    Registered as a representer for ``numpy.float64`` and ``numpy.float32``</span>
 <span class="sd">    so that ``yaml.safe_dump`` does not raise on them.</span>
@@ -198,12 +199,12 @@
 <span class="sd">    -------</span>
 <span class="sd">    ScalarNode</span>
 <span class="sd">        YAML float scalar node.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="k">return</span> <span class="n">dumper</span><span class="o">.</span><span class="n">represent_scalar</span><span class="p">(</span><span class="s2">&quot;tag:yaml.org,2002:float&quot;</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">data</span><span class="p">))</span>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="n">dumper</span><span class="o">.</span><span class="n">represent_scalar</span><span class="p">(</span><span class="s2">"tag:yaml.org,2002:float"</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">data</span><span class="p">))</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_represent_int</span><span class="p">(</span><span class="n">dumper</span><span class="p">,</span> <span class="n">data</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Represent a numpy int as a YAML int scalar.</span>
+<span class="w">    </span><span class="sd">"""Represent a numpy int as a YAML int scalar.</span>
 
 <span class="sd">    Registered as a representer for ``numpy.int64`` and ``numpy.int32`` so</span>
 <span class="sd">    that ``yaml.safe_dump`` does not raise on them.</span>
@@ -219,12 +220,12 @@
 <span class="sd">    -------</span>
 <span class="sd">    ScalarNode</span>
 <span class="sd">        YAML int scalar node.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="k">return</span> <span class="n">dumper</span><span class="o">.</span><span class="n">represent_scalar</span><span class="p">(</span><span class="s2">&quot;tag:yaml.org,2002:int&quot;</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">data</span><span class="p">))</span>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="n">dumper</span><span class="o">.</span><span class="n">represent_scalar</span><span class="p">(</span><span class="s2">"tag:yaml.org,2002:int"</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">data</span><span class="p">))</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_represent_ndarray</span><span class="p">(</span><span class="n">dumper</span><span class="p">,</span> <span class="n">data</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Represent a numpy array as a YAML list.</span>
+<span class="w">    </span><span class="sd">"""Represent a numpy array as a YAML list.</span>
 
 <span class="sd">    Registered as a representer for :class:`numpy.ndarray` so that</span>
 <span class="sd">    ``yaml.safe_dump`` does not raise on it. The array is converted with</span>
@@ -242,12 +243,12 @@
 <span class="sd">    -------</span>
 <span class="sd">    SequenceNode</span>
 <span class="sd">        YAML sequence node.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="k">return</span> <span class="n">dumper</span><span class="o">.</span><span class="n">represent_list</span><span class="p">(</span><span class="n">data</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_represent_path</span><span class="p">(</span><span class="n">dumper</span><span class="p">,</span> <span class="n">data</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Represent a path object as a YAML string scalar.</span>
+<span class="w">    </span><span class="sd">"""Represent a path object as a YAML string scalar.</span>
 
 <span class="sd">    Registered as a *multi* representer for :class:`pathlib.PurePath`, which</span>
 <span class="sd">    matches along the mro and so covers every concrete path class at once.</span>
@@ -257,7 +258,7 @@
 <span class="sd">    Windows, and the bare ``Path`` registration therefore never fires at all.</span>
 
 <span class="sd">    The path is expanded with :meth:`~pathlib.Path.expanduser` before</span>
-<span class="sd">    representing, so a leading ``~`` is resolved to the user&#39;s home directory</span>
+<span class="sd">    representing, so a leading ``~`` is resolved to the user's home directory</span>
 <span class="sd">    in the dumped string. Pure paths have no ``expanduser``, and none is</span>
 <span class="sd">    wanted: they name a path without a filesystem to resolve it against.</span>
 
@@ -272,10 +273,10 @@
 <span class="sd">    -------</span>
 <span class="sd">    ScalarNode</span>
 <span class="sd">        YAML string scalar node.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">Path</span><span class="p">):</span>
         <span class="n">data</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">expanduser</span><span class="p">()</span>
-    <span class="k">return</span> <span class="n">dumper</span><span class="o">.</span><span class="n">represent_scalar</span><span class="p">(</span><span class="s2">&quot;tag:yaml.org,2002:str&quot;</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">data</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">dumper</span><span class="o">.</span><span class="n">represent_scalar</span><span class="p">(</span><span class="s2">"tag:yaml.org,2002:str"</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">data</span><span class="p">))</span>
 
 
 <span class="n">yaml</span><span class="o">.</span><span class="n">representer</span><span class="o">.</span><span class="n">SafeRepresenter</span><span class="o">.</span><span class="n">add_representer</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">,</span> <span class="n">_represent_float</span><span class="p">)</span>
@@ -297,23 +298,23 @@
 <span class="n">_Dumper</span> <span class="o">=</span> <span class="n">yaml</span><span class="o">.</span><span class="n">CSafeDumper</span> <span class="k">if</span> <span class="n">yaml</span><span class="o">.</span><span class="n">__with_libyaml__</span> <span class="k">else</span> <span class="n">yaml</span><span class="o">.</span><span class="n">SafeDumper</span>
 
 
-<span class="c1">#: Regex matching floats that ``yaml.SafeLoader``&#39;s default implicit</span>
+<span class="c1">#: Regex matching floats that ``yaml.SafeLoader``'s default implicit</span>
 <span class="c1">#: resolver misses, in particular scientific notation with no decimal point</span>
 <span class="c1">#: (``1e-5``). Passed to ``yaml.BaseResolver.add_implicit_resolver`` by</span>
 <span class="c1">#: :func:`_float_loader`.</span>
-<span class="n">_FLOAT_PATTERN</span> <span class="o">=</span> <span class="s2">&quot;&quot;&quot;^(?:</span>
+<span class="n">_FLOAT_PATTERN</span> <span class="o">=</span> <span class="s2">"""^(?:</span>
 <span class="s2">        [-+]?(?:[0-9][0-9_]*)</span><span class="se">\\</span><span class="s2">.[0-9_]*(?:[eE][-+]?[0-9]+)?</span>
 <span class="s2">        |[-+]?(?:[0-9][0-9_]*)(?:[eE][-+]?[0-9]+)</span>
 <span class="s2">        |</span><span class="se">\\</span><span class="s2">.[0-9_]+(?:[eE][-+][0-9]+)?</span>
 <span class="s2">        |[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+</span><span class="se">\\</span><span class="s2">.[0-9_]*</span>
 <span class="s2">        |[-+]?</span><span class="se">\\</span><span class="s2">.(?:inf|Inf|INF)</span>
-<span class="s2">        |</span><span class="se">\\</span><span class="s2">.(?:nan|NaN|NAN))$&quot;&quot;&quot;</span>
+<span class="s2">        |</span><span class="se">\\</span><span class="s2">.(?:nan|NaN|NAN))$"""</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_float_loader</span><span class="p">():</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Build a loader that parses scientific-notation floats.</span>
+<span class="w">    </span><span class="sd">"""Build a loader that parses scientific-notation floats.</span>
 
-<span class="sd">    Patches :data:`_Loader`&#39;s implicit resolver for the</span>
+<span class="sd">    Patches :data:`_Loader`'s implicit resolver for the</span>
 <span class="sd">    ``tag:yaml.org,2002:float`` tag with :data:`_FLOAT_PATTERN`, so values</span>
 <span class="sd">    such as ``1e-5`` load as :class:`float` rather than :class:`str`. The</span>
 <span class="sd">    patch is applied to the :data:`_Loader` class itself, so it persists</span>
@@ -329,11 +330,11 @@
 <span class="sd">    type</span>
 <span class="sd">        :data:`_Loader`, with the corrected float resolver installed,</span>
 <span class="sd">        suitable for passing as the ``Loader`` argument to ``yaml.load``.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">_Loader</span><span class="o">.</span><span class="n">add_implicit_resolver</span><span class="p">(</span>
-        <span class="s2">&quot;tag:yaml.org,2002:float&quot;</span><span class="p">,</span>
+        <span class="s2">"tag:yaml.org,2002:float"</span><span class="p">,</span>
         <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">_FLOAT_PATTERN</span><span class="p">,</span> <span class="n">re</span><span class="o">.</span><span class="n">X</span><span class="p">),</span>
-        <span class="nb">list</span><span class="p">(</span><span class="s2">&quot;-+0123456789.&quot;</span><span class="p">),</span>
+        <span class="nb">list</span><span class="p">(</span><span class="s2">"-+0123456789."</span><span class="p">),</span>
     <span class="p">)</span>
     <span class="k">return</span> <span class="n">_Loader</span>
 
@@ -341,7 +342,7 @@
 <div class="viewcode-block" id="read_yaml">
 <a class="viewcode-back" href="../../api/yaml_util.html#ember.yaml_util.read_yaml">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">read_yaml</span><span class="p">(</span><span class="n">fname</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Read a dictionary from a YAML file.</span>
+<span class="w">    </span><span class="sd">"""Read a dictionary from a YAML file.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -352,19 +353,19 @@
 <span class="sd">    -------</span>
 <span class="sd">    dict</span>
 <span class="sd">        Parsed contents of the file.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="c1"># Explicit encoding, because Python&#39;s default is the locale&#39;s: a file with</span>
+<span class="sd">    """</span>
+    <span class="c1"># Explicit encoding, because Python's default is the locale's: a file with</span>
     <span class="c1"># a degree sign in it reads differently on a machine that is not UTF-8, and</span>
     <span class="c1"># YAML is UTF-8 by specification anyway.</span>
-    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">fname</span><span class="p">,</span> <span class="s2">&quot;r&quot;</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">&quot;utf-8&quot;</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">fname</span><span class="p">,</span> <span class="s2">"r"</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">yaml</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">f</span><span class="p">,</span> <span class="n">Loader</span><span class="o">=</span><span class="n">_float_loader</span><span class="p">())</span></div>
 
 
 
 <div class="viewcode-block" id="write_yaml">
 <a class="viewcode-back" href="../../api/yaml_util.html#ember.yaml_util.write_yaml">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">write_yaml</span><span class="p">(</span><span class="n">d</span><span class="p">,</span> <span class="n">fname</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s2">&quot;w&quot;</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Write a dictionary to a YAML file.</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">write_yaml</span><span class="p">(</span><span class="n">d</span><span class="p">,</span> <span class="n">fname</span><span class="p">,</span> <span class="n">mode</span><span class="o">=</span><span class="s2">"w"</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Write a dictionary to a YAML file.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -373,10 +374,10 @@
 <span class="sd">    fname : str or Path</span>
 <span class="sd">        Path to the YAML file to write.</span>
 <span class="sd">    mode : str, optional</span>
-<span class="sd">        Mode to open `fname` with. Defaults to ``&quot;w&quot;``; pass ``&quot;a&quot;`` to</span>
+<span class="sd">        Mode to open `fname` with. Defaults to ``"w"``; pass ``"a"`` to</span>
 <span class="sd">        append a further document to an existing file.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">fname</span><span class="p">,</span> <span class="n">mode</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">&quot;utf-8&quot;</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+<span class="sd">    """</span>
+    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">fname</span><span class="p">,</span> <span class="n">mode</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
         <span class="n">yaml</span><span class="o">.</span><span class="n">dump</span><span class="p">(</span><span class="n">d</span><span class="p">,</span> <span class="n">f</span><span class="p">,</span> <span class="n">Dumper</span><span class="o">=</span><span class="n">_Dumper</span><span class="p">,</span> <span class="n">explicit_start</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">explicit_end</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span></div>
 
 </pre></div>
@@ -391,7 +392,7 @@
       &#169;2023–2026, James Brind.
       
       |
-      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.0</a>
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.2.0</a>
       &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
       
     </div>

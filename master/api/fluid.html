@@ -5,15 +5,16 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Fluid &#8212; ember 0.8.1 documentation</title>
+    <title>Fluid &#8212; ember 0.8.2.dev16+gae949bed1 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
-    <link rel="stylesheet" type="text/css" href="../_static/sg_gallery.css?v=fd6457a4" />
+    <link rel="stylesheet" type="text/css" href="../_static/sphinx_autodoc_typehints.css?v=057ac668" />
+    <link rel="stylesheet" type="text/css" href="../_static/sg_gallery.css?v=c83e6b79" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=ec16d22d"></script>
+    <script src="../_static/documentation_options.js?v=e1ee35ab"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -38,7 +39,7 @@
 
 
 
-<p class="blurb">Version 0.8.1</p>
+<p class="blurb">Version 0.8.2.dev16+gae949bed1</p>
 
 
 
@@ -107,6 +108,7 @@
 <li class="toctree-l3"><a class="reference internal" href="#ember.fluid.Fluid.rhoV_ref"><code class="docutils literal notranslate"><span class="pre">rhoV_ref</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.fluid.Fluid.T_dtm"><code class="docutils literal notranslate"><span class="pre">T_dtm</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.fluid.Fluid.T_ref"><code class="docutils literal notranslate"><span class="pre">T_ref</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="#ember.fluid.Fluid.u_dtm"><code class="docutils literal notranslate"><span class="pre">u_dtm</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.fluid.Fluid.u_ref"><code class="docutils literal notranslate"><span class="pre">u_ref</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.fluid.Fluid.V_ref"><code class="docutils literal notranslate"><span class="pre">V_ref</span></code></a></li>
 </ul>
@@ -303,13 +305,20 @@ fluid. These must be passed into the constructor on initialisation. Storage of t
 meaningful. Therefore, we have freedom to set the physical state at which
 these properties are zero, to improve numerics and reduce precision errors due
 to subtracting two large floats. We define a thermodynamic datum
-<span class="math notranslate nohighlight">\((p_\mathrm{dtm}, T_\mathrm{dtm})\)</span> where <span class="math notranslate nohighlight">\(u = s = 0\)</span>
-simultaneously. Enthalpy at the datum is not zero because of the pressure term
-in <span class="math notranslate nohighlight">\(h = u + p/\rho\)</span>.</p>
+<span class="math notranslate nohighlight">\((p_\mathrm{dtm}, T_\mathrm{dtm})\)</span> where <span class="math notranslate nohighlight">\(s = 0\)</span> and
+<span class="math notranslate nohighlight">\(u = u_\mathrm{dtm}\)</span>, zero unless asked otherwise. Enthalpy at the datum
+is not zero because of the pressure term in <span class="math notranslate nohighlight">\(h = u + p/\rho\)</span>.</p>
+<p>The datum energy <span class="math notranslate nohighlight">\(u_\mathrm{dtm}\)</span> lets the zero of energy sit anywhere,
+whatever the equation of state. Putting the stagnation enthalpy of a flow near
+zero, so that the energy fluxes are small, needs internal energy to be zero at
+a state hotter than any in the flow by about <span class="math notranslate nohighlight">\(p/\rho + V^2/2\)</span>. A real
+fluid’s fit box need not reach that far, but it does hold the flow’s own mean
+state, which can be the datum with <span class="math notranslate nohighlight">\(u_\mathrm{dtm} = -(p/\rho + V^2/2)\)</span>.</p>
 <p>It is possible to shift the datum state of a fluid instance using
 <code class="docutils literal notranslate"><span class="pre">change_datum</span></code>, which returns a new instance with the same properties but
-shifted datum. The current datum is accessible via
-<a class="reference internal" href="#ember.fluid.Fluid.P_dtm" title="ember.fluid.Fluid.P_dtm"><code class="xref py py-attr docutils literal notranslate"><span class="pre">P_dtm</span></code></a> and <a class="reference internal" href="#ember.fluid.Fluid.T_dtm" title="ember.fluid.Fluid.T_dtm"><code class="xref py py-attr docutils literal notranslate"><span class="pre">T_dtm</span></code></a> attributes.</p>
+shifted datum. The current datum is accessible via the
+<a class="reference internal" href="#ember.fluid.Fluid.P_dtm" title="ember.fluid.Fluid.P_dtm"><code class="xref py py-attr docutils literal notranslate"><span class="pre">P_dtm</span></code></a>, <a class="reference internal" href="#ember.fluid.Fluid.T_dtm" title="ember.fluid.Fluid.T_dtm"><code class="xref py py-attr docutils literal notranslate"><span class="pre">T_dtm</span></code></a> and <a class="reference internal" href="#ember.fluid.Fluid.u_dtm" title="ember.fluid.Fluid.u_dtm"><code class="xref py py-attr docutils literal notranslate"><span class="pre">u_dtm</span></code></a>
+attributes.</p>
 </section>
 <section id="reference-scales">
 <span id="id2"></span><h2>Reference scales<a class="headerlink" href="#reference-scales" title="Link to this heading">¶</a></h2>
@@ -353,6 +362,12 @@ only quasi-dimensional (see <a class="reference internal" href="#ember.fluid.Flu
 densities positive, every value finite. This layer does not check;
 <a class="reference internal" href="block.html#ember.block.Block.set_P_T" title="ember.block.Block.set_P_T"><code class="xref py py-meth docutils literal notranslate"><span class="pre">ember.block.Block.set_P_T()</span></code></a> and its siblings are the validated entry
 points.</p>
+<p>A fluid is immutable. Once built, setting or deleting an attribute raises,
+and every array it holds is read-only; <a class="reference internal" href="#ember.fluid.Fluid.change_datum" title="ember.fluid.Fluid.change_datum"><code class="xref py py-meth docutils literal notranslate"><span class="pre">change_datum()</span></code></a>,
+<a class="reference internal" href="#ember.fluid.Fluid.change_ref" title="ember.fluid.Fluid.change_ref"><code class="xref py py-meth docutils literal notranslate"><span class="pre">change_ref()</span></code></a> and <a class="reference internal" href="#ember.fluid.Fluid.change_visc" title="ember.fluid.Fluid.change_visc"><code class="xref py py-meth docutils literal notranslate"><span class="pre">change_visc()</span></code></a> return a new fluid instead. Two
+fluids are equal, and hash alike, when they are the same class built from
+the same stored values — exactly, after each scalar is rounded to the
+single precision it is kept in — so a fluid can key a cache.</p>
 <p>A new equation of state is a subclass implementing the abstract methods
 below; <a class="reference internal" href="#ember.fluid.Fluid.from_dict" title="ember.fluid.Fluid.from_dict"><code class="xref py py-meth docutils literal notranslate"><span class="pre">from_dict()</span></code></a> then reconstructs it by class name.</p>
 <p class="rubric">Thermodynamic state</p>
@@ -465,7 +480,7 @@ below; <a class="reference internal" href="#ember.fluid.Fluid.from_dict" title="
 <tr class="row-odd"><td><p><a class="reference internal" href="#ember.fluid.Fluid.to_dict" title="ember.fluid.Fluid.to_dict"><code class="xref py py-obj docutils literal notranslate"><span class="pre">to_dict</span></code></a>()</p></td>
 <td><p>Return a portable record of this fluid, ready for <a class="reference internal" href="#ember.fluid.Fluid.from_dict" title="ember.fluid.Fluid.from_dict"><code class="xref py py-meth docutils literal notranslate"><span class="pre">from_dict()</span></code></a>.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#ember.fluid.Fluid.change_datum" title="ember.fluid.Fluid.change_datum"><code class="xref py py-obj docutils literal notranslate"><span class="pre">change_datum</span></code></a>(P_dtm, T_dtm)</p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="#ember.fluid.Fluid.change_datum" title="ember.fluid.Fluid.change_datum"><code class="xref py py-obj docutils literal notranslate"><span class="pre">change_datum</span></code></a>(P_dtm, T_dtm[, u_dtm])</p></td>
 <td><p>Return a new instance with datum shifted to (P_dtm, T_dtm).</p></td>
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="#ember.fluid.Fluid.change_ref" title="ember.fluid.Fluid.change_ref"><code class="xref py py-obj docutils literal notranslate"><span class="pre">change_ref</span></code></a>([rho_ref, V_ref, Rgas_ref])</p></td>
@@ -692,16 +707,28 @@ to. <a class="reference internal" href="#ember.fluid.PerfectFluid" title="ember.
 
 <dl class="py method">
 <dt class="sig sig-object py" id="ember.fluid.Fluid.change_datum">
-<span class="sig-name descname"><span class="pre">change_datum</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">P_dtm</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">T_dtm</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/fluid.html#Fluid.change_datum"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.fluid.Fluid.change_datum" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">change_datum</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">P_dtm</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">T_dtm</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">u_dtm</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/fluid.html#Fluid.change_datum"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.fluid.Fluid.change_datum" title="Link to this definition">¶</a></dt>
 <dd><p>Return a new instance with datum shifted to (P_dtm, T_dtm).</p>
 <p>A pure factory: the returned fluid carries the same properties on the
 new datum, and no field values are transformed. To move a <em>stored</em> flow
 field onto another datum, pass the new fluid to
 <a class="reference internal" href="block.html#ember.block.Block.set_fluid" title="ember.block.Block.set_fluid"><code class="xref py py-meth docutils literal notranslate"><span class="pre">ember.block.Block.set_fluid()</span></code></a>, which reads the state out through
 the old fluid and re-expresses it through the new one.</p>
-<p>Note that <code class="docutils literal notranslate"><span class="pre">T_dtm</span> <span class="pre">=</span> <span class="pre">0</span></code> is not representable: the datum sets
-<code class="docutils literal notranslate"><span class="pre">u</span> <span class="pre">=</span> <span class="pre">s</span> <span class="pre">=</span> <span class="pre">0</span></code> simultaneously, and entropy carries a
+<p>Note that <code class="docutils literal notranslate"><span class="pre">T_dtm</span> <span class="pre">=</span> <span class="pre">0</span></code> is not representable: entropy carries a
 <span class="math notranslate nohighlight">\(\ln(T/T_\mathrm{dtm})\)</span> term that is singular there.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>P_dtm</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Pressure [Pa] and temperature [K] of the datum state, where entropy
+is zero.</p></li>
+<li><p><strong>T_dtm</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Pressure [Pa] and temperature [K] of the datum state, where entropy
+is zero.</p></li>
+<li><p><strong>u_dtm</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – Internal energy at the datum state [J/kg]. Zero by default; any
+other value puts the zero of energy away from the datum state,
+perhaps at a state the fluid does not hold. See <a class="reference internal" href="#datum-state"><span class="std std-ref">Datum state</span></a>.</p></li>
+</ul>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py method">
@@ -784,7 +811,7 @@ another run therefore arrives with the scales of the run that wrote it;
 <dl class="py property">
 <dt class="sig sig-object py" id="ember.fluid.Fluid.P_dtm">
 <span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">P_dtm</span></span><a class="headerlink" href="#ember.fluid.Fluid.P_dtm" title="Link to this definition">¶</a></dt>
-<dd><p>Datum pressure <span class="math notranslate nohighlight">\(p_\mathrm{dtm}\)</span> where <span class="math notranslate nohighlight">\(u = s = 0\)</span> [Pa].</p>
+<dd><p>Datum pressure <span class="math notranslate nohighlight">\(p_\mathrm{dtm}\)</span>, where <span class="math notranslate nohighlight">\(s = 0\)</span> and <span class="math notranslate nohighlight">\(u = u_\mathrm{dtm}\)</span> [Pa].</p>
 <p>User-selectable as discussed in  <a class="reference internal" href="#datum-state"><span class="std std-ref">Datum state</span></a>.</p>
 </dd></dl>
 
@@ -823,7 +850,7 @@ another run therefore arrives with the scales of the run that wrote it;
 <dl class="py property">
 <dt class="sig sig-object py" id="ember.fluid.Fluid.T_dtm">
 <span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">T_dtm</span></span><a class="headerlink" href="#ember.fluid.Fluid.T_dtm" title="Link to this definition">¶</a></dt>
-<dd><p>Datum temperature <span class="math notranslate nohighlight">\(T_\mathrm{dtm}\)</span> where <span class="math notranslate nohighlight">\(u = s = 0\)</span> [K].</p>
+<dd><p>Datum temperature <span class="math notranslate nohighlight">\(T_\mathrm{dtm}\)</span>, where <span class="math notranslate nohighlight">\(s = 0\)</span> and <span class="math notranslate nohighlight">\(u = u_\mathrm{dtm}\)</span> [K].</p>
 <p>User-selectable as discussed in  <a class="reference internal" href="#datum-state"><span class="std std-ref">Datum state</span></a>.</p>
 </dd></dl>
 
@@ -834,6 +861,13 @@ another run therefore arrives with the scales of the run that wrote it;
 <p>See <a class="reference internal" href="#reference-scales"><span class="std std-ref">Reference scales</span></a>; derived from</p>
 <div class="math notranslate nohighlight">
 \[T_\mathrm{ref} = V_\mathrm{ref}^2 / R_\mathrm{ref}\]</div>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="ember.fluid.Fluid.u_dtm">
+<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">u_dtm</span></span><a class="headerlink" href="#ember.fluid.Fluid.u_dtm" title="Link to this definition">¶</a></dt>
+<dd><p>Internal energy at the datum state, <span class="math notranslate nohighlight">\(u_\mathrm{dtm}\)</span> [J/kg].</p>
+<p>Zero unless set otherwise; see <a class="reference internal" href="#datum-state"><span class="std std-ref">Datum state</span></a>.</p>
 </dd></dl>
 
 <dl class="py property">
@@ -856,7 +890,7 @@ another run therefore arrives with the scales of the run that wrote it;
 
 <dl class="py class">
 <dt class="sig sig-object py" id="ember.fluid.PerfectFluid">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">fluid.</span></span><span class="sig-name descname"><span class="pre">PerfectFluid</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">cp</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">gamma</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mu</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">Pr</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">P_dtm</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">100000.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">T_dtm</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">300.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rho_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">V_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">Rgas_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/fluid.html#PerfectFluid"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.fluid.PerfectFluid" title="Link to this definition">¶</a></dt>
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">fluid.</span></span><span class="sig-name descname"><span class="pre">PerfectFluid</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">cp</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">gamma</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mu</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">Pr</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">P_dtm</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">100000.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">T_dtm</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">300.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rho_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">V_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">Rgas_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">u_dtm</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/fluid.html#PerfectFluid"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.fluid.PerfectFluid" title="Link to this definition">¶</a></dt>
 <dd><p>Bases: <a class="reference internal" href="#ember.fluid.Fluid" title="ember.fluid.Fluid"><code class="xref py py-class docutils literal notranslate"><span class="pre">Fluid</span></code></a></p>
 <p>Perfect gas with constant specific heats.</p>
 <dl class="field-list simple">
@@ -866,11 +900,13 @@ another run therefore arrives with the scales of the run that wrote it;
 <li><p><strong>gamma</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Ratio of specific heats [–].</p></li>
 <li><p><strong>mu</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Dynamic viscosity [kg/m/s].</p></li>
 <li><p><strong>Pr</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Prandtl number [–].</p></li>
-<li><p><strong>P_dtm</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – Datum pressure where u = 0 and s = 0 [Pa].</p></li>
-<li><p><strong>T_dtm</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – Datum temperature where u = 0 and s = 0 [K].</p></li>
+<li><p><strong>P_dtm</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – Datum pressure where s = 0 and u = u_dtm [Pa].</p></li>
+<li><p><strong>T_dtm</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – Datum temperature where s = 0 and u = u_dtm [K].</p></li>
 <li><p><strong>rho_ref</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – Reference density for non-dimensionalisation.</p></li>
 <li><p><strong>V_ref</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – Reference velocity for non-dimensionalisation.</p></li>
 <li><p><strong>Rgas_ref</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – Reference gas constant for non-dimensionalisation.</p></li>
+<li><p><strong>u_dtm</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – Internal energy at the datum state [J/kg]; see
+<a class="reference internal" href="#datum-state"><span class="std std-ref">Datum state</span></a>.</p></li>
 </ul>
 </dd>
 </dl>
@@ -1649,7 +1685,7 @@ changes in <span class="math notranslate nohighlight">\(s\)</span> are physicall
 
 <dl class="py class">
 <dt class="sig sig-object py" id="ember.fluid.RealFluid">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">fluid.</span></span><span class="sig-name descname"><span class="pre">RealFluid</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">alpha</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">beta</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">delta</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">gamma</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rho_lim</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">u_lim</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">Rgas</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mu_c</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">kappa_c</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">scale_visc</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">P_dtm</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">T_dtm</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rho_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">V_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">Rgas_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/fluid.html#RealFluid"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.fluid.RealFluid" title="Link to this definition">¶</a></dt>
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">fluid.</span></span><span class="sig-name descname"><span class="pre">RealFluid</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">alpha</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">beta</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">delta</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">gamma</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rho_lim</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">u_lim</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">Rgas</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mu_c</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">kappa_c</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">scale_visc</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">P_dtm</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">T_dtm</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rho_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">V_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">Rgas_ref</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">u_dtm</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/fluid.html#RealFluid"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.fluid.RealFluid" title="Link to this definition">¶</a></dt>
 <dd><p>Bases: <a class="reference internal" href="#ember.fluid.Fluid" title="ember.fluid.Fluid"><code class="xref py py-class docutils literal notranslate"><span class="pre">Fluid</span></code></a></p>
 <p>Real gas defined by a fitted entropy surface.</p>
 <p>Implements the thermodynamically consistent equation of state of
@@ -1704,18 +1740,14 @@ two surfaces and the specific heat.</p>
 and <a class="reference internal" href="block.html#ember.block.Block.kappa_nd" title="ember.block.Block.kappa_nd"><code class="xref py py-attr docutils literal notranslate"><span class="pre">kappa_nd</span></code></a> are nodal fields, and the viscous
 kernel takes them as such.</p>
 <dl class="field-list simple">
-<dt class="field-odd">type alpha<span class="colon">:</span></dt>
-<dd class="field-odd"><p>array_like</p>
-</dd>
-<dt class="field-even">param alpha<span class="colon">:</span></dt>
-<dd class="field-even"><p>Two-dimensional Legendre coefficients of the compressibility factor
+<dt class="field-odd">param alpha<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Two-dimensional Legendre coefficients of the compressibility factor
 <span class="math notranslate nohighlight">\(Z(\hat\rho, \hat u)\)</span> [–], in density and internal energy each
-scaled onto <span class="math notranslate nohighlight">\([-1, 1]\)</span> by the fit-box bounds.</p>
+scaled onto <span class="math notranslate nohighlight">\([-1, 1]\)</span> by the fit-box bounds. This and the other
+coefficient arrays are kept in single precision, like every stored
+property of a fluid.</p>
 </dd>
-<dt class="field-odd">type alpha<span class="colon">:</span></dt>
-<dd class="field-odd"><p>array_like</p>
-</dd>
-<dt class="field-even">type beta<span class="colon">:</span></dt>
+<dt class="field-even">type alpha<span class="colon">:</span></dt>
 <dd class="field-even"><p>array_like</p>
 </dd>
 <dt class="field-odd">param beta<span class="colon">:</span></dt>
@@ -1725,17 +1757,11 @@ isochor, the one through the centre of the density box.</p>
 <dt class="field-even">type beta<span class="colon">:</span></dt>
 <dd class="field-even"><p>array_like</p>
 </dd>
-<dt class="field-odd">type delta<span class="colon">:</span></dt>
-<dd class="field-odd"><p>array_like</p>
-</dd>
-<dt class="field-even">param delta<span class="colon">:</span></dt>
-<dd class="field-even"><p>Two-dimensional Legendre coefficients of the viscosity surface [–],
+<dt class="field-odd">param delta<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Two-dimensional Legendre coefficients of the viscosity surface [–],
 normalised by <code class="docutils literal notranslate"><span class="pre">mu_c</span></code>.</p>
 </dd>
-<dt class="field-odd">type delta<span class="colon">:</span></dt>
-<dd class="field-odd"><p>array_like</p>
-</dd>
-<dt class="field-even">type gamma<span class="colon">:</span></dt>
+<dt class="field-even">type delta<span class="colon">:</span></dt>
 <dd class="field-even"><p>array_like</p>
 </dd>
 <dt class="field-odd">param gamma<span class="colon">:</span></dt>
@@ -1745,16 +1771,10 @@ normalised by <code class="docutils literal notranslate"><span class="pre">kappa
 <dt class="field-even">type gamma<span class="colon">:</span></dt>
 <dd class="field-even"><p>array_like</p>
 </dd>
-<dt class="field-odd">type rho_lim<span class="colon">:</span></dt>
-<dd class="field-odd"><p>tuple</p>
+<dt class="field-odd">param rho_lim<span class="colon">:</span></dt>
+<dd class="field-odd"><p><code class="docutils literal notranslate"><span class="pre">(min,</span> <span class="pre">max)</span></code> density bounds of the fit box [kg/m³].</p>
 </dd>
-<dt class="field-even">param rho_lim<span class="colon">:</span></dt>
-<dd class="field-even"><p><code class="docutils literal notranslate"><span class="pre">(min,</span> <span class="pre">max)</span></code> density bounds of the fit box [kg/m³].</p>
-</dd>
-<dt class="field-odd">type rho_lim<span class="colon">:</span></dt>
-<dd class="field-odd"><p>tuple</p>
-</dd>
-<dt class="field-even">type u_lim<span class="colon">:</span></dt>
+<dt class="field-even">type rho_lim<span class="colon">:</span></dt>
 <dd class="field-even"><p>tuple</p>
 </dd>
 <dt class="field-odd">param u_lim<span class="colon">:</span></dt>
@@ -1764,17 +1784,11 @@ datum as the data <code class="docutils literal notranslate"><span class="pre">b
 <dt class="field-even">type u_lim<span class="colon">:</span></dt>
 <dd class="field-even"><p>tuple</p>
 </dd>
-<dt class="field-odd">type Rgas<span class="colon">:</span></dt>
-<dd class="field-odd"><p>float</p>
-</dd>
-<dt class="field-even">param Rgas<span class="colon">:</span></dt>
-<dd class="field-even"><p>Specific gas constant [J/kg/K]. Converts the two dimensionless
+<dt class="field-odd">param Rgas<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Specific gas constant [J/kg/K]. Converts the two dimensionless
 coefficient arrays into entropy, and is what <a class="reference internal" href="#ember.fluid.RealFluid.get_Rgas" title="ember.fluid.RealFluid.get_Rgas"><code class="xref py py-meth docutils literal notranslate"><span class="pre">get_Rgas()</span></code></a> reports.</p>
 </dd>
-<dt class="field-odd">type Rgas<span class="colon">:</span></dt>
-<dd class="field-odd"><p>float</p>
-</dd>
-<dt class="field-even">type mu_c<span class="colon">:</span></dt>
+<dt class="field-even">type Rgas<span class="colon">:</span></dt>
 <dd class="field-even"><p>float</p>
 </dd>
 <dt class="field-odd">param mu_c<span class="colon">:</span></dt>
@@ -1784,18 +1798,12 @@ coefficient arrays into entropy, and is what <a class="reference internal" href=
 <dt class="field-even">type mu_c<span class="colon">:</span></dt>
 <dd class="field-even"><p>float</p>
 </dd>
-<dt class="field-odd">type kappa_c<span class="colon">:</span></dt>
-<dd class="field-odd"><p>float</p>
-</dd>
-<dt class="field-even">param kappa_c<span class="colon">:</span></dt>
-<dd class="field-even"><p>Thermal conductivity at the centre of the fit box [W/m/K], the scale
+<dt class="field-odd">param kappa_c<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Thermal conductivity at the centre of the fit box [W/m/K], the scale
 the <code class="docutils literal notranslate"><span class="pre">gamma</span></code> surface is normalised by.</p>
 </dd>
-<dt class="field-odd">type kappa_c<span class="colon">:</span></dt>
-<dd class="field-odd"><p>float</p>
-</dd>
-<dt class="field-even">type scale_visc<span class="colon">:</span></dt>
-<dd class="field-even"><p>float, optional</p>
+<dt class="field-even">type kappa_c<span class="colon">:</span></dt>
+<dd class="field-even"><p>float</p>
 </dd>
 <dt class="field-odd">param scale_visc<span class="colon">:</span></dt>
 <dd class="field-odd"><p>Factor multiplying the viscosity, for sweeping Reynolds number without
@@ -1804,38 +1812,26 @@ touching the fit; see <a class="reference internal" href="#ember.fluid.RealFluid
 <dt class="field-even">type scale_visc<span class="colon">:</span></dt>
 <dd class="field-even"><p>float, optional</p>
 </dd>
-<dt class="field-odd">type P_dtm<span class="colon">:</span></dt>
-<dd class="field-odd"><p>float, optional</p>
+<dt class="field-odd">param P_dtm<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Datum pressure where s = 0 and u = u_dtm [Pa]. Must lie in the fit
+box. Defaults to this fluid’s own pressure at the centre of that box,
+which is inside it by construction; see <a class="reference internal" href="#datum-state"><span class="std std-ref">Datum state</span></a>.</p>
 </dd>
-<dt class="field-even">param P_dtm<span class="colon">:</span></dt>
-<dd class="field-even"><p>Datum pressure where u = 0 and s = 0 [Pa]. Must lie in the fit box.
-Defaults to this fluid’s own pressure at the centre of that box, which
-is inside it by construction; see <a class="reference internal" href="#datum-state"><span class="std std-ref">Datum state</span></a>.</p>
-</dd>
-<dt class="field-odd">type P_dtm<span class="colon">:</span></dt>
-<dd class="field-odd"><p>float, optional</p>
-</dd>
-<dt class="field-even">type T_dtm<span class="colon">:</span></dt>
+<dt class="field-even">type P_dtm<span class="colon">:</span></dt>
 <dd class="field-even"><p>float, optional</p>
 </dd>
 <dt class="field-odd">param T_dtm<span class="colon">:</span></dt>
-<dd class="field-odd"><p>Datum temperature where u = 0 and s = 0 [K]. Must lie in the fit box.
-Defaults to the temperature at the same point. Either may be given on
-its own, the other still defaulting.</p>
+<dd class="field-odd"><p>Datum temperature where s = 0 and u = u_dtm [K]. Must lie in the fit
+box. Defaults to the temperature at the same point. Either may be
+given on its own, the other still defaulting.</p>
 </dd>
 <dt class="field-even">type T_dtm<span class="colon">:</span></dt>
 <dd class="field-even"><p>float, optional</p>
 </dd>
-<dt class="field-odd">type rho_ref<span class="colon">:</span></dt>
-<dd class="field-odd"><p>float, optional</p>
+<dt class="field-odd">param rho_ref<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Reference density for non-dimensionalisation.</p>
 </dd>
-<dt class="field-even">param rho_ref<span class="colon">:</span></dt>
-<dd class="field-even"><p>Reference density for non-dimensionalisation.</p>
-</dd>
-<dt class="field-odd">type rho_ref<span class="colon">:</span></dt>
-<dd class="field-odd"><p>float, optional</p>
-</dd>
-<dt class="field-even">type V_ref<span class="colon">:</span></dt>
+<dt class="field-even">type rho_ref<span class="colon">:</span></dt>
 <dd class="field-even"><p>float, optional</p>
 </dd>
 <dt class="field-odd">param V_ref<span class="colon">:</span></dt>
@@ -1844,14 +1840,19 @@ its own, the other still defaulting.</p>
 <dt class="field-even">type V_ref<span class="colon">:</span></dt>
 <dd class="field-even"><p>float, optional</p>
 </dd>
-<dt class="field-odd">type Rgas_ref<span class="colon">:</span></dt>
-<dd class="field-odd"><p>float, optional</p>
+<dt class="field-odd">param Rgas_ref<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Reference gas constant for non-dimensionalisation.</p>
 </dd>
-<dt class="field-even">param Rgas_ref<span class="colon">:</span></dt>
-<dd class="field-even"><p>Reference gas constant for non-dimensionalisation.</p>
+<dt class="field-even">type Rgas_ref<span class="colon">:</span></dt>
+<dd class="field-even"><p>float, optional</p>
 </dd>
-<dt class="field-odd">type Rgas_ref<span class="colon">:</span></dt>
-<dd class="field-odd"><p>float, optional</p>
+<dt class="field-odd">param u_dtm<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Internal energy at the datum state [J/kg]. Unlike the datum state, the
+energy this puts at zero need not lie in the fit box; see
+<a class="reference internal" href="#datum-state"><span class="std std-ref">Datum state</span></a>.</p>
+</dd>
+<dt class="field-even">type u_dtm<span class="colon">:</span></dt>
+<dd class="field-even"><p>float, optional</p>
 </dd>
 </dl>
 <p><strong>Methods:</strong></p>
@@ -2684,7 +2685,7 @@ these bounds even though the underlying box is unchanged.</p>
       &#169;2023–2026, James Brind.
       
       |
-      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.0</a>
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.2.0</a>
       &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
       
       |

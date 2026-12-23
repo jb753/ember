@@ -4,15 +4,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.basepatch &#8212; ember 0.8.1 documentation</title>
+    <title>ember.basepatch &#8212; ember 0.8.2.dev16+gae949bed1 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
-    <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery.css?v=fd6457a4" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sphinx_autodoc_typehints.css?v=057ac668" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery.css?v=c83e6b79" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=ec16d22d"></script>
+    <script src="../../_static/documentation_options.js?v=e1ee35ab"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +35,7 @@
 
 
 
-<p class="blurb">Version 0.8.1</p>
+<p class="blurb">Version 0.8.2.dev16+gae949bed1</p>
 
 
 
@@ -157,7 +158,7 @@
           <div class="body" role="main">
             
   <h1>Source code for ember.basepatch</h1><div class="highlight"><pre>
-<span></span><span class="sd">&quot;&quot;&quot;Base patch classes for boundary condition specification.</span>
+<span></span><span class="sd">"""Base patch classes for boundary condition specification.</span>
 
 <span class="sd">Defines the abstract Patch base class, the RevolutionPatch intermediate base</span>
 <span class="sd">class, and supporting utilities. Concrete patch types live in their own modules</span>
@@ -183,7 +184,7 @@
 <span class="sd">that direction, and is shorthand for e.g. `j=(0, -1)`.</span>
 <span class="sd">* The elements of a direction tuple should be in ascending order after negative</span>
 <span class="sd">indices are wrapped. `k=(6,4)` is not valid, and neither is `k=(-1, -2)`.</span>
-<span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">"""</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">contextlib</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">itertools</span>
@@ -201,14 +202,14 @@
 <span class="n">logger</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="vm">__name__</span><span class="p">)</span>
 
 <span class="n">_ULP_TOL</span> <span class="o">=</span> <span class="mf">16.0</span>
-<span class="sd">&quot;&quot;&quot;Least tolerance on matching coordinates, in units of their storage</span>
+<span class="sd">"""Least tolerance on matching coordinates, in units of their storage</span>
 <span class="sd">precision at their own magnitude. Not one: a mesher builds the two faces of a</span>
 <span class="sd">pair separately, and its own float32 arithmetic leaves them a few steps apart</span>
-<span class="sd">in each of three coordinates, measured missing by four on a rotor slab.&quot;&quot;&quot;</span>
+<span class="sd">in each of three coordinates, measured missing by four on a rotor slab."""</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_corners</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">axis_exclude</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Extract corner elements from an ND numpy array.</span>
+<span class="w">    </span><span class="sd">"""Extract corner elements from an ND numpy array.</span>
 
 <span class="sd">    Takes the first and last index (0, -1) along each dimension except those</span>
 <span class="sd">    in ``axis_exclude``, which are kept whole, and stacks the corners along a</span>
@@ -239,7 +240,7 @@
 <span class="sd">    (4, 5)</span>
 <span class="sd">    &gt;&gt;&gt; _corners(x).shape</span>
 <span class="sd">    (8,)</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">x</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">axis_exclude</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">axis_exclude</span> <span class="o">=</span> <span class="p">()</span>
@@ -259,17 +260,17 @@
     <span class="n">_allow_overlap</span> <span class="o">=</span> <span class="kc">False</span>  <span class="c1"># allow coinciding with another patch</span>
 
     <span class="nd">@staticmethod</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">_cast_lim</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="s2">&quot;i&quot;</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Cast the limit on ``axis`` to a tuple of two integers.&quot;&quot;&quot;</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_cast_lim</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="s2">"i"</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Cast the limit on ``axis`` to a tuple of two integers."""</span>
         <span class="n">expected</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">axis</span><span class="si">}</span><span class="s2"> must be an int, a tuple of two ints, or a length-2 numpy array&quot;</span>
+            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">axis</span><span class="si">}</span><span class="s2"> must be an int, a tuple of two ints, or a length-2 numpy array"</span>
         <span class="p">)</span>
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">int</span><span class="p">):</span>
             <span class="k">return</span> <span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">value</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="p">(</span><span class="nb">tuple</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">))</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="o">==</span> <span class="mi">2</span><span class="p">):</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">expected</span><span class="si">}</span><span class="s2">, got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">expected</span><span class="si">}</span><span class="s2">, got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">all</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="p">(</span><span class="nb">int</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">integer</span><span class="p">))</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">value</span><span class="p">):</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">expected</span><span class="si">}</span><span class="s2">, got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="si">}</span><span class="s2"> with non-integer elements&quot;</span><span class="p">)</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">expected</span><span class="si">}</span><span class="s2">, got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="si">}</span><span class="s2"> with non-integer elements"</span><span class="p">)</span>
         <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">value</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
@@ -279,7 +280,7 @@
         <span class="n">k</span><span class="o">=</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">),</span>
         <span class="n">label</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
     <span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Initialize with start and end indices for each dimension.</span>
+<span class="w">        </span><span class="sd">"""Initialize with start and end indices for each dimension.</span>
 
 <span class="sd">        Indices are inclusive and a single integer sets a constant value in</span>
 <span class="sd">        that dimension. See :mod:`ember.patch` for the full index rules.</span>
@@ -294,7 +295,7 @@
 <span class="sd">            Start and end indices along the 3rd axis.</span>
 <span class="sd">        label : str, optional</span>
 <span class="sd">            String identifier for the patch.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
 
         <span class="c1"># Allocate storage for limits</span>
         <span class="c1"># Indexed [dimension, start/end]</span>
@@ -308,7 +309,7 @@
         <span class="c1"># Need one of the dimensions to be constant, Error if this patch is not 2D</span>
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">diff</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="s2">&quot;Patch must have at least one constant dimension (2D patch required)&quot;</span>
+                <span class="s2">"Patch must have at least one constant dimension (2D patch required)"</span>
             <span class="p">)</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">_label</span> <span class="o">=</span> <span class="n">label</span>
@@ -326,47 +327,47 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_setup</span><span class="p">()</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_setup</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Hook for subclass attribute initialisation. Called at end of ``__init__``.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Hook for subclass attribute initialisation. Called at end of ``__init__``."""</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__getstate__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Pickle without the block reference and the views of the block.</span>
+<span class="w">        </span><span class="sd">"""Pickle without the block reference and the views of the block.</span>
 
 <span class="sd">        A weak reference cannot be pickled, and a pickled view would be a copy</span>
 <span class="sd">        of the face rather than a window onto the block. All three are rebuilt</span>
 <span class="sd">        by :meth:`attach_to_block`, which unpickling a</span>
 <span class="sd">        :class:`~ember.block.Block` calls for each of its patches.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">state</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
-        <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;_block_ref&quot;</span><span class="p">,</span> <span class="s2">&quot;_block_view&quot;</span><span class="p">,</span> <span class="s2">&quot;_block_view_offset_1&quot;</span><span class="p">):</span>
+        <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"_block_ref"</span><span class="p">,</span> <span class="s2">"_block_view"</span><span class="p">,</span> <span class="s2">"_block_view_offset_1"</span><span class="p">):</span>
             <span class="n">state</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="k">return</span> <span class="n">state</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__setstate__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">state</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Restore pickled state, defaulting any attributes added since the pickle was made.</span>
+<span class="w">        </span><span class="sd">"""Restore pickled state, defaulting any attributes added since the pickle was made.</span>
 
-<span class="sd">        ``_setup()`` seeds today&#39;s default instance attributes first (patch</span>
+<span class="sd">        ``_setup()`` seeds today's default instance attributes first (patch</span>
 <span class="sd">        subclasses gain new cache/relaxation state over time, e.g. a solver</span>
 <span class="sd">        tuning change), then the pickled state is applied on top. Without</span>
 <span class="sd">        this, an EMB file written by an older ember version would unpickle</span>
 <span class="sd">        objects missing whatever attributes were added since, raising</span>
 <span class="sd">        AttributeError the first time solver code reads one of them.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_lim_abs_memo</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_setup</span><span class="p">()</span>
         <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">state</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_set_lim</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dim</span><span class="p">,</span> <span class="n">value</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Set limits for specified dimension.&quot;&quot;&quot;</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span><span class="p">[</span><span class="n">dim</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cast_lim</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="s2">&quot;ijk&quot;</span><span class="p">[</span><span class="n">dim</span><span class="p">])</span>
+<span class="w">        </span><span class="sd">"""Set limits for specified dimension."""</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span><span class="p">[</span><span class="n">dim</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cast_lim</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="s2">"ijk"</span><span class="p">[</span><span class="n">dim</span><span class="p">])</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_compare_coords</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">,</span> <span class="n">transform</span><span class="p">,</span> <span class="n">corners_only</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">xr_only</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">rtol</span><span class="o">=</span><span class="mf">1e-6</span>
     <span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Compare coordinates of this patch against another after a transform.</span>
+<span class="w">        </span><span class="sd">"""Compare coordinates of this patch against another after a transform.</span>
 
-<span class="sd">        Extracts coordinates, applies the transform to the other patch&#39;s</span>
+<span class="sd">        Extracts coordinates, applies the transform to the other patch's</span>
 <span class="sd">        coords, shifts its theta by the nearest whole number of pitches onto</span>
-<span class="sd">        this patch&#39;s, computes an absolute tolerance, and returns whether all</span>
+<span class="sd">        this patch's, computes an absolute tolerance, and returns whether all</span>
 <span class="sd">        points agree within tolerance.</span>
 
 <span class="sd">        Parameters</span>
@@ -374,7 +375,7 @@
 <span class="sd">        other : Patch</span>
 <span class="sd">            The other patch to compare with</span>
 <span class="sd">        transform : tuple</span>
-<span class="sd">            (perm, flip) to apply to the other patch&#39;s coordinates</span>
+<span class="sd">            (perm, flip) to apply to the other patch's coordinates</span>
 <span class="sd">        corners_only : bool, optional</span>
 <span class="sd">            If True, compare only the corner points of each patch.</span>
 <span class="sd">        xr_only : bool, optional</span>
@@ -387,7 +388,7 @@
 <span class="sd">        -------</span>
 <span class="sd">        bool</span>
 <span class="sd">            True if all compared points are within tolerance.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">perm</span><span class="p">,</span> <span class="n">flip</span> <span class="o">=</span> <span class="n">transform</span>
 
         <span class="n">xrt_self</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block_view</span><span class="o">.</span><span class="n">xrt</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
@@ -429,15 +430,15 @@
         <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">distances</span> <span class="o">&lt;=</span> <span class="n">atol</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_viable_transforms</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other_shape</span><span class="p">,</span> <span class="n">same_size</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Permutations and flips that could carry another patch onto this one.</span>
+<span class="w">        </span><span class="sd">"""Permutations and flips that could carry another patch onto this one.</span>
 
-<span class="sd">        A ``(perm, flip)`` is applied to the other patch&#39;s arrays by</span>
+<span class="sd">        A ``(perm, flip)`` is applied to the other patch's arrays by</span>
 <span class="sd">        :func:`ember.util.apply_perm_flip`, so axis ``d`` of the result is the</span>
-<span class="sd">        other&#39;s axis ``perm[d]``. With ``same_size`` the transformed shape must</span>
-<span class="sd">        equal this patch&#39;s, node for node; without it, as across a</span>
+<span class="sd">        other's axis ``perm[d]``. With ``same_size`` the transformed shape must</span>
+<span class="sd">        equal this patch's, node for node; without it, as across a</span>
 <span class="sd">        non-matching interface, only the constant dimensions have to line up.</span>
 
-<span class="sd">        Flips are every subset of this patch&#39;s non-unit axes, smallest first,</span>
+<span class="sd">        Flips are every subset of this patch's non-unit axes, smallest first,</span>
 <span class="sd">        so the order transforms are tried in, and so which of several valid</span>
 <span class="sd">        ones a match reports, is fixed.</span>
 
@@ -452,7 +453,7 @@
 <span class="sd">        -------</span>
 <span class="sd">        list</span>
 <span class="sd">            ``(perm, flip)`` tuples, in the order to try them.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">shape</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
         <span class="n">other_shape</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">other_shape</span><span class="p">)</span>
         <span class="n">flip_dims</span> <span class="o">=</span> <span class="p">[</span><span class="n">d</span> <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span> <span class="k">if</span> <span class="n">shape</span><span class="p">[</span><span class="n">d</span><span class="p">]</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">]</span>
@@ -474,14 +475,14 @@
         <span class="k">return</span> <span class="n">transforms</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_check_attached</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Raise ValueError if this patch is not attached to a block.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Raise ValueError if this patch is not attached to a block."""</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_block_ref</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="s2">&quot;Patch is not attached to any block. Call attach_to_block() first.&quot;</span>
+                <span class="s2">"Patch is not attached to any block. Call attach_to_block() first."</span>
             <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_check_match_nodes</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">,</span> <span class="n">rtol</span><span class="p">,</span> <span class="n">xr_only</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Transform carrying ``other`` onto this patch node for node, or None.</span>
+<span class="w">        </span><span class="sd">"""Transform carrying ``other`` onto this patch node for node, or None.</span>
 
 <span class="sd">        The shared test for patches whose two sides are the same nodes: equal</span>
 <span class="sd">        size and blade count, then each viable transform tried against the</span>
@@ -501,7 +502,7 @@
 <span class="sd">        -------</span>
 <span class="sd">        tuple or None</span>
 <span class="sd">            ``(perm, flip)`` of the first transform that matches.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">size</span> <span class="o">!=</span> <span class="n">other</span><span class="o">.</span><span class="n">size</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">block</span><span class="o">.</span><span class="n">Nb</span> <span class="o">!=</span> <span class="n">other</span><span class="o">.</span><span class="n">block</span><span class="o">.</span><span class="n">Nb</span><span class="p">:</span>
             <span class="k">return</span> <span class="kc">None</span>
         <span class="k">for</span> <span class="n">transform</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_viable_transforms</span><span class="p">(</span><span class="n">other</span><span class="o">.</span><span class="n">shape</span><span class="p">):</span>
@@ -514,11 +515,11 @@
         <span class="k">return</span> <span class="kc">None</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_validate_and_resolve_limits</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">block_shape</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Validate patch limits against a block shape and return absolute indices.</span>
+<span class="w">        </span><span class="sd">"""Validate patch limits against a block shape and return absolute indices.</span>
 
 <span class="sd">        ``block_shape`` is None for a patch not attached to a block, whose</span>
 <span class="sd">        limits can then be neither resolved from the end nor bounds-checked.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="k">if</span> <span class="n">block_shape</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="c1"># Do not need block if all indices are positive</span>
             <span class="c1"># But cannot validate in bounds</span>
@@ -526,7 +527,7 @@
                 <span class="n">ijk_lim_abs</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span>
             <span class="k">else</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                    <span class="s2">&quot;Patch limits contain negative indices but patch is not attached to a block. Call attach_to_block() first.&quot;</span>
+                    <span class="s2">"Patch limits contain negative indices but patch is not attached to a block. Call attach_to_block() first."</span>
                 <span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="n">block_shape</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">block_shape</span><span class="p">)</span><span class="o">.</span><span class="n">reshape</span><span class="p">((</span><span class="mi">3</span><span class="p">,</span> <span class="mi">1</span><span class="p">))</span>
@@ -537,18 +538,18 @@
             <span class="c1"># Check that limits are within bounds</span>
             <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">ijk_lim_abs</span> <span class="o">&gt;=</span> <span class="n">block_shape</span><span class="p">):</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">&quot;Patch limits </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span><span class="si">}</span><span class="s2"> are out of bounds for block shape </span><span class="si">{</span><span class="n">block_shape</span><span class="o">.</span><span class="n">flatten</span><span class="p">()</span><span class="si">}</span><span class="s2">.&quot;</span>
+                    <span class="sa">f</span><span class="s2">"Patch limits </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span><span class="si">}</span><span class="s2"> are out of bounds for block shape </span><span class="si">{</span><span class="n">block_shape</span><span class="o">.</span><span class="n">flatten</span><span class="p">()</span><span class="si">}</span><span class="s2">."</span>
                 <span class="p">)</span>
 
         <span class="c1"># Should not have negative indices after conversion</span>
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">ijk_lim_abs</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;Patch limits out of bounds </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span><span class="si">}</span><span class="s2"> contain negative indices after absolute conversion </span><span class="si">{</span><span class="n">ijk_lim_abs</span><span class="si">}</span><span class="s2">.&quot;</span>
+                <span class="sa">f</span><span class="s2">"Patch limits out of bounds </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span><span class="si">}</span><span class="s2"> contain negative indices after absolute conversion </span><span class="si">{</span><span class="n">ijk_lim_abs</span><span class="si">}</span><span class="s2">."</span>
             <span class="p">)</span>
         <span class="c1"># Should not have start &gt; end after conversion</span>
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">diff</span><span class="p">(</span><span class="n">ijk_lim_abs</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;Patch limits </span><span class="si">{</span><span class="n">ijk_lim_abs</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span><span class="si">}</span><span class="s2"> out of bounds: start index greater than end index.&quot;</span>
+                <span class="sa">f</span><span class="s2">"Patch limits </span><span class="si">{</span><span class="n">ijk_lim_abs</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span><span class="si">}</span><span class="s2"> out of bounds: start index greater than end index."</span>
             <span class="p">)</span>
 
         <span class="c1"># Should either be on start or end of the constant dimension</span>
@@ -558,20 +559,20 @@
             <span class="n">const_ind</span> <span class="o">=</span> <span class="n">ijk_lim_abs</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">const_dim</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
             <span class="k">if</span> <span class="n">const_ind</span> <span class="o">!=</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">const_ind</span> <span class="o">!=</span> <span class="n">block_shape</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">const_dim</span><span class="p">]</span> <span class="o">-</span> <span class="mi">1</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">&quot;Patch limits </span><span class="si">{</span><span class="n">ijk_lim_abs</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span><span class="si">}</span><span class="s2"> out of bounds: constant dimension is not at start or end.&quot;</span>
+                    <span class="sa">f</span><span class="s2">"Patch limits </span><span class="si">{</span><span class="n">ijk_lim_abs</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span><span class="si">}</span><span class="s2"> out of bounds: constant dimension is not at start or end."</span>
                 <span class="p">)</span>
 
         <span class="k">return</span> <span class="n">ijk_lim_abs</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_get_offset_slice</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">offset</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Slice object offset along constant dimension.</span>
+<span class="w">        </span><span class="sd">"""Slice object offset along constant dimension.</span>
 
 <span class="sd">        Parameters</span>
 <span class="sd">        ----------</span>
 <span class="sd">        offset : int</span>
 <span class="sd">            Index offset along the constant dimension. Positive if patch at</span>
 <span class="sd">            const_dim == 0, negative if patch at const_dim &gt; 0.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">slices</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">for</span> <span class="n">lim</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span><span class="p">:</span>
             <span class="c1"># Apply offset to constant dimension</span>
@@ -589,20 +590,20 @@
         <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">slices</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_copy</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">c</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Copy subclass-specific state onto a freshly constructed patch ``c``.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Copy subclass-specific state onto a freshly constructed patch ``c``."""</span>
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__repr__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;String representation of the patch.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""String representation of the patch."""</span>
         <span class="c1"># Convert numpy arrays to Python tuples for cleaner display</span>
         <span class="n">i_lim</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
         <span class="n">j_lim</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
         <span class="n">k_lim</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span><span class="p">[</span><span class="mi">2</span><span class="p">])</span>
-        <span class="k">return</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="vm">__class__</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">(i=</span><span class="si">{</span><span class="n">i_lim</span><span class="si">}</span><span class="s2">, j=</span><span class="si">{</span><span class="n">j_lim</span><span class="si">}</span><span class="s2">, k=</span><span class="si">{</span><span class="n">k_lim</span><span class="si">}</span><span class="s2">, label=</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">label</span><span class="si">!r}</span><span class="s2">)&quot;</span>
+        <span class="k">return</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="vm">__class__</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">(i=</span><span class="si">{</span><span class="n">i_lim</span><span class="si">}</span><span class="s2">, j=</span><span class="si">{</span><span class="n">j_lim</span><span class="si">}</span><span class="s2">, k=</span><span class="si">{</span><span class="n">k_lim</span><span class="si">}</span><span class="s2">, label=</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">label</span><span class="si">!r}</span><span class="s2">)"</span>
 
 <div class="viewcode-block" id="Patch.set_i_lim">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.Patch.set_i_lim">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">set_i_lim</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">i</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Set the start and end indices on the i dimension.</span>
+<span class="w">        </span><span class="sd">"""Set the start and end indices on the i dimension.</span>
 
 <span class="sd">        Indices are inclusive and a single integer sets a constant value in</span>
 <span class="sd">        that dimension. See :mod:`ember.patch` for the full index rules.</span>
@@ -611,14 +612,14 @@
 <span class="sd">        ----------</span>
 <span class="sd">        i : int or tuple</span>
 <span class="sd">            Start and end indices along the 1st axis.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_set_lim</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">i</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="Patch.set_j_lim">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.Patch.set_j_lim">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">set_j_lim</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">j</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Set the start and end indices on the j dimension.</span>
+<span class="w">        </span><span class="sd">"""Set the start and end indices on the j dimension.</span>
 
 <span class="sd">        Indices are inclusive and a single integer is shorthand for a constant</span>
 <span class="sd">        face, e.g. ``j=0`` is equivalent to ``j=(0, 0)``. See</span>
@@ -628,14 +629,14 @@
 <span class="sd">        ----------</span>
 <span class="sd">        j : int or tuple</span>
 <span class="sd">            Start and end indices along the 2nd axis.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_set_lim</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">j</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="Patch.set_k_lim">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.Patch.set_k_lim">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">set_k_lim</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">k</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Set the start and end indices on the k dimension.</span>
+<span class="w">        </span><span class="sd">"""Set the start and end indices on the k dimension.</span>
 
 <span class="sd">        Indices are inclusive and a single integer is shorthand for a constant</span>
 <span class="sd">        face, e.g. ``k=0`` is equivalent to ``k=(0, 0)``. See</span>
@@ -645,21 +646,21 @@
 <span class="sd">        ----------</span>
 <span class="sd">        k : int or tuple</span>
 <span class="sd">            Start and end indices along the 3rd axis.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_set_lim</span><span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="n">k</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="Patch.set_label">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.Patch.set_label">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">set_label</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">label</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Set patch label.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Set patch label."""</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_label</span> <span class="o">=</span> <span class="n">label</span></div>
 
 
 <div class="viewcode-block" id="Patch.get_ijk_face">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.Patch.get_ijk_face">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">get_ijk_face</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">perm</span><span class="o">=</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="n">flip</span><span class="o">=</span><span class="p">()):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Block indices for faces on the patch.</span>
+<span class="w">        </span><span class="sd">"""Block indices for faces on the patch.</span>
 
 <span class="sd">        For example the constant k face bounded by (i -&gt; i+1) and (j -&gt; j+1) has</span>
 <span class="sd">        indices (i, j, k).</span>
@@ -671,7 +672,7 @@
 <span class="sd">            corresponds to (i, j, k).</span>
 <span class="sd">        flip : tuple of int, optional</span>
 <span class="sd">            Dimensions to flip in the output. Default is () which means no flipping.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
 
         <span class="c1"># A face is indexed by its lower node, so drop the last node along</span>
         <span class="c1"># each direction the patch spans</span>
@@ -684,7 +685,7 @@
 <div class="viewcode-block" id="Patch.get_ijk_node">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.Patch.get_ijk_node">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">get_ijk_node</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">perm</span><span class="o">=</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="n">flip</span><span class="o">=</span><span class="p">()):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Block indices for nodes on the patch.</span>
+<span class="w">        </span><span class="sd">"""Block indices for nodes on the patch.</span>
 
 <span class="sd">        Parameters</span>
 <span class="sd">        ----------</span>
@@ -694,18 +695,18 @@
 
 <span class="sd">        flip : tuple of int, optional</span>
 <span class="sd">            Dimensions to flip in the output. Default is () which means no flipping.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
 
         <span class="c1"># Limits are inclusive, so each range runs one past its end index</span>
         <span class="n">ranges</span> <span class="o">=</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="n">end</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="k">for</span> <span class="n">start</span><span class="p">,</span> <span class="n">end</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">ijk_lim_abs</span><span class="p">)</span>
-        <span class="n">ijk_node</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">meshgrid</span><span class="p">(</span><span class="o">*</span><span class="n">ranges</span><span class="p">,</span> <span class="n">indexing</span><span class="o">=</span><span class="s2">&quot;ij&quot;</span><span class="p">),</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>
+        <span class="n">ijk_node</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">meshgrid</span><span class="p">(</span><span class="o">*</span><span class="n">ranges</span><span class="p">,</span> <span class="n">indexing</span><span class="o">=</span><span class="s2">"ij"</span><span class="p">),</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">util</span><span class="o">.</span><span class="n">apply_perm_flip</span><span class="p">(</span><span class="n">ijk_node</span><span class="p">,</span> <span class="n">perm</span><span class="p">,</span> <span class="n">flip</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="Patch.attach_to_block">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.Patch.attach_to_block">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">attach_to_block</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">block</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Attach this patch to a block and validate limits against block shape.</span>
+<span class="w">        </span><span class="sd">"""Attach this patch to a block and validate limits against block shape.</span>
 
 <span class="sd">        Do not call directly; attachment is handled automatically when a patch</span>
 <span class="sd">        is added to :py:attr:`~ember.block.Block.patches` via</span>
@@ -716,16 +717,16 @@
 <span class="sd">        block : :py:class:`~ember.block.Block`</span>
 <span class="sd">            The block this patch belongs to.</span>
 <span class="sd">            A weak reference is stored.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="k">if</span> <span class="n">block</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Cannot attach patch to None block&quot;</span><span class="p">)</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Cannot attach patch to None block"</span><span class="p">)</span>
 
         <span class="c1"># Check before touching the patch, so a refused block leaves it</span>
         <span class="c1"># attached wherever it was</span>
         <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span> <span class="o">!=</span> <span class="mi">3</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;Patches require 3D blocks (ndim=3), but block has </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span><span class="si">}</span><span class="s2"> dimensions. &quot;</span>
-                <span class="sa">f</span><span class="s2">&quot;Got block shape=</span><span class="si">{</span><span class="nb">tuple</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span><span class="si">}</span><span class="s2">.&quot;</span>
+                <span class="sa">f</span><span class="s2">"Patches require 3D blocks (ndim=3), but block has </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span><span class="si">}</span><span class="s2"> dimensions. "</span>
+                <span class="sa">f</span><span class="s2">"Got block shape=</span><span class="si">{</span><span class="nb">tuple</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span><span class="si">}</span><span class="s2">."</span>
             <span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_validate_and_resolve_limits</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
 
@@ -738,9 +739,9 @@
 <div class="viewcode-block" id="Patch.attach_to_block_resampled">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.Patch.attach_to_block_resampled">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">attach_to_block_resampled</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">block</span><span class="p">,</span> <span class="n">src</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Attach to a resampled ``block``, carrying ``src``&#39;s span-varying state.</span>
+<span class="w">        </span><span class="sd">"""Attach to a resampled ``block``, carrying ``src``'s span-varying state.</span>
 
-<span class="sd">        ``src`` is this patch&#39;s still-attached original on the grid ``block``</span>
+<span class="sd">        ``src`` is this patch's still-attached original on the grid ``block``</span>
 <span class="sd">        was resampled from, and is the only place the source span stations can</span>
 <span class="sd">        be read from once the copy has been re-attached. The base</span>
 <span class="sd">        implementation is a plain :meth:`attach_to_block`: patch state that is</span>
@@ -751,14 +752,14 @@
 <span class="sd">        Used by :func:`~ember.block_util.resample`, which is what puts a</span>
 <span class="sd">        configured patch on a coarser grid -- the multigrid hierarchy of</span>
 <span class="sd">        :meth:`ember.solver.Solver.run_full_mgrid`, among others.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">attach_to_block</span><span class="p">(</span><span class="n">block</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="Patch.check_match">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.Patch.check_match">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">check_match</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">,</span> <span class="n">rtol</span><span class="o">=</span><span class="mf">1e-6</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Check if this patch matches another patch for pairing purposes.</span>
+<span class="w">        </span><span class="sd">"""Check if this patch matches another patch for pairing purposes.</span>
 
 <span class="sd">        Base implementation always returns None. Subclasses should override</span>
 <span class="sd">        this method to implement their specific matching criteria.</span>
@@ -769,14 +770,14 @@
 <span class="sd">            The other patch to compare with</span>
 <span class="sd">        rtol : float, optional</span>
 <span class="sd">            Relative tolerance for matching</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="k">return</span> <span class="kc">None</span></div>
 
 
 <div class="viewcode-block" id="Patch.copy">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.Patch.copy">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">copy</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Return a new unattached patch of the same type with the same limits, label, and boundary condition state.</span>
+<span class="w">        </span><span class="sd">"""Return a new unattached patch of the same type with the same limits, label, and boundary condition state.</span>
 
 <span class="sd">        The returned patch is fully independent: it shares no mutable state with</span>
 <span class="sd">        the original and is not attached to any block. Attach it to a block via</span>
@@ -784,9 +785,9 @@
 
 <span class="sd">        Boundary condition parameters (e.g. stagnation conditions on an inlet,</span>
 <span class="sd">        static pressure on an outlet) are copied; state derived from the block</span>
-<span class="sd">        geometry is rebuilt on attach instead, and the solver&#39;s memory of</span>
-<span class="sd">        earlier steps is not carried, bar an outlet throttle&#39;s controller.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        geometry is rebuilt on attach instead, and the solver's memory of</span>
+<span class="sd">        earlier steps is not carried, bar an outlet throttle's controller.</span>
+<span class="sd">        """</span>
         <span class="n">c</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="vm">__class__</span><span class="p">(</span>
             <span class="n">i</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span>
             <span class="n">j</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span>
@@ -800,7 +801,7 @@
 <div class="viewcode-block" id="Patch.update_ref_scales">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.Patch.update_ref_scales">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">update_ref_scales</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Re-derive anything this patch holds in nondimensional form.</span>
+<span class="w">        </span><span class="sd">"""Re-derive anything this patch holds in nondimensional form.</span>
 
 <span class="sd">        Called by :class:`~ember.block.Block` on every attached patch whenever</span>
 <span class="sd">        the reference scales change -- :meth:`~ember.block.Block.set_fluid` and</span>
@@ -815,11 +816,11 @@
 <span class="sd">        why this is the one hook a patch subclass has to know about.</span>
 
 <span class="sd">        What the base implementation handles is the sliced views of the face</span>
-<span class="sd">        this class caches at :meth:`attach_to_block`. They share the block&#39;s</span>
+<span class="sd">        this class caches at :meth:`attach_to_block`. They share the block's</span>
 <span class="sd">        data, so they see the rescaled field, but they carry derived-property</span>
-<span class="sd">        caches of their own that the block&#39;s own ``clear_cache`` does not reach</span>
+<span class="sd">        caches of their own that the block's own ``clear_cache`` does not reach</span>
 <span class="sd">        -- and a patch reads the face through them.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="k">for</span> <span class="n">view</span> <span class="ow">in</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_block_view</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_block_view_offset_1</span><span class="p">):</span>
             <span class="k">if</span> <span class="n">view</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="n">view</span><span class="o">.</span><span class="n">clear_cache</span><span class="p">()</span></div>
@@ -827,56 +828,56 @@
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">block</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Access the parent block this patch is attached to.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Access the parent block this patch is attached to."""</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_attached</span><span class="p">()</span>
 
         <span class="n">block</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_block_ref</span><span class="p">()</span>
         <span class="k">if</span> <span class="n">block</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Block has been garbage collected&quot;</span><span class="p">)</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Block has been garbage collected"</span><span class="p">)</span>
 
         <span class="k">return</span> <span class="n">block</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">block_view</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Sliced view of the parent block at this patch location; :class:`~ember.block.Block` with shape :attr:`shape`.</span>
+<span class="w">        </span><span class="sd">"""Sliced view of the parent block at this patch location; :class:`~ember.block.Block` with shape :attr:`shape`.</span>
 
 <span class="sd">        Equivalent to ``block[patch.slice]``. Cached at :meth:`attach_to_block`</span>
 <span class="sd">        to avoid repeated sliced Block creation overhead.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_attached</span><span class="p">()</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_block_view</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">block_view_offset_1</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Sliced view one layer interior to the patch face; :class:`~ember.block.Block` with shape :attr:`shape`.</span>
+<span class="w">        </span><span class="sd">"""Sliced view one layer interior to the patch face; :class:`~ember.block.Block` with shape :attr:`shape`.</span>
 
 <span class="sd">        Used to read the outgoing characteristic state (e.g. entropy at a</span>
 <span class="sd">        subsonic outlet) from the first interior layer. Equivalent to</span>
 <span class="sd">        ``block[patch.slice]`` offset by one along the constant dimension.</span>
 <span class="sd">        Cached at :meth:`attach_to_block` to avoid repeated sliced Block</span>
 <span class="sd">        creation overhead.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_attached</span><span class="p">()</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_block_view_offset_1</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">const_dim</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Axis of the constant dimension; ``int`` in ``{0, 1, 2}``.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Axis of the constant dimension; ``int`` in ``{0, 1, 2}``."""</span>
         <span class="n">cdim</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">diff</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
         <span class="k">if</span> <span class="n">cdim</span><span class="o">.</span><span class="n">size</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Patch has ambiguous constant dimension&quot;</span><span class="p">)</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Patch has ambiguous constant dimension"</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">cdim</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">ien</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;End index in the i dimension; ``int``.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""End index in the i dimension; ``int``."""</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">ijk_lim_abs</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Limits with negative indices resolved to positive; ``ndarray`` of shape ``(3, 2)``.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Limits with negative indices resolved to positive; ``ndarray`` of shape ``(3, 2)``."""</span>
         <span class="c1"># Resolving and validating costs far more than the arithmetic, and</span>
-        <span class="c1"># depends only on the limits and the block&#39;s shape: keep the last</span>
+        <span class="c1"># depends only on the limits and the block's shape: keep the last</span>
         <span class="c1"># result against both, and hand out a copy so no caller can change it</span>
         <span class="n">shape</span> <span class="o">=</span> <span class="kc">None</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_block_ref</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">block</span><span class="o">.</span><span class="n">shape</span>
         <span class="n">key</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span><span class="o">.</span><span class="n">tobytes</span><span class="p">(),</span> <span class="n">shape</span><span class="p">)</span>
@@ -886,52 +887,52 @@
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">ist</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Start index in the i dimension; ``int``.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Start index in the i dimension; ``int``."""</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">jen</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;End index in the j dimension; ``int``.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""End index in the j dimension; ``int``."""</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span><span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">jst</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Start index in the j dimension; ``int``.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Start index in the j dimension; ``int``."""</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span><span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">ken</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;End index in the k dimension; ``int``.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""End index in the k dimension; ``int``."""</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span><span class="p">[</span><span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">kst</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Start index in the k dimension; ``int``.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Start index in the k dimension; ``int``."""</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ijk_lim</span><span class="p">[</span><span class="mi">2</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">label</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;String identifier for the patch; ``str`` or ``None``.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""String identifier for the patch; ``str`` or ``None``."""</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_label</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">shape</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Extent of the patch in each dimension as ``(ni, nj, nk)``; the constant dimension is always 1.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Extent of the patch in each dimension as ``(ni, nj, nk)``; the constant dimension is always 1."""</span>
         <span class="k">return</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">diff</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ijk_lim_abs</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">flatten</span><span class="p">()</span> <span class="o">+</span> <span class="mi">1</span><span class="p">))</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">size</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Number of nodes on the patch; ``int``, equal to the product of :attr:`shape`.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Number of nodes on the patch; ``int``, equal to the product of :attr:`shape`."""</span>
         <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">slice</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;``tuple`` of ``slice`` objects for indexing the parent block array.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""``tuple`` of ``slice`` objects for indexing the parent block array."""</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_offset_slice</span><span class="p">(</span><span class="n">offset</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">xrt_centre</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Centre coordinates of the patch as ``(x, r, t)``; ``ndarray`` of shape ``(3,)``.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Centre coordinates of the patch as ``(x, r, t)``; ``ndarray`` of shape ``(3,)``."""</span>
         <span class="c1"># block_view raises if the patch is not attached</span>
         <span class="n">xrt_corner</span> <span class="o">=</span> <span class="n">_corners</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">block_view</span><span class="o">.</span><span class="n">xrt</span><span class="p">,</span> <span class="n">axis_exclude</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">xrt_corner</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span></div>
@@ -941,7 +942,7 @@
 <div class="viewcode-block" id="RevolutionPatch">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.RevolutionPatch">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">RevolutionPatch</span><span class="p">(</span><span class="n">Patch</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Patch on a surface of revolution.</span>
+<span class="w">    </span><span class="sd">"""Patch on a surface of revolution.</span>
 
 <span class="sd">    Intermediate base class for patches that require surface-of-revolution</span>
 <span class="sd">    geometry (inlet, outlet, mixing). A surface of revolution is an annular or</span>
@@ -971,7 +972,7 @@
 <span class="sd">    :class:`~ember.patch.NonReflectingPatch` for what that buys and what it</span>
 <span class="sd">    costs. On a plane of constant :math:`x` the rotation is the identity and is</span>
 <span class="sd">    skipped, so a subclass pays nothing for the generality it does not use.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_setup</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">_setup</span><span class="p">()</span>
@@ -999,7 +1000,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_dA_node</span> <span class="o">=</span> <span class="kc">None</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_check_match_xr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">other</span><span class="p">,</span> <span class="n">rtol</span><span class="o">=</span><span class="mf">1e-5</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Match another patch on meridional geometry alone, ignoring theta.</span>
+<span class="w">        </span><span class="sd">"""Match another patch on meridional geometry alone, ignoring theta.</span>
 
 <span class="sd">        The geometric half of the matching test used by the patch types that</span>
 <span class="sd">        exchange only pitch-averaged data across a plane -- the mixing planes,</span>
@@ -1025,10 +1026,10 @@
 <span class="sd">        -------</span>
 <span class="sd">        bool or None</span>
 <span class="sd">            None if the patches do not match. False if they match with no</span>
-<span class="sd">            spanwise flip needed. True if they match but ``other``&#39;s span must</span>
+<span class="sd">            spanwise flip needed. True if they match but ``other``'s span must</span>
 <span class="sd">            be reversed. Always test with ``is not None``; do not use as a bare</span>
 <span class="sd">            truthiness check since False is a valid match result.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">perm</span> <span class="o">=</span> <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
         <span class="n">perm</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">const_dim</span><span class="p">]</span> <span class="o">=</span> <span class="n">other</span><span class="o">.</span><span class="n">const_dim</span>
         <span class="n">perm</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">span_dim</span><span class="p">]</span> <span class="o">=</span> <span class="n">other</span><span class="o">.</span><span class="n">span_dim</span>
@@ -1055,20 +1056,20 @@
 
             <span class="n">err</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">spf</span> <span class="o">-</span> <span class="n">other_spf</span><span class="p">)</span>
             <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;spf mismatch with flip </span><span class="si">{</span><span class="n">flip</span><span class="si">}</span><span class="s2">: &quot;</span>
-                <span class="sa">f</span><span class="s2">&quot;self ends </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">spf</span><span class="p">[(</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="o">-</span><span class="mi">1</span><span class="p">),]</span><span class="si">}</span><span class="s2">, other ends </span><span class="si">{</span><span class="n">other_spf</span><span class="p">[(</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="o">-</span><span class="mi">1</span><span class="p">),]</span><span class="si">}</span><span class="s2">, &quot;</span>
-                <span class="sa">f</span><span class="s2">&quot;max abs error </span><span class="si">{</span><span class="n">err</span><span class="o">.</span><span class="n">max</span><span class="p">()</span><span class="si">}</span><span class="s2">, mean abs error </span><span class="si">{</span><span class="n">err</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span><span class="si">}</span><span class="s2">&quot;</span>
+                <span class="sa">f</span><span class="s2">"spf mismatch with flip </span><span class="si">{</span><span class="n">flip</span><span class="si">}</span><span class="s2">: "</span>
+                <span class="sa">f</span><span class="s2">"self ends </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">spf</span><span class="p">[(</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="o">-</span><span class="mi">1</span><span class="p">),]</span><span class="si">}</span><span class="s2">, other ends </span><span class="si">{</span><span class="n">other_spf</span><span class="p">[(</span><span class="mi">0</span><span class="p">,</span><span class="w"> </span><span class="o">-</span><span class="mi">1</span><span class="p">),]</span><span class="si">}</span><span class="s2">, "</span>
+                <span class="sa">f</span><span class="s2">"max abs error </span><span class="si">{</span><span class="n">err</span><span class="o">.</span><span class="n">max</span><span class="p">()</span><span class="si">}</span><span class="s2">, mean abs error </span><span class="si">{</span><span class="n">err</span><span class="o">.</span><span class="n">mean</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span>
             <span class="p">)</span>
 
         <span class="k">return</span> <span class="kc">None</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">_std_perm</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Permutation to standard (const, span, pitch) axis order.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Permutation to standard (const, span, pitch) axis order."""</span>
         <span class="k">return</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">const_dim</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">span_dim</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">pitch_dim</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_inward_meridional</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Displacement from each span node of the face to the first interior layer.</span>
+<span class="w">        </span><span class="sd">"""Displacement from each span node of the face to the first interior layer.</span>
 
 <span class="sd">        The pitchwise mean of ``(x, r)`` one layer in, minus the same on the</span>
 <span class="sd">        face, so it points from the patch into the block. Only its direction is</span>
@@ -1080,7 +1081,7 @@
 <span class="sd">        -------</span>
 <span class="sd">        array</span>
 <span class="sd">            Shape ``(nspan, 2)``, the meridional components in that order.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">block</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block</span>
 
         <span class="c1"># Sliced before it is stacked, not after. `xrt` is a derived array:</span>
@@ -1097,7 +1098,7 @@
         <span class="k">return</span> <span class="n">meridional</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_get_offset_slice</span><span class="p">(</span><span class="mi">1</span><span class="p">))</span> <span class="o">-</span> <span class="n">meridional</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">slice</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_build_rot_matrices</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">inward</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Compute xi, cosxi/sinxi and build rotation matrix pairs.</span>
+<span class="w">        </span><span class="sd">"""Compute xi, cosxi/sinxi and build rotation matrix pairs.</span>
 
 <span class="sd">        Derives the meridional face-normal angle from block_view geometry,</span>
 <span class="sd">        flips to point inward, averages to nodes, then builds rotation matrices.</span>
@@ -1107,7 +1108,7 @@
 <span class="sd">        inward : bool</span>
 <span class="sd">            If True, rotation aligns with the inward-pointing face normal.</span>
 <span class="sd">            If False, shifts xi by pi so rotation aligns with the outward normal.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">x</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_block_view</span><span class="o">.</span><span class="n">x</span>
         <span class="n">r</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_block_view</span><span class="o">.</span><span class="n">r</span>
         <span class="n">xm</span> <span class="o">=</span> <span class="n">x</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">pitch_dim</span><span class="p">)</span><span class="o">.</span><span class="n">squeeze</span><span class="p">()</span>
@@ -1145,7 +1146,7 @@
         <span class="c1"># Recover the angle from the already branch-safe (c_node, s_node) --</span>
         <span class="c1"># lossless, since each is now a single resolved direction rather than</span>
         <span class="c1"># an average straddling the cut -- so the matrix assembly can be the</span>
-        <span class="c1"># one shared with resolve_to_interface&#39;s chi rather than a second copy</span>
+        <span class="c1"># one shared with resolve_to_interface's chi rather than a second copy</span>
         <span class="c1"># of it.</span>
         <span class="n">chi_node</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arctan2</span><span class="p">(</span><span class="n">s_node</span><span class="p">,</span> <span class="n">c_node</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
         <span class="n">rot_to</span><span class="p">,</span> <span class="n">rot_from</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">rotation_matrices</span><span class="p">(</span><span class="n">chi_node</span><span class="p">)</span>
@@ -1165,7 +1166,7 @@
 
     <span class="nd">@contextlib</span><span class="o">.</span><span class="n">contextmanager</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">_resolved</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Hold ``block_view`` in interface coordinates for the duration of a block.</span>
+<span class="w">        </span><span class="sd">"""Hold ``block_view`` in interface coordinates for the duration of a block.</span>
 
 <span class="sd">        Everything read or written through :attr:`block_view` inside the</span>
 <span class="sd">        window -- including :attr:`block_avg`, which</span>
@@ -1184,7 +1185,7 @@
 <span class="sd">        block and stays in ``(x, r)`` coordinates throughout, so a caller</span>
 <span class="sd">        comparing the interior layer against the face must project it onto the</span>
 <span class="sd">        frame axis itself.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_rot_depth</span> <span class="o">+=</span> <span class="mi">1</span>
         <span class="k">try</span><span class="p">:</span>
             <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rot_depth</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
@@ -1197,19 +1198,19 @@
                 <span class="bp">self</span><span class="o">.</span><span class="n">resolve_from_interface</span><span class="p">()</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_enter_resolved</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Hook run just before the outermost :meth:`_resolved` rotates in.</span>
+<span class="w">        </span><span class="sd">"""Hook run just before the outermost :meth:`_resolved` rotates in.</span>
 
 <span class="sd">        Runs with ``block_view`` still in ``(x, r)`` coordinates, which is what</span>
 <span class="sd">        a subclass settling its frame from the flow needs. Does nothing here.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_rotate</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">rot</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Rotate the (x, r) momentum of ``block_view`` in place by ``rot``.</span>
+<span class="w">        </span><span class="sd">"""Rotate the (x, r) momentum of ``block_view`` in place by ``rot``.</span>
 
 <span class="sd">        Shared by :meth:`resolve_to_interface` and</span>
 <span class="sd">        :meth:`resolve_from_interface`, which pass the matrix for their</span>
 <span class="sd">        direction. A no-op on a face already aligned with :math:`x`.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rot_identity</span><span class="p">:</span>
             <span class="k">return</span>
         <span class="n">cons</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block_view</span><span class="o">.</span><span class="n">conserved_nd</span>
@@ -1220,12 +1221,12 @@
 <div class="viewcode-block" id="RevolutionPatch.set_block_avg">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.RevolutionPatch.set_block_avg">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">set_block_avg</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Compute pitch-averaged conserved variables and store in block_avg.</span>
+<span class="w">        </span><span class="sd">"""Compute pitch-averaged conserved variables and store in block_avg.</span>
 
 <span class="sd">        Uses node-based pitch weights to compute a weighted sum of</span>
 <span class="sd">        ``block_view.conserved_nd`` over the pitch dimension, writing the result</span>
 <span class="sd">        directly into ``self.block_avg.conserved_nd``.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">cons</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block_view</span><span class="o">.</span><span class="n">conserved_nd</span>
         <span class="n">w</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_weight_pitch_face</span>
         <span class="n">dest</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block_avg</span><span class="o">.</span><span class="n">conserved_nd</span>
@@ -1242,12 +1243,12 @@
 <div class="viewcode-block" id="RevolutionPatch.attach_to_block">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.RevolutionPatch.attach_to_block">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">attach_to_block</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">block</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Attach to block and detect surface-of-revolution geometry.</span>
+<span class="w">        </span><span class="sd">"""Attach to block and detect surface-of-revolution geometry.</span>
 
 <span class="sd">        Calls the base Patch attach, then determines span/pitch dimensions</span>
 <span class="sd">        and computes meridional properties. Raises ValueError if the patch</span>
 <span class="sd">        is not a surface of revolution.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">attach_to_block</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>
 
         <span class="c1"># Determine if we are a surface of revolution</span>
@@ -1271,13 +1272,13 @@
             <span class="k">else</span><span class="p">:</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_dim_span</span> <span class="o">=</span> <span class="n">dim</span>
 
-        <span class="c1"># If we didn&#39;t find both span and pitch, raise</span>
+        <span class="c1"># If we didn't find both span and pitch, raise</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_dim_pitch</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">_dim_span</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_dim_pitch</span> <span class="o">=</span> <span class="kc">None</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_dim_span</span> <span class="o">=</span> <span class="kc">None</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="s2">&quot;Patch is not a surface of revolution: &quot;</span>
-                <span class="s2">&quot;could not identify both span and pitch dimensions.&quot;</span>
+                <span class="s2">"Patch is not a surface of revolution: "</span>
+                <span class="s2">"could not identify both span and pitch dimensions."</span>
             <span class="p">)</span>
 
         <span class="c1"># Compute node-based pitch weights: fraction of block.pitch at each node</span>
@@ -1363,7 +1364,7 @@
 <div class="viewcode-block" id="RevolutionPatch.resolve_from_interface">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.RevolutionPatch.resolve_from_interface">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">resolve_from_interface</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Rotate block_view momentum in-place from (norm, span) to (x, r) coordinates.</span>
+<span class="w">        </span><span class="sd">"""Rotate block_view momentum in-place from (norm, span) to (x, r) coordinates.</span>
 
 <span class="sd">        Inverse of ``resolve_to_interface``::</span>
 
@@ -1372,14 +1373,14 @@
 
 <span class="sd">        A no-op on a face whose frame axis already is :math:`x`; see</span>
 <span class="sd">        :attr:`chi_node`.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_rotate</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_rot_from</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="RevolutionPatch.resolve_to_interface">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.RevolutionPatch.resolve_to_interface">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">resolve_to_interface</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Rotate block_view momentum in-place from (x, r) to (norm, span) coordinates.</span>
+<span class="w">        </span><span class="sd">"""Rotate block_view momentum in-place from (x, r) to (norm, span) coordinates.</span>
 
 <span class="sd">        Modifies ``block_view.conserved`` so that the axial and radial momentum</span>
 <span class="sd">        components become the interface-normal and interface-span components::</span>
@@ -1390,19 +1391,19 @@
 <span class="sd">        Uses the pre-computed to-interface rotation matrix, broadcast along</span>
 <span class="sd">        ``span_dim`` to match the full block shape. A no-op on a face whose</span>
 <span class="sd">        frame axis already is :math:`x`; see :attr:`chi_node`.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_rotate</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_rot_to</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="RevolutionPatch.update_ref_scales">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.RevolutionPatch.update_ref_scales">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">update_ref_scales</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Re-sync the pitch-averaged block to the parent&#39;s reference scales.</span>
+<span class="w">        </span><span class="sd">"""Re-sync the pitch-averaged block to the parent's reference scales.</span>
 
 <span class="sd">        :attr:`block_avg` is a :class:`~ember.block.Block` of its own, holding</span>
 <span class="sd">        coordinates and a pitch-mean flow field nondimensionalised against the</span>
 <span class="sd">        scales in force when the patch attached. Both have to follow the parent</span>
-<span class="sd">        block, or the pitch average decodes this block&#39;s state against stale</span>
+<span class="sd">        block, or the pitch average decodes this block's state against stale</span>
 <span class="sd">        scales -- for the length scale that means angular momentum, the one</span>
 <span class="sd">        conserved variable carrying it, and every quantity derived from the</span>
 <span class="sd">        resulting tangential velocity.</span>
@@ -1410,7 +1411,7 @@
 <span class="sd">        Each half is applied only when its scale actually moved, so the</span>
 <span class="sd">        commoner call does not put the averaged field through a needless</span>
 <span class="sd">        dimensional round trip and its float32 rounding.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">update_ref_scales</span><span class="p">()</span>
 
         <span class="n">avg</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_block_avg</span>
@@ -1435,18 +1436,18 @@
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">block_avg</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Pitch-averaged flow field; :class:`~ember.block.Block` of shape ``(nspan,)``.</span>
+<span class="w">        </span><span class="sd">"""Pitch-averaged flow field; :class:`~ember.block.Block` of shape ``(nspan,)``.</span>
 
 <span class="sd">        Coordinates are the pitch-mean x, r, t at each span station. The</span>
 <span class="sd">        conserved variables are populated by calling :meth:`set_block_avg`;</span>
 <span class="sd">        before that call the flow-field arrays contain uninitialised values.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_attached</span><span class="p">()</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_block_avg</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">chi_node</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Angle of the frame axis from :math:`+x`, one value per span node.</span>
+<span class="w">        </span><span class="sa">r</span><span class="sd">"""Angle of the frame axis from :math:`+x`, one value per span node.</span>
 
 <span class="sd">        The meridional-plane angle :math:`\chi` that</span>
 <span class="sd">        :meth:`resolve_to_interface` rotates through, so that</span>
@@ -1459,12 +1460,12 @@
 <span class="sd">        array</span>
 <span class="sd">            Angle [rad], shaped to broadcast over the patch along its span</span>
 <span class="sd">            dimension.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_attached</span><span class="p">()</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rot_to</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;Patch </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">label</span><span class="si">!r}</span><span class="s2"> has no interface frame: &quot;</span>
-                <span class="s2">&quot;_build_rot_matrices has not been called.&quot;</span>
+                <span class="sa">f</span><span class="s2">"Patch </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">label</span><span class="si">!r}</span><span class="s2"> has no interface frame: "</span>
+                <span class="s2">"_build_rot_matrices has not been called."</span>
             <span class="p">)</span>
         <span class="c1"># Exactly zero where the rotation is being skipped as the identity,</span>
         <span class="c1"># rather than the ~1e-7 radians that float32 coordinates leave on a</span>
@@ -1477,44 +1478,44 @@
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">pitch_dim</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Axis of the pitchwise (circumferential) dimension; ``int`` in ``{0, 1, 2}``.</span>
+<span class="w">        </span><span class="sd">"""Axis of the pitchwise (circumferential) dimension; ``int`` in ``{0, 1, 2}``.</span>
 
 <span class="sd">        Detected automatically from block geometry on :meth:`attach_to_block`:</span>
 <span class="sd">        the axis along which only theta varies while x and r remain constant.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_attached</span><span class="p">()</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_dim_pitch</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">span_dim</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Axis of the spanwise (meridional) dimension; ``int`` in ``{0, 1, 2}``.</span>
+<span class="w">        </span><span class="sd">"""Axis of the spanwise (meridional) dimension; ``int`` in ``{0, 1, 2}``.</span>
 
 <span class="sd">        Detected automatically from block geometry on :meth:`attach_to_block`:</span>
 <span class="sd">        the axis along which x and r vary (hub to tip).</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_attached</span><span class="p">()</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_dim_span</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">spf</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Span fraction at each node, normalised to ``[0, 1]`` by meridional arc-length; ``ndarray`` of shape ``(nspan,)``.</span>
+<span class="w">        </span><span class="sd">"""Span fraction at each node, normalised to ``[0, 1]`` by meridional arc-length; ``ndarray`` of shape ``(nspan,)``.</span>
 
 <span class="sd">        ``spf[0] == 0.0`` at the hub/start corner and ``spf[-1] == 1.0`` at the</span>
 <span class="sd">        tip/end corner. Spacing reflects the actual meridional distances between</span>
 <span class="sd">        nodes, not their indices.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_attached</span><span class="p">()</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_spf</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">weight_pitch</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Pitch weights per node as a fraction of ``block.pitch``; ``ndarray`` broadcastable against :attr:`block_view`.</span>
+<span class="w">        </span><span class="sd">"""Pitch weights per node as a fraction of ``block.pitch``; ``ndarray`` broadcastable against :attr:`block_view`.</span>
 
 <span class="sd">        Weights sum to 1 along :attr:`pitch_dim`, so a pitch-averaged scalar</span>
 <span class="sd">        field is ``(field * patch.weight_pitch).sum(axis=patch.pitch_dim)``.</span>
 <span class="sd">        The span axis has unit length when every span station has the same</span>
 <span class="sd">        relative pitchwise node distribution, and full length otherwise.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_attached</span><span class="p">()</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_weight_pitch</span></div>
 
@@ -1530,7 +1531,7 @@
       &#169;2023–2026, James Brind.
       
       |
-      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.0</a>
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.2.0</a>
       &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
       
     </div>

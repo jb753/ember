@@ -5,15 +5,16 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Examples &#8212; ember 0.8.1 documentation</title>
+    <title>Examples &#8212; ember 0.8.2.dev16+gae949bed1 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
-    <link rel="stylesheet" type="text/css" href="../_static/sg_gallery.css?v=fd6457a4" />
+    <link rel="stylesheet" type="text/css" href="../_static/sphinx_autodoc_typehints.css?v=057ac668" />
+    <link rel="stylesheet" type="text/css" href="../_static/sg_gallery.css?v=c83e6b79" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=ec16d22d"></script>
+    <script src="../_static/documentation_options.js?v=e1ee35ab"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -37,7 +38,7 @@
 
 
 
-<p class="blurb">Version 0.8.1</p>
+<p class="blurb">Version 0.8.2.dev16+gae949bed1</p>
 
 
 
@@ -66,6 +67,7 @@
 <li class="toctree-l2"><a class="reference internal" href="plot_shocked_nozzle.html">Shocked nozzle design</a></li>
 <li class="toctree-l2"><a class="reference internal" href="run_cascade.html">Turbine cascade</a></li>
 <li class="toctree-l2"><a class="reference internal" href="run_duct.html">Annular duct</a></li>
+<li class="toctree-l2"><a class="reference internal" href="run_sco2_cascade.html">Real-gas compressor cascade</a></li>
 <li class="toctree-l2"><a class="reference internal" href="run_stage.html">Turbine stage</a></li>
 </ul>
 </li>
@@ -194,7 +196,7 @@ ran on, have changed.</p>
 </div><div class="sphx-glr-thumbcontainer" tooltip="Boundary conditions in ember are applied through patches: labelled regions on the faces of a ember.block.Block that carry inlet, outlet, periodic or rotating-wall data. This example builds an annular duct block, attaches a patch to each face, configures the boundary data, and draws the block with its patches coloured by type."><img alt="" src="../_images/sphx_glr_plot_patches_thumb.png" />
 <p><a class="reference internal" href="plot_patches.html"><span class="doc">Boundary patches on a block</span></a></p>
   <div class="sphx-glr-thumbnail-title">Boundary patches on a block</div>
-</div><div class="sphx-glr-thumbcontainer" tooltip="This example is the inverse of the nozzle analysis &lt;plot_isentropic_nozzle&gt;: instead of prescribing the area variation and solving for the Mach number, we prescribe the Mach number distribution through a converging--diverging nozzle containing a normal shock and recover the area variation that produces it."><img alt="" src="../_images/sphx_glr_plot_shocked_nozzle_thumb.png" />
+</div><div class="sphx-glr-thumbcontainer" tooltip="This example is the inverse of the nozzle analysis: instead of prescribing the area variation and solving for the Mach number, we prescribe the Mach number distribution through a converging--diverging nozzle containing a normal shock and recover the area variation that produces it."><img alt="" src="../_images/sphx_glr_plot_shocked_nozzle_thumb.png" />
 <p><a class="reference internal" href="plot_shocked_nozzle.html"><span class="doc">Shocked nozzle design</span></a></p>
   <div class="sphx-glr-thumbnail-title">Shocked nozzle design</div>
 </div><div class="sphx-glr-thumbcontainer" tooltip="A complete solution, from the coordinates of a mesh to a comparison with measurements. The case is the LS-89, a transonic turbine vane tested in a linear cascade at the von Karman Institute by Arts, Lambert de Rouvroit and Rutherford (Technical Note 174, 1990), at their condition MUR43."><img alt="" src="../_images/sphx_glr_run_cascade_thumb.png" />
@@ -203,6 +205,9 @@ ran on, have changed.</p>
 </div><div class="sphx-glr-thumbcontainer" tooltip="The shortest complete solution: flow through one sector of an annular duct. Everything a case needs is here, the mesh, the working fluid, the boundary conditions, and an initial guess. The boundary layers on the four walls thicken along the duct, and the stagnation pressure they lose gives a loss coefficient."><img alt="" src="../_images/sphx_glr_run_duct_thumb.png" />
 <p><a class="reference internal" href="run_duct.html"><span class="doc">Annular duct</span></a></p>
   <div class="sphx-glr-thumbnail-title">Annular duct</div>
+</div><div class="sphx-glr-thumbcontainer" tooltip="A compressor blade in carbon dioxide just above its critical point, where it is nothing like a perfect gas, and then throttled to a lower mass flow. This is the working fluid of a supercritical CO2 power cycle, whose compressor runs close to the critical point because the gas is dense there and takes little work to compress."><img alt="" src="../_images/sphx_glr_run_sco2_cascade_thumb.png" />
+<p><a class="reference internal" href="run_sco2_cascade.html"><span class="doc">Real-gas compressor cascade</span></a></p>
+  <div class="sphx-glr-thumbnail-title">Real-gas compressor cascade</div>
 </div><div class="sphx-glr-thumbcontainer" tooltip="A one-and-a-half stage axial turbine: a stator, a rotor with a gap over its tips, and a second stator. The mesh is read from files, as it would be from another program, and what they cannot hold is added: numbers of blades, rotation, the working fluid and the operating point."><img alt="" src="../_images/sphx_glr_run_stage_thumb.png" />
 <p><a class="reference internal" href="run_stage.html"><span class="doc">Turbine stage</span></a></p>
   <div class="sphx-glr-thumbnail-title">Turbine stage</div>
@@ -230,7 +235,7 @@ ran on, have changed.</p>
       &#169;2023–2026, James Brind.
       
       |
-      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.0</a>
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.2.0</a>
       &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
       
       |

@@ -4,15 +4,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.block_util &#8212; ember 0.8.1 documentation</title>
+    <title>ember.block_util &#8212; ember 0.8.2.dev16+gae949bed1 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
-    <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery.css?v=fd6457a4" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sphinx_autodoc_typehints.css?v=057ac668" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery.css?v=c83e6b79" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=ec16d22d"></script>
+    <script src="../../_static/documentation_options.js?v=e1ee35ab"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +35,7 @@
 
 
 
-<p class="blurb">Version 0.8.1</p>
+<p class="blurb">Version 0.8.2.dev16+gae949bed1</p>
 
 
 
@@ -157,7 +158,7 @@
           <div class="body" role="main">
             
   <h1>Source code for ember.block_util</h1><div class="highlight"><pre>
-<span></span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Operations on :class:`~ember.block.Block` instances that don&#39;t belong on the class itself.</span>
+<span></span><span class="sa">r</span><span class="sd">"""Operations on :class:`~ember.block.Block` instances that don't belong on the class itself.</span>
 
 <span class="sd">Each function below takes one or more :class:`~ember.block.Block`\ s and</span>
 <span class="sd">returns a new one (or mutates in place, per its docstring). Grid-level</span>
@@ -202,7 +203,7 @@
 
 <span class="sd">   wall_yplus</span>
 <span class="sd">   to_tm3</span>
-<span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">"""</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">numbers</span>
@@ -217,24 +218,24 @@
 
 <span class="n">logger</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="vm">__name__</span><span class="p">)</span>
 
-<span class="c1"># Wall law names to the integer codes of viscous.f90&#39;s WALL_LAW_* parameters.</span>
-<span class="n">_WALL_LAW</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;fit&quot;</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span> <span class="s2">&quot;reichardt&quot;</span><span class="p">:</span> <span class="mi">1</span><span class="p">}</span>
+<span class="c1"># Wall law names to the integer codes of viscous.f90's WALL_LAW_* parameters.</span>
+<span class="n">_WALL_LAW</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"fit"</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span> <span class="s2">"reichardt"</span><span class="p">:</span> <span class="mi">1</span><span class="p">}</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_wall_law_code</span><span class="p">(</span><span class="n">wall_law</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;The ``viscous.f90`` code for a wall law name; raises on an unknown one.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">"""The ``viscous.f90`` code for a wall law name; raises on an unknown one."""</span>
     <span class="k">try</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">_WALL_LAW</span><span class="p">[</span><span class="n">wall_law</span><span class="p">]</span>
     <span class="k">except</span> <span class="ne">KeyError</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-            <span class="sa">f</span><span class="s2">&quot;unknown wall_law </span><span class="si">{</span><span class="n">wall_law</span><span class="si">!r}</span><span class="s2">; expected one of </span><span class="si">{</span><span class="nb">sorted</span><span class="p">(</span><span class="n">_WALL_LAW</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span>
+            <span class="sa">f</span><span class="s2">"unknown wall_law </span><span class="si">{</span><span class="n">wall_law</span><span class="si">!r}</span><span class="s2">; expected one of </span><span class="si">{</span><span class="nb">sorted</span><span class="p">(</span><span class="n">_WALL_LAW</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span>
         <span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="kc">None</span>
 
 
 <div class="viewcode-block" id="concatenate">
 <a class="viewcode-back" href="../../api/block_util.html#ember.block_util.concatenate">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">concatenate</span><span class="p">(</span><span class="o">*</span><span class="n">blocks</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Concatenate multiple blocks along a specified axis.</span>
+<span class="w">    </span><span class="sd">"""Concatenate multiple blocks along a specified axis.</span>
 
 <span class="sd">    The patches of every block are copied onto the result with their boundary</span>
 <span class="sd">    conditions, so the input blocks keep their own. A patch on a face where two</span>
@@ -257,12 +258,12 @@
 <span class="sd">    ValueError</span>
 <span class="sd">        If no blocks provided, blocks have incompatible working fluids,</span>
 <span class="sd">        incompatible shapes, or patches on concatenation interfaces</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">blocks</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;At least 1 block required for concatenation&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"At least 1 block required for concatenation"</span><span class="p">)</span>
     <span class="k">elif</span> <span class="nb">any</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="n">UnstructuredBlock</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">blocks</span><span class="p">):</span>
         <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span>
-            <span class="s2">&quot;Cannot concatenate an UnstructuredBlock: its faces index its own vertices.&quot;</span>
+            <span class="s2">"Cannot concatenate an UnstructuredBlock: its faces index its own vertices."</span>
         <span class="p">)</span>
     <span class="k">elif</span> <span class="nb">len</span><span class="p">(</span><span class="n">blocks</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">blocks</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
@@ -277,21 +278,21 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_concatenate_two_blocks</span><span class="p">(</span><span class="n">block1</span><span class="p">,</span> <span class="n">block2</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Join two blocks along ``axis``; see :func:`concatenate`.</span>
+<span class="w">    </span><span class="sd">"""Join two blocks along ``axis``; see :func:`concatenate`.</span>
 
-<span class="sd">    The result takes ``block1``&#39;s metadata, which ``block2``&#39;s must match bar</span>
+<span class="sd">    The result takes ``block1``'s metadata, which ``block2``'s must match bar</span>
 <span class="sd">    label, rotation and blade count, and the faster of the two frames. Each</span>
-<span class="sd">    block&#39;s patches are copied onto it, so both inputs keep their own, with</span>
+<span class="sd">    block's patches are copied onto it, so both inputs keep their own, with</span>
 <span class="sd">    their limits along ``axis`` made absolute against their own block and</span>
-<span class="sd">    shifted past ``block1`` for ``block2``&#39;s.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    shifted past ``block1`` for ``block2``'s.</span>
+<span class="sd">    """</span>
     <span class="n">shape1</span><span class="p">,</span> <span class="n">shape2</span> <span class="o">=</span> <span class="n">block1</span><span class="o">.</span><span class="n">shape</span><span class="p">,</span> <span class="n">block2</span><span class="o">.</span><span class="n">shape</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="mi">0</span> <span class="o">&lt;=</span> <span class="n">axis</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">shape1</span><span class="p">):</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Invalid axis </span><span class="si">{</span><span class="n">axis</span><span class="si">}</span><span class="s2"> for shapes </span><span class="si">{</span><span class="n">shape1</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Invalid axis </span><span class="si">{</span><span class="n">axis</span><span class="si">}</span><span class="s2"> for shapes </span><span class="si">{</span><span class="n">shape1</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
     <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">n1</span> <span class="o">!=</span> <span class="n">n2</span> <span class="k">for</span> <span class="n">d</span><span class="p">,</span> <span class="p">(</span><span class="n">n1</span><span class="p">,</span> <span class="n">n2</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="n">shape1</span><span class="p">,</span> <span class="n">shape2</span><span class="p">))</span> <span class="k">if</span> <span class="n">d</span> <span class="o">!=</span> <span class="n">axis</span><span class="p">):</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-            <span class="sa">f</span><span class="s2">&quot;Incompatible shapes for concatenation: </span><span class="si">{</span><span class="n">shape1</span><span class="si">}</span><span class="s2"> and </span><span class="si">{</span><span class="n">shape2</span><span class="si">}</span><span class="s2"> &quot;</span>
-            <span class="sa">f</span><span class="s2">&quot;along axis </span><span class="si">{</span><span class="n">axis</span><span class="si">}</span><span class="s2">&quot;</span>
+            <span class="sa">f</span><span class="s2">"Incompatible shapes for concatenation: </span><span class="si">{</span><span class="n">shape1</span><span class="si">}</span><span class="s2"> and </span><span class="si">{</span><span class="n">shape2</span><span class="si">}</span><span class="s2"> "</span>
+            <span class="sa">f</span><span class="s2">"along axis </span><span class="si">{</span><span class="n">axis</span><span class="si">}</span><span class="s2">"</span>
         <span class="p">)</span>
     <span class="n">_check_metadata_matches</span><span class="p">(</span><span class="n">block1</span><span class="p">,</span> <span class="n">block2</span><span class="p">)</span>
 
@@ -305,24 +306,24 @@
         <span class="k">for</span> <span class="n">block</span><span class="p">,</span> <span class="n">n</span> <span class="ow">in</span> <span class="p">((</span><span class="n">block1</span><span class="p">,</span> <span class="n">shape1</span><span class="p">[</span><span class="n">axis</span><span class="p">]</span> <span class="o">-</span> <span class="mi">1</span><span class="p">),</span> <span class="p">(</span><span class="n">block2</span><span class="p">,</span> <span class="mi">0</span><span class="p">))</span>
     <span class="p">]</span>
     <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">interface</span><span class="p">):</span>
-        <span class="n">msg</span> <span class="o">=</span> <span class="s2">&quot;Cannot concatenate blocks with patches on concatenation interface:&quot;</span>
-        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">patches</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">((</span><span class="s2">&quot;Block1&quot;</span><span class="p">,</span> <span class="s2">&quot;Block2&quot;</span><span class="p">),</span> <span class="n">interface</span><span class="p">):</span>
+        <span class="n">msg</span> <span class="o">=</span> <span class="s2">"Cannot concatenate blocks with patches on concatenation interface:"</span>
+        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">patches</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">((</span><span class="s2">"Block1"</span><span class="p">,</span> <span class="s2">"Block2"</span><span class="p">),</span> <span class="n">interface</span><span class="p">):</span>
             <span class="k">if</span> <span class="n">patches</span><span class="p">:</span>
-                <span class="n">msg</span> <span class="o">+=</span> <span class="sa">f</span><span class="s2">&quot;</span><span class="se">\n</span><span class="s2">  </span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> interface patches: </span><span class="si">{</span><span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">p</span><span class="p">)</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="n">p</span><span class="w"> </span><span class="ow">in</span><span class="w"> </span><span class="n">patches</span><span class="p">]</span><span class="si">}</span><span class="s2">&quot;</span>
+                <span class="n">msg</span> <span class="o">+=</span> <span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">  </span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> interface patches: </span><span class="si">{</span><span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">p</span><span class="p">)</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="n">p</span><span class="w"> </span><span class="ow">in</span><span class="w"> </span><span class="n">patches</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">msg</span><span class="p">)</span>
 
     <span class="n">shape</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">shape1</span><span class="p">)</span>
     <span class="n">shape</span><span class="p">[</span><span class="n">axis</span><span class="p">]</span> <span class="o">+=</span> <span class="n">shape2</span><span class="p">[</span><span class="n">axis</span><span class="p">]</span>
     <span class="n">result</span> <span class="o">=</span> <span class="n">Block</span><span class="p">(</span><span class="n">shape</span><span class="o">=</span><span class="nb">tuple</span><span class="p">(</span><span class="n">shape</span><span class="p">))</span>
     <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">block1</span><span class="o">.</span><span class="n">_metadata</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-        <span class="k">if</span> <span class="n">key</span> <span class="o">!=</span> <span class="s2">&quot;patches&quot;</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">key</span> <span class="o">!=</span> <span class="s2">"patches"</span><span class="p">:</span>
             <span class="n">result</span><span class="o">.</span><span class="n">_set_metadata_by_key</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">value</span><span class="p">)</span>
     <span class="c1"># The faster frame of the two, and only when they have one: inventing a</span>
     <span class="c1"># zero for blocks that never set it would leave the result with a key its</span>
     <span class="c1"># inputs lack, and joining it to a third such block would then be refused.</span>
-    <span class="n">Omega</span> <span class="o">=</span> <span class="p">[</span><span class="n">b</span><span class="o">.</span><span class="n">_metadata</span><span class="p">[</span><span class="s2">&quot;Omega&quot;</span><span class="p">]</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="p">(</span><span class="n">block1</span><span class="p">,</span> <span class="n">block2</span><span class="p">)</span> <span class="k">if</span> <span class="s2">&quot;Omega&quot;</span> <span class="ow">in</span> <span class="n">b</span><span class="o">.</span><span class="n">_metadata</span><span class="p">]</span>
+    <span class="n">Omega</span> <span class="o">=</span> <span class="p">[</span><span class="n">b</span><span class="o">.</span><span class="n">_metadata</span><span class="p">[</span><span class="s2">"Omega"</span><span class="p">]</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="p">(</span><span class="n">block1</span><span class="p">,</span> <span class="n">block2</span><span class="p">)</span> <span class="k">if</span> <span class="s2">"Omega"</span> <span class="ow">in</span> <span class="n">b</span><span class="o">.</span><span class="n">_metadata</span><span class="p">]</span>
     <span class="k">if</span> <span class="n">Omega</span><span class="p">:</span>
-        <span class="n">result</span><span class="o">.</span><span class="n">_metadata</span><span class="p">[</span><span class="s2">&quot;Omega&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">Omega</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="nb">abs</span><span class="p">)</span>
+        <span class="n">result</span><span class="o">.</span><span class="n">_metadata</span><span class="p">[</span><span class="s2">"Omega"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">Omega</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="nb">abs</span><span class="p">)</span>
 
     <span class="n">result</span><span class="o">.</span><span class="n">_data</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">block1</span><span class="o">.</span><span class="n">_data</span><span class="p">,</span> <span class="n">block2</span><span class="o">.</span><span class="n">_data</span><span class="p">],</span> <span class="n">axis</span><span class="o">=</span><span class="n">axis</span><span class="p">)</span>
     <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">block1</span><span class="o">.</span><span class="n">_data_keys</span><span class="p">:</span>
@@ -335,16 +336,16 @@
             <span class="n">copy</span> <span class="o">=</span> <span class="n">patch</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
             <span class="n">copy</span><span class="o">.</span><span class="n">_set_lim</span><span class="p">(</span><span class="n">axis</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">n</span><span class="p">)</span> <span class="o">+</span> <span class="n">offset</span> <span class="k">for</span> <span class="n">n</span> <span class="ow">in</span> <span class="n">patch</span><span class="o">.</span><span class="n">ijk_lim_abs</span><span class="p">[</span><span class="n">axis</span><span class="p">]))</span>
             <span class="n">copies</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">copy</span><span class="p">)</span>
-    <span class="n">result</span><span class="o">.</span><span class="n">_metadata</span><span class="p">[</span><span class="s2">&quot;patches&quot;</span><span class="p">]</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">collections</span><span class="o">.</span><span class="n">BlockPatchCollection</span><span class="p">(</span><span class="n">result</span><span class="p">)</span>
+    <span class="n">result</span><span class="o">.</span><span class="n">_metadata</span><span class="p">[</span><span class="s2">"patches"</span><span class="p">]</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">collections</span><span class="o">.</span><span class="n">BlockPatchCollection</span><span class="p">(</span><span class="n">result</span><span class="p">)</span>
     <span class="n">result</span><span class="o">.</span><span class="n">patches</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">copies</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">result</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_check_metadata_matches</span><span class="p">(</span><span class="n">block1</span><span class="p">,</span> <span class="n">block2</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Raise unless two blocks carry the same metadata, bar label, Omega and Nb.&quot;&quot;&quot;</span>
-    <span class="n">keys1</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">block1</span><span class="o">.</span><span class="n">_metadata</span><span class="p">)</span> <span class="o">-</span> <span class="p">{</span><span class="s2">&quot;patches&quot;</span><span class="p">}</span>
-    <span class="n">keys2</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">block2</span><span class="o">.</span><span class="n">_metadata</span><span class="p">)</span> <span class="o">-</span> <span class="p">{</span><span class="s2">&quot;patches&quot;</span><span class="p">}</span>
-    <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">keys1</span> <span class="o">&amp;</span> <span class="n">keys2</span> <span class="o">-</span> <span class="p">{</span><span class="s2">&quot;label&quot;</span><span class="p">,</span> <span class="s2">&quot;Omega&quot;</span><span class="p">,</span> <span class="s2">&quot;Nb&quot;</span><span class="p">}):</span>
+<span class="w">    </span><span class="sd">"""Raise unless two blocks carry the same metadata, bar label, Omega and Nb."""</span>
+    <span class="n">keys1</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">block1</span><span class="o">.</span><span class="n">_metadata</span><span class="p">)</span> <span class="o">-</span> <span class="p">{</span><span class="s2">"patches"</span><span class="p">}</span>
+    <span class="n">keys2</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">block2</span><span class="o">.</span><span class="n">_metadata</span><span class="p">)</span> <span class="o">-</span> <span class="p">{</span><span class="s2">"patches"</span><span class="p">}</span>
+    <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">keys1</span> <span class="o">&amp;</span> <span class="n">keys2</span> <span class="o">-</span> <span class="p">{</span><span class="s2">"label"</span><span class="p">,</span> <span class="s2">"Omega"</span><span class="p">,</span> <span class="s2">"Nb"</span><span class="p">}):</span>
         <span class="n">value1</span><span class="p">,</span> <span class="n">value2</span> <span class="o">=</span> <span class="n">block1</span><span class="o">.</span><span class="n">_metadata</span><span class="p">[</span><span class="n">key</span><span class="p">],</span> <span class="n">block2</span><span class="o">.</span><span class="n">_metadata</span><span class="p">[</span><span class="n">key</span><span class="p">]</span>
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value1</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value2</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">):</span>
             <span class="n">same</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array_equal</span><span class="p">(</span><span class="n">value1</span><span class="p">,</span> <span class="n">value2</span><span class="p">)</span>
@@ -354,21 +355,21 @@
             <span class="n">same</span> <span class="o">=</span> <span class="n">value1</span> <span class="o">==</span> <span class="n">value2</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">same</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;Metadata mismatch for &#39;</span><span class="si">{</span><span class="n">key</span><span class="si">}</span><span class="s2">&#39;: block1=</span><span class="si">{</span><span class="n">value1</span><span class="si">}</span><span class="s2">, block2=</span><span class="si">{</span><span class="n">value2</span><span class="si">}</span><span class="s2">&quot;</span>
+                <span class="sa">f</span><span class="s2">"Metadata mismatch for '</span><span class="si">{</span><span class="n">key</span><span class="si">}</span><span class="s2">': block1=</span><span class="si">{</span><span class="n">value1</span><span class="si">}</span><span class="s2">, block2=</span><span class="si">{</span><span class="n">value2</span><span class="si">}</span><span class="s2">"</span>
             <span class="p">)</span>
     <span class="k">if</span> <span class="n">keys1</span> <span class="o">-</span> <span class="n">keys2</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Metadata keys </span><span class="si">{</span><span class="n">keys1</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">keys2</span><span class="si">}</span><span class="s2"> exist only in block1&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Metadata keys </span><span class="si">{</span><span class="n">keys1</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">keys2</span><span class="si">}</span><span class="s2"> exist only in block1"</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">keys2</span> <span class="o">-</span> <span class="n">keys1</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Metadata keys </span><span class="si">{</span><span class="n">keys2</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">keys1</span><span class="si">}</span><span class="s2"> exist only in block2&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Metadata keys </span><span class="si">{</span><span class="n">keys2</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">keys1</span><span class="si">}</span><span class="s2"> exist only in block2"</span><span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_rotate_meridional</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">rot</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Rotate a block&#39;s meridional momentum :math:`(\rho V_x, \rho V_r)` in place by ``rot``.</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Rotate a block's meridional momentum :math:`(\rho V_x, \rho V_r)` in place by ``rot``.</span>
 
 <span class="sd">    Shared by :func:`resolve_to_interface` and :func:`resolve_from_interface`,</span>
 <span class="sd">    which differ only in which of the paired matrices from</span>
 <span class="sd">    :func:`~ember.util.rotation_matrices` they are handed -- the two are each</span>
-<span class="sd">    other&#39;s inverse, so there is nothing else to tell them apart. ``Vt`` is</span>
+<span class="sd">    other's inverse, so there is nothing else to tell them apart. ``Vt`` is</span>
 <span class="sd">    untouched.</span>
 
 <span class="sd">    Operates directly on the nondimensional momentum components of</span>
@@ -392,7 +393,7 @@
 <span class="sd">    Block</span>
 <span class="sd">        ``block``, with the momentum components of ``conserved_nd`` updated</span>
 <span class="sd">        in place.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">cons</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">conserved_nd</span>
     <span class="n">cons</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">:</span><span class="mi">3</span><span class="p">]</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">matvec</span><span class="p">(</span><span class="n">rot</span><span class="p">,</span> <span class="n">cons</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">:</span><span class="mi">3</span><span class="p">])</span>
     <span class="n">block</span><span class="o">.</span><span class="n">update_cached_conserved</span><span class="p">()</span>
@@ -402,7 +403,7 @@
 <div class="viewcode-block" id="resolve_to_interface">
 <a class="viewcode-back" href="../../api/block_util.html#ember.block_util.resolve_to_interface">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">resolve_to_interface</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">rot_to</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Convert meridional velocity to interface-aligned velocities.</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Convert meridional velocity to interface-aligned velocities.</span>
 
 <span class="sd">    Resolves the meridional velocity components :math:`(V_x, V_r)` to</span>
 <span class="sd">    velocities aligned with an interface: velocity through the interface</span>
@@ -419,7 +420,7 @@
 <span class="sd">    nondimensional momentum in :attr:`~ember.block.Block.conserved_nd`,</span>
 <span class="sd">    the same approach as</span>
 <span class="sd">    :meth:`~ember.patch.RevolutionPatch.resolve_to_interface` on a</span>
-<span class="sd">    patch&#39;s averaging plane.</span>
+<span class="sd">    patch's averaging plane.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -438,7 +439,7 @@
 <span class="sd">        The input block with momentum updated to interface-aligned form.</span>
 <span class="sd">        :math:`V_n` becomes the new Vx, :math:`V_s` becomes the new Vr, Vt</span>
 <span class="sd">        unchanged.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="k">return</span> <span class="n">_rotate_meridional</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">rot_to</span><span class="p">)</span></div>
 
 
@@ -446,7 +447,7 @@
 <div class="viewcode-block" id="resolve_from_interface">
 <a class="viewcode-back" href="../../api/block_util.html#ember.block_util.resolve_from_interface">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">resolve_from_interface</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">rot_from</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Convert interface-aligned velocities back to meridional components.</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Convert interface-aligned velocities back to meridional components.</span>
 
 <span class="sd">    Converts interface-aligned velocities (:math:`V_n` = ``block.Vx`` through</span>
 <span class="sd">    the interface, :math:`V_s` = ``block.Vr`` in it) back to meridional</span>
@@ -463,7 +464,7 @@
 <span class="sd">    nondimensional momentum in :attr:`~ember.block.Block.conserved_nd`,</span>
 <span class="sd">    the same approach as</span>
 <span class="sd">    :meth:`~ember.patch.RevolutionPatch.resolve_from_interface` on a</span>
-<span class="sd">    patch&#39;s averaging plane.</span>
+<span class="sd">    patch's averaging plane.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -477,7 +478,7 @@
 <span class="sd">    -------</span>
 <span class="sd">    Block</span>
 <span class="sd">        The input block with momentum updated to meridional form.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="k">return</span> <span class="n">_rotate_meridional</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">rot_from</span><span class="p">)</span></div>
 
 
@@ -485,7 +486,7 @@
 <div class="viewcode-block" id="resample">
 <a class="viewcode-back" href="../../api/block_util.html#ember.block_util.resample">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">resample</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">factors</span><span class="p">,</span> <span class="n">ijk_crit</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">mult</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Resample 3D block with vectorized interpolation while preserving patch connectivity.</span>
+<span class="w">    </span><span class="sd">"""Resample 3D block with vectorized interpolation while preserving patch connectivity.</span>
 
 <span class="sd">    Creates a new block by resampling with given factor(s). Critical indices from</span>
 <span class="sd">    patch boundaries are preserved to maintain connectivity. Flow variables are</span>
@@ -500,7 +501,7 @@
 <span class="sd">        Resampling factor(s). Values &gt; 1 increase resolution, &lt; 1 decrease resolution.</span>
 <span class="sd">        If scalar, same factor applied to all three dimensions.</span>
 <span class="sd">    ijk_crit : sequence of 3 iterables of int, optional</span>
-<span class="sd">        Further critical indices in each direction, beyond the block&#39;s ends and</span>
+<span class="sd">        Further critical indices in each direction, beyond the block's ends and</span>
 <span class="sd">        its own patch boundaries. :meth:`ember.grid.Grid.resample` passes those its</span>
 <span class="sd">        neighbours impose across a matched interface, so that both sides of it</span>
 <span class="sd">        are cut into the same segments and get the same nodes.</span>
@@ -512,7 +513,7 @@
 <span class="sd">    -------</span>
 <span class="sd">    Block</span>
 <span class="sd">        New resampled block with updated patch indices and preserved metadata</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="c1"># Handle scalar factor</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">factors</span><span class="p">,</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">)):</span>
         <span class="n">factors</span> <span class="o">=</span> <span class="p">(</span><span class="n">factors</span><span class="p">,)</span> <span class="o">*</span> <span class="mi">3</span>
@@ -549,7 +550,7 @@
     <span class="n">ijk_f32</span> <span class="o">=</span> <span class="p">[</span><span class="n">c</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">ijk_new</span><span class="p">]</span>
     <span class="n">data_new</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">map_coordinates_3d</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">_data</span><span class="p">,</span> <span class="o">*</span><span class="n">ijk_f32</span><span class="p">)</span>
     <span class="n">segments</span> <span class="o">=</span> <span class="p">[</span><span class="n">_segment_bounds</span><span class="p">(</span><span class="n">ijk_crit</span><span class="p">[</span><span class="n">d</span><span class="p">],</span> <span class="n">old_shape</span><span class="p">[</span><span class="n">d</span><span class="p">])</span> <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">)]</span>
-    <span class="n">slopes</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">old_shape</span> <span class="o">+</span> <span class="p">(</span><span class="mi">6</span><span class="p">,),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">&quot;F&quot;</span><span class="p">)</span>
+    <span class="n">slopes</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">old_shape</span> <span class="o">+</span> <span class="p">(</span><span class="mi">6</span><span class="p">,),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">"F"</span><span class="p">)</span>
     <span class="n">data_new</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="p">:</span><span class="mi">3</span><span class="p">]</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">pchip_resample_3d</span><span class="p">(</span>
         <span class="n">block</span><span class="o">.</span><span class="n">_data</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="p">:</span><span class="mi">3</span><span class="p">],</span>
         <span class="o">*</span><span class="n">ijk_f32</span><span class="p">,</span>
@@ -572,7 +573,7 @@
     <span class="n">copied_patches</span> <span class="o">=</span> <span class="p">[</span><span class="n">p</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">block</span><span class="o">.</span><span class="n">patches</span><span class="p">]</span>
     <span class="n">new_patch_collection</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">collections</span><span class="o">.</span><span class="n">BlockPatchCollection</span><span class="p">(</span><span class="n">new_block</span><span class="p">)</span>
     <span class="n">new_patch_collection</span><span class="o">.</span><span class="n">_items</span> <span class="o">=</span> <span class="n">copied_patches</span>
-    <span class="n">new_block</span><span class="o">.</span><span class="n">_set_metadata_by_key</span><span class="p">(</span><span class="s2">&quot;patches&quot;</span><span class="p">,</span> <span class="n">new_patch_collection</span><span class="p">)</span>
+    <span class="n">new_block</span><span class="o">.</span><span class="n">_set_metadata_by_key</span><span class="p">(</span><span class="s2">"patches"</span><span class="p">,</span> <span class="n">new_patch_collection</span><span class="p">)</span>
 
     <span class="c1"># 5. Update all patch indices using absolute limits and mapping</span>
     <span class="k">for</span> <span class="n">old_patch</span><span class="p">,</span> <span class="n">old_limits</span><span class="p">,</span> <span class="n">new_patch</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span>
@@ -603,12 +604,12 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_segment_bounds</span><span class="p">(</span><span class="n">crit</span><span class="p">,</span> <span class="n">n</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;First and last node of the segment holding each interval, one-based.</span>
+<span class="w">    </span><span class="sd">"""First and last node of the segment holding each interval, one-based.</span>
 
 <span class="sd">    Entry ``m`` is for the interval from node ``m`` to the next, between the</span>
 <span class="sd">    critical indices `crit` (zero-based, sorted, including both ends); the</span>
 <span class="sd">    last entry repeats the one before. A line of one node is its own segment.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">lo</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int32</span><span class="p">)</span>
     <span class="n">hi</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int32</span><span class="p">)</span>
     <span class="k">for</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">crit</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="n">crit</span><span class="p">[</span><span class="mi">1</span><span class="p">:]):</span>
@@ -622,7 +623,7 @@
 <div class="viewcode-block" id="critical_indices">
 <a class="viewcode-back" href="../../api/block_util.html#ember.block_util.critical_indices">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">critical_indices</span><span class="p">(</span><span class="n">block</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Indices of `block` that an interpolation onto or from it holds fixed.</span>
+<span class="w">    </span><span class="sd">"""Indices of `block` that an interpolation onto or from it holds fixed.</span>
 
 <span class="sd">    A critical index is a location that must land exactly where it started:</span>
 <span class="sd">    the ends of the block, and every patch boundary.</span>
@@ -636,12 +637,12 @@
 <span class="sd">    -------</span>
 <span class="sd">    list of ndarray</span>
 <span class="sd">        One sorted, unique int32 array per dimension, starting at zero and</span>
-<span class="sd">        ending at that dimension&#39;s last index. Pairs of these, one from the</span>
+<span class="sd">        ending at that dimension's last index. Pairs of these, one from the</span>
 <span class="sd">        source and one from the target, are what the `crit` argument of</span>
 <span class="sd">        :func:`interp_from_arrays` takes, so a field saved with them can be</span>
 <span class="sd">        put back on a block of another resolution with its patch boundaries</span>
 <span class="sd">        where they were.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="k">return</span> <span class="p">[</span>
         <span class="n">np</span><span class="o">.</span><span class="n">unique</span><span class="p">(</span>
             <span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="n">block</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="n">d</span><span class="p">]</span> <span class="o">-</span> <span class="mi">1</span><span class="p">]</span>
@@ -653,18 +654,18 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_patch_crit</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">src</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Critical indices per dimension for a block-to-block interpolation.</span>
+<span class="w">    </span><span class="sd">"""Critical indices per dimension for a block-to-block interpolation.</span>
 
 <span class="sd">    One ``(src, block)`` pair of :func:`critical_indices` per dimension, which</span>
 <span class="sd">    is all :func:`_interp_coords` needs -- so the notion of a patch stays</span>
 <span class="sd">    here, on the side of the interface that has blocks, and never reaches the</span>
 <span class="sd">    array path.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="n">critical_indices</span><span class="p">(</span><span class="n">src</span><span class="p">),</span> <span class="n">critical_indices</span><span class="p">(</span><span class="n">block</span><span class="p">)))</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_interp_coords</span><span class="p">(</span><span class="n">block_shape</span><span class="p">,</span> <span class="n">src_shape</span><span class="p">,</span> <span class="n">crit</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Build per-dimension float32 query coordinate arrays for interpolation.</span>
+<span class="w">    </span><span class="sd">"""Build per-dimension float32 query coordinate arrays for interpolation.</span>
 
 <span class="sd">    Between each pair of consecutive critical indices a linspace maps block</span>
 <span class="sd">    index space into source index space, so those locations land exactly</span>
@@ -694,8 +695,8 @@
 <span class="sd">    Raises</span>
 <span class="sd">    ------</span>
 <span class="sd">    ValueError</span>
-<span class="sd">        If a dimension&#39;s critical-index count differs between source and block.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">        If a dimension's critical-index count differs between source and block.</span>
+<span class="sd">    """</span>
     <span class="n">coords</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="k">for</span> <span class="n">d</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">3</span><span class="p">):</span>
         <span class="k">if</span> <span class="n">crit</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
@@ -706,8 +707,8 @@
 
         <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">src_crit</span><span class="p">)</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">blk_crit</span><span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;Dimension </span><span class="si">{</span><span class="n">d</span><span class="si">}</span><span class="s2">: src has </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">src_crit</span><span class="p">)</span><span class="si">}</span><span class="s2"> critical indices &quot;</span>
-                <span class="sa">f</span><span class="s2">&quot;but block has </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">blk_crit</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span>
+                <span class="sa">f</span><span class="s2">"Dimension </span><span class="si">{</span><span class="n">d</span><span class="si">}</span><span class="s2">: src has </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">src_crit</span><span class="p">)</span><span class="si">}</span><span class="s2"> critical indices "</span>
+                <span class="sa">f</span><span class="s2">"but block has </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">blk_crit</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span>
             <span class="p">)</span>
         <span class="n">segments</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">src_crit</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span><span class="p">):</span>
@@ -721,22 +722,22 @@
     <span class="k">return</span> <span class="n">coords</span>
 
 
-<span class="n">STATE</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;P&quot;</span><span class="p">,</span> <span class="s2">&quot;T&quot;</span><span class="p">,</span> <span class="s2">&quot;Vx&quot;</span><span class="p">,</span> <span class="s2">&quot;Vr&quot;</span><span class="p">,</span> <span class="s2">&quot;Vt&quot;</span><span class="p">,</span> <span class="s2">&quot;mu_turb&quot;</span><span class="p">)</span>
-<span class="sd">&quot;&quot;&quot;Quantities transferred by the interpolation functions below.</span>
+<span class="n">STATE</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"P"</span><span class="p">,</span> <span class="s2">"T"</span><span class="p">,</span> <span class="s2">"Vx"</span><span class="p">,</span> <span class="s2">"Vr"</span><span class="p">,</span> <span class="s2">"Vt"</span><span class="p">,</span> <span class="s2">"mu_turb"</span><span class="p">)</span>
+<span class="sd">"""Quantities transferred by the interpolation functions below.</span>
 
 <span class="sd">Primitives, not the conserved variables. Conserved energy is measured from its</span>
-<span class="sd">fluid&#39;s datum, so copying it between blocks whose fluids differ silently</span>
+<span class="sd">fluid's datum, so copying it between blocks whose fluids differ silently</span>
 <span class="sd">reinterprets it -- a datum 600 K apart turns 400 K into 1000 K, with nothing</span>
 <span class="sd">raised. Pressure, temperature and velocity are datum-free and cross unchanged,</span>
 <span class="sd">which is also why interpolating them cannot produce a negative temperature the</span>
 <span class="sd">way interpolating ``rhoe`` can.</span>
-<span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">"""</span>
 
 
 <div class="viewcode-block" id="interp_from_arrays">
 <a class="viewcode-back" href="../../api/block_util.html#ember.block_util.interp_from_arrays">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">interp_from_arrays</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">arrays</span><span class="p">,</span> <span class="n">crit</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Interpolate a flow field onto ``block`` by index-space trilinear interpolation.</span>
+<span class="w">    </span><span class="sd">"""Interpolate a flow field onto ``block`` by index-space trilinear interpolation.</span>
 
 <span class="sd">    The caller must have already set the fluid on block.</span>
 
@@ -746,7 +747,7 @@
 <span class="sd">        Target block to receive the field.</span>
 <span class="sd">    arrays : sequence of Array</span>
 <span class="sd">        One array per entry of :data:`STATE`, in that order, all of the same</span>
-<span class="sd">        shape and all dimensional. They need not match ``block``&#39;s shape.</span>
+<span class="sd">        shape and all dimensional. They need not match ``block``'s shape.</span>
 <span class="sd">    crit : list of tuple, optional</span>
 <span class="sd">        One ``(src, block)`` pair of critical index arrays per dimension,</span>
 <span class="sd">        locations to be held fixed through the mapping. None for a bare</span>
@@ -757,12 +758,12 @@
 <span class="sd">    ------</span>
 <span class="sd">    AssertionError</span>
 <span class="sd">        If a different-shape interpolation produces values outside the</span>
-<span class="sd">        source&#39;s range -- trilinear interpolation must not create new extrema.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">        source's range -- trilinear interpolation must not create new extrema.</span>
+<span class="sd">    """</span>
     <span class="n">data_in</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">([</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span> <span class="k">for</span> <span class="n">a</span> <span class="ow">in</span> <span class="n">arrays</span><span class="p">],</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>
     <span class="n">src_shape</span> <span class="o">=</span> <span class="n">data_in</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="mi">3</span><span class="p">]</span>
 
-    <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">&quot;interp: src </span><span class="si">%s</span><span class="s2"> -&gt; block </span><span class="si">%s</span><span class="s2">&quot;</span><span class="p">,</span> <span class="n">src_shape</span><span class="p">,</span> <span class="n">block</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
+    <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="s2">"interp: src </span><span class="si">%s</span><span class="s2"> -&gt; block </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">src_shape</span><span class="p">,</span> <span class="n">block</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
 
     <span class="k">if</span> <span class="n">src_shape</span> <span class="o">==</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">shape</span><span class="p">):</span>
         <span class="n">data_out</span> <span class="o">=</span> <span class="n">data_in</span>
@@ -779,7 +780,7 @@
         <span class="n">hi</span> <span class="o">=</span> <span class="n">data_in</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="n">data_in</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
         <span class="n">tol</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">maximum</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">(</span><span class="mf">1e-4</span><span class="p">)</span> <span class="o">*</span> <span class="p">(</span><span class="n">hi</span> <span class="o">-</span> <span class="n">lo</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">(</span><span class="mf">1e-4</span><span class="p">)</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">hi</span><span class="p">))</span>
         <span class="k">assert</span> <span class="n">np</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">data_out</span> <span class="o">&gt;=</span> <span class="n">lo</span> <span class="o">-</span> <span class="n">tol</span><span class="p">)</span> <span class="ow">and</span> <span class="n">np</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">data_out</span> <span class="o">&lt;=</span> <span class="n">hi</span> <span class="o">+</span> <span class="n">tol</span><span class="p">),</span> <span class="p">(</span>
-            <span class="s2">&quot;Interpolated values exceed source bounds&quot;</span>
+            <span class="s2">"Interpolated values exceed source bounds"</span>
         <span class="p">)</span>
 
     <span class="n">block</span><span class="o">.</span><span class="n">set_P_T</span><span class="p">(</span><span class="n">data_out</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="n">data_out</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span>
@@ -789,7 +790,7 @@
     <span class="n">block</span><span class="o">.</span><span class="n">set_mu_turb</span><span class="p">(</span><span class="n">data_out</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">5</span><span class="p">])</span>
 
     <span class="k">assert</span> <span class="n">np</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">T</span><span class="p">))</span> <span class="ow">and</span> <span class="n">np</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">T</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">),</span> <span class="p">(</span>
-        <span class="s2">&quot;Target block has non-finite or non-positive temperatures after interpolation&quot;</span>
+        <span class="s2">"Target block has non-finite or non-positive temperatures after interpolation"</span>
     <span class="p">)</span></div>
 
 
@@ -797,7 +798,7 @@
 <div class="viewcode-block" id="interp_from_grid">
 <a class="viewcode-back" href="../../api/block_util.html#ember.block_util.interp_from_grid">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">interp_from_grid</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">src</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Interpolate the solution on ``src`` onto ``block``.</span>
+<span class="w">    </span><span class="sd">"""Interpolate the solution on ``src`` onto ``block``.</span>
 
 <span class="sd">    A thin unpacking of :func:`interp_from_arrays`: the state is read off</span>
 <span class="sd">    ``src`` dimensionally, so the two blocks may carry different fluids --</span>
@@ -810,7 +811,7 @@
 <span class="sd">        Target block to receive the interpolated solution.</span>
 <span class="sd">    src : Block</span>
 <span class="sd">        Source block providing the solution.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">interp_from_arrays</span><span class="p">(</span>
         <span class="n">block</span><span class="p">,</span>
         <span class="p">[</span><span class="nb">getattr</span><span class="p">(</span><span class="n">src</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">STATE</span><span class="p">],</span>
@@ -822,7 +823,7 @@
 <div class="viewcode-block" id="repeat_pitchwise">
 <a class="viewcode-back" href="../../api/block_util.html#ember.block_util.repeat_pitchwise">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">repeat_pitchwise</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">n_passage</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Return copies of `block`, each one blade pitch further round.</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Return copies of `block`, each one blade pitch further round.</span>
 
 <span class="sd">    A single passage is all a periodic solver computes, but it is rarely all</span>
 <span class="sd">    anyone wants to look at: repeating it shows the flow as a cascade, where</span>
@@ -832,7 +833,7 @@
 
 <span class="sd">    Copies rather than one concatenated block, deliberately. Joining them</span>
 <span class="sd">    would need to know which index runs pitchwise, which is a property of a</span>
-<span class="sd">    grid&#39;s topology and not something to guess; and a consumer that draws</span>
+<span class="sd">    grid's topology and not something to guess; and a consumer that draws</span>
 <span class="sd">    blocks --- a contour plot, a mesh view --- draws a list just as happily,</span>
 <span class="sd">    while keeping one colour scale across the set.</span>
 
@@ -859,9 +860,9 @@
 <span class="sd">    ------</span>
 <span class="sd">    ValueError</span>
 <span class="sd">        If `n_passage` is less than one.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="k">if</span> <span class="n">n_passage</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Need at least one passage, got n_passage=</span><span class="si">{</span><span class="n">n_passage</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Need at least one passage, got n_passage=</span><span class="si">{</span><span class="n">n_passage</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
     <span class="n">passages</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="k">for</span> <span class="n">i_passage</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n_passage</span><span class="p">):</span>
@@ -875,14 +876,14 @@
 
 <div class="viewcode-block" id="wall_yplus">
 <a class="viewcode-back" href="../../api/block_util.html#ember.block_util.wall_yplus">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">wall_yplus</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">wall_law</span><span class="o">=</span><span class="s2">&quot;fit&quot;</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;y+ on all six wall-adjacent boundary faces of ``block``.</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">wall_yplus</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">wall_law</span><span class="o">=</span><span class="s2">"fit"</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""y+ on all six wall-adjacent boundary faces of ``block``.</span>
 
 <span class="sd">    Post-processing only -- NOT part of the per-step viscous kernel.</span>
 <span class="sd">    ``wall_yplus_field`` (``_fortran/viscous.f90``) reuses the exact Re/cf/d</span>
-<span class="sd">    that ``set_visc_force``&#39;s own wall function uses (both call the shared</span>
+<span class="sd">    that ``set_visc_force``'s own wall function uses (both call the shared</span>
 <span class="sd">    ``wall_core``), so this cannot silently drift from what the solver</span>
-<span class="sd">    actually modeled at a face; it carries none of ``set_visc_force``&#39;s</span>
+<span class="sd">    actually modeled at a face; it carries none of ``set_visc_force``'s</span>
 <span class="sd">    k-slab/rolling-buffer machinery since it costs O(surface) per call, not</span>
 <span class="sd">    O(volume) per step.</span>
 
@@ -890,19 +891,19 @@
 <span class="sd">    distance to the first off-wall *node* -- the point whose velocity the wall</span>
 <span class="sd">    function actually samples in this cell-vertex scheme, so this is y+ where</span>
 <span class="sd">    the closure is evaluated. Cell-centred codes report y+ at the first cell</span>
-<span class="sd">    centroid instead, which is the usual &quot;first cell y+&quot; of mesh-sizing</span>
+<span class="sd">    centroid instead, which is the usual "first cell y+" of mesh-sizing</span>
 <span class="sd">    guidance; **halve** these values for that convention, since y+ is linear</span>
 <span class="sd">    in wall distance at fixed friction velocity. That is not a conversion for</span>
-<span class="sd">    comparing against another code&#39;s number on the same mesh, though: a</span>
+<span class="sd">    comparing against another code's number on the same mesh, though: a</span>
 <span class="sd">    cell-centred solver samples its velocity at the half height too, so it</span>
 <span class="sd">    infers its own friction velocity and does not simply see half of this.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
 <span class="sd">    block : Block</span>
-<span class="sd">    wall_law : {&quot;fit&quot;, &quot;reichardt&quot;}</span>
+<span class="sd">    wall_law : {"fit", "reichardt"}</span>
 <span class="sd">        Wall law to evaluate y+ under, as :attr:`ember.solver.Solver.wall_law`.</span>
-<span class="sd">        The y+ at a face depends on the law&#39;s skin friction, so pass the law</span>
+<span class="sd">        The y+ at a face depends on the law's skin friction, so pass the law</span>
 <span class="sd">        the solution was marched with.</span>
 
 <span class="sd">    Returns</span>
@@ -912,8 +913,8 @@
 <span class="sd">        ``yplus_nj``, ``yplus_nk``, each shaped like the corresponding</span>
 <span class="sd">        :attr:`~ember.block.Block.ijk_wall_visc` face array, zero on</span>
 <span class="sd">        non-wall cells.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">keys</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;yplus_i1&quot;</span><span class="p">,</span> <span class="s2">&quot;yplus_j1&quot;</span><span class="p">,</span> <span class="s2">&quot;yplus_k1&quot;</span><span class="p">,</span> <span class="s2">&quot;yplus_ni&quot;</span><span class="p">,</span> <span class="s2">&quot;yplus_nj&quot;</span><span class="p">,</span> <span class="s2">&quot;yplus_nk&quot;</span><span class="p">)</span>
+<span class="sd">    """</span>
+    <span class="n">keys</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"yplus_i1"</span><span class="p">,</span> <span class="s2">"yplus_j1"</span><span class="p">,</span> <span class="s2">"yplus_k1"</span><span class="p">,</span> <span class="s2">"yplus_ni"</span><span class="p">,</span> <span class="s2">"yplus_nj"</span><span class="p">,</span> <span class="s2">"yplus_nk"</span><span class="p">)</span>
     <span class="n">result</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">wall_yplus_field</span><span class="p">(</span>
         <span class="n">cons</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">conserved_nd</span><span class="p">,</span>
         <span class="n">vol</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">vol_nd</span><span class="p">,</span>
@@ -935,7 +936,7 @@
 <div class="viewcode-block" id="to_tm3">
 <a class="viewcode-back" href="../../api/block_util.html#ember.block_util.to_tm3">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">to_tm3</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">filename</span><span class="p">,</span> <span class="n">clip_quantile</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Write an unstructured cut to a tm3 binary file.</span>
+<span class="w">    </span><span class="sd">"""Write an unstructured cut to a tm3 binary file.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -957,13 +958,13 @@
 <span class="sd">    ValueError</span>
 <span class="sd">        If the block is not unstructured, kwargs count != 1, or the value</span>
 <span class="sd">        shape does not match the block shape.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">UnstructuredBlock</span><span class="p">):</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;to_tm3 requires an UnstructuredBlock&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"to_tm3 requires an UnstructuredBlock"</span><span class="p">)</span>
     <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">kwargs</span><span class="p">)</span> <span class="o">!=</span> <span class="mi">1</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-            <span class="sa">f</span><span class="s2">&quot;to_tm3 requires exactly one keyword argument (property name=array), &quot;</span>
-            <span class="sa">f</span><span class="s2">&quot;got </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">kwargs</span><span class="p">)</span><span class="si">}</span><span class="s2">&quot;</span>
+            <span class="sa">f</span><span class="s2">"to_tm3 requires exactly one keyword argument (property name=array), "</span>
+            <span class="sa">f</span><span class="s2">"got </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">kwargs</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span>
         <span class="p">)</span>
 
     <span class="n">prop_name</span><span class="p">,</span> <span class="n">values</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">kwargs</span><span class="o">.</span><span class="n">items</span><span class="p">()))</span>
@@ -971,7 +972,7 @@
     <span class="n">pts</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">nodes</span>
     <span class="k">if</span> <span class="n">values</span><span class="o">.</span><span class="n">shape</span> <span class="o">!=</span> <span class="n">pts</span><span class="o">.</span><span class="n">shape</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-            <span class="sa">f</span><span class="s2">&quot;Property array shape </span><span class="si">{</span><span class="n">values</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2"> does not match node shape </span><span class="si">{</span><span class="n">pts</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">&quot;</span>
+            <span class="sa">f</span><span class="s2">"Property array shape </span><span class="si">{</span><span class="n">values</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2"> does not match node shape </span><span class="si">{</span><span class="n">pts</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">"</span>
         <span class="p">)</span>
 
     <span class="n">n_face</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">n_face</span>
@@ -992,12 +993,12 @@
     <span class="n">q_hi</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">percentile</span><span class="p">(</span><span class="n">values_flat</span><span class="p">,</span> <span class="mf">100.0</span> <span class="o">*</span> <span class="p">(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="n">clip_quantile</span><span class="p">)))</span>
     <span class="n">prange_</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">q_lo</span><span class="p">,</span> <span class="n">q_hi</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
 
-    <span class="n">surface_name</span> <span class="o">=</span> <span class="n">pts</span><span class="o">.</span><span class="n">label</span> <span class="k">if</span> <span class="n">pts</span><span class="o">.</span><span class="n">label</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="s2">&quot;surface&quot;</span>
+    <span class="n">surface_name</span> <span class="o">=</span> <span class="n">pts</span><span class="o">.</span><span class="n">label</span> <span class="k">if</span> <span class="n">pts</span><span class="o">.</span><span class="n">label</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="s2">"surface"</span>
 
-    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">filename</span><span class="p">,</span> <span class="s2">&quot;wb&quot;</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">filename</span><span class="p">,</span> <span class="s2">"wb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
         <span class="n">f</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">int32</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">tobytes</span><span class="p">())</span>  <span class="c1"># nsteps</span>
         <span class="n">f</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">int32</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">tobytes</span><span class="p">())</span>  <span class="c1"># nsurfaces</span>
-        <span class="n">f</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">surface_name</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="s2">&quot;S96&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">tobytes</span><span class="p">())</span>  <span class="c1"># surface name</span>
+        <span class="n">f</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">surface_name</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="s2">"S96"</span><span class="p">)</span><span class="o">.</span><span class="n">tobytes</span><span class="p">())</span>  <span class="c1"># surface name</span>
         <span class="n">f</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">int32</span><span class="p">(</span><span class="n">n_node</span><span class="p">)</span><span class="o">.</span><span class="n">tobytes</span><span class="p">())</span>  <span class="c1"># nverts</span>
         <span class="n">f</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">int32</span><span class="p">(</span><span class="n">n_face</span><span class="p">)</span><span class="o">.</span><span class="n">tobytes</span><span class="p">())</span>  <span class="c1"># ntris</span>
         <span class="n">f</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">int32</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">tobytes</span><span class="p">())</span>  <span class="c1"># nprops</span>
@@ -1007,7 +1008,7 @@
         <span class="n">f</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">zrange_</span><span class="o">.</span><span class="n">tobytes</span><span class="p">())</span>  <span class="c1"># zrange</span>
         <span class="n">f</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">nodes</span><span class="o">.</span><span class="n">ravel</span><span class="p">()</span><span class="o">.</span><span class="n">tobytes</span><span class="p">())</span>  <span class="c1"># vertices</span>
         <span class="n">f</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">indices</span><span class="o">.</span><span class="n">ravel</span><span class="p">()</span><span class="o">.</span><span class="n">tobytes</span><span class="p">())</span>  <span class="c1"># triangle indices</span>
-        <span class="n">f</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">prop_name</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="s2">&quot;S96&quot;</span><span class="p">)</span><span class="o">.</span><span class="n">tobytes</span><span class="p">())</span>  <span class="c1"># prop name</span>
+        <span class="n">f</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">prop_name</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="s2">"S96"</span><span class="p">)</span><span class="o">.</span><span class="n">tobytes</span><span class="p">())</span>  <span class="c1"># prop name</span>
         <span class="n">f</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">prange_</span><span class="o">.</span><span class="n">tobytes</span><span class="p">())</span>  <span class="c1"># prange</span>
         <span class="n">f</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">values_flat</span><span class="o">.</span><span class="n">tobytes</span><span class="p">())</span>  <span class="c1"># property values</span></div>
 
@@ -1023,7 +1024,7 @@
       &#169;2023–2026, James Brind.
       
       |
-      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.0</a>
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.2.0</a>
       &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
       
     </div>

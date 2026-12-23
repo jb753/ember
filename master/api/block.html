@@ -5,15 +5,16 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Block &#8212; ember 0.8.1 documentation</title>
+    <title>Block &#8212; ember 0.8.2.dev16+gae949bed1 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
-    <link rel="stylesheet" type="text/css" href="../_static/sg_gallery.css?v=fd6457a4" />
+    <link rel="stylesheet" type="text/css" href="../_static/sphinx_autodoc_typehints.css?v=057ac668" />
+    <link rel="stylesheet" type="text/css" href="../_static/sg_gallery.css?v=c83e6b79" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=ec16d22d"></script>
+    <script src="../_static/documentation_options.js?v=e1ee35ab"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -38,7 +39,7 @@
 
 
 
-<p class="blurb">Version 0.8.1</p>
+<p class="blurb">Version 0.8.2.dev16+gae949bed1</p>
 
 
 
@@ -194,6 +195,7 @@
 <li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.scratch"><code class="docutils literal notranslate"><span class="pre">scratch</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.sinBeta"><code class="docutils literal notranslate"><span class="pre">sinBeta</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.store"><code class="docutils literal notranslate"><span class="pre">store</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.store_mgrid"><code class="docutils literal notranslate"><span class="pre">store_mgrid</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.t"><code class="docutils literal notranslate"><span class="pre">t</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.T_nd"><code class="docutils literal notranslate"><span class="pre">T_nd</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.tanAlpha"><code class="docutils literal notranslate"><span class="pre">tanAlpha</span></code></a></li>
@@ -1020,7 +1022,10 @@ as arguments that broadcast to the block shape.</p>
 <tr class="row-even"><td><p><a class="reference internal" href="#ember.block.Block.store" title="ember.block.Block.store"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Block.store</span></code></a></p></td>
 <td><p>Persistent cross-step solver buffer, nodal shape (ni, nj, nk, 5).</p></td>
 </tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="#ember.block.Block.tau_q_faces" title="ember.block.Block.tau_q_faces"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Block.tau_q_faces</span></code></a></p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#ember.block.Block.store_mgrid" title="ember.block.Block.store_mgrid"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Block.store_mgrid</span></code></a></p></td>
+<td><p>Persistent buffer of the lagged multigrid correction, flat.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#ember.block.Block.tau_q_faces" title="ember.block.Block.tau_q_faces"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Block.tau_q_faces</span></code></a></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(i1,</span> <span class="pre">ini,</span> <span class="pre">j1,</span> <span class="pre">jnj,</span> <span class="pre">k1,</span> <span class="pre">knk)</span></code>.</p></td>
 </tr>
 </tbody>
@@ -1838,7 +1843,10 @@ than a view. This method works around that: it returns a proxy whose
 outside the mask, so only masked nodes are changed and all other state
 (including the velocity field preserved by thermodynamic setters) is
 untouched.</p>
-<p>Any setter is supported. The proxy snapshots this block’s backing array
+<p>Any setter of a nodal quantity is supported. Those of a property of the
+whole block, <a class="reference internal" href="#ember.block.Block.set_fluid" title="ember.block.Block.set_fluid"><code class="xref py py-meth docutils literal notranslate"><span class="pre">set_fluid()</span></code></a>, <a class="reference internal" href="#ember.block.Block.set_L_ref" title="ember.block.Block.set_L_ref"><code class="xref py py-meth docutils literal notranslate"><span class="pre">set_L_ref()</span></code></a>, <a class="reference internal" href="#ember.block.Block.set_label" title="ember.block.Block.set_label"><code class="xref py py-meth docutils literal notranslate"><span class="pre">set_label()</span></code></a>,
+<a class="reference internal" href="#ember.block.Block.set_Nb" title="ember.block.Block.set_Nb"><code class="xref py py-meth docutils literal notranslate"><span class="pre">set_Nb()</span></code></a>, <a class="reference internal" href="#ember.block.Block.set_Omega" title="ember.block.Block.set_Omega"><code class="xref py py-meth docutils literal notranslate"><span class="pre">set_Omega()</span></code></a> and <a class="reference internal" href="#ember.block.Block.set_rpm" title="ember.block.Block.set_rpm"><code class="xref py py-meth docutils literal notranslate"><span class="pre">set_rpm()</span></code></a>, raise an
+<code class="docutils literal notranslate"><span class="pre">AttributeError</span></code>. The proxy snapshots this block’s backing array
 on each setter call, so to keep the copy cheap on a large block, narrow
 it first with a basic-index slice – a slice is a view, so writes still
 propagate to the parent:</p>
@@ -2735,6 +2743,25 @@ carry state between stages.</p>
 </dd></dl>
 
 <dl class="py property">
+<dt class="sig sig-object py" id="ember.block.Block.store_mgrid">
+<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">store_mgrid</span></span><a class="headerlink" href="#ember.block.Block.store_mgrid" title="Link to this definition">¶</a></dt>
+<dd><p>Persistent buffer of the lagged multigrid correction, flat.</p>
+<p>Like <a class="reference internal" href="#ember.block.Block.store" title="ember.block.Block.store"><code class="xref py py-attr docutils literal notranslate"><span class="pre">store</span></code></a> it carries meaning from step to step, and like
+<a class="reference internal" href="#ember.block.Block.scratch" title="ember.block.Block.scratch"><code class="xref py py-attr docutils literal notranslate"><span class="pre">scratch</span></code></a> the integrators carve what they need from it. The first
+step of a march writes it before any reads it, so nothing passes from one
+march to the next. Allocated only if <a class="reference internal" href="solver.html#ember.solver.Solver.lag_mgrid" title="ember.solver.Solver.lag_mgrid"><code class="xref py py-attr docutils literal notranslate"><span class="pre">ember.solver.Solver.lag_mgrid</span></code></a>
+is on.</p>
+<p>Sized for the scree march, which keeps a nodal state and two arrays on the
+first coarse level. The Runge–Kutta march keeps one such array and another
+for each stage, so there is room for nine stages.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Array, 1D</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py property">
 <dt class="sig sig-object py" id="ember.block.Block.t">
 <span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">t</span></span><a class="headerlink" href="#ember.block.Block.t" title="Link to this definition">¶</a></dt>
 <dd><p>Circumferential coordinate <span class="math notranslate nohighlight">\(\theta\)</span> [rad], nodal array.</p>
@@ -3427,7 +3454,7 @@ so each view starts cold.</p>
       &#169;2023–2026, James Brind.
       
       |
-      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.0</a>
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.2.0</a>
       &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
       
       |

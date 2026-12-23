@@ -112,7 +112,7 @@ ran on, have changed.
 
 .. raw:: html
 
-    <div class="sphx-glr-thumbcontainer" tooltip="This example is the inverse of the nozzle analysis &lt;plot_isentropic_nozzle&gt;: instead of prescribing the area variation and solving for the Mach number, we prescribe the Mach number distribution through a converging--diverging nozzle containing a normal shock and recover the area variation that produces it.">
+    <div class="sphx-glr-thumbcontainer" tooltip="This example is the inverse of the nozzle analysis: instead of prescribing the area variation and solving for the Mach number, we prescribe the Mach number distribution through a converging--diverging nozzle containing a normal shock and recover the area variation that produces it.">
 
 .. only:: html
 
@@ -163,6 +163,23 @@ ran on, have changed.
 
 .. raw:: html
 
+    <div class="sphx-glr-thumbcontainer" tooltip="A compressor blade in carbon dioxide just above its critical point, where it is nothing like a perfect gas, and then throttled to a lower mass flow. This is the working fluid of a supercritical CO2 power cycle, whose compressor runs close to the critical point because the gas is dense there and takes little work to compress.">
+
+.. only:: html
+
+  .. image:: /auto_examples/images/thumb/sphx_glr_run_sco2_cascade_thumb.png
+    :alt:
+
+  :doc:`/auto_examples/run_sco2_cascade`
+
+.. raw:: html
+
+      <div class="sphx-glr-thumbnail-title">Real-gas compressor cascade</div>
+    </div>
+
+
+.. raw:: html
+
     <div class="sphx-glr-thumbcontainer" tooltip="A one-and-a-half stage axial turbine: a stator, a rotor with a gap over its tips, and a second stator. The mesh is read from files, as it would be from another program, and what they cannot hold is added: numbers of blades, rotation, the working fluid and the operating point.">
 
 .. only:: html
@@ -196,6 +213,7 @@ ran on, have changed.
    /auto_examples/plot_shocked_nozzle
    /auto_examples/run_cascade
    /auto_examples/run_duct
+   /auto_examples/run_sco2_cascade
    /auto_examples/run_stage
 
 

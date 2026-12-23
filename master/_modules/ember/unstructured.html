@@ -4,15 +4,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.unstructured &#8212; ember 0.8.1 documentation</title>
+    <title>ember.unstructured &#8212; ember 0.8.2.dev16+gae949bed1 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
-    <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery.css?v=fd6457a4" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sphinx_autodoc_typehints.css?v=057ac668" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery.css?v=c83e6b79" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=ec16d22d"></script>
+    <script src="../../_static/documentation_options.js?v=e1ee35ab"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +35,7 @@
 
 
 
-<p class="blurb">Version 0.8.1</p>
+<p class="blurb">Version 0.8.2.dev16+gae949bed1</p>
 
 
 
@@ -157,7 +158,7 @@
           <div class="body" role="main">
             
   <h1>Source code for ember.unstructured</h1><div class="highlight"><pre>
-<span></span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Flow data on an unstructured triangulated surface.</span>
+<span></span><span class="sa">r</span><span class="sd">"""Flow data on an unstructured triangulated surface.</span>
 
 <span class="sd">An :class:`UnstructuredBlock` joins a one-dimensional</span>
 <span class="sd">:class:`~ember.block.Block` of flow data at a set of nodes to the triangular</span>
@@ -182,25 +183,25 @@
 <span class="sd">.. autosummary::</span>
 
 <span class="sd">   UnstructuredBlock</span>
-<span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">"""</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">ember.block</span>
 
-<span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;UnstructuredBlock&quot;</span><span class="p">]</span>
+<span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"UnstructuredBlock"</span><span class="p">]</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_nodes_like</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">n_node</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;New 1D :class:`~ember.block.Block` carrying the point metadata of `block`.</span>
+<span class="w">    </span><span class="sd">"""New 1D :class:`~ember.block.Block` carrying the point metadata of `block`.</span>
 
 <span class="sd">    The fluid, length scale, rotation, blade count and label come across;</span>
 <span class="sd">    the patches of `block` do not. The data are left NaN for the caller to</span>
 <span class="sd">    fill, and are marked set, as :meth:`Block.empty</span>
 <span class="sd">    &lt;ember._struct.StructuredData.empty&gt;` marks them.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">out</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">block</span><span class="o">.</span><span class="n">Block</span><span class="p">((</span><span class="n">n_node</span><span class="p">,))</span>
-    <span class="n">out</span><span class="o">.</span><span class="n">_metadata</span><span class="o">.</span><span class="n">update</span><span class="p">({</span><span class="n">k</span><span class="p">:</span> <span class="n">v</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">block</span><span class="o">.</span><span class="n">_metadata</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">k</span> <span class="o">!=</span> <span class="s2">&quot;patches&quot;</span><span class="p">})</span>
+    <span class="n">out</span><span class="o">.</span><span class="n">_metadata</span><span class="o">.</span><span class="n">update</span><span class="p">({</span><span class="n">k</span><span class="p">:</span> <span class="n">v</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">block</span><span class="o">.</span><span class="n">_metadata</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">k</span> <span class="o">!=</span> <span class="s2">"patches"</span><span class="p">})</span>
     <span class="n">out</span><span class="o">.</span><span class="n">_versions</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">_versions</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
     <span class="k">return</span> <span class="n">out</span>
 
@@ -209,7 +210,7 @@
 <a class="viewcode-back" href="../../api/unstructured.html#ember.unstructured.UnstructuredBlock">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">UnstructuredBlock</span><span class="p">:</span>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">nodes</span><span class="p">,</span> <span class="n">i_face</span><span class="p">):</span>
-<span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Join flow data at a set of nodes into a triangulated surface.</span>
+<span class="w">        </span><span class="sa">r</span><span class="sd">"""Join flow data at a set of nodes into a triangulated surface.</span>
 
 <span class="sd">        Each face is a triple of node indices :math:`(A, B, C)`. Its area</span>
 <span class="sd">        vector, :attr:`dA`, follows the right-hand rule around</span>
@@ -232,22 +233,22 @@
 <span class="sd">            Flow data at the nodes.</span>
 <span class="sd">        i_face : array_like of int, shape (n_face, 3)</span>
 <span class="sd">            Indices into `nodes` of the three nodes of each face, each in</span>
-<span class="sd">            ``[0, n_node)``. Their order sets the direction of the face&#39;s</span>
+<span class="sd">            ``[0, n_node)``. Their order sets the direction of the face's</span>
 <span class="sd">            area vector by the right-hand rule.</span>
 
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">nodes</span><span class="p">,</span> <span class="n">ember</span><span class="o">.</span><span class="n">block</span><span class="o">.</span><span class="n">Block</span><span class="p">)</span> <span class="ow">or</span> <span class="n">nodes</span><span class="o">.</span><span class="n">ndim</span> <span class="o">!=</span> <span class="mi">1</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="s2">&quot;Nodes must be a one-dimensional Block.&quot;</span><span class="p">)</span>
+            <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="s2">"Nodes must be a one-dimensional Block."</span><span class="p">)</span>
         <span class="n">n_node</span> <span class="o">=</span> <span class="n">nodes</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
         <span class="n">i_face</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">i_face</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">issubdtype</span><span class="p">(</span><span class="n">i_face</span><span class="o">.</span><span class="n">dtype</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">integer</span><span class="p">):</span>
-            <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Faces must be integer indices, got </span><span class="si">{</span><span class="n">i_face</span><span class="o">.</span><span class="n">dtype</span><span class="si">}</span><span class="s2">.&quot;</span><span class="p">)</span>
+            <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Faces must be integer indices, got </span><span class="si">{</span><span class="n">i_face</span><span class="o">.</span><span class="n">dtype</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">i_face</span><span class="o">.</span><span class="n">ndim</span> <span class="o">!=</span> <span class="mi">2</span> <span class="ow">or</span> <span class="n">i_face</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">3</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Faces must have shape (n_face, 3), got </span><span class="si">{</span><span class="n">i_face</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">.&quot;</span><span class="p">)</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Faces must have shape (n_face, 3), got </span><span class="si">{</span><span class="n">i_face</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">i_face</span><span class="o">.</span><span class="n">size</span> <span class="ow">and</span> <span class="p">(</span><span class="n">i_face</span><span class="o">.</span><span class="n">min</span><span class="p">()</span> <span class="o">&lt;</span> <span class="mi">0</span> <span class="ow">or</span> <span class="n">i_face</span><span class="o">.</span><span class="n">max</span><span class="p">()</span> <span class="o">&gt;=</span> <span class="n">n_node</span><span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;Face indices must lie in [0, </span><span class="si">{</span><span class="n">n_node</span><span class="si">}</span><span class="s2">), got &quot;</span>
-                <span class="sa">f</span><span class="s2">&quot;[</span><span class="si">{</span><span class="n">i_face</span><span class="o">.</span><span class="n">min</span><span class="p">()</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="n">i_face</span><span class="o">.</span><span class="n">max</span><span class="p">()</span><span class="si">}</span><span class="s2">].&quot;</span>
+                <span class="sa">f</span><span class="s2">"Face indices must lie in [0, </span><span class="si">{</span><span class="n">n_node</span><span class="si">}</span><span class="s2">), got "</span>
+                <span class="sa">f</span><span class="s2">"[</span><span class="si">{</span><span class="n">i_face</span><span class="o">.</span><span class="n">min</span><span class="p">()</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="n">i_face</span><span class="o">.</span><span class="n">max</span><span class="p">()</span><span class="si">}</span><span class="s2">]."</span>
             <span class="p">)</span>
         <span class="n">i_face</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">i_face</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int32</span><span class="p">)</span>
         <span class="n">i_face</span><span class="o">.</span><span class="n">flags</span><span class="o">.</span><span class="n">writeable</span> <span class="o">=</span> <span class="kc">False</span>
@@ -255,19 +256,19 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_i_face</span> <span class="o">=</span> <span class="n">i_face</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__setstate__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">state</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Unpickle, locking the faces again (pickle drops the read-only flag).&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Unpickle, locking the faces again (pickle drops the read-only flag)."""</span>
         <span class="bp">self</span><span class="o">.</span><span class="vm">__dict__</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">state</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_i_face</span><span class="o">.</span><span class="n">flags</span><span class="o">.</span><span class="n">writeable</span> <span class="o">=</span> <span class="kc">False</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_to_faces</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">nodal</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Average node values onto faces, shape ``(n_face, ...)``.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Average node values onto faces, shape ``(n_face, ...)``."""</span>
         <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">nodal</span><span class="p">)[</span><span class="bp">self</span><span class="o">.</span><span class="n">_i_face</span><span class="p">],</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
 
 <div class="viewcode-block" id="UnstructuredBlock.from_structured">
 <a class="viewcode-back" href="../../api/unstructured.html#ember.unstructured.UnstructuredBlock.from_structured">[docs]</a>
     <span class="nd">@classmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">from_structured</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">block</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Triangulate a structured 2D cut.</span>
+<span class="w">        </span><span class="sd">"""Triangulate a structured 2D cut.</span>
 
 <span class="sd">        Every node of `block` becomes a node of the result, and every quad</span>
 <span class="sd">        face is split into two triangles, giving ``n_face = 2 (ni - 1) (nj -</span>
@@ -283,9 +284,9 @@
 <span class="sd">        cut : UnstructuredBlock</span>
 <span class="sd">            Unstructured block with ``n_node = ni * nj`` nodes, node</span>
 <span class="sd">            ``(i, j)`` of `block` being node ``i + ni * j``.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="k">if</span> <span class="n">block</span><span class="o">.</span><span class="n">ndim</span> <span class="o">!=</span> <span class="mi">2</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Only a 2D block can be triangulated, got </span><span class="si">{</span><span class="n">block</span><span class="o">.</span><span class="n">ndim</span><span class="si">}</span><span class="s2">D.&quot;</span><span class="p">)</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Only a 2D block can be triangulated, got </span><span class="si">{</span><span class="n">block</span><span class="o">.</span><span class="n">ndim</span><span class="si">}</span><span class="s2">D."</span><span class="p">)</span>
 
         <span class="c1"># Every structured quad becomes two triangles:</span>
         <span class="c1">#</span>
@@ -300,10 +301,10 @@
 
         <span class="c1"># Nodes in Fortran order, so node (i, j) is node i + ni * j</span>
         <span class="n">nodes</span> <span class="o">=</span> <span class="n">_nodes_like</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">ni</span> <span class="o">*</span> <span class="n">nj</span><span class="p">)</span>
-        <span class="n">nodes</span><span class="o">.</span><span class="n">_data</span><span class="p">[:]</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">_data</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">ni</span> <span class="o">*</span> <span class="n">nj</span><span class="p">,</span> <span class="n">nvar</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">&quot;F&quot;</span><span class="p">)</span>
+        <span class="n">nodes</span><span class="o">.</span><span class="n">_data</span><span class="p">[:]</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">_data</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">ni</span> <span class="o">*</span> <span class="n">nj</span><span class="p">,</span> <span class="n">nvar</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">"F"</span><span class="p">)</span>
 
         <span class="c1"># Corner nodes of every quad, i varying slowest</span>
-        <span class="n">i</span><span class="p">,</span> <span class="n">j</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">meshgrid</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">ni</span> <span class="o">-</span> <span class="mi">1</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">nj</span> <span class="o">-</span> <span class="mi">1</span><span class="p">),</span> <span class="n">indexing</span><span class="o">=</span><span class="s2">&quot;ij&quot;</span><span class="p">)</span>
+        <span class="n">i</span><span class="p">,</span> <span class="n">j</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">meshgrid</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">ni</span> <span class="o">-</span> <span class="mi">1</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">nj</span> <span class="o">-</span> <span class="mi">1</span><span class="p">),</span> <span class="n">indexing</span><span class="o">=</span><span class="s2">"ij"</span><span class="p">)</span>
         <span class="n">v00</span> <span class="o">=</span> <span class="p">(</span><span class="n">i</span> <span class="o">+</span> <span class="n">ni</span> <span class="o">*</span> <span class="n">j</span><span class="p">)</span><span class="o">.</span><span class="n">ravel</span><span class="p">()</span>
         <span class="n">v01</span> <span class="o">=</span> <span class="n">v00</span> <span class="o">+</span> <span class="n">ni</span>
         <span class="n">v11</span> <span class="o">=</span> <span class="n">v00</span> <span class="o">+</span> <span class="n">ni</span> <span class="o">+</span> <span class="mi">1</span>
@@ -320,7 +321,7 @@
 <div class="viewcode-block" id="UnstructuredBlock.copy">
 <a class="viewcode-back" href="../../api/unstructured.html#ember.unstructured.UnstructuredBlock.copy">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">copy</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Create a copy with its own nodes.</span>
+<span class="w">        </span><span class="sd">"""Create a copy with its own nodes.</span>
 
 <span class="sd">        The faces are shared, being read-only.</span>
 
@@ -329,48 +330,48 @@
 <span class="sd">        out : UnstructuredBlock</span>
 <span class="sd">            A new block whose node data can be changed independently.</span>
 
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="k">return</span> <span class="n">UnstructuredBlock</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_nodes</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span> <span class="bp">self</span><span class="o">.</span><span class="n">_i_face</span><span class="p">)</span></div>
 
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">dA</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Face area vectors :math:`\delta\!A` [m^2], shape ``(n_face, 3)``.</span>
+<span class="w">        </span><span class="sa">r</span><span class="sd">"""Face area vectors :math:`\delta\!A` [m^2], shape ``(n_face, 3)``.</span>
 
 <span class="sd">        See :attr:`dA_nd` for the nondimensional form and the geometry</span>
 <span class="sd">        reference.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">dA_nd</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_nodes</span><span class="o">.</span><span class="n">L_ref</span><span class="o">**</span><span class="mi">2</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">dA_nd</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Face area vectors :math:`\delta\!A / L_\mathrm{ref}^2` [-], shape ``(n_face, 3)``.</span>
+<span class="w">        </span><span class="sa">r</span><span class="sd">"""Face area vectors :math:`\delta\!A / L_\mathrm{ref}^2` [-], shape ``(n_face, 3)``.</span>
 
 <span class="sd">        Pseudo-Cartesian components :math:`(x, r, r\theta)` on the trailing</span>
-<span class="sd">        axis, directed by the right-hand rule around each face&#39;s nodes.</span>
+<span class="sd">        axis, directed by the right-hand rule around each face's nodes.</span>
 
 <span class="sd">        See :ref:`face-areas` for the calculation.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="k">return</span> <span class="n">ember</span><span class="o">.</span><span class="n">block</span><span class="o">.</span><span class="n">_get_da_tri</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_nodes</span><span class="o">.</span><span class="n">_xrt_nd</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_i_face</span><span class="p">])</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">i_face</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Node indices of each face, read-only int32, shape ``(n_face, 3)``.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Node indices of each face, read-only int32, shape ``(n_face, 3)``."""</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_i_face</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">n_face</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Number of faces.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Number of faces."""</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_i_face</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">n_node</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Number of nodes.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Number of nodes."""</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_nodes</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
 
     <span class="nd">@property</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">nodes</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Flow data at the nodes, a :class:`~ember.block.Block` of shape ``(n_node,)``.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Flow data at the nodes, a :class:`~ember.block.Block` of shape ``(n_node,)``."""</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_nodes</span></div>
 
 </pre></div>
@@ -385,7 +386,7 @@
       &#169;2023–2026, James Brind.
       
       |
-      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.0</a>
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.2.0</a>
       &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
       
     </div>

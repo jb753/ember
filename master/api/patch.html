@@ -5,15 +5,16 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Patch &#8212; ember 0.8.1 documentation</title>
+    <title>Patch &#8212; ember 0.8.2.dev16+gae949bed1 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
-    <link rel="stylesheet" type="text/css" href="../_static/sg_gallery.css?v=fd6457a4" />
+    <link rel="stylesheet" type="text/css" href="../_static/sphinx_autodoc_typehints.css?v=057ac668" />
+    <link rel="stylesheet" type="text/css" href="../_static/sg_gallery.css?v=c83e6b79" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=ec16d22d"></script>
+    <script src="../_static/documentation_options.js?v=e1ee35ab"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -38,7 +39,7 @@
 
 
 
-<p class="blurb">Version 0.8.1</p>
+<p class="blurb">Version 0.8.2.dev16+gae949bed1</p>
 
 
 
@@ -240,7 +241,7 @@ spatially overlap with any existing patch of the same type on the same face.
 The collection supports retrieval by integer index, by string label, and by
 patch type:</p>
 <div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">p</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">patches</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>           <span class="c1"># by index</span>
-<span class="n">p</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">patches</span><span class="p">[</span><span class="s2">&quot;inlet_hub&quot;</span><span class="p">]</span> <span class="c1"># by label</span>
+<span class="n">p</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">patches</span><span class="p">[</span><span class="s2">"inlet_hub"</span><span class="p">]</span> <span class="c1"># by label</span>
 <span class="n">ps</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">patches</span><span class="o">.</span><span class="n">inlet</span>       <span class="c1"># list of all InletPatch objects</span>
 </pre></div>
 </div>
@@ -248,8 +249,8 @@ patch type:</p>
 <code class="docutils literal notranslate"><span class="pre">rotating</span></code>, etc.) each return a plain <a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><code class="xref py py-class docutils literal notranslate"><span class="pre">list</span></code></a>.</p>
 <p>Mutation is through the standard collection interface: <code class="docutils literal notranslate"><span class="pre">append</span></code>, <code class="docutils literal notranslate"><span class="pre">extend</span></code>,
 <code class="docutils literal notranslate"><span class="pre">insert</span></code>, and <code class="docutils literal notranslate"><span class="pre">del</span></code>:</p>
-<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">block</span><span class="o">.</span><span class="n">patches</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">InletPatch</span><span class="p">(</span><span class="n">i</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">&quot;inlet_hub&quot;</span><span class="p">))</span>
-<span class="k">del</span> <span class="n">block</span><span class="o">.</span><span class="n">patches</span><span class="p">[</span><span class="s2">&quot;inlet_hub&quot;</span><span class="p">]</span>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">block</span><span class="o">.</span><span class="n">patches</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">InletPatch</span><span class="p">(</span><span class="n">i</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"inlet_hub"</span><span class="p">))</span>
+<span class="k">del</span> <span class="n">block</span><span class="o">.</span><span class="n">patches</span><span class="p">[</span><span class="s2">"inlet_hub"</span><span class="p">]</span>
 </pre></div>
 </div>
 <p><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#len" title="(in Python v3.15)"><code class="xref py py-func docutils literal notranslate"><span class="pre">len()</span></code></a> returns the number of patches on the block.</p>
@@ -281,12 +282,12 @@ mutation methods.</p>
 <span class="n">block</span><span class="o">.</span><span class="n">set_t</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">pitch</span><span class="p">,</span> <span class="mi">6</span><span class="p">)</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">)</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">ones</span><span class="p">((</span><span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">6</span><span class="p">)))</span>
 
 <span class="c1"># Add inlet, outlet, and periodic patches; appending attaches each to the block.</span>
-<span class="n">inlet</span>  <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">patch</span><span class="o">.</span><span class="n">InletPatch</span><span class="p">(</span><span class="n">i</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>  <span class="n">label</span><span class="o">=</span><span class="s2">&quot;inflow&quot;</span><span class="p">)</span>
-<span class="n">outlet</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">patch</span><span class="o">.</span><span class="n">OutletPatch</span><span class="p">(</span><span class="n">i</span><span class="o">=-</span><span class="mi">1</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">&quot;outflow&quot;</span><span class="p">)</span>
+<span class="n">inlet</span>  <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">patch</span><span class="o">.</span><span class="n">InletPatch</span><span class="p">(</span><span class="n">i</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>  <span class="n">label</span><span class="o">=</span><span class="s2">"inflow"</span><span class="p">)</span>
+<span class="n">outlet</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">patch</span><span class="o">.</span><span class="n">OutletPatch</span><span class="p">(</span><span class="n">i</span><span class="o">=-</span><span class="mi">1</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"outflow"</span><span class="p">)</span>
 <span class="n">block</span><span class="o">.</span><span class="n">patches</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span><span class="n">inlet</span><span class="p">,</span> <span class="n">outlet</span><span class="p">])</span>
 <span class="n">block</span><span class="o">.</span><span class="n">patches</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span>
-    <span class="n">ember</span><span class="o">.</span><span class="n">patch</span><span class="o">.</span><span class="n">PeriodicPatch</span><span class="p">(</span><span class="n">k</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>  <span class="n">label</span><span class="o">=</span><span class="s2">&quot;lower&quot;</span><span class="p">),</span>
-    <span class="n">ember</span><span class="o">.</span><span class="n">patch</span><span class="o">.</span><span class="n">PeriodicPatch</span><span class="p">(</span><span class="n">k</span><span class="o">=-</span><span class="mi">1</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">&quot;upper&quot;</span><span class="p">),</span>
+    <span class="n">ember</span><span class="o">.</span><span class="n">patch</span><span class="o">.</span><span class="n">PeriodicPatch</span><span class="p">(</span><span class="n">k</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>  <span class="n">label</span><span class="o">=</span><span class="s2">"lower"</span><span class="p">),</span>
+    <span class="n">ember</span><span class="o">.</span><span class="n">patch</span><span class="o">.</span><span class="n">PeriodicPatch</span><span class="p">(</span><span class="n">k</span><span class="o">=-</span><span class="mi">1</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"upper"</span><span class="p">),</span>
 <span class="p">])</span>
 
 <span class="nb">print</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">patches</span><span class="p">))</span>           <span class="c1"># 4</span>
@@ -298,11 +299,11 @@ mutation methods.</p>
 <span class="nb">print</span><span class="p">(</span><span class="n">inlet</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>                       <span class="c1"># (1, 5, 6)</span>
 <span class="c1"># const_dim is the index of the constant face (0=i, 1=j, 2=k).</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">inlet</span><span class="o">.</span><span class="n">const_dim</span><span class="p">)</span>                   <span class="c1"># 0</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">patches</span><span class="p">[</span><span class="s2">&quot;lower&quot;</span><span class="p">]</span><span class="o">.</span><span class="n">const_dim</span><span class="p">)</span>  <span class="c1"># 2</span>
+<span class="nb">print</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">patches</span><span class="p">[</span><span class="s2">"lower"</span><span class="p">]</span><span class="o">.</span><span class="n">const_dim</span><span class="p">)</span>  <span class="c1"># 2</span>
 
 <span class="c1"># Negative indices are stored as-is and resolved to absolute coordinates on demand.</span>
 <span class="c1"># i=(1,-2), k=(1,-2) on shape (4,5,6): i=-2 resolves to 2, k=-2 resolves to 4.</span>
-<span class="n">partial</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">patch</span><span class="o">.</span><span class="n">InviscidPatch</span><span class="p">(</span><span class="n">j</span><span class="o">=-</span><span class="mi">1</span><span class="p">,</span> <span class="n">i</span><span class="o">=</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">2</span><span class="p">),</span> <span class="n">k</span><span class="o">=</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">2</span><span class="p">),</span> <span class="n">label</span><span class="o">=</span><span class="s2">&quot;tip_partial&quot;</span><span class="p">)</span>
+<span class="n">partial</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">patch</span><span class="o">.</span><span class="n">InviscidPatch</span><span class="p">(</span><span class="n">j</span><span class="o">=-</span><span class="mi">1</span><span class="p">,</span> <span class="n">i</span><span class="o">=</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">2</span><span class="p">),</span> <span class="n">k</span><span class="o">=</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="o">-</span><span class="mi">2</span><span class="p">),</span> <span class="n">label</span><span class="o">=</span><span class="s2">"tip_partial"</span><span class="p">)</span>
 <span class="n">block</span><span class="o">.</span><span class="n">patches</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">partial</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">partial</span><span class="o">.</span><span class="n">ijk_lim_abs</span><span class="p">[</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span>  <span class="c1"># 2</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">partial</span><span class="o">.</span><span class="n">ijk_lim_abs</span><span class="p">[</span><span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span>  <span class="c1"># 4</span>
@@ -329,7 +330,7 @@ mutation methods.</p>
 <span class="nb">print</span><span class="p">(</span><span class="n">outlet</span><span class="o">.</span><span class="n">P_nd</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>  <span class="c1"># (1, 5, 1)</span>
 
 <span class="c1"># Set angular velocity on a rotating wall patch.</span>
-<span class="n">rot_patch</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">patch</span><span class="o">.</span><span class="n">RotatingPatch</span><span class="p">(</span><span class="n">j</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">&quot;hub&quot;</span><span class="p">)</span>
+<span class="n">rot_patch</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">patch</span><span class="o">.</span><span class="n">RotatingPatch</span><span class="p">(</span><span class="n">j</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">"hub"</span><span class="p">)</span>
 <span class="n">block</span><span class="o">.</span><span class="n">patches</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">rot_patch</span><span class="p">)</span>
 <span class="n">rot_patch</span><span class="o">.</span><span class="n">set_Omega</span><span class="p">(</span><span class="mf">500.0</span><span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">rot_patch</span><span class="o">.</span><span class="n">rpm</span><span class="p">)</span>  <span class="c1"># 4774.648</span>
@@ -2242,7 +2243,7 @@ treated as frictionless so no friction is applied at those boundaries.</p>
       &#169;2023–2026, James Brind.
       
       |
-      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.0</a>
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.2.0</a>
       &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
       
       |

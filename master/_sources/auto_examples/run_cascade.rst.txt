@@ -30,12 +30,10 @@ The flow at mid-span is two-dimensional, so one blade-to-blade plane of mesh is
 enough. It is extruded a short way across the span, the faces of the block are
 given their boundary conditions, and the flow is marched to a steady state.
 
-.. GENERATED FROM PYTHON SOURCE LINES 14-28
+.. GENERATED FROM PYTHON SOURCE LINES 14-26
 
 .. code-block:: Python
 
-
-    import dataclasses
 
     import matplotlib.pyplot as plt
     import numpy as np
@@ -55,7 +53,7 @@ given their boundary conditions, and the flow is marched to a steady state.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 29-36
+.. GENERATED FROM PYTHON SOURCE LINES 27-34
 
 From a plane of mesh to a block
 -------------------------------
@@ -65,7 +63,7 @@ stream, from the inlet to the outlet, and its last across the passage, from the
 suction side of one blade to the pressure side of the next. The file holds the axial
 and tangential coordinates of each node, and is downloaded the first time.
 
-.. GENERATED FROM PYTHON SOURCE LINES 36-44
+.. GENERATED FROM PYTHON SOURCE LINES 34-42
 
 .. code-block:: Python
 
@@ -84,14 +82,14 @@ and tangential coordinates of each node, and is downloaded the first time.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 45-49
+.. GENERATED FROM PYTHON SOURCE LINES 43-47
 
 ember works in cylindrical polar coordinates, :math:`(x, r, \theta)`. A linear
 cascade is one blade passage of an annulus so large that its curvature does not
 matter: here one of 1257 blades, at a radius of 11.5 m. We need only a few nodes
 across the span, as nothing varies that way.
 
-.. GENERATED FROM PYTHON SOURCE LINES 49-61
+.. GENERATED FROM PYTHON SOURCE LINES 47-59
 
 .. code-block:: Python
 
@@ -114,7 +112,7 @@ across the span, as nothing varies that way.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 62-72
+.. GENERATED FROM PYTHON SOURCE LINES 60-70
 
 Patches
 -------
@@ -127,7 +125,7 @@ these parts are periodic.
 The trailing edge is blunt, and the mesh closes the space behind it with a
 cusp, five cells long. Its two sides exchange flow as if they touched.
 
-.. GENERATED FROM PYTHON SOURCE LINES 72-84
+.. GENERATED FROM PYTHON SOURCE LINES 70-82
 
 .. code-block:: Python
 
@@ -150,12 +148,12 @@ cusp, five cells long. Its two sides exchange flow as if they touched.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 85-87
+.. GENERATED FROM PYTHON SOURCE LINES 83-85
 
 The ends of the slice of span are slip walls, on which no boundary layer
 grows. That leaves the inlet and the outlet.
 
-.. GENERATED FROM PYTHON SOURCE LINES 87-95
+.. GENERATED FROM PYTHON SOURCE LINES 85-93
 
 .. code-block:: Python
 
@@ -174,7 +172,7 @@ grows. That leaves the inlet and the outlet.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 96-102
+.. GENERATED FROM PYTHON SOURCE LINES 94-100
 
 Operating point
 ---------------
@@ -183,7 +181,7 @@ The tests fix the inlet stagnation state, the Mach number the flow would leave a
 it expanded without loss, and the Reynolds number at the exit. The exit static
 pressure follows from the first two, and from all three the viscosity.
 
-.. GENERATED FROM PYTHON SOURCE LINES 102-118
+.. GENERATED FROM PYTHON SOURCE LINES 100-116
 
 .. code-block:: Python
 
@@ -210,13 +208,13 @@ pressure follows from the first two, and from all three the viscosity.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 119-122
+.. GENERATED FROM PYTHON SOURCE LINES 117-120
 
 The solver works in single precision on non-dimensional variables, so the fluid
 carries reference scales that make them of order one, and a datum state near
 the flow's.
 
-.. GENERATED FROM PYTHON SOURCE LINES 122-133
+.. GENERATED FROM PYTHON SOURCE LINES 120-131
 
 .. code-block:: Python
 
@@ -238,13 +236,13 @@ the flow's.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 134-137
+.. GENERATED FROM PYTHON SOURCE LINES 132-135
 
 The turbulence model needs the distance from each node to the nearest wall, which
 is capped at 3% of the pitch to limit the size of eddies in the middle of the
 passage. The slip walls do not count.
 
-.. GENERATED FROM PYTHON SOURCE LINES 137-140
+.. GENERATED FROM PYTHON SOURCE LINES 135-138
 
 .. code-block:: Python
 
@@ -258,7 +256,7 @@ passage. The slip walls do not count.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 141-147
+.. GENERATED FROM PYTHON SOURCE LINES 139-145
 
 Initial guess
 -------------
@@ -267,7 +265,7 @@ The march needs somewhere to start. A crude guess will do: the axial velocity
 of the exit everywhere, the flow turning steadily between the edges of the
 blade, and no loss.
 
-.. GENERATED FROM PYTHON SOURCE LINES 147-157
+.. GENERATED FROM PYTHON SOURCE LINES 145-155
 
 .. code-block:: Python
 
@@ -288,7 +286,7 @@ blade, and no loss.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 158-170
+.. GENERATED FROM PYTHON SOURCE LINES 156-164
 
 Solution
 --------
@@ -299,19 +297,12 @@ that damps the shedding of vortices from the trailing edge, so that the flow can
 steady. All we choose is how long to march for, and how many of the last
 steps to average the solution over.
 
-The guess is too far from the answer to start with these settings, so first comes
-a short march with :meth:`~ember.solver.Solver.soft`, the same solver made slower
-and more robust.
-
-.. GENERATED FROM PYTHON SOURCE LINES 170-178
+.. GENERATED FROM PYTHON SOURCE LINES 164-169
 
 .. code-block:: Python
 
 
     solver = ember.solver.Solver(n_step=1000, n_step_avg=250)
-    soft = dataclasses.replace(solver.soft(), n_step=250)
-
-    soft.run(grid)
     history = solver.run(grid)
     assert not history.diverged
 
@@ -322,15 +313,50 @@ and more robust.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 179-184
+.. GENERATED FROM PYTHON SOURCE LINES 170-176
+
+Convergence
+-----------
+
+The solver returns a history of the march, recorded every few steps. Two things show
+whether it has settled: the residual, how much the flow is still changing each step,
+here of the density, and the difference between the mass flows out and in.
+
+.. GENERATED FROM PYTHON SOURCE LINES 176-186
+
+.. code-block:: Python
+
+
+    fig, (ax_res, ax_mdot) = plt.subplots(2, 1, sharex=True)
+    ax_res.semilogy(history.i_step, history.residual[:, 0])
+    ax_res.set_ylabel("Density residual")
+    ax_mdot.plot(history.i_step, history.err_mdot * 100.0)
+    ax_mdot.set_ylim(-5.0, 5.0)
+    ax_mdot.set_ylabel("Mass flow error [%]")
+    ax_mdot.set_xlabel("Time step")
+    plt.show()
+
+
+
+
+.. image-sg:: /auto_examples/images/sphx_glr_run_cascade_001.png
+   :alt: run cascade
+   :srcset: /auto_examples/images/sphx_glr_run_cascade_001.png
+   :class: sphx-glr-single-img
+
+
+
+
+
+.. GENERATED FROM PYTHON SOURCE LINES 187-192
 
 Results
 -------
 
-The march is converged when as much flow leaves as enters. Averaging
-the exit plane gives the flow angle, against 74.5 degrees measured.
+At the end of the march, as much flow leaves as enters. Averaging the exit plane
+gives the flow angle, against 74.5 degrees measured.
 
-.. GENERATED FROM PYTHON SOURCE LINES 184-192
+.. GENERATED FROM PYTHON SOURCE LINES 192-200
 
 .. code-block:: Python
 
@@ -350,19 +376,19 @@ the exit plane gives the flow angle, against 74.5 degrees measured.
 
  .. code-block:: none
 
-    Mass flow error: 0.03%
+    Mass flow error: -0.02%
     Exit flow angle: -74.8 deg
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 193-196
+.. GENERATED FROM PYTHON SOURCE LINES 201-204
 
 The pressure on the blade is usually given as an isentropic Mach number, what the
 flow there would have if it had come from the inlet without loss. It follows
 the measurements closely, a little low over the rear of the suction side.
 
-.. GENERATED FROM PYTHON SOURCE LINES 196-216
+.. GENERATED FROM PYTHON SOURCE LINES 204-224
 
 .. code-block:: Python
 
@@ -389,21 +415,21 @@ the measurements closely, a little low over the rear of the suction side.
 
 
 
-.. image-sg:: /auto_examples/images/sphx_glr_run_cascade_001.png
+.. image-sg:: /auto_examples/images/sphx_glr_run_cascade_002.png
    :alt: run cascade
-   :srcset: /auto_examples/images/sphx_glr_run_cascade_001.png
+   :srcset: /auto_examples/images/sphx_glr_run_cascade_002.png
    :class: sphx-glr-single-img
 
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 217-219
+.. GENERATED FROM PYTHON SOURCE LINES 225-227
 
 Last, the Mach number over two passages. The second is the first moved round by
 one pitch.
 
-.. GENERATED FROM PYTHON SOURCE LINES 219-235
+.. GENERATED FROM PYTHON SOURCE LINES 227-243
 
 .. code-block:: Python
 
@@ -426,9 +452,9 @@ one pitch.
 
 
 
-.. image-sg:: /auto_examples/images/sphx_glr_run_cascade_002.png
+.. image-sg:: /auto_examples/images/sphx_glr_run_cascade_003.png
    :alt: run cascade
-   :srcset: /auto_examples/images/sphx_glr_run_cascade_002.png
+   :srcset: /auto_examples/images/sphx_glr_run_cascade_003.png
    :class: sphx-glr-single-img
 
 
@@ -438,7 +464,7 @@ one pitch.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 19.029 seconds)
+   **Total running time of the script:** (0 minutes 48.577 seconds)
 
 
 .. _sphx_glr_download_auto_examples_run_cascade.py:

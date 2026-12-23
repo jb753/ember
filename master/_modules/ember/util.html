@@ -4,15 +4,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.util &#8212; ember 0.8.1 documentation</title>
+    <title>ember.util &#8212; ember 0.8.2.dev16+gae949bed1 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
-    <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery.css?v=fd6457a4" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sphinx_autodoc_typehints.css?v=057ac668" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery.css?v=c83e6b79" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=ec16d22d"></script>
+    <script src="../../_static/documentation_options.js?v=e1ee35ab"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +35,7 @@
 
 
 
-<p class="blurb">Version 0.8.1</p>
+<p class="blurb">Version 0.8.2.dev16+gae949bed1</p>
 
 
 
@@ -157,7 +158,7 @@
           <div class="body" role="main">
             
   <h1>Source code for ember.util</h1><div class="highlight"><pre>
-<span></span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Array functions shared across the codebase.</span>
+<span></span><span class="sa">r</span><span class="sd">"""Array functions shared across the codebase.</span>
 
 <span class="sd">Each function below is a standalone operation on plain NumPy arrays. This</span>
 <span class="sd">module acts a a place to collect common conventions, patterns, and conversions</span>
@@ -263,7 +264,7 @@
 <span class="sd">.. autosummary::</span>
 
 <span class="sd">   interp1d</span>
-<span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">"""</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
@@ -286,7 +287,7 @@
 <div class="viewcode-block" id="dot">
 <a class="viewcode-back" href="../../api/util.html#ember.util.dot">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">dot</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Dot product of two arrays along the last axis.</span>
+<span class="w">    </span><span class="sd">"""Dot product of two arrays along the last axis.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -300,15 +301,15 @@
 <span class="sd">    prod : Array, shape (...)</span>
 <span class="sd">        Dot product of the input arrays, components summed along the last axis.</span>
 
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">einsum</span><span class="p">(</span><span class="s2">&quot;...i,...i&quot;</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span></div>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">einsum</span><span class="p">(</span><span class="s2">"...i,...i"</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">)</span></div>
 
 
 
 <div class="viewcode-block" id="angles_to_components">
 <a class="viewcode-back" href="../../api/util.html#ember.util.angles_to_components">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">angles_to_components</span><span class="p">(</span><span class="n">V</span><span class="p">,</span> <span class="n">Alpha</span><span class="p">,</span> <span class="n">Beta</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Resolve velocity magnitude into polar components.</span>
+<span class="w">    </span><span class="sd">"""Resolve velocity magnitude into polar components.</span>
 
 <span class="sd">    Uses numerically stable trigonometry for all angles including 90 degrees.</span>
 
@@ -336,7 +337,7 @@
 <span class="sd">    Vt : Array</span>
 <span class="sd">        Tangential velocity component [m/s]</span>
 
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="c1"># Convert to consistent dtype and radians</span>
     <span class="n">V</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">V</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">f32</span><span class="p">)</span>
     <span class="n">alpha_rad</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">radians</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">Alpha</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">f32</span><span class="p">))</span>
@@ -363,7 +364,7 @@
 <div class="viewcode-block" id="components_to_angles">
 <a class="viewcode-back" href="../../api/util.html#ember.util.components_to_angles">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">components_to_angles</span><span class="p">(</span><span class="n">Vx</span><span class="p">,</span> <span class="n">Vr</span><span class="p">,</span> <span class="n">Vt</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Convert velocity components to velocity magnitude and flow angles.</span>
+<span class="w">    </span><span class="sd">"""Convert velocity components to velocity magnitude and flow angles.</span>
 
 <span class="sd">    This is the inverse of :func:`angles_to_components`, obeying the conventions:</span>
 
@@ -392,7 +393,7 @@
 <span class="sd">    Beta : Array</span>
 <span class="sd">        Pitch angle (radial flow direction) [degrees]</span>
 
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="c1"># Convert to consistent dtype</span>
     <span class="n">Vx</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">Vx</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">f32</span><span class="p">)</span>
     <span class="n">Vr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">Vr</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">f32</span><span class="p">)</span>
@@ -430,7 +431,7 @@
 <div class="viewcode-block" id="vecnorm">
 <a class="viewcode-back" href="../../api/util.html#ember.util.vecnorm">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">vecnorm</span><span class="p">(</span><span class="n">x</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Calculate the norm of a vector array along the last axis.</span>
+<span class="w">    </span><span class="sd">"""Calculate the norm of a vector array along the last axis.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -442,18 +443,18 @@
 <span class="sd">    norm : Array, shape (...)</span>
 <span class="sd">        Norm of the input vector array.</span>
 
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">einsum</span><span class="p">(</span><span class="s2">&quot;...i,...i&quot;</span><span class="p">,</span> <span class="n">x</span><span class="p">,</span> <span class="n">x</span><span class="p">))</span></div>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">einsum</span><span class="p">(</span><span class="s2">"...i,...i"</span><span class="p">,</span> <span class="n">x</span><span class="p">,</span> <span class="n">x</span><span class="p">))</span></div>
 
 
 
 <div class="viewcode-block" id="zeros">
 <a class="viewcode-back" href="../../api/util.html#ember.util.zeros">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">zeros</span><span class="p">(</span><span class="n">shape</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Zero-filled array in standard layout and dtype.</span>
+<span class="w">    </span><span class="sd">"""Zero-filled array in standard layout and dtype.</span>
 
 <span class="sd">    Equivalent to :obj:`numpy.zeros`, but defaulting to ``dtype=float32``</span>
-<span class="sd">    and always ``order=&quot;F&quot;``.</span>
+<span class="sd">    and always ``order="F"``.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -466,18 +467,18 @@
 <span class="sd">    -------</span>
 <span class="sd">    Array</span>
 <span class="sd">        Fortran-ordered array of the given shape and dtype, filled with 0.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">shape</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">dtype</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">&quot;F&quot;</span><span class="p">)</span></div>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">shape</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">dtype</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">"F"</span><span class="p">)</span></div>
 
 
 
 <div class="viewcode-block" id="array">
 <a class="viewcode-back" href="../../api/util.html#ember.util.array">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">array</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Copy array data into standard layout and dtype.</span>
+<span class="w">    </span><span class="sd">"""Copy array data into standard layout and dtype.</span>
 
 <span class="sd">    Equivalent to :obj:`numpy.array`, but defaulting to ``dtype=float32``</span>
-<span class="sd">    and always ``order=&quot;F&quot;``.</span>
+<span class="sd">    and always ``order="F"``.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -490,18 +491,18 @@
 <span class="sd">    -------</span>
 <span class="sd">    Array</span>
 <span class="sd">        Fortran-ordered array of the given dtype, holding a copy of ``x``.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">dtype</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">&quot;F&quot;</span><span class="p">)</span></div>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">dtype</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">"F"</span><span class="p">)</span></div>
 
 
 
 <div class="viewcode-block" id="empty">
 <a class="viewcode-back" href="../../api/util.html#ember.util.empty">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">empty</span><span class="p">(</span><span class="n">shape</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Uninitialised array in standard layout and dtype.</span>
+<span class="w">    </span><span class="sd">"""Uninitialised array in standard layout and dtype.</span>
 
 <span class="sd">    Equivalent to :obj:`numpy.empty`, but always ``dtype=float32`` and</span>
-<span class="sd">    ``order=&quot;F&quot;``. As with :obj:`numpy.empty`, contents are arbitrary until</span>
+<span class="sd">    ``order="F"``. As with :obj:`numpy.empty`, contents are arbitrary until</span>
 <span class="sd">    written -- use this only where every element will be set before being</span>
 <span class="sd">    read.</span>
 
@@ -515,18 +516,18 @@
 <span class="sd">    Array</span>
 <span class="sd">        Fortran-ordered, float32 array of the given shape with</span>
 <span class="sd">        uninitialised contents.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">shape</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">&quot;F&quot;</span><span class="p">)</span></div>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">shape</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">"F"</span><span class="p">)</span></div>
 
 
 
 <div class="viewcode-block" id="full">
 <a class="viewcode-back" href="../../api/util.html#ember.util.full">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">full</span><span class="p">(</span><span class="n">shape</span><span class="p">,</span> <span class="n">fill_value</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Constant-filled array in standard layout and dtype.</span>
+<span class="w">    </span><span class="sd">"""Constant-filled array in standard layout and dtype.</span>
 
 <span class="sd">    Equivalent to :obj:`numpy.full`, but always ``dtype=float32`` and</span>
-<span class="sd">    ``order=&quot;F&quot;``.</span>
+<span class="sd">    ``order="F"``.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -540,15 +541,15 @@
 <span class="sd">    Array</span>
 <span class="sd">        Fortran-ordered, float32 array of the given shape, filled with</span>
 <span class="sd">        ``fill_value``.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">full</span><span class="p">(</span><span class="n">shape</span><span class="p">,</span> <span class="n">fill_value</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">&quot;F&quot;</span><span class="p">)</span></div>
+<span class="sd">    """</span>
+    <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">full</span><span class="p">(</span><span class="n">shape</span><span class="p">,</span> <span class="n">fill_value</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">"F"</span><span class="p">)</span></div>
 
 
 
 <div class="viewcode-block" id="meshgrid3">
 <a class="viewcode-back" href="../../api/util.html#ember.util.meshgrid3">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">meshgrid3</span><span class="p">(</span><span class="n">xv</span><span class="p">,</span> <span class="n">rv</span><span class="p">,</span> <span class="n">tv</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Create 3D coordinate rectangular meshgrid.</span>
+<span class="w">    </span><span class="sd">"""Create 3D coordinate rectangular meshgrid.</span>
 
 <span class="sd">    This function combines the common pattern of creating a 3D meshgrid</span>
 <span class="sd">    and stacking the results into a single coordinate array. It preserves</span>
@@ -576,8 +577,8 @@
 <span class="sd">    &gt;&gt;&gt; xrt = meshgrid3(xv, rv, tv)</span>
 <span class="sd">    &gt;&gt;&gt; xrt.shape</span>
 <span class="sd">    (3, 4, 5, 3)</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">xm</span><span class="p">,</span> <span class="n">rm</span><span class="p">,</span> <span class="n">tm</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">meshgrid</span><span class="p">(</span><span class="n">xv</span><span class="p">,</span> <span class="n">rv</span><span class="p">,</span> <span class="n">tv</span><span class="p">,</span> <span class="n">indexing</span><span class="o">=</span><span class="s2">&quot;ij&quot;</span><span class="p">)</span>
+<span class="sd">    """</span>
+    <span class="n">xm</span><span class="p">,</span> <span class="n">rm</span><span class="p">,</span> <span class="n">tm</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">meshgrid</span><span class="p">(</span><span class="n">xv</span><span class="p">,</span> <span class="n">rv</span><span class="p">,</span> <span class="n">tv</span><span class="p">,</span> <span class="n">indexing</span><span class="o">=</span><span class="s2">"ij"</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">([</span><span class="n">xm</span><span class="p">,</span> <span class="n">rm</span><span class="p">,</span> <span class="n">tm</span><span class="p">],</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span></div>
 
 
@@ -585,7 +586,7 @@
 <div class="viewcode-block" id="linmesh3">
 <a class="viewcode-back" href="../../api/util.html#ember.util.linmesh3">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">linmesh3</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">r</span><span class="p">,</span> <span class="n">t</span><span class="p">,</span> <span class="n">shape</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Create 3D coordinate meshgrid from ranges and shape.</span>
+<span class="w">    </span><span class="sd">"""Create 3D coordinate meshgrid from ranges and shape.</span>
 
 <span class="sd">    This function creates linearly spaced vectors from coordinate ranges and</span>
 <span class="sd">    then generates a 3D meshgrid using :func:`meshgrid3`. It combines the</span>
@@ -613,8 +614,8 @@
 <span class="sd">    &gt;&gt;&gt; xrt.shape</span>
 <span class="sd">    (3, 4, 5, 3)</span>
 <span class="sd">    &gt;&gt;&gt; xrt.dtype</span>
-<span class="sd">    dtype(&#39;float32&#39;)</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    dtype('float32')</span>
+<span class="sd">    """</span>
     <span class="n">ni</span><span class="p">,</span> <span class="n">nj</span><span class="p">,</span> <span class="n">nk</span> <span class="o">=</span> <span class="n">shape</span>
     <span class="n">xv</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="n">x</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">x</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">ni</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
     <span class="n">rv</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="n">r</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">r</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">nj</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
@@ -626,7 +627,7 @@
 <div class="viewcode-block" id="pol_to_pseudocart">
 <a class="viewcode-back" href="../../api/util.html#ember.util.pol_to_pseudocart">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">pol_to_pseudocart</span><span class="p">(</span><span class="n">xrt</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Convert (x, r, θ) coordinates to pseudo-Cartesian (x, r, rθ).</span>
+<span class="w">    </span><span class="sd">"""Convert (x, r, θ) coordinates to pseudo-Cartesian (x, r, rθ).</span>
 
 <span class="sd">    In the pseudo-Cartesian system, the theta coordinate is multiplied by</span>
 <span class="sd">    the radial coordinate to give rθ, which behaves like a Cartesian</span>
@@ -647,7 +648,7 @@
 <span class="sd">        Coordinates with shape (..., 3) containing [x, r, rθ].</span>
 <span class="sd">        If inplace=True, returns the modified input array.</span>
 <span class="sd">        If inplace=False, returns a new array.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="k">if</span> <span class="n">inplace</span><span class="p">:</span>
         <span class="n">xrt</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span> <span class="o">*=</span> <span class="n">xrt</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span>
         <span class="k">return</span> <span class="n">xrt</span>
@@ -661,7 +662,7 @@
 <div class="viewcode-block" id="extent">
 <a class="viewcode-back" href="../../api/util.html#ember.util.extent">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">extent</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Calculate per-component min and max values.</span>
+<span class="w">    </span><span class="sd">"""Calculate per-component min and max values.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -674,13 +675,13 @@
 <span class="sd">    Array, shape (2, ...)</span>
 <span class="sd">        Extent array where extent[0, ...] contains minimum values and</span>
 <span class="sd">        extent[1, ...] contains maximum values.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
 
     <span class="c1"># Check all args have same ndim</span>
     <span class="n">arrays</span> <span class="o">=</span> <span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">arg</span><span class="p">)</span> <span class="k">for</span> <span class="n">arg</span> <span class="ow">in</span> <span class="n">args</span><span class="p">]</span>
     <span class="n">ndims</span> <span class="o">=</span> <span class="p">[</span><span class="n">arr</span><span class="o">.</span><span class="n">ndim</span> <span class="k">for</span> <span class="n">arr</span> <span class="ow">in</span> <span class="n">arrays</span><span class="p">]</span>
     <span class="n">ndim</span> <span class="o">=</span> <span class="n">ndims</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
-    <span class="k">assert</span> <span class="nb">all</span><span class="p">(</span><span class="n">nd</span> <span class="o">==</span> <span class="n">ndim</span> <span class="k">for</span> <span class="n">nd</span> <span class="ow">in</span> <span class="n">ndims</span><span class="p">),</span> <span class="s2">&quot;All arguments must have same ndim&quot;</span>
+    <span class="k">assert</span> <span class="nb">all</span><span class="p">(</span><span class="n">nd</span> <span class="o">==</span> <span class="n">ndim</span> <span class="k">for</span> <span class="n">nd</span> <span class="ow">in</span> <span class="n">ndims</span><span class="p">),</span> <span class="s2">"All arguments must have same ndim"</span>
 
     <span class="c1"># Determine axes to take min/max over</span>
     <span class="n">axes</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="n">ndim</span> <span class="o">-</span> <span class="mi">1</span><span class="p">))</span> <span class="k">if</span> <span class="n">ndim</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="k">else</span> <span class="p">(</span><span class="mi">0</span><span class="p">,)</span>
@@ -696,7 +697,7 @@
 <div class="viewcode-block" id="bounding_box">
 <a class="viewcode-back" href="../../api/util.html#ember.util.bounding_box">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">bounding_box</span><span class="p">(</span><span class="n">xyz</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Calculate bounding box vertices from Cartesian coordinates.</span>
+<span class="w">    </span><span class="sd">"""Calculate bounding box vertices from Cartesian coordinates.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -708,15 +709,15 @@
 <span class="sd">    Array, shape (8, 3)</span>
 <span class="sd">        Eight vertices of the bounding box representing all combinations</span>
 <span class="sd">        of (min/max x, min/max y, min/max z)</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">xyz</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">xyz</span><span class="p">)</span>
-    <span class="k">assert</span> <span class="n">xyz</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="mi">3</span><span class="p">,</span> <span class="s2">&quot;xyz must have 3 components on last axis&quot;</span>
+    <span class="k">assert</span> <span class="n">xyz</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="mi">3</span><span class="p">,</span> <span class="s2">"xyz must have 3 components on last axis"</span>
 
     <span class="c1"># Get the per-component extent (min/max) of the coordinates</span>
     <span class="n">xyz_extent</span> <span class="o">=</span> <span class="n">extent</span><span class="p">(</span><span class="n">xyz</span><span class="p">)</span>  <span class="c1"># Shape (2, 3)</span>
 
     <span class="c1"># Generate all 8 combinations using meshgrid</span>
-    <span class="n">meshes</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">meshgrid</span><span class="p">(</span><span class="o">*</span><span class="n">xyz_extent</span><span class="o">.</span><span class="n">T</span><span class="p">,</span> <span class="n">indexing</span><span class="o">=</span><span class="s2">&quot;ij&quot;</span><span class="p">)</span>
+    <span class="n">meshes</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">meshgrid</span><span class="p">(</span><span class="o">*</span><span class="n">xyz_extent</span><span class="o">.</span><span class="n">T</span><span class="p">,</span> <span class="n">indexing</span><span class="o">=</span><span class="s2">"ij"</span><span class="p">)</span>
     <span class="n">vertices</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">([</span><span class="n">mesh</span><span class="o">.</span><span class="n">ravel</span><span class="p">()</span> <span class="k">for</span> <span class="n">mesh</span> <span class="ow">in</span> <span class="n">meshes</span><span class="p">],</span> <span class="n">axis</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
 
     <span class="k">return</span> <span class="n">vertices</span></div>
@@ -726,7 +727,7 @@
 <div class="viewcode-block" id="cumsum0">
 <a class="viewcode-back" href="../../api/util.html#ember.util.cumsum0">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">cumsum0</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Cumulative sum of `x`, starting from an explicit zero.</span>
+<span class="w">    </span><span class="sd">"""Cumulative sum of `x`, starting from an explicit zero.</span>
 
 <span class="sd">    Unlike :func:`numpy.cumsum`, the result is one longer than the input along</span>
 <span class="sd">    `axis`, so a cumulative quantity built from the differences of an array</span>
@@ -750,7 +751,7 @@
 <span class="sd">    --------</span>
 <span class="sd">    &gt;&gt;&gt; cumsum0([1.0, 2.0, 3.0])</span>
 <span class="sd">    array([0., 1., 3., 6.])</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">x</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">axis</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">x</span><span class="p">,</span> <span class="n">axis</span> <span class="o">=</span> <span class="n">x</span><span class="o">.</span><span class="n">ravel</span><span class="p">(),</span> <span class="mi">0</span>
@@ -769,7 +770,7 @@
 <div class="viewcode-block" id="cumtrapz0">
 <a class="viewcode-back" href="../../api/util.html#ember.util.cumtrapz0">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">cumtrapz0</span><span class="p">(</span><span class="n">y</span><span class="p">,</span> <span class="n">x</span><span class="p">,</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Cumulative trapezoidal integral of `y` over `x`, starting from zero.</span>
+<span class="w">    </span><span class="sd">"""Cumulative trapezoidal integral of `y` over `x`, starting from zero.</span>
 
 <span class="sd">    The same sum as ``scipy.integrate.cumulative_trapezoid``, but one</span>
 <span class="sd">    longer along `axis`, with an explicit zero first, so the integral indexes</span>
@@ -794,7 +795,7 @@
 <span class="sd">    --------</span>
 <span class="sd">    &gt;&gt;&gt; cumtrapz0([1.0, 1.0, 1.0], [0.0, 1.0, 3.0])</span>
 <span class="sd">    array([0., 1., 3.])</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">y</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">y</span><span class="p">)</span>
     <span class="n">x</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
     <span class="n">axis</span> <span class="o">=</span> <span class="n">axis</span> <span class="o">%</span> <span class="n">y</span><span class="o">.</span><span class="n">ndim</span>
@@ -813,7 +814,7 @@
 <div class="viewcode-block" id="arc_length">
 <a class="viewcode-back" href="../../api/util.html#ember.util.arc_length">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">arc_length</span><span class="p">(</span><span class="n">xr</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Total arc length of a curve.</span>
+<span class="w">    </span><span class="sd">"""Total arc length of a curve.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -825,7 +826,7 @@
 <span class="sd">    -------</span>
 <span class="sd">    Array, shape (...)</span>
 <span class="sd">        Length of each curve.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">dxr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">diff</span><span class="p">(</span><span class="n">xr</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span> <span class="o">**</span> <span class="mf">2.0</span>
     <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">dxr</span><span class="p">,</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">)),</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span></div>
 
@@ -834,7 +835,7 @@
 <div class="viewcode-block" id="cum_arc_length">
 <a class="viewcode-back" href="../../api/util.html#ember.util.cum_arc_length">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">cum_arc_length</span><span class="p">(</span><span class="n">xr</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Arc length to each point of a curve, starting from zero.</span>
+<span class="w">    </span><span class="sd">"""Arc length to each point of a curve, starting from zero.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -846,7 +847,7 @@
 <span class="sd">    -------</span>
 <span class="sd">    Array, shape (npts, ...)</span>
 <span class="sd">        Distance along the curve to each point, zero at the first.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">dxr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">diff</span><span class="p">(</span><span class="n">xr</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span> <span class="o">**</span> <span class="mf">2.0</span>
     <span class="k">return</span> <span class="n">cumsum0</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">dxr</span><span class="p">,</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">)),</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span></div>
 
@@ -854,15 +855,15 @@
 
 <div class="viewcode-block" id="interp1d">
 <a class="viewcode-back" href="../../api/util.html#ember.util.interp1d">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">interp1d</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">extrapolate</span><span class="o">=</span><span class="s2">&quot;linear&quot;</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">kind</span><span class="o">=</span><span class="s2">&quot;natural&quot;</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Cubic interpolant through `x, y`, with a choice of extrapolation.</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">interp1d</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">,</span> <span class="n">extrapolate</span><span class="o">=</span><span class="s2">"linear"</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">kind</span><span class="o">=</span><span class="s2">"natural"</span><span class="p">):</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Cubic interpolant through `x, y`, with a choice of extrapolation.</span>
 
 <span class="sd">    Inside the data, `kind` picks the curve:</span>
 
-<span class="sd">    ``&quot;natural&quot;``</span>
+<span class="sd">    ``"natural"``</span>
 <span class="sd">        The natural cubic spline, twice continuously differentiable with zero</span>
 <span class="sd">        second derivative at both ends.</span>
-<span class="sd">    ``&quot;pchip&quot;``</span>
+<span class="sd">    ``"pchip"``</span>
 <span class="sd">        The monotone piecewise cubic Hermite interpolant of Fritsch and</span>
 <span class="sd">        Carlson, as ``scipy.interpolate.PchipInterpolator``. Only once</span>
 <span class="sd">        differentiable, but it never overshoots: between any two points the</span>
@@ -871,17 +872,17 @@
 
 <span class="sd">    Beyond the data, `extrapolate` decides:</span>
 
-<span class="sd">    ``&quot;linear&quot;``</span>
+<span class="sd">    ``"linear"``</span>
 <span class="sd">        Straight lines continuing the end slopes. Unlike the end cubics, these</span>
 <span class="sd">        never turn away from what the data implies.</span>
-<span class="sd">    ``&quot;const&quot;``</span>
+<span class="sd">    ``"const"``</span>
 <span class="sd">        The end values held.</span>
-<span class="sd">    ``&quot;cubic&quot;``</span>
-<span class="sd">        The end intervals&#39; cubics continued, as ``scipy.interpolate``</span>
+<span class="sd">    ``"cubic"``</span>
+<span class="sd">        The end intervals' cubics continued, as ``scipy.interpolate``</span>
 <span class="sd">        extrapolates.</span>
 
 <span class="sd">    One point is a constant everywhere and two points a straight line, for</span>
-<span class="sd">    either `kind`, so ``&quot;cubic&quot;`` and ``&quot;linear&quot;`` agree there; ``&quot;const&quot;``</span>
+<span class="sd">    either `kind`, so ``"cubic"`` and ``"linear"`` agree there; ``"const"``</span>
 <span class="sd">    still holds the end values beyond them.</span>
 
 <span class="sd">    Parameters</span>
@@ -890,11 +891,11 @@
 <span class="sd">        Strictly increasing sample points, at least one.</span>
 <span class="sd">    y : array_like</span>
 <span class="sd">        Values, `n` long along `axis`.</span>
-<span class="sd">    extrapolate : {&quot;linear&quot;, &quot;const&quot;, &quot;cubic&quot;}</span>
+<span class="sd">    extrapolate : {"linear", "const", "cubic"}</span>
 <span class="sd">        How the curve continues beyond the outermost points.</span>
 <span class="sd">    axis : int</span>
 <span class="sd">        Axis of `y` that runs along `x`.</span>
-<span class="sd">    kind : {&quot;natural&quot;, &quot;pchip&quot;}</span>
+<span class="sd">    kind : {"natural", "pchip"}</span>
 <span class="sd">        Which cubic joins the points.</span>
 
 <span class="sd">    Returns</span>
@@ -905,29 +906,29 @@
 
 <span class="sd">    Examples</span>
 <span class="sd">    --------</span>
-<span class="sd">    &gt;&gt;&gt; f = interp1d([0.0, 1.0, 2.0], [0.0, 1.0, 0.0], extrapolate=&quot;const&quot;)</span>
+<span class="sd">    &gt;&gt;&gt; f = interp1d([0.0, 1.0, 2.0], [0.0, 1.0, 0.0], extrapolate="const")</span>
 <span class="sd">    &gt;&gt;&gt; f([-1.0, 1.0, 3.0])</span>
 <span class="sd">    array([0., 1., 0.])</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="k">if</span> <span class="n">extrapolate</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;linear&quot;</span><span class="p">,</span> <span class="s2">&quot;const&quot;</span><span class="p">,</span> <span class="s2">&quot;cubic&quot;</span><span class="p">):</span>
+<span class="sd">    """</span>
+    <span class="k">if</span> <span class="n">extrapolate</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"linear"</span><span class="p">,</span> <span class="s2">"const"</span><span class="p">,</span> <span class="s2">"cubic"</span><span class="p">):</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-            <span class="s2">&quot;extrapolate must be one of &#39;linear&#39;, &#39;const&#39; or &#39;cubic&#39;, &quot;</span>
-            <span class="sa">f</span><span class="s2">&quot;got </span><span class="si">{</span><span class="n">extrapolate</span><span class="si">!r}</span><span class="s2">.&quot;</span>
+            <span class="s2">"extrapolate must be one of 'linear', 'const' or 'cubic', "</span>
+            <span class="sa">f</span><span class="s2">"got </span><span class="si">{</span><span class="n">extrapolate</span><span class="si">!r}</span><span class="s2">."</span>
         <span class="p">)</span>
-    <span class="k">if</span> <span class="n">kind</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">&quot;natural&quot;</span><span class="p">,</span> <span class="s2">&quot;pchip&quot;</span><span class="p">):</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;kind must be one of &#39;natural&#39; or &#39;pchip&#39;, got </span><span class="si">{</span><span class="n">kind</span><span class="si">!r}</span><span class="s2">.&quot;</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">kind</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"natural"</span><span class="p">,</span> <span class="s2">"pchip"</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"kind must be one of 'natural' or 'pchip', got </span><span class="si">{</span><span class="n">kind</span><span class="si">!r}</span><span class="s2">."</span><span class="p">)</span>
 
     <span class="n">x</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
     <span class="n">y</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">y</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
     <span class="n">axis</span> <span class="o">=</span> <span class="n">axis</span> <span class="o">%</span> <span class="n">y</span><span class="o">.</span><span class="n">ndim</span>
     <span class="k">if</span> <span class="n">x</span><span class="o">.</span><span class="n">ndim</span> <span class="o">!=</span> <span class="mi">1</span> <span class="ow">or</span> <span class="n">x</span><span class="o">.</span><span class="n">size</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;x must be one-dimensional and not empty, got </span><span class="si">{</span><span class="n">x</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">.&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"x must be one-dimensional and not empty, got </span><span class="si">{</span><span class="n">x</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">y</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="n">axis</span><span class="p">]</span> <span class="o">!=</span> <span class="n">x</span><span class="o">.</span><span class="n">size</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-            <span class="sa">f</span><span class="s2">&quot;y has </span><span class="si">{</span><span class="n">y</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="n">axis</span><span class="p">]</span><span class="si">}</span><span class="s2"> points along axis </span><span class="si">{</span><span class="n">axis</span><span class="si">}</span><span class="s2"> against </span><span class="si">{</span><span class="n">x</span><span class="o">.</span><span class="n">size</span><span class="si">}</span><span class="s2"> in x.&quot;</span>
+            <span class="sa">f</span><span class="s2">"y has </span><span class="si">{</span><span class="n">y</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="n">axis</span><span class="p">]</span><span class="si">}</span><span class="s2"> points along axis </span><span class="si">{</span><span class="n">axis</span><span class="si">}</span><span class="s2"> against </span><span class="si">{</span><span class="n">x</span><span class="o">.</span><span class="n">size</span><span class="si">}</span><span class="s2"> in x."</span>
         <span class="p">)</span>
     <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">diff</span><span class="p">(</span><span class="n">x</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mf">0.0</span><span class="p">):</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;x must be strictly increasing.&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"x must be strictly increasing."</span><span class="p">)</span>
 
     <span class="c1"># Points along the first axis from here on, put back on evaluation</span>
     <span class="n">y</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">moveaxis</span><span class="p">(</span><span class="n">y</span><span class="p">,</span> <span class="n">axis</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
@@ -948,7 +949,7 @@
     <span class="n">h</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">diff</span><span class="p">(</span><span class="n">x</span><span class="p">)</span><span class="o">.</span><span class="n">reshape</span><span class="p">((</span><span class="o">-</span><span class="mi">1</span><span class="p">,)</span> <span class="o">+</span> <span class="p">(</span><span class="mi">1</span><span class="p">,)</span> <span class="o">*</span> <span class="p">(</span><span class="n">y</span><span class="o">.</span><span class="n">ndim</span> <span class="o">-</span> <span class="mi">1</span><span class="p">))</span>
     <span class="n">d</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">diff</span><span class="p">(</span><span class="n">y</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span> <span class="o">/</span> <span class="n">h</span>
 
-    <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="s2">&quot;natural&quot;</span><span class="p">:</span>
+    <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="s2">"natural"</span><span class="p">:</span>
         <span class="c1"># Second derivatives, zero at the ends, from the tridiagonal system</span>
         <span class="c1"># for the interior ones, solved by the Thomas algorithm over all</span>
         <span class="c1"># columns</span>
@@ -985,7 +986,7 @@
             <span class="n">w1</span> <span class="o">=</span> <span class="mf">2.0</span> <span class="o">*</span> <span class="n">h</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span> <span class="o">+</span> <span class="n">h</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
             <span class="n">w2</span> <span class="o">=</span> <span class="n">h</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span> <span class="o">+</span> <span class="mf">2.0</span> <span class="o">*</span> <span class="n">h</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
             <span class="n">same</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">d</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">d</span><span class="p">[</span><span class="mi">1</span><span class="p">:])</span> <span class="o">&gt;</span> <span class="mf">0.0</span>
-            <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">divide</span><span class="o">=</span><span class="s2">&quot;ignore&quot;</span><span class="p">,</span> <span class="n">invalid</span><span class="o">=</span><span class="s2">&quot;ignore&quot;</span><span class="p">):</span>
+            <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">divide</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">,</span> <span class="n">invalid</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">):</span>
                 <span class="n">inv</span> <span class="o">=</span> <span class="p">(</span><span class="n">w1</span> <span class="o">/</span> <span class="n">d</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">+</span> <span class="n">w2</span> <span class="o">/</span> <span class="n">d</span><span class="p">[</span><span class="mi">1</span><span class="p">:])</span> <span class="o">/</span> <span class="p">(</span><span class="n">w1</span> <span class="o">+</span> <span class="n">w2</span><span class="p">)</span>
                 <span class="n">m</span><span class="p">[</span><span class="mi">1</span><span class="p">:</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">same</span><span class="p">,</span> <span class="mf">1.0</span> <span class="o">/</span> <span class="n">inv</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
             <span class="n">m</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="n">_pchip_end_slope</span><span class="p">(</span><span class="n">h</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">h</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">d</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">d</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
@@ -1001,13 +1002,13 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">spline</span><span class="p">(</span><span class="n">xq</span><span class="p">):</span>
         <span class="n">xq</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">xq</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
         <span class="n">xf</span> <span class="o">=</span> <span class="n">xq</span><span class="o">.</span><span class="n">ravel</span><span class="p">()</span>
-        <span class="n">i</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">searchsorted</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">xf</span><span class="p">,</span> <span class="n">side</span><span class="o">=</span><span class="s2">&quot;right&quot;</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">n</span> <span class="o">-</span> <span class="mi">2</span><span class="p">)</span>
+        <span class="n">i</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">searchsorted</span><span class="p">(</span><span class="n">x</span><span class="p">,</span> <span class="n">xf</span><span class="p">,</span> <span class="n">side</span><span class="o">=</span><span class="s2">"right"</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="n">n</span> <span class="o">-</span> <span class="mi">2</span><span class="p">)</span>
         <span class="n">dx</span> <span class="o">=</span> <span class="p">(</span><span class="n">xf</span> <span class="o">-</span> <span class="n">x</span><span class="p">[</span><span class="n">i</span><span class="p">])</span><span class="o">.</span><span class="n">reshape</span><span class="p">((</span><span class="o">-</span><span class="mi">1</span><span class="p">,)</span> <span class="o">+</span> <span class="p">(</span><span class="mi">1</span><span class="p">,)</span> <span class="o">*</span> <span class="p">(</span><span class="n">y</span><span class="o">.</span><span class="n">ndim</span> <span class="o">-</span> <span class="mi">1</span><span class="p">))</span>
         <span class="n">out</span> <span class="o">=</span> <span class="n">y</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">+</span> <span class="n">dx</span> <span class="o">*</span> <span class="p">(</span><span class="n">b</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">+</span> <span class="n">dx</span> <span class="o">*</span> <span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">+</span> <span class="n">dx</span> <span class="o">*</span> <span class="n">e</span><span class="p">[</span><span class="n">i</span><span class="p">]))</span>
 
-        <span class="k">if</span> <span class="n">extrapolate</span> <span class="o">!=</span> <span class="s2">&quot;cubic&quot;</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">extrapolate</span> <span class="o">!=</span> <span class="s2">"cubic"</span><span class="p">:</span>
             <span class="n">lo</span><span class="p">,</span> <span class="n">hi</span> <span class="o">=</span> <span class="n">xf</span> <span class="o">&lt;</span> <span class="n">x</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">xf</span> <span class="o">&gt;</span> <span class="n">x</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
-            <span class="k">if</span> <span class="n">extrapolate</span> <span class="o">==</span> <span class="s2">&quot;const&quot;</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">extrapolate</span> <span class="o">==</span> <span class="s2">"const"</span><span class="p">:</span>
                 <span class="n">out</span><span class="p">[</span><span class="n">lo</span><span class="p">]</span> <span class="o">=</span> <span class="n">y</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
                 <span class="n">out</span><span class="p">[</span><span class="n">hi</span><span class="p">]</span> <span class="o">=</span> <span class="n">y</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
             <span class="k">else</span><span class="p">:</span>
@@ -1021,12 +1022,12 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_pchip_end_slope</span><span class="p">(</span><span class="n">h0</span><span class="p">,</span> <span class="n">h1</span><span class="p">,</span> <span class="n">d0</span><span class="p">,</span> <span class="n">d1</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;End slope of a PCHIP from a one-sided three-point estimate.</span>
+<span class="w">    </span><span class="sd">"""End slope of a PCHIP from a one-sided three-point estimate.</span>
 
 <span class="sd">    Zeroed if it opposes the end secant `d0`, and limited to three times it</span>
 <span class="sd">    if the data turn over at the next point, which keeps the end interval</span>
 <span class="sd">    monotone.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">m</span> <span class="o">=</span> <span class="p">((</span><span class="mf">2.0</span> <span class="o">*</span> <span class="n">h0</span> <span class="o">+</span> <span class="n">h1</span><span class="p">)</span> <span class="o">*</span> <span class="n">d0</span> <span class="o">-</span> <span class="n">h0</span> <span class="o">*</span> <span class="n">d1</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="n">h0</span> <span class="o">+</span> <span class="n">h1</span><span class="p">)</span>
     <span class="n">m</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">m</span><span class="p">)</span> <span class="o">!=</span> <span class="n">np</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">d0</span><span class="p">),</span> <span class="mf">0.0</span><span class="p">,</span> <span class="n">m</span><span class="p">)</span>
     <span class="n">clip</span> <span class="o">=</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">d0</span><span class="p">)</span> <span class="o">!=</span> <span class="n">np</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">d1</span><span class="p">))</span> <span class="o">&amp;</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">m</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="mf">3.0</span> <span class="o">*</span> <span class="n">d0</span><span class="p">))</span>
@@ -1034,21 +1035,21 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_segment_conformal</span><span class="p">(</span><span class="n">ds</span><span class="p">,</span> <span class="n">r0</span><span class="p">,</span> <span class="n">r1</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Conformal distance along straight meridional segments.</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Conformal distance along straight meridional segments.</span>
 
 <span class="sd">    With :math:`r` varying linearly from `r0` to `r1` over a segment of</span>
 <span class="sd">    meridional length `ds`, the integral has a closed form,</span>
 
 <span class="sd">    .. math::</span>
 
-<span class="sd">        \Delta m&#39; = \int_0^1 \frac{\mathrm{d}s\,\mathrm{d}t}</span>
+<span class="sd">        \Delta m' = \int_0^1 \frac{\mathrm{d}s\,\mathrm{d}t}</span>
 <span class="sd">                              {r_0 + t(r_1 - r_0)}</span>
 <span class="sd">                  = \frac{\mathrm{d}s}{r_1 - r_0} \ln \frac{r_1}{r_0},</span>
 
 <span class="sd">    tending to :math:`\mathrm{d}s / r_0` as :math:`r_1 \to r_0`. Evaluating it</span>
 <span class="sd">    rather than quadrating leaves no discretisation error of its own: a</span>
-<span class="sd">    polyline&#39;s conformal distance is exact for that polyline.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    polyline's conformal distance is exact for that polyline.</span>
+<span class="sd">    """</span>
     <span class="n">dr</span> <span class="o">=</span> <span class="n">r1</span> <span class="o">-</span> <span class="n">r0</span>
 
     <span class="c1"># The logarithmic form loses all its significant figures as dr -&gt; 0, where</span>
@@ -1070,19 +1071,19 @@
 <div class="viewcode-block" id="unwrap_meridional">
 <a class="viewcode-back" href="../../api/util.html#ember.util.unwrap_meridional">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">unwrap_meridional</span><span class="p">(</span><span class="n">xr_curve</span><span class="p">,</span> <span class="n">xr_query</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Unwrap meridional coordinates onto conformal distance along a curve.</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Unwrap meridional coordinates onto conformal distance along a curve.</span>
 
-<span class="sd">    Returns the conformal (or &quot;blade-to-blade&quot;) meridional coordinate</span>
+<span class="sd">    Returns the conformal (or "blade-to-blade") meridional coordinate</span>
 
 <span class="sd">    .. math::</span>
 
-<span class="sd">        m&#39; = \int \frac{\mathrm{d}m}{r},</span>
+<span class="sd">        m' = \int \frac{\mathrm{d}m}{r},</span>
 <span class="sd">        \qquad \mathrm{d}m = \sqrt{\mathrm{d}x^2 + \mathrm{d}r^2},</span>
 
 <span class="sd">    integrated along `xr_curve` from its first point. Paired with</span>
-<span class="sd">    :math:`\theta` in radians, :math:`m&#39;` spans a conformal plane: angles and</span>
+<span class="sd">    :math:`\theta` in radians, :math:`m'` spans a conformal plane: angles and</span>
 <span class="sd">    aspect ratios are preserved, so an aerofoil section drawn on</span>
-<span class="sd">    :math:`(m&#39;, \theta)` axes keeps its shape at any radius.</span>
+<span class="sd">    :math:`(m', \theta)` axes keeps its shape at any radius.</span>
 
 <span class="sd">    The coordinate is a property of the *curve*, not of any grid: every query</span>
 <span class="sd">    point is referred to one datum by one integration, so points from</span>
@@ -1101,14 +1102,14 @@
 <span class="sd">    ----------</span>
 <span class="sd">    xr_curve : array_like, shape (n_point, 2)</span>
 <span class="sd">        Meridional :math:`(x, r)` polyline defining the curve, in order.</span>
-<span class="sd">        Must not touch the axis, where :math:`m&#39;` diverges.</span>
+<span class="sd">        Must not touch the axis, where :math:`m'` diverges.</span>
 <span class="sd">    xr_query : array_like, shape (..., 2)</span>
 <span class="sd">        Meridional :math:`(x, r)` coordinates to evaluate.</span>
 
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
 <span class="sd">    Array, shape (...)</span>
-<span class="sd">        Conformal distance :math:`m&#39;` [-] at each query point, zero at the</span>
+<span class="sd">        Conformal distance :math:`m'` [-] at each query point, zero at the</span>
 <span class="sd">        first point of the curve.</span>
 
 <span class="sd">    Raises</span>
@@ -1119,56 +1120,59 @@
 <span class="sd">    Examples</span>
 <span class="sd">    --------</span>
 <span class="sd">    &gt;&gt;&gt; curve = np.array([[0.0, 2.0], [1.0, 2.0]])  # cylindrical, r = 2</span>
-<span class="sd">    &gt;&gt;&gt; float(unwrap_meridional(curve, np.array([1.0, 2.0])))  # m&#39; = m / r</span>
+<span class="sd">    &gt;&gt;&gt; float(unwrap_meridional(curve, np.array([1.0, 2.0])))  # m' = m / r</span>
 <span class="sd">    0.5</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">xr_curve</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">xr_curve</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
     <span class="n">xr_query</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">xr_query</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
 
     <span class="k">if</span> <span class="n">xr_curve</span><span class="o">.</span><span class="n">ndim</span> <span class="o">!=</span> <span class="mi">2</span> <span class="ow">or</span> <span class="n">xr_curve</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">2</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Expected xr_curve shape (n_point, 2), got </span><span class="si">{</span><span class="n">xr_curve</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Expected xr_curve shape (n_point, 2), got </span><span class="si">{</span><span class="n">xr_curve</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
     <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">xr_curve</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;A meridional curve needs at least two points&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"A meridional curve needs at least two points"</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">xr_query</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">!=</span> <span class="mi">2</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;Expected xr_query shape (..., 2), got </span><span class="si">{</span><span class="n">xr_query</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Expected xr_query shape (..., 2), got </span><span class="si">{</span><span class="n">xr_query</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">xr_curve</span><span class="p">[:,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">&lt;=</span> <span class="mf">0.0</span><span class="p">):</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;Conformal distance diverges on the axis, so r must be &gt; 0&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Conformal distance diverges on the axis, so r must be &gt; 0"</span><span class="p">)</span>
 
     <span class="n">start</span><span class="p">,</span> <span class="n">end</span> <span class="o">=</span> <span class="n">xr_curve</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="n">xr_curve</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span>
     <span class="n">delta</span> <span class="o">=</span> <span class="n">end</span> <span class="o">-</span> <span class="n">start</span>
     <span class="n">ds</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">delta</span><span class="o">**</span><span class="mi">2</span><span class="p">,</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">))</span>
 
-    <span class="c1"># Cumulative conformal distance at each vertex, zero at the first.</span>
-    <span class="n">mp_start</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">(</span>
+    <span class="c1"># Arc length and conformal distance at each vertex, zero at the first.</span>
+    <span class="n">arc_vertex</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([[</span><span class="mf">0.0</span><span class="p">],</span> <span class="n">np</span><span class="o">.</span><span class="n">cumsum</span><span class="p">(</span><span class="n">ds</span><span class="p">)])</span>
+    <span class="n">mp_vertex</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">(</span>
         <span class="p">[[</span><span class="mf">0.0</span><span class="p">],</span> <span class="n">np</span><span class="o">.</span><span class="n">cumsum</span><span class="p">(</span><span class="n">_segment_conformal</span><span class="p">(</span><span class="n">ds</span><span class="p">,</span> <span class="n">start</span><span class="p">[:,</span> <span class="mi">1</span><span class="p">],</span> <span class="n">end</span><span class="p">[:,</span> <span class="mi">1</span><span class="p">]))]</span>
-    <span class="p">)[:</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
+    <span class="p">)</span>
 
+    <span class="c1"># Where each query point's foot on the curve is, as arc length, found by</span>
+    <span class="c1"># the kernel the cuts use: every point against every segment, but compiled,</span>
+    <span class="c1"># where a loop of numpy over the segments made a dozen passes over the</span>
+    <span class="c1"># query for each one. The kernel carries the end segments on past the</span>
+    <span class="c1"># ends, so a point beyond one comes back past it and is clamped onto it.</span>
     <span class="n">query</span> <span class="o">=</span> <span class="n">xr_query</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
-    <span class="n">mp</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">query</span><span class="p">))</span>
-    <span class="n">nearest</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">full</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">query</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">)</span>
+    <span class="n">arc</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">query</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">query</span><span class="p">):</span>
+        <span class="c1"># f2py refuses an empty array, and there is nothing to find</span>
+        <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">polyline_arc</span><span class="p">(</span>
+            <span class="n">np</span><span class="o">.</span><span class="n">asfortranarray</span><span class="p">(</span><span class="n">xr_curve</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">),</span>
+            <span class="n">np</span><span class="o">.</span><span class="n">asfortranarray</span><span class="p">(</span><span class="n">query</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">),</span>
+            <span class="n">arc</span><span class="p">,</span>
+        <span class="p">)</span>
+    <span class="n">arc</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">arc</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">),</span> <span class="mf">0.0</span><span class="p">,</span> <span class="n">arc_vertex</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
 
-    <span class="c1"># Looped over segments rather than broadcast against them: a curve is</span>
-    <span class="c1"># short and a grid is not, so this costs one pass per segment but never</span>
-    <span class="c1"># materialises an (n_query, n_segment) array.</span>
-    <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="p">(</span><span class="n">p0</span><span class="p">,</span> <span class="n">d</span><span class="p">,</span> <span class="n">length</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="n">delta</span><span class="p">,</span> <span class="n">ds</span><span class="p">)):</span>
-        <span class="k">if</span> <span class="n">length</span> <span class="o">==</span> <span class="mf">0.0</span><span class="p">:</span>
-            <span class="k">continue</span>
-
-        <span class="c1"># Position along this segment of the closest point on it, clamped to</span>
-        <span class="c1"># the segment so the ends extrapolate flat rather than off the curve.</span>
-        <span class="n">offset</span> <span class="o">=</span> <span class="n">query</span> <span class="o">-</span> <span class="n">p0</span>
-        <span class="n">t</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">offset</span> <span class="o">@</span> <span class="n">d</span> <span class="o">/</span> <span class="p">(</span><span class="n">length</span><span class="o">**</span><span class="mi">2</span><span class="p">),</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span>
-
-        <span class="n">distance</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sum</span><span class="p">((</span><span class="n">offset</span> <span class="o">-</span> <span class="n">t</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">*</span> <span class="n">d</span><span class="p">)</span> <span class="o">**</span> <span class="mi">2</span><span class="p">,</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">))</span>
-        <span class="n">closer</span> <span class="o">=</span> <span class="n">distance</span> <span class="o">&lt;</span> <span class="n">nearest</span>
-
-        <span class="c1"># The same closed form as the whole segment, stopped at the projected</span>
-        <span class="c1"># point, so a query at t = 1 gives exactly the next vertex&#39;s value.</span>
-        <span class="n">r_projected</span> <span class="o">=</span> <span class="n">p0</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">+</span> <span class="n">t</span> <span class="o">*</span> <span class="n">d</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>
-        <span class="n">mp_partial</span> <span class="o">=</span> <span class="n">_segment_conformal</span><span class="p">(</span><span class="n">t</span> <span class="o">*</span> <span class="n">length</span><span class="p">,</span> <span class="n">p0</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">r_projected</span><span class="p">)</span>
-
-        <span class="n">nearest</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">closer</span><span class="p">,</span> <span class="n">distance</span><span class="p">,</span> <span class="n">nearest</span><span class="p">)</span>
-        <span class="n">mp</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">closer</span><span class="p">,</span> <span class="n">mp_start</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">+</span> <span class="n">mp_partial</span><span class="p">,</span> <span class="n">mp</span><span class="p">)</span>
+    <span class="c1"># The segment each foot lies on, the first that reaches it, so a foot on a</span>
+    <span class="c1"># vertex takes the segment ending there and a zero-length one is never</span>
+    <span class="c1"># picked over the one before it; then the same closed form as the whole</span>
+    <span class="c1"># segment, stopped at the foot, so a foot on a vertex gives its value.</span>
+    <span class="n">i_seg</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">minimum</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">searchsorted</span><span class="p">(</span><span class="n">arc_vertex</span><span class="p">[</span><span class="mi">1</span><span class="p">:],</span> <span class="n">arc</span><span class="p">,</span> <span class="n">side</span><span class="o">=</span><span class="s2">"left"</span><span class="p">),</span> <span class="nb">len</span><span class="p">(</span><span class="n">ds</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
+    <span class="n">length</span> <span class="o">=</span> <span class="n">ds</span><span class="p">[</span><span class="n">i_seg</span><span class="p">]</span>
+    <span class="n">t</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">divide</span><span class="p">(</span>
+        <span class="n">arc</span> <span class="o">-</span> <span class="n">arc_vertex</span><span class="p">[</span><span class="n">i_seg</span><span class="p">],</span> <span class="n">length</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">zeros_like</span><span class="p">(</span><span class="n">arc</span><span class="p">),</span> <span class="n">where</span><span class="o">=</span><span class="n">length</span> <span class="o">&gt;</span> <span class="mf">0.0</span>
+    <span class="p">)</span>
+    <span class="n">t</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span>
+    <span class="n">r0</span> <span class="o">=</span> <span class="n">start</span><span class="p">[</span><span class="n">i_seg</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span>
+    <span class="n">mp</span> <span class="o">=</span> <span class="n">mp_vertex</span><span class="p">[</span><span class="n">i_seg</span><span class="p">]</span> <span class="o">+</span> <span class="n">_segment_conformal</span><span class="p">(</span><span class="n">t</span> <span class="o">*</span> <span class="n">length</span><span class="p">,</span> <span class="n">r0</span><span class="p">,</span> <span class="n">r0</span> <span class="o">+</span> <span class="n">t</span> <span class="o">*</span> <span class="n">delta</span><span class="p">[</span><span class="n">i_seg</span><span class="p">,</span> <span class="mi">1</span><span class="p">])</span>
 
     <span class="k">return</span> <span class="n">array</span><span class="p">(</span><span class="n">mp</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">xr_query</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">]))</span></div>
 
@@ -1177,7 +1181,7 @@
 <div class="viewcode-block" id="cart_to_pol">
 <a class="viewcode-back" href="../../api/util.html#ember.util.cart_to_pol">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">cart_to_pol</span><span class="p">(</span><span class="n">xyz</span><span class="p">,</span> <span class="n">Vxyz</span><span class="p">,</span> <span class="n">perm</span><span class="o">=</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="n">signs</span><span class="o">=</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">)):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Convert Cartesian coordinates and velocities to polar form.</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Convert Cartesian coordinates and velocities to polar form.</span>
 
 <span class="sd">    Inverts the ember :math:`(x, r, \theta)` convention described at</span>
 <span class="sd">    :ref:`coordinate-system`, i.e. the map implemented by :func:`pol_to_cart`:</span>
@@ -1187,12 +1191,12 @@
 <span class="sd">        y = r \cos\theta, \qquad z = -r \sin\theta</span>
 
 <span class="sd">    This function takes Cartesian data stacked on the last axis, and returns</span>
-<span class="sd">    polar data of the same shape, e.g. for setting a block&#39;s raw coordinates</span>
+<span class="sd">    polar data of the same shape, e.g. for setting a block's raw coordinates</span>
 <span class="sd">    and velocities :attr:`~ember.block.Block.xrt` and</span>
 <span class="sd">    :attr:`~ember.block.Block.Vxrt` after reading a Cartesian solution.</span>
 
 <span class="sd">    ``perm`` and ``signs`` arguments, when supplied, reorient the input before</span>
-<span class="sd">    conversion, for source data that doesn&#39;t already follow our</span>
+<span class="sd">    conversion, for source data that doesn't already follow our</span>
 <span class="sd">    Cartesian axis order or sense. ``perm=(1, 0, 2)`` swaps :math:`x` and :math:`y`</span>
 <span class="sd">    values at every point. ``signs[i] = -1`` negates the (already permuted)</span>
 <span class="sd">    component ``i``. A mesh authored with :math:`z` pointing the opposite</span>
@@ -1215,7 +1219,7 @@
 <span class="sd">        Polar coordinates (x, r, t) with components on last axis</span>
 <span class="sd">    Vxrt : Array, shape (..., 3)</span>
 <span class="sd">        Polar velocity components (Vx, Vr, Vt) with components on last axis</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="c1"># Use double precision for intermediate calculations</span>
     <span class="n">xyz</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">xyz</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
     <span class="n">Vxyz</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">Vxyz</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
@@ -1265,7 +1269,7 @@
 <div class="viewcode-block" id="pol_to_cart">
 <a class="viewcode-back" href="../../api/util.html#ember.util.pol_to_cart">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">pol_to_cart</span><span class="p">(</span><span class="n">xrt</span><span class="p">,</span> <span class="n">Vxrt</span><span class="p">,</span> <span class="n">perm</span><span class="o">=</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="n">signs</span><span class="o">=</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">)):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Convert polar coordinates and velocities to Cartesian form.</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Convert polar coordinates and velocities to Cartesian form.</span>
 
 <span class="sd">    The reverse of :func:`cart_to_pol`. Implements the ember :math:`(x, r,</span>
 <span class="sd">    \theta)` convention described at :ref:`coordinate-system`:</span>
@@ -1279,7 +1283,7 @@
 <span class="sd">    Cartesian data of the same shape.</span>
 
 <span class="sd">    ``perm`` and ``signs`` reorient the output after conversion, for a target</span>
-<span class="sd">    convention that isn&#39;t ember&#39;s own axis order or sense.</span>
+<span class="sd">    convention that isn't ember's own axis order or sense.</span>
 <span class="sd">    ``perm[i]`` says which converted component</span>
 <span class="sd">    supplies output component ``i``, and then ``signs[i] = -1`` negates the</span>
 <span class="sd">    (already permuted) component ``i``.</span>
@@ -1307,7 +1311,7 @@
 <span class="sd">        Cartesian coordinates (x, y, z) with components on last axis</span>
 <span class="sd">    Vxyz : Array, shape (..., 3)</span>
 <span class="sd">        Cartesian velocity components (Vx, Vy, Vz) with components on last axis</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="c1"># Use double precision for intermediate calculations</span>
     <span class="n">xrt</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">xrt</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
     <span class="n">Vxrt</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">Vxrt</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
@@ -1354,7 +1358,7 @@
 <div class="viewcode-block" id="matmat">
 <a class="viewcode-back" href="../../api/util.html#ember.util.matmat">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">matmat</span><span class="p">(</span><span class="n">A</span><span class="p">,</span> <span class="n">B</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Matrix-matrix multiplication over trailing dimensions.</span>
+<span class="w">    </span><span class="sd">"""Matrix-matrix multiplication over trailing dimensions.</span>
 
 <span class="sd">    Performs matrix multiplication on stacks of matrices where the matrices</span>
 <span class="sd">    are stored in the trailing dimensions. This is optimized for arrays with</span>
@@ -1377,16 +1381,16 @@
 <span class="sd">    Examples</span>
 <span class="sd">    --------</span>
 <span class="sd">    &gt;&gt;&gt; # Stack of 2x2 matrices</span>
-<span class="sd">    &gt;&gt;&gt; A = np.random.randn(10, 5, 2, 2).astype(np.float32, order=&#39;F&#39;)</span>
-<span class="sd">    &gt;&gt;&gt; B = np.random.randn(10, 5, 2, 2).astype(np.float32, order=&#39;F&#39;)</span>
+<span class="sd">    &gt;&gt;&gt; A = np.random.randn(10, 5, 2, 2).astype(np.float32, order='F')</span>
+<span class="sd">    &gt;&gt;&gt; B = np.random.randn(10, 5, 2, 2).astype(np.float32, order='F')</span>
 <span class="sd">    &gt;&gt;&gt; C = matmat(A, B)  # Shape: (10, 5, 2, 2)</span>
 
 <span class="sd">    &gt;&gt;&gt; # Single matrix multiplication</span>
-<span class="sd">    &gt;&gt;&gt; A = np.eye(3, dtype=np.float32, order=&#39;F&#39;)</span>
-<span class="sd">    &gt;&gt;&gt; B = np.ones((3, 3), dtype=np.float32, order=&#39;F&#39;)</span>
+<span class="sd">    &gt;&gt;&gt; A = np.eye(3, dtype=np.float32, order='F')</span>
+<span class="sd">    &gt;&gt;&gt; B = np.ones((3, 3), dtype=np.float32, order='F')</span>
 <span class="sd">    &gt;&gt;&gt; C = matmat(A, B)  # C = B</span>
-<span class="sd">    &quot;&quot;&quot;</span>
-    <span class="n">result</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">einsum</span><span class="p">(</span><span class="s2">&quot;...ik,...kj-&gt;...ij&quot;</span><span class="p">,</span> <span class="n">A</span><span class="p">,</span> <span class="n">B</span><span class="p">)</span>
+<span class="sd">    """</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">einsum</span><span class="p">(</span><span class="s2">"...ik,...kj-&gt;...ij"</span><span class="p">,</span> <span class="n">A</span><span class="p">,</span> <span class="n">B</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">asfortranarray</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">f32</span><span class="p">))</span></div>
 
 
@@ -1394,9 +1398,9 @@
 <div class="viewcode-block" id="rotation_matrices">
 <a class="viewcode-back" href="../../api/util.html#ember.util.rotation_matrices">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">rotation_matrices</span><span class="p">(</span><span class="n">chi</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Build a paired 2x2 rotation matrix and its inverse from a meridional-plane angle.</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Build a paired 2x2 rotation matrix and its inverse from a meridional-plane angle.</span>
 
-<span class="sd">    Both :class:`~ember.patch.RevolutionPatch`&#39;s interface frame and</span>
+<span class="sd">    Both :class:`~ember.patch.RevolutionPatch`'s interface frame and</span>
 <span class="sd">    :func:`~ember.block_util.resolve_to_interface` rotate a velocity pair</span>
 <span class="sd">    :math:`(V_x, V_r)` by the same convention, so this is the one place that</span>
 <span class="sd">    convention is written down:</span>
@@ -1420,11 +1424,11 @@
 <span class="sd">    rot_to, rot_from : Array, shape ``chi.shape + (2, 2)``</span>
 <span class="sd">        ``rot_to`` turns :math:`(V_x, V_r)` into :math:`(V_n, V_s)`;</span>
 <span class="sd">        ``rot_from`` turns :math:`(V_n, V_s)` back into :math:`(V_x, V_r)`.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">chi</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">chi</span><span class="p">)</span>
     <span class="n">c</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">chi</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">f32</span><span class="p">)</span>
     <span class="n">s</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sin</span><span class="p">(</span><span class="n">chi</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">f32</span><span class="p">)</span>
-    <span class="n">rot_to</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">shape</span> <span class="o">+</span> <span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">f32</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">&quot;F&quot;</span><span class="p">)</span>
+    <span class="n">rot_to</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">shape</span> <span class="o">+</span> <span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">f32</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">"F"</span><span class="p">)</span>
     <span class="n">rot_to</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="n">c</span>
     <span class="n">rot_to</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">s</span>
     <span class="n">rot_to</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="o">-</span><span class="n">s</span>
@@ -1441,7 +1445,7 @@
 <div class="viewcode-block" id="matvec">
 <a class="viewcode-back" href="../../api/util.html#ember.util.matvec">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">matvec</span><span class="p">(</span><span class="n">A</span><span class="p">,</span> <span class="n">b</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Matrix-vector multiplication using einsum over trailing dimensions.</span>
+<span class="w">    </span><span class="sd">"""Matrix-vector multiplication using einsum over trailing dimensions.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -1492,22 +1496,22 @@
 <span class="sd">    Examples</span>
 <span class="sd">    --------</span>
 <span class="sd">    &gt;&gt;&gt; # Stack of 3x3 matrices with 3-element vectors</span>
-<span class="sd">    &gt;&gt;&gt; A = np.random.randn(10, 5, 3, 3).astype(np.float32, order=&#39;F&#39;)</span>
-<span class="sd">    &gt;&gt;&gt; b = np.random.randn(10, 5, 3).astype(np.float32, order=&#39;F&#39;)</span>
+<span class="sd">    &gt;&gt;&gt; A = np.random.randn(10, 5, 3, 3).astype(np.float32, order='F')</span>
+<span class="sd">    &gt;&gt;&gt; b = np.random.randn(10, 5, 3).astype(np.float32, order='F')</span>
 <span class="sd">    &gt;&gt;&gt; y = matvec(A, b)  # Shape: (10, 5, 3)</span>
 
 <span class="sd">    &gt;&gt;&gt; # Single matrix-vector multiplication</span>
-<span class="sd">    &gt;&gt;&gt; A = np.eye(3, dtype=np.float32, order=&#39;F&#39;)</span>
-<span class="sd">    &gt;&gt;&gt; b = np.array([1, 2, 3], dtype=np.float32, order=&#39;F&#39;)</span>
+<span class="sd">    &gt;&gt;&gt; A = np.eye(3, dtype=np.float32, order='F')</span>
+<span class="sd">    &gt;&gt;&gt; b = np.array([1, 2, 3], dtype=np.float32, order='F')</span>
 <span class="sd">    &gt;&gt;&gt; y = matvec(A, b)  # y = b</span>
 
 <span class="sd">    &gt;&gt;&gt; # Write into a preallocated buffer instead of allocating</span>
-<span class="sd">    &gt;&gt;&gt; A = np.random.randn(4, 5, 5).astype(np.float32, order=&#39;F&#39;)</span>
-<span class="sd">    &gt;&gt;&gt; b = np.random.randn(4, 5).astype(np.float32, order=&#39;F&#39;)</span>
-<span class="sd">    &gt;&gt;&gt; out = np.empty((4, 5), dtype=np.float32, order=&#39;F&#39;)</span>
+<span class="sd">    &gt;&gt;&gt; A = np.random.randn(4, 5, 5).astype(np.float32, order='F')</span>
+<span class="sd">    &gt;&gt;&gt; b = np.random.randn(4, 5).astype(np.float32, order='F')</span>
+<span class="sd">    &gt;&gt;&gt; out = np.empty((4, 5), dtype=np.float32, order='F')</span>
 <span class="sd">    &gt;&gt;&gt; matvec(A, b, out=out) is out</span>
 <span class="sd">    True</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="k">if</span> <span class="n">out</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
         <span class="n">ndim</span> <span class="o">=</span> <span class="n">b</span><span class="o">.</span><span class="n">ndim</span> <span class="o">-</span> <span class="mi">1</span>
         <span class="k">if</span> <span class="n">ndim</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
@@ -1545,7 +1549,7 @@
 <div class="viewcode-block" id="resample_factor">
 <a class="viewcode-back" href="../../api/util.html#ember.util.resample_factor">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">resample_factor</span><span class="p">(</span><span class="n">vector</span><span class="p">,</span> <span class="n">factor</span><span class="p">,</span> <span class="n">mult</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Resample a vector to `factor` times as many cells, keeping its spacing.</span>
+<span class="w">    </span><span class="sd">"""Resample a vector to `factor` times as many cells, keeping its spacing.</span>
 
 <span class="sd">    Values between the old nodes come from a monotone piecewise cubic in index</span>
 <span class="sd">    space (PCHIP, Fritsch-Butland slopes), the rule</span>
@@ -1581,7 +1585,7 @@
 <span class="sd">    9</span>
 <span class="sd">    &gt;&gt;&gt; len(resample_factor(x, 2.0, mult=8))</span>
 <span class="sd">    9</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">vector</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">vector</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
     <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">vector</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">vector</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
@@ -1594,7 +1598,7 @@
 <div class="viewcode-block" id="resample_count">
 <a class="viewcode-back" href="../../api/util.html#ember.util.resample_count">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">resample_count</span><span class="p">(</span><span class="n">vector</span><span class="p">,</span> <span class="n">npts</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Resample a vector to exactly `npts` points, keeping its spacing.</span>
+<span class="w">    </span><span class="sd">"""Resample a vector to exactly `npts` points, keeping its spacing.</span>
 
 <span class="sd">    As :func:`resample_factor`, by monotone cubics in index space with the ends</span>
 <span class="sd">    exact, for a direction whose count is decided elsewhere: one piece of a</span>
@@ -1616,11 +1620,11 @@
 <span class="sd">    --------</span>
 <span class="sd">    &gt;&gt;&gt; resample_count(np.array([0.0, 1.0, 4.0]), 5)</span>
 <span class="sd">    array([0.    , 0.3125, 1.    , 2.1875, 4.    ], dtype=float32)</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">vector</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">vector</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
     <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">vector</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">2</span> <span class="ow">or</span> <span class="nb">int</span><span class="p">(</span><span class="n">npts</span><span class="p">)</span> <span class="o">!=</span> <span class="n">npts</span> <span class="ow">or</span> <span class="n">npts</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-            <span class="sa">f</span><span class="s2">&quot;Need at least two points in and out, got </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">vector</span><span class="p">)</span><span class="si">}</span><span class="s2"> and </span><span class="si">{</span><span class="n">npts</span><span class="si">!r}</span><span class="s2">.&quot;</span>
+            <span class="sa">f</span><span class="s2">"Need at least two points in and out, got </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">vector</span><span class="p">)</span><span class="si">}</span><span class="s2"> and </span><span class="si">{</span><span class="n">npts</span><span class="si">!r}</span><span class="s2">."</span>
         <span class="p">)</span>
     <span class="n">i_crit</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">vector</span><span class="p">)</span> <span class="o">-</span> <span class="mi">1</span><span class="p">])</span>
     <span class="n">idx</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">vector</span><span class="p">)</span> <span class="o">-</span> <span class="mf">1.0</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="n">npts</span><span class="p">))</span>
@@ -1629,7 +1633,7 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_resample_indices</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">factor</span><span class="p">,</span> <span class="n">i_crit</span><span class="p">,</span> <span class="n">mult</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Fractional old indices of the nodes of a resampled line, and where its</span>
+<span class="w">    </span><span class="sd">"""Fractional old indices of the nodes of a resampled line, and where its</span>
 <span class="sd">    critical indices land.</span>
 
 <span class="sd">    Each segment between consecutive critical indices gets its own span times</span>
@@ -1658,19 +1662,19 @@
 <span class="sd">        Fractional old index of each new node, whole at the critical ones.</span>
 <span class="sd">    dict</span>
 <span class="sd">        ``{old critical index: its new index}``.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="k">if</span> <span class="n">factor</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;factor must be positive&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"factor must be positive"</span><span class="p">)</span>
     <span class="k">if</span> <span class="nb">int</span><span class="p">(</span><span class="n">mult</span><span class="p">)</span> <span class="o">!=</span> <span class="n">mult</span> <span class="ow">or</span> <span class="n">mult</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;mult must be a positive integer, got </span><span class="si">{</span><span class="n">mult</span><span class="si">!r}</span><span class="s2">&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"mult must be a positive integer, got </span><span class="si">{</span><span class="n">mult</span><span class="si">!r}</span><span class="s2">"</span><span class="p">)</span>
     <span class="n">mult</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">mult</span><span class="p">)</span>
     <span class="n">i_crit</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">i_crit</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">int</span><span class="p">)</span>
     <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">i_crit</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;i_crit must have at least 2 elements&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"i_crit must have at least 2 elements"</span><span class="p">)</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">all</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">diff</span><span class="p">(</span><span class="n">i_crit</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">):</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;i_crit must be strictly increasing&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"i_crit must be strictly increasing"</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">i_crit</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">&lt;</span> <span class="mi">0</span> <span class="ow">or</span> <span class="n">i_crit</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">&gt;=</span> <span class="n">n</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;i_crit must be in range [0, </span><span class="si">{</span><span class="n">n</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2">]&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"i_crit must be in range [0, </span><span class="si">{</span><span class="n">n</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2">]"</span><span class="p">)</span>
 
     <span class="n">spans</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">diff</span><span class="p">(</span><span class="n">i_crit</span><span class="p">)</span>
     <span class="n">cells</span> <span class="o">=</span> <span class="n">mult</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">maximum</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">floor</span><span class="p">(</span><span class="n">spans</span> <span class="o">*</span> <span class="n">factor</span> <span class="o">/</span> <span class="n">mult</span> <span class="o">+</span> <span class="mf">0.5</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="nb">int</span><span class="p">),</span> <span class="mi">1</span><span class="p">)</span>
@@ -1683,13 +1687,13 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_pchip_slopes</span><span class="p">(</span><span class="n">y</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Monotone cubic slopes at the nodes of `y`, on unit index spacing.</span>
+<span class="w">    </span><span class="sd">"""Monotone cubic slopes at the nodes of `y`, on unit index spacing.</span>
 
 <span class="sd">    The harmonic mean of the secants either side, zero at an extremum; a</span>
 <span class="sd">    three-point slope at the ends, kept to the shape of the data; the secant</span>
 <span class="sd">    when there are only two nodes. The same rule as the Fortran</span>
 <span class="sd">    ``pchip_resample_3d``.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">n</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">y</span><span class="p">)</span>
     <span class="n">d</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">diff</span><span class="p">(</span><span class="n">y</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">n</span> <span class="o">==</span> <span class="mi">2</span><span class="p">:</span>
@@ -1709,8 +1713,8 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_pchip_segments</span><span class="p">(</span><span class="n">y</span><span class="p">,</span> <span class="n">i_crit</span><span class="p">,</span> <span class="n">idx</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Values of `y` at fractional indices `idx`, by monotone cubics fitted to</span>
-<span class="sd">    each segment between consecutive critical indices on its own.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">"""Values of `y` at fractional indices `idx`, by monotone cubics fitted to</span>
+<span class="sd">    each segment between consecutive critical indices on its own."""</span>
     <span class="n">n</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">y</span><span class="p">)</span>
     <span class="c1"># Slopes into each interval at its two ends, from its own segment</span>
     <span class="n">m0</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">n</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
@@ -1737,7 +1741,7 @@
 <div class="viewcode-block" id="apply_perm_flip">
 <a class="viewcode-back" href="../../api/util.html#ember.util.apply_perm_flip">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">apply_perm_flip</span><span class="p">(</span><span class="n">array</span><span class="p">,</span> <span class="n">perm</span><span class="p">,</span> <span class="n">flip</span><span class="o">=</span><span class="p">()):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Apply permutation and flipping to array while preserving coordinate dimension.</span>
+<span class="w">    </span><span class="sd">"""Apply permutation and flipping to array while preserving coordinate dimension.</span>
 
 <span class="sd">    This function applies a permutation and optional flipping to the spatial dimensions</span>
 <span class="sd">    of an array, while preserving the last dimension (typically coordinates). This is</span>
@@ -1761,7 +1765,7 @@
 
 <span class="sd">    Examples</span>
 <span class="sd">    --------</span>
-<span class="sd">    &gt;&gt;&gt; coords = np.random.randn(5, 4, 3).astype(np.float32, order=&#39;F&#39;)</span>
+<span class="sd">    &gt;&gt;&gt; coords = np.random.randn(5, 4, 3).astype(np.float32, order='F')</span>
 <span class="sd">    &gt;&gt;&gt; # Swap i and j dimensions</span>
 <span class="sd">    &gt;&gt;&gt; transformed = apply_perm_flip(coords, perm=(1, 0, 2))</span>
 <span class="sd">    &gt;&gt;&gt; transformed.shape == (4, 5, 3)  # i,j swapped, coordinates preserved</span>
@@ -1769,7 +1773,7 @@
 
 <span class="sd">    &gt;&gt;&gt; # Swap dimensions and flip along first dimension</span>
 <span class="sd">    &gt;&gt;&gt; transformed = apply_perm_flip(coords, perm=(1, 0, 2), flip=(0,))</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="c1"># Apply permutation to spatial dimensions, keep coordinate index (last dim)</span>
     <span class="n">array_transformed</span> <span class="o">=</span> <span class="n">array</span><span class="o">.</span><span class="n">transpose</span><span class="p">(</span><span class="nb">tuple</span><span class="p">(</span><span class="n">perm</span><span class="p">)</span> <span class="o">+</span> <span class="p">(</span><span class="mi">3</span><span class="p">,))</span>
     <span class="k">if</span> <span class="n">flip</span><span class="p">:</span>
@@ -1781,7 +1785,7 @@
 <div class="viewcode-block" id="cosine_cluster">
 <a class="viewcode-back" href="../../api/util.html#ember.util.cosine_cluster">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">cosine_cluster</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Generate cosine-clustered points from 0 to 1, dense at both ends.</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Generate cosine-clustered points from 0 to 1, dense at both ends.</span>
 
 <span class="sd">    Produces ``n`` points on the unit interval following a half-cosine</span>
 <span class="sd">    distribution, which clusters nodes near both endpoints (``zeta = 0`` and</span>
@@ -1799,7 +1803,7 @@
 <span class="sd">    n : int</span>
 <span class="sd">        Number of points to generate (must be &gt;= 2).</span>
 <span class="sd">    dtype : data-type</span>
-<span class="sd">        Precision of the result. Single by default, as for the solver&#39;s</span>
+<span class="sd">        Precision of the result. Single by default, as for the solver's</span>
 <span class="sd">        coordinates; double where the points are a parameter to evaluate</span>
 <span class="sd">        geometry at, since single precision cannot tell the closely spaced</span>
 <span class="sd">        points near 1 apart: two thousand points put the last cell under a</span>
@@ -1817,9 +1821,9 @@
 <span class="sd">    (0.0, 1.0)</span>
 <span class="sd">    &gt;&gt;&gt; np.allclose(z + z[::-1], 1.0)  # symmetric</span>
 <span class="sd">    True</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="k">if</span> <span class="n">n</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;n must be &gt;= 2&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"n must be &gt;= 2"</span><span class="p">)</span>
     <span class="k">return</span> <span class="p">(</span><span class="mf">0.5</span> <span class="o">*</span> <span class="p">(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="n">np</span><span class="o">.</span><span class="n">cos</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">pi</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">linspace</span><span class="p">(</span><span class="mf">0.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="n">n</span><span class="p">))))</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">dtype</span><span class="p">)</span></div>
 
 
@@ -1827,7 +1831,7 @@
 <div class="viewcode-block" id="cluster">
 <a class="viewcode-back" href="../../api/util.html#ember.util.cluster">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">cluster</span><span class="p">(</span><span class="n">ni</span><span class="p">,</span> <span class="n">ER</span><span class="p">,</span> <span class="n">dmax</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Generate geometrically spaced points from 0 to 1 with expansion ratio and max spacing.</span>
+<span class="w">    </span><span class="sd">"""Generate geometrically spaced points from 0 to 1 with expansion ratio and max spacing.</span>
 
 <span class="sd">    Creates a vector from 0 to 1 with geometrically spaced points, where the spacing</span>
 <span class="sd">    expands at ratio ER but is capped to maximum size dmax. The algorithm creates an</span>
@@ -1858,13 +1862,13 @@
 <span class="sd">    &gt;&gt;&gt; x = cluster(5, 1.0, 1.0)</span>
 <span class="sd">    &gt;&gt;&gt; np.allclose(x, np.linspace(0, 1, 5))</span>
 <span class="sd">    True</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="k">if</span> <span class="n">ni</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;ni must be &gt;= 2&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"ni must be &gt;= 2"</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">ER</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;ER must be &gt; 0&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"ER must be &gt; 0"</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">dmax</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;dmax must be &gt; 0&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"dmax must be &gt; 0"</span><span class="p">)</span>
 
     <span class="c1"># Handle uniform spacing case</span>
     <span class="k">if</span> <span class="n">ER</span> <span class="o">==</span> <span class="mf">1.0</span><span class="p">:</span>
@@ -1895,7 +1899,7 @@
         <span class="k">if</span> <span class="nb">abs</span><span class="p">(</span><span class="n">current_length</span> <span class="o">-</span> <span class="mf">1.0</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">tolerance</span><span class="p">:</span>
             <span class="k">break</span>
 
-        <span class="c1"># Check if we&#39;ve hit the cap limit</span>
+        <span class="c1"># Check if we've hit the cap limit</span>
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">allclose</span><span class="p">(</span><span class="n">dx_capped</span><span class="p">,</span> <span class="n">dmax</span><span class="p">,</span> <span class="n">rtol</span><span class="o">=</span><span class="mf">1e-6</span><span class="p">)</span> <span class="ow">and</span> <span class="n">current_length</span> <span class="o">&lt;</span> <span class="mf">1.0</span><span class="p">:</span>
             <span class="c1"># All spacings are at dmax but total length &lt; 1, impossible to satisfy</span>
             <span class="c1"># Fall back to uniform spacing</span>
@@ -1927,7 +1931,7 @@
 <div class="viewcode-block" id="cluster_symmetric">
 <a class="viewcode-back" href="../../api/util.html#ember.util.cluster_symmetric">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">cluster_symmetric</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">ER</span><span class="p">,</span> <span class="n">dmax</span><span class="o">=</span><span class="mf">1.0</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Generate geometrically spaced points from 0 to 1, dense at both ends.</span>
+<span class="w">    </span><span class="sd">"""Generate geometrically spaced points from 0 to 1, dense at both ends.</span>
 
 <span class="sd">    Where :func:`cluster` expands away from a single end, this mirrors a</span>
 <span class="sd">    half-width :func:`cluster` vector about the centreline, so the spacing</span>
@@ -1961,9 +1965,9 @@
 <span class="sd">    &gt;&gt;&gt; # Uniform spacing when ER=1.0</span>
 <span class="sd">    &gt;&gt;&gt; np.allclose(cluster_symmetric(5, 1.0, 1.0), np.linspace(0, 1, 5))</span>
 <span class="sd">    True</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="k">if</span> <span class="n">n</span> <span class="o">&lt;</span> <span class="mi">3</span> <span class="ow">or</span> <span class="n">n</span> <span class="o">%</span> <span class="mi">2</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;n must be odd and &gt;= 3 to mirror a half-width, got </span><span class="si">{</span><span class="n">n</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"n must be odd and &gt;= 3 to mirror a half-width, got </span><span class="si">{</span><span class="n">n</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
     <span class="c1"># The half-vector spans 0 to 1 and is then scaled onto 0 to 0.5, so a cap</span>
     <span class="c1"># of dmax on the result corresponds to 2*dmax on the half.</span>
@@ -1989,7 +1993,7 @@
       &#169;2023–2026, James Brind.
       
       |
-      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.0</a>
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.2.0</a>
       &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
       
     </div>

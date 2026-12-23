@@ -4,15 +4,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.cut &#8212; ember 0.8.1 documentation</title>
+    <title>ember.cut &#8212; ember 0.8.2.dev16+gae949bed1 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
-    <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery.css?v=fd6457a4" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sphinx_autodoc_typehints.css?v=057ac668" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery.css?v=c83e6b79" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=ec16d22d"></script>
+    <script src="../../_static/documentation_options.js?v=e1ee35ab"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +35,7 @@
 
 
 
-<p class="blurb">Version 0.8.1</p>
+<p class="blurb">Version 0.8.2.dev16+gae949bed1</p>
 
 
 
@@ -157,7 +158,7 @@
           <div class="body" role="main">
             
   <h1>Source code for ember.cut</h1><div class="highlight"><pre>
-<span></span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Cuts through a grid along a curve in the meridional plane.</span>
+<span></span><span class="sa">r</span><span class="sd">"""Cuts through a grid along a curve in the meridional plane.</span>
 
 <span class="sd">The cut is the surface of revolution swept by an :math:`(x, r)` curve, carried</span>
 <span class="sd">on straight past both ends. Three functions take it, each from a grid or a</span>
@@ -171,15 +172,15 @@
 <span class="sd">  blade rows.</span>
 <span class="sd">* :func:`unstructured` gives any cut as triangles from marching cubes, a list</span>
 <span class="sd">  of :class:`~ember.unstructured.UnstructuredBlock`, one per blade row it</span>
-<span class="sd">  crosses. It makes no demands of the grid&#39;s topology, but triangles are</span>
+<span class="sd">  crosses. It makes no demands of the grid's topology, but triangles are</span>
 <span class="sd">  harder to plot and to work along than a structured sheet.</span>
 
-<span class="sd">The structured cuts are built from the grid&#39;s own lines, every node</span>
+<span class="sd">The structured cuts are built from the grid's own lines, every node</span>
 <span class="sd">interpolated along one grid edge where the grid lines cross the cut cleanly,</span>
-<span class="sd">and need the grid&#39;s periodic pairs to coincide, as</span>
+<span class="sd">and need the grid's periodic pairs to coincide, as</span>
 <span class="sd">:meth:`ember.grid.Grid.snap_periodic` makes them. :func:`structured_multiblock`</span>
 <span class="sd">and :func:`unstructured` cut a grid of several blade rows, separated by mixing</span>
-<span class="sd">planes, a row at a time from inlet to outlet, so each piece carries one row&#39;s</span>
+<span class="sd">planes, a row at a time from inlet to outlet, so each piece carries one row's</span>
 <span class="sd">blade count and rotation.</span>
 <span class="sd">:meth:`UnstructuredBlock.from_structured</span>
 <span class="sd">&lt;ember.unstructured.UnstructuredBlock.from_structured&gt;` turns a structured 2D</span>
@@ -192,9 +193,9 @@
 <span class="sd">cut along a grid surface of constant index, none of them are needed: a</span>
 <span class="sd">:class:`~ember.block.Block` supports numpy-style indexing, so ``block[i]`` or</span>
 <span class="sd">``block[:, j]`` returns a lower-dimensional structured cut that shares the</span>
-<span class="sd">parent&#39;s data as a zero-copy view. See the indexing section of</span>
+<span class="sd">parent's data as a zero-copy view. See the indexing section of</span>
 <span class="sd">:mod:`ember.block` for the full rules.</span>
-<span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">"""</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
@@ -468,8 +469,8 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_vijk</span><span class="p">(</span><span class="n">shape</span><span class="p">,</span> <span class="n">v</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Get (ni-1,nj-1, nk-1) indexing vectors that will extract vertex number v</span>
-<span class="sd">    from a 3D matrix of size (ni, nj, nk).&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">"""Get (ni-1,nj-1, nk-1) indexing vectors that will extract vertex number v</span>
+<span class="sd">    from a 3D matrix of size (ni, nj, nk)."""</span>
     <span class="n">ni</span><span class="p">,</span> <span class="n">nj</span><span class="p">,</span> <span class="n">nk</span> <span class="o">=</span> <span class="n">shape</span>
     <span class="k">if</span> <span class="n">v</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
         <span class="k">return</span> <span class="nb">slice</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">ni</span> <span class="o">-</span> <span class="mi">1</span><span class="p">),</span> <span class="nb">slice</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">nj</span> <span class="o">-</span> <span class="mi">1</span><span class="p">),</span> <span class="nb">slice</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">nk</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
@@ -490,8 +491,8 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_eijk</span><span class="p">(</span><span class="n">i</span><span class="p">,</span> <span class="n">j</span><span class="p">,</span> <span class="n">k</span><span class="p">,</span> <span class="n">e</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Get 2 (i,j,k) indexing vectors that will extract the start and end</span>
-<span class="sd">    points of edge e for cell i, j, k of a 3D matrix.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">"""Get 2 (i,j,k) indexing vectors that will extract the start and end</span>
+<span class="sd">    points of edge e for cell i, j, k of a 3D matrix."""</span>
     <span class="k">if</span> <span class="n">e</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
         <span class="k">return</span> <span class="p">(</span><span class="n">i</span><span class="p">,</span> <span class="n">j</span><span class="p">,</span> <span class="n">k</span><span class="p">),</span> <span class="p">(</span><span class="n">i</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">j</span><span class="p">,</span> <span class="n">k</span><span class="p">)</span>
     <span class="k">elif</span> <span class="n">e</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
@@ -519,7 +520,7 @@
 
 
 <span class="c1"># How many triangles each corner sign pattern makes, and the corner offsets</span>
-<span class="c1"># of a cell&#39;s 8 vertices and of the two ends of its 12 edges. All are derived</span>
+<span class="c1"># of a cell's 8 vertices and of the two ends of its 12 edges. All are derived</span>
 <span class="c1"># from the table and helpers above rather than written out again, and are</span>
 <span class="c1"># handed to the Fortran kernels so that they hold no copy of their own.</span>
 <span class="n">_VERT_IJK</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span>
@@ -529,12 +530,12 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_marching_cubes</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">coeffs</span><span class="o">=</span><span class="p">(</span><span class="mf">1.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Take an unstructured cut of 3D data using a signed distance field.</span>
+<span class="w">    </span><span class="sd">"""Take an unstructured cut of 3D data using a signed distance field.</span>
 
 <span class="sd">    The kernel forms the distance ``na * a + nb * b - c0`` at each node as it</span>
 <span class="sd">    goes. With only `a` given, that is `a` itself, a distance field already</span>
 <span class="sd">    worked out; a straight cut instead passes the meridional coordinates and</span>
-<span class="sd">    its line&#39;s coefficients, and no field is ever built.</span>
+<span class="sd">    its line's coefficients, and no field is ever built.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
@@ -555,7 +556,7 @@
 <span class="sd">        Indices into `verts` of the three vertices of each triangle.</span>
 
 <span class="sd">    Returns None if nothing is cut.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">a</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asfortranarray</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
     <span class="n">b</span> <span class="o">=</span> <span class="n">a</span> <span class="k">if</span> <span class="n">b</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">asfortranarray</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
     <span class="n">na</span><span class="p">,</span> <span class="n">nb</span><span class="p">,</span> <span class="n">c0</span> <span class="o">=</span> <span class="n">coeffs</span>
@@ -569,9 +570,9 @@
     <span class="n">ic_row</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">a</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int32</span><span class="p">)</span>
     <span class="n">i_cut</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty_like</span><span class="p">(</span><span class="n">ic_row</span><span class="p">)</span>
     <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
-        <span class="n">lo</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">((</span><span class="mi">3</span><span class="p">,</span> <span class="n">cap</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int32</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">&quot;F&quot;</span><span class="p">)</span>
-        <span class="n">hi</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">((</span><span class="mi">3</span><span class="p">,</span> <span class="n">cap</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int32</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">&quot;F&quot;</span><span class="p">)</span>
-        <span class="n">frac</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">((</span><span class="mi">3</span><span class="p">,</span> <span class="n">cap</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">&quot;F&quot;</span><span class="p">)</span>
+        <span class="n">lo</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">((</span><span class="mi">3</span><span class="p">,</span> <span class="n">cap</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int32</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">"F"</span><span class="p">)</span>
+        <span class="n">hi</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">((</span><span class="mi">3</span><span class="p">,</span> <span class="n">cap</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int32</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">"F"</span><span class="p">)</span>
+        <span class="n">frac</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">((</span><span class="mi">3</span><span class="p">,</span> <span class="n">cap</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">"F"</span><span class="p">)</span>
         <span class="n">n_face</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">marching_cubes</span><span class="p">(</span>
             <span class="n">a</span><span class="p">,</span>
             <span class="n">b</span><span class="p">,</span>
@@ -610,8 +611,8 @@
     <span class="c1"># Interpolate every variable onto the vertices the kernel located. Done</span>
     <span class="c1"># here rather than in the kernel so that the data keeps whatever precision</span>
     <span class="c1"># it arrived in, and never has to be handed over in bulk. The node indices</span>
-    <span class="c1"># flatten i fastest, as a block&#39;s data is stored, so this is a view.</span>
-    <span class="n">flat</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="n">data</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="n">order</span><span class="o">=</span><span class="s2">&quot;F&quot;</span><span class="p">)</span>
+    <span class="c1"># flatten i fastest, as a block's data is stored, so this is a view.</span>
+    <span class="n">flat</span> <span class="o">=</span> <span class="n">data</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="n">data</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="n">order</span><span class="o">=</span><span class="s2">"F"</span><span class="p">)</span>
     <span class="n">data_lo</span> <span class="o">=</span> <span class="n">flat</span><span class="p">[</span><span class="n">lo</span><span class="p">[</span><span class="n">first</span><span class="p">]]</span>
     <span class="n">data_hi</span> <span class="o">=</span> <span class="n">flat</span><span class="p">[</span><span class="n">hi</span><span class="p">[</span><span class="n">first</span><span class="p">]]</span>
 
@@ -619,11 +620,11 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_line_normal</span><span class="p">(</span><span class="n">xr_cut</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Unit normal and offset of the line through a single segment.</span>
+<span class="w">    </span><span class="sd">"""Unit normal and offset of the line through a single segment.</span>
 
 <span class="sd">    Returns ``(nx, nr, c)`` such that ``nx * x + nr * r - c`` is the signed</span>
 <span class="sd">    distance from the line, positive on its left, looking along it.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="p">(</span><span class="n">x0</span><span class="p">,</span> <span class="n">r0</span><span class="p">),</span> <span class="p">(</span><span class="n">x1</span><span class="p">,</span> <span class="n">r1</span><span class="p">)</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">xr_cut</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
     <span class="n">bx</span><span class="p">,</span> <span class="n">br</span> <span class="o">=</span> <span class="n">x1</span> <span class="o">-</span> <span class="n">x0</span><span class="p">,</span> <span class="n">r1</span> <span class="o">-</span> <span class="n">r0</span>
     <span class="n">length</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="nb">max</span><span class="p">(</span><span class="n">bx</span> <span class="o">*</span> <span class="n">bx</span> <span class="o">+</span> <span class="n">br</span> <span class="o">*</span> <span class="n">br</span><span class="p">,</span> <span class="mf">1e-9</span><span class="p">))</span>
@@ -632,13 +633,13 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_line_distance</span><span class="p">(</span><span class="n">xr_cut</span><span class="p">,</span> <span class="n">xr_query</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Signed distance from the line through a single segment, past both ends.</span>
+<span class="w">    </span><span class="sd">"""Signed distance from the line through a single segment, past both ends.</span>
 
 <span class="sd">    Positive on the left of the segment, looking from its first point to its</span>
 <span class="sd">    second, as :func:`_cut_field` signs a cut. Linear in the coordinates, so</span>
-<span class="sd">    a few array passes rather than the kernel&#39;s search over segments. In</span>
+<span class="sd">    a few array passes rather than the kernel's search over segments. In</span>
 <span class="sd">    single precision, as the coordinates are.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">nx</span><span class="p">,</span> <span class="n">nr</span><span class="p">,</span> <span class="n">c</span> <span class="o">=</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">(</span><span class="n">v</span><span class="p">)</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">_line_normal</span><span class="p">(</span><span class="n">xr_cut</span><span class="p">))</span>
     <span class="n">xr_query</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">xr_query</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
     <span class="n">d</span> <span class="o">=</span> <span class="n">xr_query</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">*</span> <span class="n">nx</span>
@@ -648,24 +649,24 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_distance_args</span><span class="p">(</span><span class="n">xr_cut</span><span class="p">,</span> <span class="n">block</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Fields and coefficients the kernels form a block&#39;s cut distance from.</span>
+<span class="w">    </span><span class="sd">"""Fields and coefficients the kernels form a block's cut distance from.</span>
 
 <span class="sd">    The cut is the zero level of a signed distance. Only its sign and the</span>
 <span class="sd">    fraction along a grid edge where it vanishes are used, neither of which a</span>
-<span class="sd">    uniform scaling changes, so it is measured in the block&#39;s nondimensional</span>
+<span class="sd">    uniform scaling changes, so it is measured in the block's nondimensional</span>
 <span class="sd">    coordinates, a view of its data, rather than in scaled copies of them.</span>
 
 <span class="sd">    The cut runs on past both ends of the curve, straight along its end</span>
 <span class="sd">    segments, so through a block it reaches it is the curve and those two</span>
 <span class="sd">    rays, and the distance is to all three. A single straight segment is</span>
 <span class="sd">    then just its line, whose distance is linear in the coordinates, so the</span>
-<span class="sd">    kernels form it node by node from ``(x, r)`` and the line&#39;s coefficients</span>
+<span class="sd">    kernels form it node by node from ``(x, r)`` and the line's coefficients</span>
 <span class="sd">    and no field is built. A polyline cut is :func:`_cut_field`, which the</span>
 <span class="sd">    default coefficients take as it is.</span>
 
 <span class="sd">    Returns the positional arguments ``(a, [b, coeffs])`` that follow the</span>
 <span class="sd">    data in :func:`_marching_cubes`.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">xr_cut_nd</span> <span class="o">=</span> <span class="n">xr_cut</span> <span class="o">/</span> <span class="n">block</span><span class="o">.</span><span class="n">L_ref</span>
     <span class="n">xrt_nd</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">xrt_nd</span>
     <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">xr_cut</span><span class="p">)</span> <span class="o">==</span> <span class="mi">2</span><span class="p">:</span>
@@ -674,7 +675,7 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_cut_field</span><span class="p">(</span><span class="n">xr_cut</span><span class="p">,</span> <span class="n">xr_query</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Signed distance to a cut curve and its end rays, exact near the cut.</span>
+<span class="w">    </span><span class="sd">"""Signed distance to a cut curve and its end rays, exact near the cut.</span>
 
 <span class="sd">    The curve is carried on past both ends as straight rays along its end</span>
 <span class="sd">    segments. Each node is signed by the side of the curve and rays it lies</span>
@@ -693,27 +694,27 @@
 <span class="sd">        Cut curve, of at least two points; neither it nor its rays may cross</span>
 <span class="sd">        themselves.</span>
 <span class="sd">    xr_query : Array, shape (ni, nj, nk, 2)</span>
-<span class="sd">        Meridional coordinates of a block&#39;s nodes.</span>
+<span class="sd">        Meridional coordinates of a block's nodes.</span>
 
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
 <span class="sd">    Array, shape (ni, nj, nk)</span>
 <span class="sd">        Signed distance, in single precision.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">xr_cut</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asfortranarray</span><span class="p">(</span><span class="n">xr_cut</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
     <span class="n">n_piece</span> <span class="o">=</span> <span class="n">xr_cut</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+</span> <span class="mi">1</span>
     <span class="n">keep</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">n_piece</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int32</span><span class="p">)</span>
-    <span class="n">pieces</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">((</span><span class="n">n_piece</span><span class="p">,</span> <span class="mi">14</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">&quot;F&quot;</span><span class="p">)</span>
+    <span class="n">pieces</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">((</span><span class="n">n_piece</span><span class="p">,</span> <span class="mi">14</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">"F"</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">cut_distance</span><span class="p">(</span>
         <span class="n">xr_cut</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">asfortranarray</span><span class="p">(</span><span class="n">xr_query</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">),</span> <span class="n">keep</span><span class="p">,</span> <span class="n">pieces</span>
     <span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_cut_reaches_block</span><span class="p">(</span><span class="n">xr_cut</span><span class="p">,</span> <span class="n">block</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Whether a cut curve comes near enough to a block to be worth evaluating.</span>
+<span class="w">    </span><span class="sd">"""Whether a cut curve comes near enough to a block to be worth evaluating.</span>
 
-<span class="sd">    Clips each segment of the curve against the block&#39;s meridional bounding</span>
-<span class="sd">    box. A curve that reaches no block&#39;s box cannot cross that block, so its</span>
+<span class="sd">    Clips each segment of the curve against the block's meridional bounding</span>
+<span class="sd">    box. A curve that reaches no block's box cannot cross that block, so its</span>
 <span class="sd">    distance field need never be built.</span>
 
 <span class="sd">    The screen is conservative: a segment that enters the bounding box but</span>
@@ -730,9 +731,9 @@
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
 <span class="sd">    bool</span>
-<span class="sd">        False only when no segment of the curve enters the block&#39;s box.</span>
+<span class="sd">        False only when no segment of the curve enters the block's box.</span>
 
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="c1"># Taken from the nondimensional coordinates and scaled as four scalars,</span>
     <span class="c1"># rather than from block.xrt, which would copy and scale every node</span>
     <span class="n">xrt_nd</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">xrt_nd</span>
@@ -742,11 +743,11 @@
     <span class="n">xr_cut</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">xr_cut</span><span class="p">)</span>
 
     <span class="c1"># Checked here because the screen sees the curve first</span>
-    <span class="k">assert</span> <span class="n">xr_cut</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">&quot;Segments must have shape (..., 2)&quot;</span>
-    <span class="k">assert</span> <span class="n">xr_cut</span><span class="o">.</span><span class="n">ndim</span> <span class="o">&gt;=</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">&quot;Segments must be at least 2D&quot;</span>
+    <span class="k">assert</span> <span class="n">xr_cut</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">"Segments must have shape (..., 2)"</span>
+    <span class="k">assert</span> <span class="n">xr_cut</span><span class="o">.</span><span class="n">ndim</span> <span class="o">&gt;=</span> <span class="mi">2</span><span class="p">,</span> <span class="s2">"Segments must be at least 2D"</span>
 
     <span class="c1"># A single segment cuts along the whole of its line, which reaches the box</span>
-    <span class="c1"># if the box&#39;s corners are not all on one side of it</span>
+    <span class="c1"># if the box's corners are not all on one side of it</span>
     <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">xr_cut</span><span class="p">)</span> <span class="o">==</span> <span class="mi">2</span><span class="p">:</span>
         <span class="n">corners</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([[</span><span class="n">lo</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">lo</span><span class="p">[</span><span class="mi">1</span><span class="p">]],</span> <span class="p">[</span><span class="n">lo</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">hi</span><span class="p">[</span><span class="mi">1</span><span class="p">]],</span> <span class="p">[</span><span class="n">hi</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">lo</span><span class="p">[</span><span class="mi">1</span><span class="p">]],</span> <span class="n">hi</span><span class="p">])</span>
         <span class="n">d</span> <span class="o">=</span> <span class="n">_line_distance</span><span class="p">(</span><span class="n">xr_cut</span><span class="p">,</span> <span class="n">corners</span><span class="p">)</span>
@@ -764,7 +765,7 @@
         <span class="c1"># A segment constant in this component never crosses either face, so</span>
         <span class="c1"># it either lies within the slab for its whole length or misses it</span>
         <span class="n">constant</span> <span class="o">=</span> <span class="n">seg_delta</span><span class="p">[:,</span> <span class="n">c</span><span class="p">]</span> <span class="o">==</span> <span class="mf">0.0</span>
-        <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">divide</span><span class="o">=</span><span class="s2">&quot;ignore&quot;</span><span class="p">,</span> <span class="n">invalid</span><span class="o">=</span><span class="s2">&quot;ignore&quot;</span><span class="p">):</span>
+        <span class="k">with</span> <span class="n">np</span><span class="o">.</span><span class="n">errstate</span><span class="p">(</span><span class="n">divide</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">,</span> <span class="n">invalid</span><span class="o">=</span><span class="s2">"ignore"</span><span class="p">):</span>
             <span class="n">t_lo</span> <span class="o">=</span> <span class="p">(</span><span class="n">lo</span><span class="p">[</span><span class="n">c</span><span class="p">]</span> <span class="o">-</span> <span class="n">seg_start</span><span class="p">[:,</span> <span class="n">c</span><span class="p">])</span> <span class="o">/</span> <span class="n">seg_delta</span><span class="p">[:,</span> <span class="n">c</span><span class="p">]</span>
             <span class="n">t_hi</span> <span class="o">=</span> <span class="p">(</span><span class="n">hi</span><span class="p">[</span><span class="n">c</span><span class="p">]</span> <span class="o">-</span> <span class="n">seg_start</span><span class="p">[:,</span> <span class="n">c</span><span class="p">])</span> <span class="o">/</span> <span class="n">seg_delta</span><span class="p">[:,</span> <span class="n">c</span><span class="p">]</span>
 
@@ -781,26 +782,26 @@
 
 
 <span class="c1"># How far past each end of a cut curve the cuts look for the blocks it</span>
-<span class="c1"># reaches, as a fraction of the end segment&#39;s length. Enough to take in a</span>
+<span class="c1"># reaches, as a fraction of the end segment's length. Enough to take in a</span>
 <span class="c1"># block whose wall cells straddle the end of a hub-to-casing line; short</span>
 <span class="c1"># enough not to reach back into the fluid. Within a block it does reach, the</span>
-<span class="c1"># cut runs on along the end segments&#39; lines regardless.</span>
+<span class="c1"># cut runs on along the end segments' lines regardless.</span>
 <span class="n">_CUT_EXTEND</span> <span class="o">=</span> <span class="mf">0.1</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_extend_ends</span><span class="p">(</span><span class="n">xr_cut</span><span class="p">,</span> <span class="n">frac</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Return `xr_cut` with its first and last segments lengthened by `frac`.</span>
+<span class="w">    </span><span class="sd">"""Return `xr_cut` with its first and last segments lengthened by `frac`.</span>
 
 <span class="sd">    A point on top of the one before it is dropped first: it says nothing of</span>
 <span class="sd">    the curve, and at an end it would leave a segment of no length to carry</span>
 <span class="sd">    the curve on along, so the cut would stop short at that end.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="k">if</span> <span class="n">xr_cut</span><span class="o">.</span><span class="n">ndim</span> <span class="o">!=</span> <span class="mi">2</span> <span class="ow">or</span> <span class="n">xr_cut</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">xr_cut</span>
     <span class="n">step</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">hypot</span><span class="p">(</span><span class="o">*</span><span class="n">np</span><span class="o">.</span><span class="n">diff</span><span class="p">(</span><span class="n">xr_cut</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">T</span><span class="p">)</span>
     <span class="n">keep</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([[</span><span class="kc">True</span><span class="p">],</span> <span class="n">step</span> <span class="o">&gt;</span> <span class="mf">1e-9</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">xr_cut</span><span class="p">)</span><span class="o">.</span><span class="n">max</span><span class="p">()])</span>
     <span class="k">if</span> <span class="n">keep</span><span class="o">.</span><span class="n">sum</span><span class="p">()</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;The cut curve has no length: all its points coincide.&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"The cut curve has no length: all its points coincide."</span><span class="p">)</span>
     <span class="n">xr_cut</span> <span class="o">=</span> <span class="n">xr_cut</span><span class="p">[</span><span class="n">keep</span><span class="p">]</span>
     <span class="n">xr_cut</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+=</span> <span class="n">frac</span> <span class="o">*</span> <span class="p">(</span><span class="n">xr_cut</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">-</span> <span class="n">xr_cut</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
     <span class="n">xr_cut</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">+=</span> <span class="n">frac</span> <span class="o">*</span> <span class="p">(</span><span class="n">xr_cut</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">-</span> <span class="n">xr_cut</span><span class="p">[</span><span class="o">-</span><span class="mi">2</span><span class="p">])</span>
@@ -808,13 +809,13 @@
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_unstructured_row</span><span class="p">(</span><span class="n">blocks</span><span class="p">,</span> <span class="n">xr_cut</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;The marching-cubes cut through one blade row, or None if it misses.</span>
+<span class="w">    </span><span class="sd">"""The marching-cubes cut through one blade row, or None if it misses.</span>
 
 <span class="sd">    `xr_cut` has already been carried on past its ends. The blocks are taken</span>
 <span class="sd">    to share their metadata, which the cut takes from the first block it</span>
 <span class="sd">    crosses; a row whose blocks the cut crosses with different blade counts,</span>
 <span class="sd">    rotation or length scales raises.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="n">verts</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="n">faces</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="n">n_node</span> <span class="o">=</span> <span class="mi">0</span>
@@ -822,14 +823,14 @@
     <span class="k">for</span> <span class="n">block</span> <span class="ow">in</span> <span class="n">blocks</span><span class="p">:</span>
         <span class="c1"># Reject the blocks the curve does not reach before building any</span>
         <span class="c1"># distance field. This also keeps out a block that only the rays</span>
-        <span class="c1"># running on from the curve&#39;s ends would cut.</span>
+        <span class="c1"># running on from the curve's ends would cut.</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">_cut_reaches_block</span><span class="p">(</span><span class="n">xr_cut</span><span class="p">,</span> <span class="n">block</span><span class="p">):</span>
             <span class="k">continue</span>
 
         <span class="c1"># Get triangles for this block, or None if the cut misses it</span>
         <span class="n">cut_block</span> <span class="o">=</span> <span class="n">_marching_cubes</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">_data</span><span class="p">,</span> <span class="o">*</span><span class="n">_distance_args</span><span class="p">(</span><span class="n">xr_cut</span><span class="p">,</span> <span class="n">block</span><span class="p">))</span>
 
-        <span class="c1"># Add them to the list, numbering this block&#39;s nodes after those of</span>
+        <span class="c1"># Add them to the list, numbering this block's nodes after those of</span>
         <span class="c1"># the blocks before. Nodes on an interface between blocks are kept</span>
         <span class="c1"># once per block.</span>
         <span class="k">if</span> <span class="n">cut_block</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
@@ -847,8 +848,8 @@
     <span class="k">for</span> <span class="n">block</span> <span class="ow">in</span> <span class="n">crossed</span><span class="p">[</span><span class="mi">1</span><span class="p">:]:</span>
         <span class="k">if</span> <span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">Nb</span><span class="p">,</span> <span class="n">block</span><span class="o">.</span><span class="n">Omega</span><span class="p">,</span> <span class="n">block</span><span class="o">.</span><span class="n">L_ref</span><span class="p">)</span> <span class="o">!=</span> <span class="p">(</span><span class="n">first</span><span class="o">.</span><span class="n">Nb</span><span class="p">,</span> <span class="n">first</span><span class="o">.</span><span class="n">Omega</span><span class="p">,</span> <span class="n">first</span><span class="o">.</span><span class="n">L_ref</span><span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="s2">&quot;The cut crosses blocks of one row with different blade counts, &quot;</span>
-                <span class="s2">&quot;rotation or length scales.&quot;</span>
+                <span class="s2">"The cut crosses blocks of one row with different blade counts, "</span>
+                <span class="s2">"rotation or length scales."</span>
             <span class="p">)</span>
 
     <span class="n">nodes</span> <span class="o">=</span> <span class="n">_nodes_like</span><span class="p">(</span><span class="n">first</span><span class="p">,</span> <span class="n">n_node</span><span class="p">)</span>
@@ -859,12 +860,12 @@
 <div class="viewcode-block" id="unstructured">
 <a class="viewcode-back" href="../../api/cut.html#ember.cut.unstructured">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">unstructured</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">xr_cut</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Take an unstructured cut through a grid using marching cubes.</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Take an unstructured cut through a grid using marching cubes.</span>
 
 <span class="sd">    Extracts a triangulated isosurface where the meridional cut curve</span>
 <span class="sd">    intersects the grid, by running the marching cubes algorithm on the</span>
 <span class="sd">    signed distance field of each block. Within each block the curve</span>
-<span class="sd">    reaches, or comes within a tenth of its end segments&#39; length of</span>
+<span class="sd">    reaches, or comes within a tenth of its end segments' length of</span>
 <span class="sd">    reaching, the cut runs on past both ends straight along those segments,</span>
 <span class="sd">    so a curve ending on an endwall cuts the wall cells cleanly. A single</span>
 <span class="sd">    straight segment is thus its whole line, which is also the quicker case</span>
@@ -872,7 +873,7 @@
 
 <span class="sd">    A grid of several blade rows is cut a row at a time, from inlet to</span>
 <span class="sd">    outlet, giving one unstructured block per row the cut crosses, with that</span>
-<span class="sd">    row&#39;s fluid, blade count and rotation; rows the cut misses give none.</span>
+<span class="sd">    row's fluid, blade count and rotation; rows the cut misses give none.</span>
 <span class="sd">    Within a row, the triangles of every block the cut crosses are joined</span>
 <span class="sd">    into one block, a node on an interface between blocks being kept once</span>
 <span class="sd">    per block.</span>
@@ -894,7 +895,7 @@
 <span class="sd">    ValueError</span>
 <span class="sd">        If the cut misses every row of the grid, or crosses blocks of one row</span>
 <span class="sd">        with different blade counts, rotation or length scales.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">Block</span><span class="p">):</span>
         <span class="n">grid</span> <span class="o">=</span> <span class="p">[</span><span class="n">grid</span><span class="p">]</span>
     <span class="n">rows</span> <span class="o">=</span> <span class="n">grid</span><span class="o">.</span><span class="n">rows</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">ember</span><span class="o">.</span><span class="n">grid</span><span class="o">.</span><span class="n">Grid</span><span class="p">)</span> <span class="k">else</span> <span class="p">[</span><span class="n">grid</span><span class="p">]</span>
@@ -921,7 +922,7 @@
             <span class="k">if</span> <span class="n">cut</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
         <span class="p">]</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">cuts</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">&quot;The cut misses the grid.&quot;</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"The cut misses the grid."</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">cuts</span></div>
 
 
@@ -929,20 +930,20 @@
 <div class="viewcode-block" id="structured_traverse">
 <a class="viewcode-back" href="../../api/cut.html#ember.cut.structured_traverse">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">structured_traverse</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">xr_cut</span><span class="p">,</span> <span class="n">factor</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="n">untwist</span><span class="o">=</span><span class="mi">0</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Cut a traverse plane into one structured sheet.</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Cut a traverse plane into one structured sheet.</span>
 
 <span class="sd">    The one piece of :func:`structured_multiblock`, or an error where the cut</span>
 <span class="sd">    is several. Usually the sheet runs once round the pitch; where a blade or</span>
-<span class="sd">    other solid lies across it, it ends on the solid&#39;s faces, short of a pitch.</span>
+<span class="sd">    other solid lies across it, it ends on the solid's faces, short of a pitch.</span>
 
-<span class="sd">    The sheet is built from the grid&#39;s own lines rather than resampled. Where</span>
-<span class="sd">    one family of a block&#39;s grid lines each crosses the cut the same number of</span>
+<span class="sd">    The sheet is built from the grid's own lines rather than resampled. Where</span>
+<span class="sd">    one family of a block's grid lines each crosses the cut the same number of</span>
 <span class="sd">    times, or a run of them crosses once from hub to casing, each node of the</span>
 <span class="sd">    sheet is a linear interpolation along one grid edge, exactly as the</span>
 <span class="sd">    nodes of :func:`unstructured` are. These exact patches are joined across</span>
 <span class="sd">    interfaces and periodic faces. Between them, where the cut crosses the</span>
-<span class="sd">    grid lines only part-way, as near an O-grid&#39;s nose, the sheet is filled</span>
-<span class="sd">    from the cut&#39;s triangles along rows that start and end on the exact nodes</span>
+<span class="sd">    grid lines only part-way, as near an O-grid's nose, the sheet is filled</span>
+<span class="sd">    from the cut's triangles along rows that start and end on the exact nodes</span>
 <span class="sd">    either side. With no exact patch at all, as where an inclined cut crosses</span>
 <span class="sd">    one block near the hub and the next near the casing, each spanwise</span>
 <span class="sd">    surface crossed cleanly round the pitch gives an exact row; one crossed</span>
@@ -951,12 +952,12 @@
 
 <span class="sd">    Axis 0 of the result runs from hub to casing and axis 1 up in</span>
 <span class="sd">    :math:`\theta`, with the last column the first a pitch on where the sheet</span>
-<span class="sd">    runs round the pitch. Rows follow the grid&#39;s own spanwise surfaces, so</span>
+<span class="sd">    runs round the pitch. Rows follow the grid's own spanwise surfaces, so</span>
 <span class="sd">    they lie at constant :math:`(x, r)` only where those surfaces are</span>
 <span class="sd">    surfaces of revolution, and columns twist with the grid lines unless</span>
 <span class="sd">    `untwist` slides them straight.</span>
 
-<span class="sd">    The grid&#39;s periodic pairs must coincide exactly, as</span>
+<span class="sd">    The grid's periodic pairs must coincide exactly, as</span>
 <span class="sd">    :meth:`ember.grid.Grid.snap_periodic` makes them: nodes are matched by</span>
 <span class="sd">    position, to within a few single precision steps.</span>
 
@@ -969,7 +970,7 @@
 <span class="sd">        straight past both ends.</span>
 <span class="sd">    factor : int, default 1</span>
 <span class="sd">        Cells across a filled region per grid cell along its endwalls. The</span>
-<span class="sd">        exact patches and rows are the grid&#39;s own lines and are not refined.</span>
+<span class="sd">        exact patches and rows are the grid's own lines and are not refined.</span>
 <span class="sd">    untwist : int, default 0</span>
 <span class="sd">        If not zero, slide the rows round so the columns lie at constant</span>
 <span class="sd">        :math:`\theta`, each interval along a row split into this many, the</span>
@@ -992,14 +993,14 @@
 <span class="sd">        an O-grid, or over a tip gap meshed in blocks of its own; or it</span>
 <span class="sd">        crosses blocks of different blade counts. Also if `untwist` is asked</span>
 <span class="sd">        of a sheet short of a pitch.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">Block</span><span class="p">):</span>
         <span class="n">grid</span> <span class="o">=</span> <span class="p">[</span><span class="n">grid</span><span class="p">]</span>
     <span class="n">pieces</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">_traverse</span><span class="o">.</span><span class="n">multiblock</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">xr_cut</span><span class="p">,</span> <span class="n">factor</span><span class="p">,</span> <span class="n">untwist</span><span class="p">)</span>
     <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">pieces</span><span class="p">)</span> <span class="o">!=</span> <span class="mi">1</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-            <span class="sa">f</span><span class="s2">&quot;The cut is </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">pieces</span><span class="p">)</span><span class="si">}</span><span class="s2"> structured pieces, not one: &quot;</span>
-            <span class="s2">&quot;structured_multiblock returns each of them.&quot;</span>
+            <span class="sa">f</span><span class="s2">"The cut is </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">pieces</span><span class="p">)</span><span class="si">}</span><span class="s2"> structured pieces, not one: "</span>
+            <span class="s2">"structured_multiblock returns each of them."</span>
         <span class="p">)</span>
     <span class="k">return</span> <span class="n">pieces</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span></div>
 
@@ -1008,7 +1009,7 @@
 <div class="viewcode-block" id="structured_multiblock">
 <a class="viewcode-back" href="../../api/cut.html#ember.cut.structured_multiblock">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">structured_multiblock</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">xr_cut</span><span class="p">,</span> <span class="n">factor</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Cut a grid into structured 2D blocks, through blades as well.</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Cut a grid into structured 2D blocks, through blades as well.</span>
 
 <span class="sd">    Where the cut makes one sheet, the result is exactly that of</span>
 <span class="sd">    :func:`structured_traverse`. Where it meets a solid, it is the pieces of</span>
@@ -1017,17 +1018,17 @@
 <span class="sd">    O-grid, between the patches either side of it. Pieces with fewer</span>
 <span class="sd">    spanwise nodes than the rest, as the cut makes across a tip gap meshed in</span>
 <span class="sd">    blocks of its own, are blocks of their own. Every node is either</span>
-<span class="sd">    interpolated along one grid edge or filled from the cut&#39;s triangles as in</span>
+<span class="sd">    interpolated along one grid edge or filled from the cut's triangles as in</span>
 <span class="sd">    :func:`structured_traverse`.</span>
 
 <span class="sd">    A grid of several blade rows is cut a row at a time, from inlet to</span>
 <span class="sd">    outlet, so a blade-to-blade cut gives at least one block per row, each</span>
-<span class="sd">    with its own row&#39;s pitch; rows the cut misses give none.</span>
+<span class="sd">    with its own row's pitch; rows the cut misses give none.</span>
 
 <span class="sd">    Each block runs along the cut curve on axis 0, from hub to casing for a</span>
 <span class="sd">    traverse plane, and up in :math:`\theta` on axis 1. Pieces that meet</span>
 <span class="sd">    share their nodes along the side between them. The blocks are labelled</span>
-<span class="sd">    ``cut0``, ``cut1`` and so on, as a piece can span several of the grid&#39;s</span>
+<span class="sd">    ``cut0``, ``cut1`` and so on, as a piece can span several of the grid's</span>
 <span class="sd">    blocks.</span>
 
 <span class="sd">    Parameters</span>
@@ -1051,13 +1052,13 @@
 <span class="sd">    ValueError</span>
 <span class="sd">        If the cut misses every row of the grid, or leaves a gap between its</span>
 <span class="sd">        pieces that is neither fluid nor a solid.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">Block</span><span class="p">):</span>
         <span class="n">grid</span> <span class="o">=</span> <span class="p">[</span><span class="n">grid</span><span class="p">]</span>
     <span class="n">blocks</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">_traverse</span><span class="o">.</span><span class="n">multiblock</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">xr_cut</span><span class="p">,</span> <span class="n">factor</span><span class="p">)</span>
-    <span class="c1"># A piece can span several of the grid&#39;s blocks, so none of their labels</span>
+    <span class="c1"># A piece can span several of the grid's blocks, so none of their labels</span>
     <span class="k">for</span> <span class="n">n</span><span class="p">,</span> <span class="n">block</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">blocks</span><span class="p">):</span>
-        <span class="n">block</span><span class="o">.</span><span class="n">set_label</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;cut</span><span class="si">{</span><span class="n">n</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span>
+        <span class="n">block</span><span class="o">.</span><span class="n">set_label</span><span class="p">(</span><span class="sa">f</span><span class="s2">"cut</span><span class="si">{</span><span class="n">n</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">blocks</span></div>
 
 </pre></div>
@@ -1072,7 +1073,7 @@
       &#169;2023–2026, James Brind.
       
       |
-      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.0</a>
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.2.0</a>
       &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
       
     </div>

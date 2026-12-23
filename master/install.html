@@ -5,15 +5,16 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Installation &#8212; ember 0.8.1 documentation</title>
+    <title>Installation &#8212; ember 0.8.2.dev16+gae949bed1 documentation</title>
     <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="_static/alabaster.css?v=f6a572b4" />
-    <link rel="stylesheet" type="text/css" href="_static/sg_gallery.css?v=fd6457a4" />
+    <link rel="stylesheet" type="text/css" href="_static/sphinx_autodoc_typehints.css?v=057ac668" />
+    <link rel="stylesheet" type="text/css" href="_static/sg_gallery.css?v=c83e6b79" />
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="_static/documentation_options.js?v=ec16d22d"></script>
+    <script src="_static/documentation_options.js?v=e1ee35ab"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/sg-tags.js?v=d80f6fa4"></script>
@@ -37,7 +38,7 @@
 
 
 
-<p class="blurb">Version 0.8.1</p>
+<p class="blurb">Version 0.8.2.dev16+gae949bed1</p>
 
 
 
@@ -244,7 +245,7 @@ to go stale.</p>
 <section id="verifying-the-install">
 <h2>Verifying the install<a class="headerlink" href="#verifying-the-install" title="Link to this heading">¶</a></h2>
 <p>Run this one-liner to check the Fortran extension is working:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">&quot;from ember.fortran import set_residual; print(&#39;OK&#39;)&quot;</span>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>-c<span class="w"> </span><span class="s2">"from ember.fortran import set_residual; print('OK')"</span>
 </pre></div>
 </div>
 </section>
@@ -255,7 +256,7 @@ to go stale.</p>
 Haswell-or-newer machine. For a build tuned to the exact CPU it will run
 on, replace that flag by setting the environment variable <code class="docutils literal notranslate"><span class="pre">EMBER_MARCH</span></code>
 before installing:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nv">EMBER_MARCH</span><span class="o">=</span><span class="s2">&quot;-march=native -mtune=native&quot;</span><span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </span>.
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="nv">EMBER_MARCH</span><span class="o">=</span><span class="s2">"-march=native -mtune=native"</span><span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>-e<span class="w"> </span>.
 </pre></div>
 </div>
 <p>Both GNU and Intel Fortran toolchains are supported. To build with Intel
@@ -278,7 +279,7 @@ compilers instead of gfortran, set <code class="docutils literal notranslate"><s
       &#169;2023–2026, James Brind.
       
       |
-      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.0</a>
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.2.0</a>
       &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
       
       |

@@ -4,15 +4,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.nonreflecting &#8212; ember 0.8.1 documentation</title>
+    <title>ember.nonreflecting &#8212; ember 0.8.2.dev16+gae949bed1 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
-    <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery.css?v=fd6457a4" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sphinx_autodoc_typehints.css?v=057ac668" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery.css?v=c83e6b79" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=ec16d22d"></script>
+    <script src="../../_static/documentation_options.js?v=e1ee35ab"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -34,7 +35,7 @@
 
 
 
-<p class="blurb">Version 0.8.1</p>
+<p class="blurb">Version 0.8.2.dev16+gae949bed1</p>
 
 
 
@@ -157,7 +158,7 @@
           <div class="body" role="main">
             
   <h1>Source code for ember.nonreflecting</h1><div class="highlight"><pre>
-<span></span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Shared machinery for the steady non-reflecting boundary conditions.</span>
+<span></span><span class="sa">r</span><span class="sd">"""Shared machinery for the steady non-reflecting boundary conditions.</span>
 
 <span class="sd">:class:`NonReflectingPatch` implements the steady non-reflecting inflow and</span>
 <span class="sd">outflow conditions of :cite:t:`Giles1988` (his Chapter 5), as extended to three</span>
@@ -186,17 +187,17 @@
 <span class="sd">:meth:`~ember.patch.RevolutionPatch.resolve_from_interface` undoes it on the way</span>
 <span class="sd">out, so everything below reads :math:`V_x` as the velocity through the face and</span>
 <span class="sd">:math:`V_r` as the one in it. Three things make the substitution exact rather</span>
-<span class="sd">than approximate: the rotation is orthogonal, so it leaves the Euler equations&#39;</span>
+<span class="sd">than approximate: the rotation is orthogonal, so it leaves the Euler equations'</span>
 <span class="sd">form and the meridional speed :math:`V_m = \sqrt{V_n^2 + V_s^2}` alone; the</span>
 <span class="sd">pitch direction of a surface of revolution is pure :math:`\theta`, so the</span>
-<span class="sd">Hilbert transform is untouched; and Saxer&#39;s quasi-3D theory already treats each</span>
+<span class="sd">Hilbert transform is untouched; and Saxer's quasi-3D theory already treats each</span>
 <span class="sd">span station as a two-dimensional cascade in :math:`(n, \theta)` and neglects</span>
 <span class="sd">derivatives along the third direction, which is what the frame renames. On a</span>
 <span class="sd">plane of constant :math:`x` the rotation is the identity and is skipped.</span>
 
 <span class="sd">**The frame axis points along the mean through-flow**, which is not a free</span>
 <span class="sd">choice: see the harmonic relations below. An inflow or outflow condition knows</span>
-<span class="sd">which way that is from its own class, and orientation is then the user&#39;s</span>
+<span class="sd">which way that is from its own class, and orientation is then the user's</span>
 <span class="sd">declaration -- a patch works at any angle and the geometry is not consulted to</span>
 <span class="sd">second-guess it. A mixing plane cannot know, since both its sides are the same</span>
 <span class="sd">class and which is upstream is a property of the machine rather than the mesh,</span>
@@ -262,7 +263,7 @@
 <span class="sd">and each patch needs only one of them. Giles and Saxer derive them for mean flow</span>
 <span class="sd">along the frame axis, so a relation applies only where :math:`V_n &gt; 0` -- and</span>
 <span class="sd">there, entering implies an inward normal of :math:`+1` and leaving one of</span>
-<span class="sd">:math:`-1`. A patch&#39;s normal is fixed, so exactly one relation is ever live on</span>
+<span class="sd">:math:`-1`. A patch's normal is fixed, so exactly one relation is ever live on</span>
 <span class="sd">it and the other kind of station takes zeroed harmonics, which is the honest</span>
 <span class="sd">thing to do where the derivation does not hold.</span>
 
@@ -281,7 +282,7 @@
 <span class="sd">ember.patch.OutletPatch : Subsonic outflow</span>
 <span class="sd">ember.patch.MixingPatch : Either side of an interface</span>
 <span class="sd">ember.perturbation.chic_to_mix : Jacobian the characteristic solves are built on</span>
-<span class="sd">&quot;&quot;&quot;</span>
+<span class="sd">"""</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">warnings</span>
 
@@ -294,11 +295,11 @@
 
 <span class="c1"># Numpy error state for a mean state already reported outside the implemented</span>
 <span class="c1"># envelope; see NonReflectingPatch._calc_reference.</span>
-<span class="n">_INVALID_IGNORED</span> <span class="o">=</span> <span class="p">{</span><span class="s2">&quot;invalid&quot;</span><span class="p">:</span> <span class="s2">&quot;ignore&quot;</span><span class="p">,</span> <span class="s2">&quot;divide&quot;</span><span class="p">:</span> <span class="s2">&quot;ignore&quot;</span><span class="p">,</span> <span class="s2">&quot;over&quot;</span><span class="p">:</span> <span class="s2">&quot;ignore&quot;</span><span class="p">}</span>
+<span class="n">_INVALID_IGNORED</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"invalid"</span><span class="p">:</span> <span class="s2">"ignore"</span><span class="p">,</span> <span class="s2">"divide"</span><span class="p">:</span> <span class="s2">"ignore"</span><span class="p">,</span> <span class="s2">"over"</span><span class="p">:</span> <span class="s2">"ignore"</span><span class="p">}</span>
 
 
 <span class="k">class</span><span class="w"> </span><span class="nc">UnsupportedMeanStateWarning</span><span class="p">(</span><span class="ne">UserWarning</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;A characteristic boundary&#39;s mean state has left the implemented envelope.</span>
+<span class="w">    </span><span class="sd">"""A characteristic boundary's mean state has left the implemented envelope.</span>
 
 <span class="sd">    Issued when the frozen mean state at the boundary goes supersonic, where</span>
 <span class="sd">    the steady non-reflecting theory these conditions implement does not hold</span>
@@ -310,22 +311,22 @@
 <span class="sd">    pre-empted that with an exception and lost the trimmed convergence history.</span>
 <span class="sd">    Given its own class so a run that expects the excursion can filter it, and</span>
 <span class="sd">    a run that does not can turn it into an error.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_sized</span><span class="p">(</span><span class="n">buf</span><span class="p">,</span> <span class="n">shape</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;``buf`` if it already has ``shape``, else a fresh zeroed float32 array.&quot;&quot;&quot;</span>
+<span class="w">    </span><span class="sd">"""``buf`` if it already has ``shape``, else a fresh zeroed float32 array."""</span>
     <span class="k">if</span> <span class="n">buf</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">buf</span><span class="o">.</span><span class="n">shape</span> <span class="o">!=</span> <span class="n">shape</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">util</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">shape</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">buf</span>
 
 
 <span class="k">class</span><span class="w"> </span><span class="nc">_TargetRow</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Read-only view of one row of a patch&#39;s prescribed target vector.</span>
+<span class="w">    </span><span class="sd">"""Read-only view of one row of a patch's prescribed target vector.</span>
 
 <span class="sd">    A descriptor rather than a plain attribute, so that the named rows stay</span>
 <span class="sd">    views on ``NonReflectingPatch._target`` with nothing to re-link when a</span>
-<span class="sd">    patch is copied or unpickled, and so that a name the patch&#39;s target space</span>
+<span class="sd">    patch is copied or unpickled, and so that a name the patch's target space</span>
 <span class="sd">    does not carry raises rather than quietly returning whatever that row holds:</span>
 <span class="sd">    an inflow condition working in angles has no ``Vr_nd``, and one working in</span>
 <span class="sd">    mix variables has no ``tanAlpha``.</span>
@@ -333,7 +334,7 @@
 <span class="sd">    Resolution is by name against ``NonReflectingPatch._target_names`` of</span>
 <span class="sd">    the instance, not by a fixed index, because the row order is a property of</span>
 <span class="sd">    the target space and the classes do not share one.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__set_name__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">_owner</span><span class="p">,</span> <span class="n">name</span><span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_name</span> <span class="o">=</span> <span class="n">name</span>
@@ -344,8 +345,8 @@
         <span class="n">names</span> <span class="o">=</span> <span class="n">obj</span><span class="o">.</span><span class="n">_target_names</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">names</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">AttributeError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">obj</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2"> prescribes </span><span class="si">{</span><span class="nb">list</span><span class="p">(</span><span class="n">names</span><span class="p">)</span><span class="si">}</span><span class="s2">, so it has no &quot;</span>
-                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_name</span><span class="si">!r}</span><span class="s2">&quot;</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">obj</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2"> prescribes </span><span class="si">{</span><span class="nb">list</span><span class="p">(</span><span class="n">names</span><span class="p">)</span><span class="si">}</span><span class="s2">, so it has no "</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_name</span><span class="si">!r}</span><span class="s2">"</span>
             <span class="p">)</span>
         <span class="n">obj</span><span class="o">.</span><span class="n">_check_attached</span><span class="p">()</span>
         <span class="k">return</span> <span class="n">obj</span><span class="o">.</span><span class="n">_target</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">names</span><span class="o">.</span><span class="n">index</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_name</span><span class="p">)]</span>
@@ -354,10 +355,10 @@
 <div class="viewcode-block" id="NonReflectingPatch">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.NonReflectingPatch">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">NonReflectingPatch</span><span class="p">(</span><span class="n">RevolutionPatch</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;The steady non-reflecting boundary condition.</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""The steady non-reflecting boundary condition.</span>
 
 <span class="sd">    Subclasses declare a description for error messages, the inward face</span>
-<span class="sd">    normal (or leave the geometry to decide it), the target space&#39;s name and</span>
+<span class="sd">    normal (or leave the geometry to decide it), the target space's name and</span>
 <span class="sd">    Jacobian, a mapping of each required target row to the setter that fills</span>
 <span class="sd">    it, and which rows are seeded from the flow when nothing prescribes them.</span>
 <span class="sd">    They add the setters themselves and nothing else: the characteristic</span>
@@ -365,9 +366,9 @@
 <span class="sd">    here.</span>
 
 <span class="sd">    :meth:`update_soln` and :meth:`advance` are called once per timestep, the</span>
-<span class="sd">    first refreshing the reference state to match Giles&#39; definition of the</span>
+<span class="sd">    first refreshing the reference state to match Giles' definition of the</span>
 <span class="sd">    characteristic variables as perturbations about the time-level-:math:`n`</span>
-<span class="sd">    average, the second taking the condition&#39;s one under-relaxed step on it.</span>
+<span class="sd">    average, the second taking the condition's one under-relaxed step on it.</span>
 <span class="sd">    :meth:`apply` is called once per Runge-Kutta stage and only imposes what</span>
 <span class="sd">    those two settled, so the rate of the condition does not scale with the</span>
 <span class="sd">    stage count.</span>
@@ -379,7 +380,7 @@
 <span class="sd">    of the flow through the face: a span station whose mean has reversed simply</span>
 <span class="sd">    takes the other characteristic split, and drives the quantities that split</span>
 <span class="sd">    prescribes toward rows of the same target.</span>
-<span class="sd">    &quot;&quot;&quot;</span>
+<span class="sd">    """</span>
 
     <span class="c1"># A mean-mode Jacobian is treated as singular when its determinant falls</span>
     <span class="c1"># this far below the Hadamard bound (the product of its row norms).</span>
@@ -402,7 +403,7 @@
 
     <span class="c1"># Names of the rows of _target, in order, and the attribute names the</span>
     <span class="c1"># _TargetRow descriptors below publish them under.</span>
-    <span class="n">_target_names</span> <span class="o">=</span> <span class="p">(</span><span class="s2">&quot;ho_nd&quot;</span><span class="p">,</span> <span class="s2">&quot;s_nd&quot;</span><span class="p">,</span> <span class="s2">&quot;Vr_nd&quot;</span><span class="p">,</span> <span class="s2">&quot;Vt_nd&quot;</span><span class="p">,</span> <span class="s2">&quot;P_nd&quot;</span><span class="p">)</span>
+    <span class="n">_target_names</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"ho_nd"</span><span class="p">,</span> <span class="s2">"s_nd"</span><span class="p">,</span> <span class="s2">"Vr_nd"</span><span class="p">,</span> <span class="s2">"Vt_nd"</span><span class="p">,</span> <span class="s2">"P_nd"</span><span class="p">)</span>
 
     <span class="c1"># A span station stops being treated as one the flow enters once the</span>
     <span class="c1"># interior velocity out through the face climbs above this fraction of the</span>
@@ -412,7 +413,7 @@
     <span class="n">_frac_rev_off</span> <span class="o">=</span> <span class="mf">0.02</span>
 
     <span class="n">sigma</span> <span class="o">=</span> <span class="mf">0.05</span>
-<span class="w">    </span><span class="sd">&quot;&quot;&quot;Under-relaxation of the characteristic correction, Giles Eq. 5.25,</span>
+<span class="w">    </span><span class="sd">"""Under-relaxation of the characteristic correction, Giles Eq. 5.25,</span>
 <span class="sd">    needed for wellposedness. He suggests 1/N for N pitchwise nodes, applied</span>
 <span class="sd">    once per timestep, and :meth:`advance` takes it exactly once per timestep,</span>
 <span class="sd">    so the two are in the same units: set it to 1/N and it is 1/N. The bound</span>
@@ -421,7 +422,7 @@
 <span class="sd">    relations may spread information in one application while the explicit</span>
 <span class="sd">    interior march moves it one cell. Overridden by</span>
 <span class="sd">    :attr:`~ember.solver.Solver.rf_inlet`/:attr:`~ember.solver.Solver.rf_outlet`</span>
-<span class="sd">    at the start of a run.&quot;&quot;&quot;</span>
+<span class="sd">    at the start of a run."""</span>
 
     <span class="c1"># Inward face normal: +1 if the interior lies on the +n side of the face,</span>
     <span class="c1"># -1 if on the -n side, for the interface frame axis n. Equivalently, +1</span>
@@ -450,7 +451,7 @@
     <span class="n">P_nd</span> <span class="o">=</span> <span class="n">_TargetRow</span><span class="p">()</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_calc_dchic</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dchic</span><span class="p">,</span> <span class="n">prim</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Change in the incoming characteristics, taken station by station.</span>
+<span class="w">        </span><span class="sd">"""Change in the incoming characteristics, taken station by station.</span>
 
 <span class="sd">        Parameters</span>
 <span class="sd">        ----------</span>
@@ -469,7 +470,7 @@
 <span class="sd">            Change in the characteristic variables, zero in the outgoing</span>
 <span class="sd">            components, shape ``(*shape, 5)``. Applied under-relaxed by</span>
 <span class="sd">            :attr:`sigma`.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">target</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target_from_prim</span><span class="p">(</span><span class="n">prim</span><span class="p">)</span>
         <span class="c1"># A face whose stations are all of one kind, which is every face until</span>
         <span class="c1"># something reverses, evaluates one branch. Only a genuinely mixed face</span>
@@ -485,7 +486,7 @@
         <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_calc_dchic_entering</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dchic</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
-<span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Change in the four incoming characteristics where the flow enters.</span>
+<span class="w">        </span><span class="sa">r</span><span class="sd">"""Change in the four incoming characteristics where the flow enters.</span>
 
 <span class="sd">        The pitchwise mean of each is set by requiring the four prescribed</span>
 <span class="sd">        quantities of rows 0-3 to take their target values, in one modified</span>
@@ -493,7 +494,7 @@
 
 <span class="sd">        The harmonics depend on which way the station is entering. With the</span>
 <span class="sd">        interior on the :math:`+x` side the mean flow runs along :math:`+x` and</span>
-<span class="sd">        Giles&#39; inflow relations apply: the tangential vorticity characteristic</span>
+<span class="sd">        Giles' inflow relations apply: the tangential vorticity characteristic</span>
 <span class="sd">        follows from the outgoing acoustic one (Giles Eq. 5.17, Saxer Eq. 56),</span>
 <span class="sd">        the radial vorticity harmonics are driven to zero, and entropy and</span>
 <span class="sd">        stagnation enthalpy are held uniform along the pitch (Giles</span>
@@ -510,11 +511,11 @@
 <span class="sd">        of all four are driven to zero instead: what is imposed is a uniform</span>
 <span class="sd">        inflow, and the one wave still leaving is carried through untouched, so</span>
 <span class="sd">        acoustics are not trapped by the choice.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">ref</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ref</span>
         <span class="n">cols</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_entering</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
         <span class="n">dchic_mean</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_calc_dchic_mean</span><span class="p">(</span>
-            <span class="n">target</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_entering</span><span class="p">,</span> <span class="n">ref</span><span class="p">[</span><span class="s2">&quot;inv_entering&quot;</span><span class="p">]</span>
+            <span class="n">target</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_entering</span><span class="p">,</span> <span class="n">ref</span><span class="p">[</span><span class="s2">"inv_entering"</span><span class="p">]</span>
         <span class="p">)</span>
         <span class="n">dchic_new</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros_like</span><span class="p">(</span><span class="n">dchic</span><span class="p">)</span>
 
@@ -528,8 +529,8 @@
         <span class="c1"># characteristic, and no radial vorticity harmonics.</span>
         <span class="n">c_up</span> <span class="o">=</span> <span class="n">dchic</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
         <span class="n">c_up_harm</span> <span class="o">=</span> <span class="n">c_up</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pitch_mean</span><span class="p">(</span><span class="n">c_up</span><span class="p">)</span>
-        <span class="n">c_t_ideal</span> <span class="o">=</span> <span class="n">ref</span><span class="p">[</span><span class="s2">&quot;coef_local&quot;</span><span class="p">]</span> <span class="o">*</span> <span class="n">c_up_harm</span> <span class="o">+</span> <span class="n">ref</span><span class="p">[</span>
-            <span class="s2">&quot;coef_hilbert&quot;</span>
+        <span class="n">c_t_ideal</span> <span class="o">=</span> <span class="n">ref</span><span class="p">[</span><span class="s2">"coef_local"</span><span class="p">]</span> <span class="o">*</span> <span class="n">c_up_harm</span> <span class="o">+</span> <span class="n">ref</span><span class="p">[</span>
+            <span class="s2">"coef_hilbert"</span>
         <span class="p">]</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_transform_pitch</span><span class="p">(</span><span class="n">c_up_harm</span><span class="p">)</span>
         <span class="n">c_t</span> <span class="o">=</span> <span class="n">dchic</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
         <span class="n">c_r</span> <span class="o">=</span> <span class="n">dchic</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
@@ -545,10 +546,10 @@
         <span class="p">)</span>
         <span class="n">resid_local</span> <span class="o">=</span> <span class="p">(</span>
             <span class="n">resid_local</span>
-            <span class="o">+</span> <span class="n">ref</span><span class="p">[</span><span class="s2">&quot;couple_t&quot;</span><span class="p">]</span> <span class="o">*</span> <span class="n">dchic_t</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">]</span>
-            <span class="o">+</span> <span class="n">ref</span><span class="p">[</span><span class="s2">&quot;couple_r&quot;</span><span class="p">]</span> <span class="o">*</span> <span class="n">dchic_r</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">]</span>
+            <span class="o">+</span> <span class="n">ref</span><span class="p">[</span><span class="s2">"couple_t"</span><span class="p">]</span> <span class="o">*</span> <span class="n">dchic_t</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">]</span>
+            <span class="o">+</span> <span class="n">ref</span><span class="p">[</span><span class="s2">"couple_r"</span><span class="p">]</span> <span class="o">*</span> <span class="n">dchic_r</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">newaxis</span><span class="p">]</span>
         <span class="p">)</span>
-        <span class="n">dchic_local</span> <span class="o">=</span> <span class="o">-</span><span class="n">util</span><span class="o">.</span><span class="n">matvec</span><span class="p">(</span><span class="n">ref</span><span class="p">[</span><span class="s2">&quot;inv_local&quot;</span><span class="p">],</span> <span class="n">resid_local</span><span class="p">)</span>
+        <span class="n">dchic_local</span> <span class="o">=</span> <span class="o">-</span><span class="n">util</span><span class="o">.</span><span class="n">matvec</span><span class="p">(</span><span class="n">ref</span><span class="p">[</span><span class="s2">"inv_local"</span><span class="p">],</span> <span class="n">resid_local</span><span class="p">)</span>
 
         <span class="n">dchic_new</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="n">dchic_mean</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">+</span> <span class="n">dchic_local</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
         <span class="n">dchic_new</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span> <span class="o">=</span> <span class="n">dchic_mean</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">+</span> <span class="n">dchic_r</span>
@@ -557,7 +558,7 @@
         <span class="k">return</span> <span class="n">dchic_new</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_calc_dchic_leaving</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dchic</span><span class="p">,</span> <span class="n">target</span><span class="p">):</span>
-<span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Change in the single incoming characteristic where the flow leaves.</span>
+<span class="w">        </span><span class="sa">r</span><span class="sd">"""Change in the single incoming characteristic where the flow leaves.</span>
 
 <span class="sd">        Its pitchwise mean follows from the prescribed static pressure of row 4</span>
 <span class="sd">        (Giles Eq. 5.29-5.30, Saxer Eq. D.31). Row 4 of every target space is</span>
@@ -571,15 +572,15 @@
 <span class="sd">        assumes, and are driven to zero otherwise -- the mirror of the entering</span>
 <span class="sd">        case, and for the same reason.</span>
 
-<span class="sd">        Nothing corresponding to Giles&#39; uniform entropy and stagnation enthalpy</span>
+<span class="sd">        Nothing corresponding to Giles' uniform entropy and stagnation enthalpy</span>
 <span class="sd">        constraint is needed here: both are carried out of the domain by the</span>
 <span class="sd">        outgoing characteristics rather than prescribed, so the second-order</span>
 <span class="sd">        variations that constraint exists to suppress never enter.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">ref</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ref</span>
         <span class="n">col</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_leaving</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span>
         <span class="n">dchic_mean</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_calc_dchic_mean</span><span class="p">(</span>
-            <span class="n">target</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_leaving</span><span class="p">,</span> <span class="n">ref</span><span class="p">[</span><span class="s2">&quot;inv_leaving&quot;</span><span class="p">]</span>
+            <span class="n">target</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_leaving</span><span class="p">,</span> <span class="n">ref</span><span class="p">[</span><span class="s2">"inv_leaving"</span><span class="p">]</span>
         <span class="p">)</span>
         <span class="n">c</span> <span class="o">=</span> <span class="n">dchic</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">col</span><span class="p">]</span>
         <span class="n">c_harm</span> <span class="o">=</span> <span class="n">c</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pitch_mean</span><span class="p">(</span><span class="n">c</span><span class="p">)</span>
@@ -596,17 +597,17 @@
         <span class="n">c_t_harm</span> <span class="o">=</span> <span class="n">c_t</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pitch_mean</span><span class="p">(</span><span class="n">c_t</span><span class="p">)</span>
         <span class="n">c_down_harm</span> <span class="o">=</span> <span class="n">c_down</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">_pitch_mean</span><span class="p">(</span><span class="n">c_down</span><span class="p">)</span>
         <span class="n">c_up_ideal</span> <span class="o">=</span> <span class="p">(</span>
-            <span class="n">ref</span><span class="p">[</span><span class="s2">&quot;coef_t&quot;</span><span class="p">]</span> <span class="o">*</span> <span class="n">c_t_harm</span>
-            <span class="o">+</span> <span class="n">ref</span><span class="p">[</span><span class="s2">&quot;coef_t_hilbert&quot;</span><span class="p">]</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_transform_pitch</span><span class="p">(</span><span class="n">c_t_harm</span><span class="p">)</span>
-            <span class="o">+</span> <span class="n">ref</span><span class="p">[</span><span class="s2">&quot;coef_down&quot;</span><span class="p">]</span> <span class="o">*</span> <span class="n">c_down_harm</span>
-            <span class="o">+</span> <span class="n">ref</span><span class="p">[</span><span class="s2">&quot;coef_down_hilbert&quot;</span><span class="p">]</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_transform_pitch</span><span class="p">(</span><span class="n">c_down_harm</span><span class="p">)</span>
+            <span class="n">ref</span><span class="p">[</span><span class="s2">"coef_t"</span><span class="p">]</span> <span class="o">*</span> <span class="n">c_t_harm</span>
+            <span class="o">+</span> <span class="n">ref</span><span class="p">[</span><span class="s2">"coef_t_hilbert"</span><span class="p">]</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_transform_pitch</span><span class="p">(</span><span class="n">c_t_harm</span><span class="p">)</span>
+            <span class="o">+</span> <span class="n">ref</span><span class="p">[</span><span class="s2">"coef_down"</span><span class="p">]</span> <span class="o">*</span> <span class="n">c_down_harm</span>
+            <span class="o">+</span> <span class="n">ref</span><span class="p">[</span><span class="s2">"coef_down_hilbert"</span><span class="p">]</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_transform_pitch</span><span class="p">(</span><span class="n">c_down_harm</span><span class="p">)</span>
         <span class="p">)</span>
 
         <span class="n">dchic_new</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">col</span><span class="p">]</span> <span class="o">=</span> <span class="n">dchic_mean</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span> <span class="o">+</span> <span class="n">c_up_ideal</span> <span class="o">-</span> <span class="n">c_harm</span>
         <span class="k">return</span> <span class="n">dchic_new</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_calc_dchic_mean</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">split</span><span class="p">,</span> <span class="n">inv</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;One modified Newton step on the prescribed pitchwise-mean quantities.</span>
+<span class="w">        </span><span class="sd">"""One modified Newton step on the prescribed pitchwise-mean quantities.</span>
 
 <span class="sd">        The residual is evaluated on the state about to be corrected and only</span>
 <span class="sd">        the Jacobian is frozen, so successive timesteps converge on the target</span>
@@ -622,14 +623,14 @@
 <span class="sd">            ``(incoming characteristic columns, prescribed target rows)``. The</span>
 <span class="sd">            two are the same length, so the system is square.</span>
 <span class="sd">        inv : array</span>
-<span class="sd">            Inverse of that system&#39;s Jacobian, from :meth:`_calc_inv_jac`.</span>
+<span class="sd">            Inverse of that system's Jacobian, from :meth:`_calc_inv_jac`.</span>
 
 <span class="sd">        Returns</span>
 <span class="sd">        -------</span>
 <span class="sd">        array</span>
 <span class="sd">            Change in each incoming characteristic, in the column order of</span>
 <span class="sd">            ``split``, shape ``(*span_shape, len(cols))``.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">rows</span> <span class="o">=</span> <span class="n">split</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>
         <span class="n">resid</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">(</span>
             <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_pitch_mean</span><span class="p">(</span><span class="n">target</span><span class="p">[</span><span class="n">row</span><span class="p">]</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">row</span><span class="p">])</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">],</span>
@@ -638,7 +639,7 @@
         <span class="k">return</span> <span class="o">-</span><span class="n">util</span><span class="o">.</span><span class="n">matvec</span><span class="p">(</span><span class="n">inv</span><span class="p">,</span> <span class="n">resid</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_calc_entering</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">avg</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Span stations the mean flow enters through, with hysteresis.</span>
+<span class="w">        </span><span class="sd">"""Span stations the mean flow enters through, with hysteresis.</span>
 
 <span class="sd">        Worked in the inward-normal velocity :math:`V_x n_x`, positive where</span>
 <span class="sd">        flow comes into the domain, so the same test serves a face of either</span>
@@ -663,7 +664,7 @@
 <span class="sd">        -------</span>
 <span class="sd">        array</span>
 <span class="sd">            Boolean, shape ``(nspan,)``.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">sign</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sign_interior</span>
         <span class="n">cons</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block_view_offset_1</span><span class="o">.</span><span class="n">conserved_nd</span>
         <span class="n">u_int</span> <span class="o">=</span> <span class="n">sign</span> <span class="o">*</span> <span class="p">(</span>
@@ -680,7 +681,7 @@
         <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">where</span><span class="p">(</span><span class="n">prev</span><span class="p">,</span> <span class="o">~</span><span class="n">off</span><span class="p">,</span> <span class="n">on</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_calc_hilbert</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Build the pitchwise Hilbert transform matrix.</span>
+<span class="w">        </span><span class="sa">r</span><span class="sd">"""Build the pitchwise Hilbert transform matrix.</span>
 
 <span class="sd">        The non-reflecting relations are written per pitchwise Fourier mode</span>
 <span class="sd">        :math:`m` in terms of the wave parameter</span>
@@ -693,7 +694,7 @@
 <span class="sd">        transform is taken at run time.</span>
 
 <span class="sd">        The sign of the Hilbert term follows the discrete mode index, opposite</span>
-<span class="sd">        in Giles&#39; transform pair to the continuous wavenumber; taken backwards</span>
+<span class="sd">        in Giles' transform pair to the continuous wavenumber; taken backwards</span>
 <span class="sd">        the condition amplifies rather than absorbs, as steady potential flow</span>
 <span class="sd">        upstream of a blade row shows. Summing analysis and synthesis directly</span>
 <span class="sd">        with the node weights :attr:`~ember.patch.RevolutionPatch.weight_pitch`</span>
@@ -703,7 +704,7 @@
 <span class="sd">                \sin\left(\frac{2\pi m(\theta_b - \theta_a)}{P}\right),</span>
 
 <span class="sd">        assumes no uniform spacing, the weights a quadrature rule summing to</span>
-<span class="sd">        one. Modes stop as Giles&#39; do, at :math:`M = (N-1)//2` of :math:`N`</span>
+<span class="sd">        one. Modes stop as Giles' do, at :math:`M = (N-1)//2` of :math:`N`</span>
 <span class="sd">        distinct nodes, short of the ambiguous Nyquist mode. Exact on a uniform</span>
 <span class="sd">        mesh, the quadrature degrades above the harmonics the *coarsest*</span>
 <span class="sd">        spacing resolves, a stretched pitch reflecting a little at the shortest</span>
@@ -711,7 +712,7 @@
 
 <span class="sd">        Each span station is its own cascade, with one matrix shared by all if</span>
 <span class="sd">        they share a node distribution, else one each, ``(nspan, npitch, npitch)``.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">block</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block</span>
         <span class="n">pitch</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">pitch</span><span class="p">)</span>
 
@@ -729,8 +730,8 @@
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">w_sum</span> <span class="o">-</span> <span class="mf">1.0</span><span class="p">)</span><span class="o">.</span><span class="n">max</span><span class="p">()</span> <span class="o">&gt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rtol_geom</span><span class="p">:</span>
             <span class="n">bad</span> <span class="o">=</span> <span class="n">w_sum</span><span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">argmax</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">w_sum</span> <span class="o">-</span> <span class="mf">1.0</span><span class="p">))]</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_desc</span><span class="o">.</span><span class="n">capitalize</span><span class="p">()</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">label</span><span class="si">!r}</span><span class="s2"> must span a whole &quot;</span>
-                <span class="sa">f</span><span class="s2">&quot;pitch: node weights sum to </span><span class="si">{</span><span class="n">bad</span><span class="si">:</span><span class="s2">.6g</span><span class="si">}</span><span class="s2">, expected 1.&quot;</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_desc</span><span class="o">.</span><span class="n">capitalize</span><span class="p">()</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">label</span><span class="si">!r}</span><span class="s2"> must span a whole "</span>
+                <span class="sa">f</span><span class="s2">"pitch: node weights sum to </span><span class="si">{</span><span class="n">bad</span><span class="si">:</span><span class="s2">.6g</span><span class="si">}</span><span class="s2">, expected 1."</span>
             <span class="p">)</span>
 
         <span class="c1"># A patch spanning the whole pitch repeats the periodic node at both</span>
@@ -740,8 +741,8 @@
         <span class="n">m_max</span> <span class="o">=</span> <span class="p">(</span><span class="n">n_dist</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="o">//</span> <span class="mi">2</span>
         <span class="k">if</span> <span class="n">m_max</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_desc</span><span class="o">.</span><span class="n">capitalize</span><span class="p">()</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">label</span><span class="si">!r}</span><span class="s2"> needs at least 3 &quot;</span>
-                <span class="sa">f</span><span class="s2">&quot;pitchwise nodes to resolve one harmonic, got </span><span class="si">{</span><span class="n">n_dist</span><span class="si">}</span><span class="s2">.&quot;</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_desc</span><span class="o">.</span><span class="n">capitalize</span><span class="p">()</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">label</span><span class="si">!r}</span><span class="s2"> needs at least 3 "</span>
+                <span class="sa">f</span><span class="s2">"pitchwise nodes to resolve one harmonic, got </span><span class="si">{</span><span class="n">n_dist</span><span class="si">}</span><span class="s2">."</span>
             <span class="p">)</span>
 
         <span class="c1"># The sum over modes of sin(m phi) in closed form, a conjugate Dirichlet</span>
@@ -775,7 +776,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_hilbert</span> <span class="o">=</span> <span class="n">hilbert</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_calc_inv_jac</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">c2t</span><span class="p">,</span> <span class="n">split</span><span class="p">,</span> <span class="n">where</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Invert the mean-mode Jacobian of one split, checking it is not singular.</span>
+<span class="w">        </span><span class="sd">"""Invert the mean-mode Jacobian of one split, checking it is not singular.</span>
 
 <span class="sd">        Parameters</span>
 <span class="sd">        ----------</span>
@@ -792,21 +793,21 @@
 <span class="sd">        -------</span>
 <span class="sd">        array</span>
 <span class="sd">            Inverse, broadcast over the patch shape by :meth:`_span_bcast`.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">cols</span><span class="p">,</span> <span class="n">rows</span> <span class="o">=</span> <span class="n">split</span>
         <span class="n">jac</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ascontiguousarray</span><span class="p">(</span><span class="n">c2t</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="p">:][</span><span class="o">...</span><span class="p">,</span> <span class="n">cols</span><span class="p">])</span>
         <span class="n">det</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">det</span><span class="p">(</span><span class="n">jac</span><span class="p">)</span>
         <span class="n">hadamard</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">prod</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">jac</span><span class="p">,</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">),</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">det</span><span class="p">)</span> <span class="o">&lt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rtol_det</span> <span class="o">*</span> <span class="n">hadamard</span><span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_desc</span><span class="o">.</span><span class="n">capitalize</span><span class="p">()</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">label</span><span class="si">!r}</span><span class="s2"> has a singular mean &quot;</span>
-                <span class="sa">f</span><span class="s2">&quot;characteristic Jacobian for a span station the flow </span><span class="si">{</span><span class="n">where</span><span class="si">}</span><span class="s2">; &quot;</span>
-                <span class="s2">&quot;the mean state is degenerate (extreme swirl).&quot;</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_desc</span><span class="o">.</span><span class="n">capitalize</span><span class="p">()</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">label</span><span class="si">!r}</span><span class="s2"> has a singular mean "</span>
+                <span class="sa">f</span><span class="s2">"characteristic Jacobian for a span station the flow </span><span class="si">{</span><span class="n">where</span><span class="si">}</span><span class="s2">; "</span>
+                <span class="s2">"the mean state is degenerate (extreme swirl)."</span>
             <span class="p">)</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">inv</span><span class="p">(</span><span class="n">jac</span><span class="p">))</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_calc_mask_out</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Boolean mask of the characteristic components the interior march owns.</span>
+<span class="w">        </span><span class="sd">"""Boolean mask of the characteristic components the interior march owns.</span>
 
 <span class="sd">        The complement of the incoming columns of whichever split each span</span>
 <span class="sd">        station is on.</span>
@@ -817,7 +818,7 @@
 <span class="sd">            Boolean, broadcastable against ``(*shape, 5)``. A bare length-5</span>
 <span class="sd">            mask while every station is on one split; one entry per span station</span>
 <span class="sd">            once they are mixed.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">mask_entering</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_mask_from_split</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_split_entering</span><span class="p">)</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_entering</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
             <span class="k">return</span> <span class="n">mask_entering</span>
@@ -831,13 +832,13 @@
         <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_calc_reference</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Freeze the pitchwise-mean state and everything derived from it.</span>
+<span class="w">        </span><span class="sd">"""Freeze the pitchwise-mean state and everything derived from it.</span>
 
 <span class="sd">        Called once per timestep from :meth:`update_soln`. Giles defines the</span>
 <span class="sd">        characteristic variables as perturbations about the average flow at time</span>
 <span class="sd">        level ``n``, so the reference state and every Jacobian evaluated on it</span>
 <span class="sd">        are held fixed for all the Runge-Kutta stages of a step.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">set_block_avg</span><span class="p">()</span>
         <span class="n">avg</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block_avg</span>
 
@@ -868,21 +869,21 @@
         <span class="c1">#</span>
         <span class="c1"># Warned rather than raised, and the step taken anyway: the condition</span>
         <span class="c1"># is not implemented above Mach 1, but the usual way to arrive here is</span>
-        <span class="c1"># a march on its way to blowing up, which is the solver&#39;s divergence to</span>
+        <span class="c1"># a march on its way to blowing up, which is the solver's divergence to</span>
         <span class="c1"># report through Grid.check_nan. A case that is supersonic by design</span>
         <span class="c1"># gets the same warning on its first step.</span>
         <span class="n">unsupported</span> <span class="o">=</span> <span class="kc">True</span>
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">Mn</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="mf">1.0</span><span class="p">):</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_warn_unsupported</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;is supersonic normal to the face (max normal Mach &quot;</span>
-                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">Mn</span><span class="p">)))</span><span class="si">:</span><span class="s2">.4g</span><span class="si">}</span><span class="s2">); only a normally subsonic &quot;</span>
-                <span class="s2">&quot;mean state is implemented&quot;</span>
+                <span class="sa">f</span><span class="s2">"is supersonic normal to the face (max normal Mach "</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">Mn</span><span class="p">)))</span><span class="si">:</span><span class="s2">.4g</span><span class="si">}</span><span class="s2">); only a normally subsonic "</span>
+                <span class="s2">"mean state is implemented"</span>
             <span class="p">)</span>
         <span class="k">elif</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">Msq</span> <span class="o">&gt;=</span> <span class="mf">1.0</span><span class="p">):</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_warn_unsupported</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;has a supersonic mean state (max Mach &quot;</span>
-                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">Msq</span><span class="p">)))</span><span class="si">:</span><span class="s2">.4g</span><span class="si">}</span><span class="s2">); the supersonic branch of &quot;</span>
-                <span class="s2">&quot;the wave parameter is not implemented&quot;</span>
+                <span class="sa">f</span><span class="s2">"has a supersonic mean state (max Mach "</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">max</span><span class="p">(</span><span class="n">Msq</span><span class="p">)))</span><span class="si">:</span><span class="s2">.4g</span><span class="si">}</span><span class="s2">); the supersonic branch of "</span>
+                <span class="s2">"the wave parameter is not implemented"</span>
             <span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="c1"># Back inside the envelope, so a later excursion is news again.</span>
@@ -892,7 +893,7 @@
         <span class="c1"># Past Mach 1 the wave parameter below takes the square root of a</span>
         <span class="c1"># negative number and the Jacobians go singular, so the rest of this</span>
         <span class="c1"># runs on invalid values by construction. The warning above is the</span>
-        <span class="c1"># report; numpy&#39;s per-operation RuntimeWarnings on top of it are noise,</span>
+        <span class="c1"># report; numpy's per-operation RuntimeWarnings on top of it are noise,</span>
         <span class="c1"># and a diverging march would emit them every step from deep inside the</span>
         <span class="c1"># linear algebra. Suppressed only on the branch that has already warned,</span>
         <span class="c1"># so the ordinary path still surfaces an unexpected invalid value.</span>
@@ -900,34 +901,34 @@
             <span class="bp">self</span><span class="o">.</span><span class="n">_calc_reference_tail</span><span class="p">(</span><span class="n">avg</span><span class="p">,</span> <span class="n">Mn</span><span class="p">,</span> <span class="n">Mt</span><span class="p">,</span> <span class="n">Msq</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_calc_reference_tail</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">avg</span><span class="p">,</span> <span class="n">Mn</span><span class="p">,</span> <span class="n">Mt</span><span class="p">,</span> <span class="n">Msq</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Build the frozen Jacobians and wave parameter of :meth:`_calc_reference`.</span>
+<span class="w">        </span><span class="sd">"""Build the frozen Jacobians and wave parameter of :meth:`_calc_reference`.</span>
 
 <span class="sd">        Split out so the caller can wrap it in the error state a mean state</span>
 <span class="sd">        outside the implemented envelope needs, without indenting the whole</span>
 <span class="sd">        body behind a conditional context manager.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">c2t</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_chic_to_target</span><span class="p">(</span><span class="n">avg</span><span class="p">)</span>
         <span class="c1"># Filled in place into buffers sized once in attach_to_block, instead</span>
-        <span class="c1"># of allocating prim/p2c/c2p fresh every timestep; _span_bcast&#39;s</span>
+        <span class="c1"># of allocating prim/p2c/c2p fresh every timestep; _span_bcast's</span>
         <span class="c1"># reshape is a view of the same buffer, not a copy, so this remains</span>
         <span class="c1"># zero-allocation on repeat calls.</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_prim</span><span class="p">(</span><span class="n">avg</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_ref_prim_buf</span><span class="p">)</span>
         <span class="n">perturbation</span><span class="o">.</span><span class="n">primitive_to_chic</span><span class="p">(</span><span class="n">avg</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_ref_p2c_buf</span><span class="p">)</span>
         <span class="n">perturbation</span><span class="o">.</span><span class="n">chic_to_primitive</span><span class="p">(</span><span class="n">avg</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_ref_c2p_buf</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_ref</span> <span class="o">=</span> <span class="p">{</span>
-            <span class="s2">&quot;prim&quot;</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_ref_prim_buf</span><span class="p">),</span>
-            <span class="s2">&quot;p2c&quot;</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_ref_p2c_buf</span><span class="p">),</span>
-            <span class="s2">&quot;c2p&quot;</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_ref_c2p_buf</span><span class="p">),</span>
+            <span class="s2">"prim"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_ref_prim_buf</span><span class="p">),</span>
+            <span class="s2">"p2c"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_ref_p2c_buf</span><span class="p">),</span>
+            <span class="s2">"c2p"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_ref_c2p_buf</span><span class="p">),</span>
             <span class="c1"># Both built at every station, whichever split it is on. Neither</span>
             <span class="c1"># goes singular anywhere the guards above admit, so there is nothing</span>
             <span class="c1"># to gain by building them conditionally and a branch to lose.</span>
-            <span class="s2">&quot;inv_entering&quot;</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_calc_inv_jac</span><span class="p">(</span><span class="n">c2t</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_entering</span><span class="p">,</span> <span class="s2">&quot;enters&quot;</span><span class="p">),</span>
-            <span class="s2">&quot;inv_leaving&quot;</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_calc_inv_jac</span><span class="p">(</span><span class="n">c2t</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_leaving</span><span class="p">,</span> <span class="s2">&quot;leaves&quot;</span><span class="p">),</span>
+            <span class="s2">"inv_entering"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_calc_inv_jac</span><span class="p">(</span><span class="n">c2t</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_entering</span><span class="p">,</span> <span class="s2">"enters"</span><span class="p">),</span>
+            <span class="s2">"inv_leaving"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_calc_inv_jac</span><span class="p">(</span><span class="n">c2t</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_split_leaving</span><span class="p">,</span> <span class="s2">"leaves"</span><span class="p">),</span>
         <span class="p">}</span>
         <span class="c1"># The wave parameter magnitude, sqrt(1 - M^2). Both the axial and the</span>
-        <span class="c1"># tangential Mach number enter it, but not the radial one: Saxer&#39;s</span>
+        <span class="c1"># tangential Mach number enter it, but not the radial one: Saxer's</span>
         <span class="c1"># quasi-3D theory treats each span station as a two-dimensional cascade</span>
-        <span class="c1"># (his Eq. 15). Only the relation this face&#39;s orientation makes live is</span>
+        <span class="c1"># (his Eq. 15). Only the relation this face's orientation makes live is</span>
         <span class="c1"># built; see the module docstring.</span>
         <span class="n">wave</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="n">Msq</span><span class="p">)</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sign_interior</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
@@ -936,7 +937,7 @@
             <span class="bp">self</span><span class="o">.</span><span class="n">_ref</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_calc_ref_leaving</span><span class="p">(</span><span class="n">Mn</span><span class="p">,</span> <span class="n">Mt</span><span class="p">,</span> <span class="n">wave</span><span class="p">))</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_calc_ref_entering</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">c2t</span><span class="p">,</span> <span class="n">Mn</span><span class="p">,</span> <span class="n">Mt</span><span class="p">,</span> <span class="n">wave</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Coefficients of Giles Eq. 5.17 and of the uniform ho/s solve.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Coefficients of Giles Eq. 5.17 and of the uniform ho/s solve."""</span>
         <span class="c1"># Stagnation enthalpy and entropy against the entropy and</span>
         <span class="c1"># downstream-running pressure characteristics, the two left free once</span>
         <span class="c1"># the vorticity characteristics are fixed by the non-reflecting theory.</span>
@@ -947,15 +948,15 @@
         <span class="n">jac_local</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ascontiguousarray</span><span class="p">(</span><span class="n">c2t</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">:</span><span class="mi">2</span><span class="p">,</span> <span class="mi">1</span><span class="p">::</span><span class="mi">3</span><span class="p">])</span>
 
         <span class="k">return</span> <span class="p">{</span>
-            <span class="s2">&quot;inv_local&quot;</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">inv</span><span class="p">(</span><span class="n">jac_local</span><span class="p">)),</span>
-            <span class="s2">&quot;couple_r&quot;</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ascontiguousarray</span><span class="p">(</span><span class="n">c2t</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">:</span><span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">])),</span>
-            <span class="s2">&quot;couple_t&quot;</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ascontiguousarray</span><span class="p">(</span><span class="n">c2t</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">:</span><span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">])),</span>
-            <span class="s2">&quot;coef_local&quot;</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="o">-</span><span class="n">Mt</span> <span class="o">/</span> <span class="p">(</span><span class="mf">1.0</span> <span class="o">+</span> <span class="n">Mn</span><span class="p">)),</span>
-            <span class="s2">&quot;coef_hilbert&quot;</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="n">wave</span> <span class="o">/</span> <span class="p">(</span><span class="mf">1.0</span> <span class="o">+</span> <span class="n">Mn</span><span class="p">)),</span>
+            <span class="s2">"inv_local"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">inv</span><span class="p">(</span><span class="n">jac_local</span><span class="p">)),</span>
+            <span class="s2">"couple_r"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ascontiguousarray</span><span class="p">(</span><span class="n">c2t</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">:</span><span class="mi">2</span><span class="p">,</span> <span class="mi">2</span><span class="p">])),</span>
+            <span class="s2">"couple_t"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ascontiguousarray</span><span class="p">(</span><span class="n">c2t</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">:</span><span class="mi">2</span><span class="p">,</span> <span class="mi">3</span><span class="p">])),</span>
+            <span class="s2">"coef_local"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="o">-</span><span class="n">Mt</span> <span class="o">/</span> <span class="p">(</span><span class="mf">1.0</span> <span class="o">+</span> <span class="n">Mn</span><span class="p">)),</span>
+            <span class="s2">"coef_hilbert"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="n">wave</span> <span class="o">/</span> <span class="p">(</span><span class="mf">1.0</span> <span class="o">+</span> <span class="n">Mn</span><span class="p">)),</span>
         <span class="p">}</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_calc_ref_leaving</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">Mn</span><span class="p">,</span> <span class="n">Mt</span><span class="p">,</span> <span class="n">wave</span><span class="p">):</span>
-<span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Coefficients of the rationalised Giles Eq. 5.32, per span station.</span>
+<span class="w">        </span><span class="sa">r</span><span class="sd">"""Coefficients of the rationalised Giles Eq. 5.32, per span station.</span>
 
 <span class="sd">        Since :math:`(\beta - M_t)(-\beta - M_t) = 1 - M_n^2` is real and</span>
 <span class="sd">        mode-independent, rationalising the relation splits it into local terms</span>
@@ -975,20 +976,20 @@
 <span class="sd">        perturbation for pure acoustics; and the steady potential mode</span>
 <span class="sd">        downstream of the plane, :math:`\phi \sim e^{-\mu x}\cos(l\theta)` with</span>
 <span class="sd">        :math:`\mu = |l|/\sqrt{1-M^2}`, satisfies it exactly.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="c1"># 1 - Mn^2 is the product of the wave-parameter denominator and its</span>
         <span class="c1"># conjugate; it is bounded away from zero by the normally subsonic check</span>
         <span class="c1"># in the caller.</span>
         <span class="n">denom</span> <span class="o">=</span> <span class="mf">1.0</span> <span class="o">-</span> <span class="n">Mn</span><span class="o">**</span><span class="mi">2</span>
         <span class="k">return</span> <span class="p">{</span>
-            <span class="s2">&quot;coef_t&quot;</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="o">-</span><span class="mf">2.0</span> <span class="o">*</span> <span class="n">Mn</span> <span class="o">*</span> <span class="n">Mt</span> <span class="o">/</span> <span class="n">denom</span><span class="p">),</span>
-            <span class="s2">&quot;coef_t_hilbert&quot;</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="mf">2.0</span> <span class="o">*</span> <span class="n">Mn</span> <span class="o">*</span> <span class="n">wave</span> <span class="o">/</span> <span class="n">denom</span><span class="p">),</span>
-            <span class="s2">&quot;coef_down&quot;</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">((</span><span class="n">Mt</span><span class="o">**</span><span class="mi">2</span> <span class="o">-</span> <span class="n">wave</span><span class="o">**</span><span class="mi">2</span><span class="p">)</span> <span class="o">/</span> <span class="n">denom</span><span class="p">),</span>
-            <span class="s2">&quot;coef_down_hilbert&quot;</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="o">-</span><span class="mf">2.0</span> <span class="o">*</span> <span class="n">Mt</span> <span class="o">*</span> <span class="n">wave</span> <span class="o">/</span> <span class="n">denom</span><span class="p">),</span>
+            <span class="s2">"coef_t"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="o">-</span><span class="mf">2.0</span> <span class="o">*</span> <span class="n">Mn</span> <span class="o">*</span> <span class="n">Mt</span> <span class="o">/</span> <span class="n">denom</span><span class="p">),</span>
+            <span class="s2">"coef_t_hilbert"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="mf">2.0</span> <span class="o">*</span> <span class="n">Mn</span> <span class="o">*</span> <span class="n">wave</span> <span class="o">/</span> <span class="n">denom</span><span class="p">),</span>
+            <span class="s2">"coef_down"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">((</span><span class="n">Mt</span><span class="o">**</span><span class="mi">2</span> <span class="o">-</span> <span class="n">wave</span><span class="o">**</span><span class="mi">2</span><span class="p">)</span> <span class="o">/</span> <span class="n">denom</span><span class="p">),</span>
+            <span class="s2">"coef_down_hilbert"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_span_bcast</span><span class="p">(</span><span class="o">-</span><span class="mf">2.0</span> <span class="o">*</span> <span class="n">Mt</span> <span class="o">*</span> <span class="n">wave</span> <span class="o">/</span> <span class="n">denom</span><span class="p">),</span>
         <span class="p">}</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_calc_split</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">entering</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;The characteristic/target split of a span station, from the table above.</span>
+<span class="w">        </span><span class="sd">"""The characteristic/target split of a span station, from the table above.</span>
 
 <span class="sd">        Parameters</span>
 <span class="sd">        ----------</span>
@@ -1000,7 +1001,7 @@
 <span class="sd">        tuple</span>
 <span class="sd">            ``(incoming characteristic columns, prescribed target rows)``, the</span>
 <span class="sd">            two the same length so the mean-mode system is square.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="c1"># The acoustic that runs against the inward normal is the one the</span>
         <span class="c1"># interior owns; the other is incoming whichever way the flow runs.</span>
         <span class="n">acoustic</span> <span class="o">=</span> <span class="mi">1</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_sign_interior</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="mi">0</span>
@@ -1009,7 +1010,7 @@
         <span class="k">return</span> <span class="p">[</span><span class="n">acoustic</span><span class="p">],</span> <span class="p">[</span><span class="mi">4</span><span class="p">]</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_check_face</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Validate the boundary surface and settle the interface frame on it.</span>
+<span class="w">        </span><span class="sd">"""Validate the boundary surface and settle the interface frame on it.</span>
 
 <span class="sd">        The face may be any surface of revolution, so the frame axis</span>
 <span class="sd">        :math:`n` is derived from the geometry rather than assumed to be</span>
@@ -1021,7 +1022,7 @@
 <span class="sd">        directly. The geometry is not consulted to second-guess it: on a face</span>
 <span class="sd">        of any orientation the patch a user put there is the declaration of</span>
 <span class="sd">        what that face is.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="c1"># The fused kernel of _recombine broadcasts the reference state along</span>
         <span class="c1"># the span, and only the j and k variants of it are built. A face of</span>
         <span class="c1"># constant i can never span along i, so this was unreachable while the</span>
@@ -1029,10 +1030,10 @@
         <span class="c1"># j or k on a general surface of revolution can.</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">span_dim</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_desc</span><span class="o">.</span><span class="n">capitalize</span><span class="p">()</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">label</span><span class="si">!r}</span><span class="s2"> spans along i, which &quot;</span>
-                <span class="s2">&quot;the characteristic reconstruction has no kernel for; put the &quot;</span>
-                <span class="s2">&quot;patch on a face of constant i, or add &quot;</span>
-                <span class="s2">&quot;nonreflecting_recombine_bcast_i.&quot;</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_desc</span><span class="o">.</span><span class="n">capitalize</span><span class="p">()</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">label</span><span class="si">!r}</span><span class="s2"> spans along i, which "</span>
+                <span class="s2">"the characteristic reconstruction has no kernel for; put the "</span>
+                <span class="s2">"patch on a face of constant i, or add "</span>
+                <span class="s2">"nonreflecting_recombine_bcast_i."</span>
             <span class="p">)</span>
 
         <span class="n">block</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block</span>
@@ -1040,9 +1041,9 @@
         <span class="n">inward</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_inward_meridional</span><span class="p">()</span>
         <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">linalg</span><span class="o">.</span><span class="n">norm</span><span class="p">(</span><span class="n">inward</span><span class="p">,</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">max</span><span class="p">()</span> <span class="o">&lt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rtol_geom</span> <span class="o">*</span> <span class="n">Lref</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_desc</span><span class="o">.</span><span class="n">capitalize</span><span class="p">()</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">label</span><span class="si">!r}</span><span class="s2"> cannot tell which &quot;</span>
-                <span class="s2">&quot;side its interior lies on: the first interior layer lies in &quot;</span>
-                <span class="s2">&quot;the face.&quot;</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_desc</span><span class="o">.</span><span class="n">capitalize</span><span class="p">()</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">label</span><span class="si">!r}</span><span class="s2"> cannot tell which "</span>
+                <span class="s2">"side its interior lies on: the first interior layer lies in "</span>
+                <span class="s2">"the face."</span>
             <span class="p">)</span>
 
         <span class="c1"># Read off the class, not the instance, so that a patch whose class</span>
@@ -1064,7 +1065,7 @@
             <span class="bp">self</span><span class="o">.</span><span class="n">_build_rot_matrices</span><span class="p">(</span><span class="n">inward</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_provisional_sign</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Which side of the face the interior is on, from the geometry alone.</span>
+<span class="w">        </span><span class="sd">"""Which side of the face the interior is on, from the geometry alone.</span>
 
 <span class="sd">        Used only by a patch whose class leaves :attr:`_sign_interior` open and</span>
 <span class="sd">        which has no flow yet to settle it against. The rule is to make the</span>
@@ -1081,7 +1082,7 @@
 <span class="sd">        -------</span>
 <span class="sd">        int</span>
 <span class="sd">            ``+1`` or ``-1``.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">normal</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rot_to</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="p">:]</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="o">-</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
         <span class="n">n_x</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">normal</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span>
         <span class="k">if</span> <span class="nb">abs</span><span class="p">(</span><span class="n">n_x</span><span class="p">)</span> <span class="o">&gt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rtol_geom</span><span class="p">:</span>
@@ -1089,78 +1090,78 @@
         <span class="k">return</span> <span class="mi">1</span> <span class="k">if</span> <span class="nb">float</span><span class="p">(</span><span class="n">normal</span><span class="p">[:,</span> <span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">mean</span><span class="p">())</span> <span class="o">&gt;</span> <span class="mf">0.0</span> <span class="k">else</span> <span class="o">-</span><span class="mi">1</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">__setstate__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">state</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Restore pickled state, keeping the setter calls of an older file.</span>
+<span class="w">        </span><span class="sd">"""Restore pickled state, keeping the setter calls of an older file.</span>
 
 <span class="sd">        A patch pickled before the prescription was stored held the setter</span>
 <span class="sd">        calls that filled its target instead, keyed by setter name. They are</span>
 <span class="sd">        run once at the next attach, which is when the setters can reach a</span>
 <span class="sd">        fluid, and fill the prescription as a call made today would.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="c1"># Deprecated, for EMB files written before 0.7.0 only: remove this and</span>
         <span class="c1"># the migration in attach_to_block once those need no longer load</span>
         <span class="n">state</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">state</span><span class="p">)</span>
-        <span class="n">calls</span> <span class="o">=</span> <span class="n">state</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">&quot;_target_calls&quot;</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="n">calls</span> <span class="o">=</span> <span class="n">state</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"_target_calls"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">__setstate__</span><span class="p">(</span><span class="n">state</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_calls_to_migrate</span> <span class="o">=</span> <span class="n">calls</span> <span class="ow">or</span> <span class="kc">None</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_convert_targets</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Write every prescribed row from the prescription.</span>
+<span class="w">        </span><span class="sd">"""Write every prescribed row from the prescription.</span>
 
 <span class="sd">        Against the fluid and the face as they are now, so this is what keeps a</span>
 <span class="sd">        prescription meaning what the caller gave after either changes.</span>
 <span class="sd">        Subclasses extend it with the quantities they prescribe; the stagnation</span>
-<span class="sd">        state is here because both an inflow and an outflow&#39;s backflow take it.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">if</span> <span class="s2">&quot;stagnation&quot;</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_prescribed</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_write_stagnation</span><span class="p">(</span><span class="o">*</span><span class="bp">self</span><span class="o">.</span><span class="n">_prescribed</span><span class="p">[</span><span class="s2">&quot;stagnation&quot;</span><span class="p">])</span>
+<span class="sd">        state is here because both an inflow and an outflow's backflow take it.</span>
+<span class="sd">        """</span>
+        <span class="k">if</span> <span class="s2">"stagnation"</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_prescribed</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_write_stagnation</span><span class="p">(</span><span class="o">*</span><span class="bp">self</span><span class="o">.</span><span class="n">_prescribed</span><span class="p">[</span><span class="s2">"stagnation"</span><span class="p">])</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_prescribe</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="o">*</span><span class="n">values</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Keep a prescription in the caller&#39;s units, copied as given.</span>
+<span class="w">        </span><span class="sd">"""Keep a prescription in the caller's units, copied as given.</span>
 
 <span class="sd">        Called by a setter once its conversion has succeeded, so a rejected</span>
 <span class="sd">        value leaves the previous prescription in place. Two setters keeping</span>
 <span class="sd">        the same ``key`` fill the same rows, and the later call simply replaces</span>
 <span class="sd">        the earlier.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_prescribed</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">value</span><span class="p">)</span> <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">values</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_prescribe_ho_s</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ho</span><span class="p">,</span> <span class="n">s</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Prescribe a stagnation state given as enthalpy and entropy.</span>
+<span class="w">        </span><span class="sd">"""Prescribe a stagnation state given as enthalpy and entropy.</span>
 
 <span class="sd">        The rows are written from ``ho`` and ``s`` as given, but what is kept is</span>
 <span class="sd">        the stagnation pressure and temperature they mean under the fluid in</span>
 <span class="sd">        force now, so a later change of fluid holds the physical state rather</span>
 <span class="sd">        than the two numbers, which a change of datum would move.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
-        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="p">((</span><span class="s2">&quot;ho&quot;</span><span class="p">,</span> <span class="n">ho</span><span class="p">),</span> <span class="p">(</span><span class="s2">&quot;s&quot;</span><span class="p">,</span> <span class="n">s</span><span class="p">)):</span>
+<span class="sd">        """</span>
+        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="p">((</span><span class="s2">"ho"</span><span class="p">,</span> <span class="n">ho</span><span class="p">),</span> <span class="p">(</span><span class="s2">"s"</span><span class="p">,</span> <span class="n">s</span><span class="p">)):</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
-                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must be finite&quot;</span><span class="p">)</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must be finite"</span><span class="p">)</span>
         <span class="n">fluid</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block</span><span class="o">.</span><span class="n">fluid</span>
         <span class="n">ho_nd</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">ho</span><span class="p">)</span> <span class="o">/</span> <span class="n">fluid</span><span class="o">.</span><span class="n">u_ref</span>
         <span class="n">s_nd</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">s</span><span class="p">)</span> <span class="o">/</span> <span class="n">fluid</span><span class="o">.</span><span class="n">Rgas_ref</span>
         <span class="n">rhoo_nd</span><span class="p">,</span> <span class="n">uo_nd</span> <span class="o">=</span> <span class="n">fluid</span><span class="o">.</span><span class="n">set_h_s</span><span class="p">(</span><span class="n">ho_nd</span><span class="p">,</span> <span class="n">s_nd</span><span class="p">)</span>
         <span class="n">Po</span> <span class="o">=</span> <span class="n">fluid</span><span class="o">.</span><span class="n">get_P</span><span class="p">(</span><span class="n">rhoo_nd</span><span class="p">,</span> <span class="n">uo_nd</span><span class="p">)</span> <span class="o">*</span> <span class="n">fluid</span><span class="o">.</span><span class="n">P_ref</span>
         <span class="n">To</span> <span class="o">=</span> <span class="n">fluid</span><span class="o">.</span><span class="n">get_T</span><span class="p">(</span><span class="n">rhoo_nd</span><span class="p">,</span> <span class="n">uo_nd</span><span class="p">)</span> <span class="o">*</span> <span class="n">fluid</span><span class="o">.</span><span class="n">T_ref</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="s2">&quot;ho&quot;</span><span class="p">,</span> <span class="n">ho_nd</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="s2">&quot;s&quot;</span><span class="p">,</span> <span class="n">s_nd</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_prescribe</span><span class="p">(</span><span class="s2">&quot;stagnation&quot;</span><span class="p">,</span> <span class="n">Po</span><span class="p">,</span> <span class="n">To</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="s2">"ho"</span><span class="p">,</span> <span class="n">ho_nd</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="s2">"s"</span><span class="p">,</span> <span class="n">s_nd</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_prescribe</span><span class="p">(</span><span class="s2">"stagnation"</span><span class="p">,</span> <span class="n">Po</span><span class="p">,</span> <span class="n">To</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_write_stagnation</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">Po</span><span class="p">,</span> <span class="n">To</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Write the stagnation enthalpy and entropy rows from ``Po`` and ``To``.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Write the stagnation enthalpy and entropy rows from ``Po`` and ``To``."""</span>
         <span class="n">fluid</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block</span><span class="o">.</span><span class="n">fluid</span>
-        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">val</span> <span class="ow">in</span> <span class="p">((</span><span class="s2">&quot;Po&quot;</span><span class="p">,</span> <span class="n">Po</span><span class="p">),</span> <span class="p">(</span><span class="s2">&quot;To&quot;</span><span class="p">,</span> <span class="n">To</span><span class="p">)):</span>
+        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">val</span> <span class="ow">in</span> <span class="p">((</span><span class="s2">"Po"</span><span class="p">,</span> <span class="n">Po</span><span class="p">),</span> <span class="p">(</span><span class="s2">"To"</span><span class="p">,</span> <span class="n">To</span><span class="p">)):</span>
             <span class="n">arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">val</span><span class="p">)</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">arr</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
-                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must be finite&quot;</span><span class="p">)</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must be finite"</span><span class="p">)</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">arr</span> <span class="o">&gt;</span> <span class="mf">0.0</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
-                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must be positive&quot;</span><span class="p">)</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must be positive"</span><span class="p">)</span>
         <span class="c1"># get_h and get_s return nondimensional values already, so the targets</span>
         <span class="c1"># are formed without a round trip through dimensional ho and s.</span>
         <span class="n">rhoo_nd</span><span class="p">,</span> <span class="n">uo_nd</span> <span class="o">=</span> <span class="n">fluid</span><span class="o">.</span><span class="n">set_P_T</span><span class="p">(</span>
             <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">Po</span><span class="p">)</span> <span class="o">/</span> <span class="n">fluid</span><span class="o">.</span><span class="n">P_ref</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">To</span><span class="p">)</span> <span class="o">/</span> <span class="n">fluid</span><span class="o">.</span><span class="n">T_ref</span>
         <span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="s2">&quot;Po and To&quot;</span><span class="p">,</span> <span class="n">fluid</span><span class="o">.</span><span class="n">get_h</span><span class="p">(</span><span class="n">rhoo_nd</span><span class="p">,</span> <span class="n">uo_nd</span><span class="p">))</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="s2">&quot;Po and To&quot;</span><span class="p">,</span> <span class="n">fluid</span><span class="o">.</span><span class="n">get_s</span><span class="p">(</span><span class="n">rhoo_nd</span><span class="p">,</span> <span class="n">uo_nd</span><span class="p">))</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="s2">"Po and To"</span><span class="p">,</span> <span class="n">fluid</span><span class="o">.</span><span class="n">get_h</span><span class="p">(</span><span class="n">rhoo_nd</span><span class="p">,</span> <span class="n">uo_nd</span><span class="p">))</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_set_target_row</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="s2">"Po and To"</span><span class="p">,</span> <span class="n">fluid</span><span class="o">.</span><span class="n">get_s</span><span class="p">(</span><span class="n">rhoo_nd</span><span class="p">,</span> <span class="n">uo_nd</span><span class="p">))</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_copy</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">c</span><span class="p">):</span>
         <span class="n">c</span><span class="o">.</span><span class="n">_target</span> <span class="o">=</span> <span class="kc">None</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">copy</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_target</span><span class="p">)</span>
@@ -1178,7 +1179,7 @@
 
     <span class="nd">@staticmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">_prim</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Nondimensional primitives ``[rho, Vx, Vr, Vt, P]`` of a block, stacked last.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Nondimensional primitives ``[rho, Vx, Vr, Vt, P]`` of a block, stacked last."""</span>
         <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">(</span>
             <span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">rho_nd</span><span class="p">,</span> <span class="n">block</span><span class="o">.</span><span class="n">Vx_nd</span><span class="p">,</span> <span class="n">block</span><span class="o">.</span><span class="n">Vr_nd</span><span class="p">,</span> <span class="n">block</span><span class="o">.</span><span class="n">Vt_nd</span><span class="p">,</span> <span class="n">block</span><span class="o">.</span><span class="n">P_nd</span><span class="p">),</span>
             <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">,</span>
@@ -1186,12 +1187,12 @@
         <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_ho_s_from_prim</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">prim</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Stagnation enthalpy and entropy of a primitive state.</span>
+<span class="w">        </span><span class="sd">"""Stagnation enthalpy and entropy of a primitive state.</span>
 
 <span class="sd">        Evaluated without writing to the block, so a residual is taken on the</span>
 <span class="sd">        state about to be corrected rather than on whatever is currently</span>
 <span class="sd">        stored. Rows 0 and 1 of every target space these conditions use.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">fluid</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block_view</span><span class="o">.</span><span class="n">fluid</span>
         <span class="n">rho_nd</span><span class="p">,</span> <span class="n">u_nd</span> <span class="o">=</span> <span class="n">fluid</span><span class="o">.</span><span class="n">set_P_rho</span><span class="p">(</span><span class="n">prim</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">4</span><span class="p">],</span> <span class="n">prim</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">])</span>
         <span class="n">Vx</span><span class="p">,</span> <span class="n">Vr</span><span class="p">,</span> <span class="n">Vt</span> <span class="o">=</span> <span class="n">prim</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">],</span> <span class="n">prim</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="n">prim</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">3</span><span class="p">]</span>
@@ -1199,7 +1200,7 @@
         <span class="k">return</span> <span class="n">ho_nd</span><span class="p">,</span> <span class="n">fluid</span><span class="o">.</span><span class="n">get_s</span><span class="p">(</span><span class="n">rho_nd</span><span class="p">,</span> <span class="n">u_nd</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_normal_momentum_offset_1</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Momentum along the frame axis in the first interior layer.</span>
+<span class="w">        </span><span class="sa">r</span><span class="sd">"""Momentum along the frame axis in the first interior layer.</span>
 
 <span class="sd">        :meth:`_calc_entering`, which asks which way the interior is pushing</span>
 <span class="sd">        flow, reads the layer one node in from the face, and that layer is *not* part of</span>
@@ -1215,13 +1216,13 @@
 <span class="sd">        Reads the projection off :attr:`_rot_to` rather than recomputing a</span>
 <span class="sd">        cosine, and off the raw conserved array rather than</span>
 <span class="sd">        :attr:`~ember.block.Block.Vx_nd`, so nothing here depends on the</span>
-<span class="sd">        interior layer&#39;s primitives being current.</span>
+<span class="sd">        interior layer's primitives being current.</span>
 
 <span class="sd">        Returns</span>
 <span class="sd">        -------</span>
 <span class="sd">        array</span>
 <span class="sd">            Shape ``block_view.shape``.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">cons</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block_view_offset_1</span><span class="o">.</span><span class="n">conserved_nd</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_rot_identity</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">cons</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span>
@@ -1230,21 +1231,21 @@
 
     <span class="nd">@staticmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">_mask_from_split</span><span class="p">(</span><span class="n">split</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Length-5 boolean mask of the characteristics a split leaves outgoing.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Length-5 boolean mask of the characteristics a split leaves outgoing."""</span>
         <span class="n">mask</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
         <span class="n">mask</span><span class="p">[</span><span class="nb">list</span><span class="p">(</span><span class="n">split</span><span class="p">[</span><span class="mi">0</span><span class="p">])]</span> <span class="o">=</span> <span class="kc">False</span>
         <span class="k">return</span> <span class="n">mask</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_interp_profile</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">src</span><span class="p">,</span> <span class="n">spf_src</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Re-express one prescribed value on this patch&#39;s span stations.</span>
+<span class="w">        </span><span class="sd">"""Re-express one prescribed value on this patch's span stations.</span>
 
 <span class="sd">        Returns ``value`` unchanged unless it is a spanwise profile on ``src``:</span>
-<span class="sd">        either bare, of shape ``(nspan_src,)``, or on ``src``&#39;s own patch axes</span>
+<span class="sd">        either bare, of shape ``(nspan_src,)``, or on ``src``'s own patch axes</span>
 <span class="sd">        with its span axis that long -- the two shapes</span>
 <span class="sd">        :meth:`_set_target_row` accepts. Anything else is a scalar, or a value</span>
-<span class="sd">        that setter will reject on its own terms, and is not this method&#39;s to</span>
+<span class="sd">        that setter will reject on its own terms, and is not this method's to</span>
 <span class="sd">        reinterpret.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">arr</span><span class="o">.</span><span class="n">size</span> <span class="o">==</span> <span class="mi">1</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">issubdtype</span><span class="p">(</span><span class="n">arr</span><span class="o">.</span><span class="n">dtype</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">number</span><span class="p">):</span>
             <span class="k">return</span> <span class="n">value</span>
@@ -1258,7 +1259,7 @@
         <span class="k">else</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">value</span>
         <span class="n">interp</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">interp</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">spf</span><span class="p">,</span> <span class="n">spf_src</span><span class="p">,</span> <span class="n">profile</span><span class="p">)</span>
-        <span class="c1"># Back onto this patch&#39;s own axes rather than left bare: the two spell</span>
+        <span class="c1"># Back onto this patch's own axes rather than left bare: the two spell</span>
         <span class="c1"># the same prescription, and this way a patch whose span axis moved in</span>
         <span class="c1"># the resample still reads as spanwise.</span>
         <span class="n">shape</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span>
@@ -1266,24 +1267,24 @@
         <span class="k">return</span> <span class="n">interp</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">shape</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_pitch_mean</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">field</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Weighted pitchwise mean of a patch-shaped field, keeping dimensions.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Weighted pitchwise mean of a patch-shaped field, keeping dimensions."""</span>
         <span class="k">return</span> <span class="p">(</span><span class="n">field</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">weight_pitch</span><span class="p">)</span><span class="o">.</span><span class="n">sum</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">pitch_dim</span><span class="p">,</span> <span class="n">keepdims</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_raise_unset</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Report which parts of the prescribed boundary state are still missing.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Report which parts of the prescribed boundary state are still missing."""</span>
         <span class="n">unset</span> <span class="o">=</span> <span class="p">{</span>
             <span class="n">row</span><span class="p">:</span> <span class="n">setter</span>
             <span class="k">for</span> <span class="n">row</span><span class="p">,</span> <span class="n">setter</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target_setters</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target_set</span><span class="p">[</span><span class="n">row</span><span class="p">]</span>
         <span class="p">}</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_desc</span><span class="o">.</span><span class="n">capitalize</span><span class="p">()</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">label</span><span class="si">!r}</span><span class="s2"> is missing boundary &quot;</span>
-            <span class="sa">f</span><span class="s2">&quot;condition values </span><span class="si">{</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_target_names</span><span class="p">[</span><span class="n">row</span><span class="p">]</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="n">row</span><span class="w"> </span><span class="ow">in</span><span class="w"> </span><span class="n">unset</span><span class="p">]</span><span class="si">}</span><span class="s2">; &quot;</span>
-            <span class="sa">f</span><span class="s2">&quot;call </span><span class="si">{</span><span class="s1">&#39;, &#39;</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">unset</span><span class="o">.</span><span class="n">values</span><span class="p">()))</span><span class="si">}</span><span class="s2"> first.&quot;</span>
+            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_desc</span><span class="o">.</span><span class="n">capitalize</span><span class="p">()</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">label</span><span class="si">!r}</span><span class="s2"> is missing boundary "</span>
+            <span class="sa">f</span><span class="s2">"condition values </span><span class="si">{</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_target_names</span><span class="p">[</span><span class="n">row</span><span class="p">]</span><span class="w"> </span><span class="k">for</span><span class="w"> </span><span class="n">row</span><span class="w"> </span><span class="ow">in</span><span class="w"> </span><span class="n">unset</span><span class="p">]</span><span class="si">}</span><span class="s2">; "</span>
+            <span class="sa">f</span><span class="s2">"call </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">unset</span><span class="o">.</span><span class="n">values</span><span class="p">()))</span><span class="si">}</span><span class="s2"> first."</span>
         <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_seed_target</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Fill any seeded target row nothing has prescribed, once.</span>
+<span class="w">        </span><span class="sd">"""Fill any seeded target row nothing has prescribed, once.</span>
 
 <span class="sd">        The rows of :attr:`_target_seeded` are taken from the pitchwise mean of</span>
 <span class="sd">        the face as it stands the first time a solve needs them -- the initial</span>
@@ -1298,7 +1299,7 @@
 <span class="sd">        ``block_view.mean()``, whose derived properties read as zero before the</span>
 <span class="sd">        conserved cache is primed.</span>
 
-<span class="sd">        Takes its own rotation window rather than relying on a caller&#39;s. The</span>
+<span class="sd">        Takes its own rotation window rather than relying on a caller's. The</span>
 <span class="sd">        target lives in interface coordinates, and this is reached both from</span>
 <span class="sd">        inside the condition, where the window is already open, and from</span>
 <span class="sd">        outside it -- a mixing plane seeds itself from</span>
@@ -1306,7 +1307,7 @@
 <span class="sd">        calls before any boundary condition has run. Seeding from outside</span>
 <span class="sd">        without one filled the in-surface velocity row with the radial velocity</span>
 <span class="sd">        instead, which on a canted face is a different quantity.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">rows</span> <span class="o">=</span> <span class="p">[</span><span class="n">row</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target_seeded</span> <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target_set</span><span class="p">[</span><span class="n">row</span><span class="p">]]</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">rows</span><span class="p">:</span>
             <span class="k">return</span>
@@ -1317,7 +1318,7 @@
                 <span class="bp">self</span><span class="o">.</span><span class="n">_target_set</span><span class="p">[</span><span class="n">row</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_set_target_row</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">row</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="n">value</span><span class="p">):</span>
-<span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Check a prescribed value against the patch shape and store it in a target row.</span>
+<span class="w">        </span><span class="sa">r</span><span class="sd">"""Check a prescribed value against the patch shape and store it in a target row.</span>
 
 <span class="sd">        A target row is one number per span station: these conditions impose</span>
 <span class="sd">        pitchwise means and nothing finer. So the only values that mean anything</span>
@@ -1336,7 +1337,7 @@
 <span class="sd">        - a scalar, or any array of size 1;</span>
 <span class="sd">        - a bare 1-D array of length ``nspan``, the plain way to write a</span>
 <span class="sd">          spanwise profile;</span>
-<span class="sd">        - the same profile with the patch&#39;s own axes,</span>
+<span class="sd">        - the same profile with the patch's own axes,</span>
 <span class="sd">          e.g. ``(1, nspan, 1)`` for a patch whose ``span_dim`` is 1.</span>
 
 <span class="sd">        The 1-D form is unambiguous *because* pitchwise variation is refused: a</span>
@@ -1346,10 +1347,10 @@
 <span class="sd">        right length to be read as spanwise; there is no shape-based way to tell</span>
 <span class="sd">        those apart, and the alternative -- refusing the natural spelling on</span>
 <span class="sd">        every mesh to guard the one -- costs more than it saves.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">np</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">arr</span><span class="p">)</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must be finite&quot;</span><span class="p">)</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must be finite"</span><span class="p">)</span>
 
         <span class="n">want</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">block_view</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
         <span class="n">want</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">pitch_dim</span><span class="p">]</span> <span class="o">=</span> <span class="mi">1</span>
@@ -1359,17 +1360,17 @@
         <span class="k">if</span> <span class="n">arr</span><span class="o">.</span><span class="n">size</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
             <span class="k">pass</span>
         <span class="k">elif</span> <span class="n">arr</span><span class="o">.</span><span class="n">shape</span> <span class="o">==</span> <span class="p">(</span><span class="n">nspan</span><span class="p">,):</span>
-            <span class="c1"># Onto the patch&#39;s own axes, so the broadcast below puts it along</span>
+            <span class="c1"># Onto the patch's own axes, so the broadcast below puts it along</span>
             <span class="c1"># the span rather than wherever trailing-axis alignment lands it.</span>
             <span class="n">arr</span> <span class="o">=</span> <span class="n">arr</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">want</span><span class="p">)</span>
         <span class="k">elif</span> <span class="n">arr</span><span class="o">.</span><span class="n">shape</span> <span class="o">!=</span> <span class="n">want</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> of shape </span><span class="si">{</span><span class="n">arr</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2"> is not a valid prescription for &quot;</span>
-                <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_desc</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">label</span><span class="si">!r}</span><span class="s2">: give a scalar, a spanwise &quot;</span>
-                <span class="sa">f</span><span class="s2">&quot;profile of shape (</span><span class="si">{</span><span class="n">nspan</span><span class="si">}</span><span class="s2">,), or the same with the patch&#39;s own &quot;</span>
-                <span class="sa">f</span><span class="s2">&quot;axes, </span><span class="si">{</span><span class="n">want</span><span class="si">}</span><span class="s2"> (span_dim=</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">span_dim</span><span class="si">}</span><span class="s2">). Only the pitchwise &quot;</span>
-                <span class="s2">&quot;mean at each span station is imposed, so a pitchwise-varying &quot;</span>
-                <span class="s2">&quot;value is rejected rather than averaged.&quot;</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> of shape </span><span class="si">{</span><span class="n">arr</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2"> is not a valid prescription for "</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_desc</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">label</span><span class="si">!r}</span><span class="s2">: give a scalar, a spanwise "</span>
+                <span class="sa">f</span><span class="s2">"profile of shape (</span><span class="si">{</span><span class="n">nspan</span><span class="si">}</span><span class="s2">,), or the same with the patch's own "</span>
+                <span class="sa">f</span><span class="s2">"axes, </span><span class="si">{</span><span class="n">want</span><span class="si">}</span><span class="s2"> (span_dim=</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">span_dim</span><span class="si">}</span><span class="s2">). Only the pitchwise "</span>
+                <span class="s2">"mean at each span station is imposed, so a pitchwise-varying "</span>
+                <span class="s2">"value is rejected rather than averaged."</span>
             <span class="p">)</span>
 
         <span class="c1"># Broadcast rather than assign: a scalar has to reach every span</span>
@@ -1385,7 +1386,7 @@
         <span class="c1"># and which of its rows have been filled.</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_target</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_target_set</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="mi">5</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">bool</span><span class="p">)</span>
-        <span class="c1"># What the caller prescribed, in the caller&#39;s own units and copied as</span>
+        <span class="c1"># What the caller prescribed, in the caller's own units and copied as</span>
         <span class="c1"># given, keyed by quantity; see _prescribe. Converted into the target</span>
         <span class="c1"># again by _convert_targets whenever the fluid or the face changes.</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_prescribed</span> <span class="o">=</span> <span class="p">{}</span>
@@ -1404,12 +1405,12 @@
         <span class="c1"># Face state this patch last authored. The incoming characteristics are</span>
         <span class="c1"># carried from here rather than from the marched face; see apply().</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_prim_prev</span> <span class="o">=</span> <span class="kc">None</span>
-        <span class="c1"># Output scratch buffers for _recombine&#39;s fused Fortran kernel, sized</span>
+        <span class="c1"># Output scratch buffers for _recombine's fused Fortran kernel, sized</span>
         <span class="c1"># on attach so the per-stage hot path allocates nothing; see</span>
         <span class="c1"># attach_to_block.</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_recombine_dchic</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_recombine_prim</span> <span class="o">=</span> <span class="kc">None</span>
-        <span class="c1"># _recombine&#39;s inputs: the marched face&#39;s conserved variables gathered</span>
+        <span class="c1"># _recombine's inputs: the marched face's conserved variables gathered</span>
         <span class="c1"># contiguous, and the internal energy, kinetic energy and pressure</span>
         <span class="c1"># formed from them. Sized on attach, like the outputs.</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_recombine_cons</span> <span class="o">=</span> <span class="kc">None</span>
@@ -1417,16 +1418,16 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_recombine_halfvsq</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_recombine_P</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="c1"># mask_out broadcast to the full span_dim-broadcast shape (matching</span>
-        <span class="c1"># _ref[&quot;p2c&quot;]/[&quot;prim&quot;]) and cast to float32, so the fused kernel can</span>
+        <span class="c1"># _ref["p2c"]/["prim"]) and cast to float32, so the fused kernel can</span>
         <span class="c1"># read it directly without a per-stage broadcast/copy. Refilled</span>
         <span class="c1"># in-place once per timestep in _calc_reference, alongside</span>
         <span class="c1"># _mask_out itself; sized in attach_to_block.</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_mask_out_bcast</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="c1"># Unbroadcast (nspan, 5)/(nspan, 5, 5) buffers _calc_reference fills</span>
-        <span class="c1"># in-place every timestep for _ref[&quot;prim&quot;]/[&quot;p2c&quot;]/[&quot;c2p&quot;], instead of</span>
+        <span class="c1"># in-place every timestep for _ref["prim"]/["p2c"]/["c2p"], instead of</span>
         <span class="c1"># allocating fresh arrays each time. _span_bcast reshapes these (a</span>
         <span class="c1"># view, not a copy) into the broadcast shape _ref actually stores.</span>
-        <span class="c1"># Sized in attach_to_block from block_avg&#39;s span count.</span>
+        <span class="c1"># Sized in attach_to_block from block_avg's span count.</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_ref_prim_buf</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_ref_p2c_buf</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_ref_c2p_buf</span> <span class="o">=</span> <span class="kc">None</span>
@@ -1436,30 +1437,30 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_warned_unsupported</span> <span class="o">=</span> <span class="kc">False</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_span_bcast</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">arr</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Reshape a span-indexed array to broadcast over the patch shape.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Reshape a span-indexed array to broadcast over the patch shape."""</span>
         <span class="n">shape</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span> <span class="o">+</span> <span class="nb">list</span><span class="p">(</span><span class="n">arr</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">:])</span>
         <span class="n">shape</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">span_dim</span><span class="p">]</span> <span class="o">=</span> <span class="n">arr</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
         <span class="k">return</span> <span class="n">arr</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">shape</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_target_from_prim</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">prim</span><span class="p">):</span>
-<span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;The five target-space quantities of a primitive state.</span>
+<span class="w">        </span><span class="sa">r</span><span class="sd">"""The five target-space quantities of a primitive state.</span>
 
 <span class="sd">        Mix variables :math:`[h_0, s, V_r, V_\theta, p]` here, matching the</span>
 <span class="sd">        default :attr:`_chic_to_target`. A condition prescribing a different</span>
 <span class="sd">        set overrides this and that together; everything else is written</span>
 <span class="sd">        against the two of them rather than against any particular set.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">ho_nd</span><span class="p">,</span> <span class="n">s_nd</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ho_s_from_prim</span><span class="p">(</span><span class="n">prim</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">ho_nd</span><span class="p">,</span> <span class="n">s_nd</span><span class="p">,</span> <span class="n">prim</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">],</span> <span class="n">prim</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">3</span><span class="p">],</span> <span class="n">prim</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">4</span><span class="p">]</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_target_shape</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Shape of the stored target: one span-indexed vector of five.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Shape of the stored target: one span-indexed vector of five."""</span>
         <span class="n">shape</span> <span class="o">=</span> <span class="p">[</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span>
         <span class="n">shape</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">span_dim</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_block_view</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">span_dim</span><span class="p">]</span>
         <span class="k">return</span> <span class="p">(</span><span class="o">*</span><span class="n">shape</span><span class="p">,</span> <span class="mi">5</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_transform_pitch</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">field</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Apply the Hilbert matrix along the pitch axis of a patch-shaped field.&quot;&quot;&quot;</span>
+<span class="w">        </span><span class="sd">"""Apply the Hilbert matrix along the pitch axis of a patch-shaped field."""</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_hilbert</span><span class="o">.</span><span class="n">ndim</span> <span class="o">==</span> <span class="mi">2</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">moveaxis</span><span class="p">(</span>
                 <span class="n">np</span><span class="o">.</span><span class="n">tensordot</span><span class="p">(</span><span class="n">field</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_hilbert</span><span class="p">,</span> <span class="n">axes</span><span class="o">=</span><span class="p">([</span><span class="bp">self</span><span class="o">.</span><span class="n">pitch_dim</span><span class="p">],</span> <span class="p">[</span><span class="mi">1</span><span class="p">])),</span>
@@ -1469,40 +1470,40 @@
         <span class="c1"># One matrix per span station: batch over span, contract over pitch.</span>
         <span class="n">dims</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">span_dim</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">pitch_dim</span><span class="p">)</span>
         <span class="n">f</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">moveaxis</span><span class="p">(</span><span class="n">field</span><span class="p">,</span> <span class="n">dims</span><span class="p">,</span> <span class="p">(</span><span class="o">-</span><span class="mi">2</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">))</span>
-        <span class="n">out</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">einsum</span><span class="p">(</span><span class="s2">&quot;sab,...sb-&gt;...sa&quot;</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_hilbert</span><span class="p">,</span> <span class="n">f</span><span class="p">)</span>
+        <span class="n">out</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">einsum</span><span class="p">(</span><span class="s2">"sab,...sb-&gt;...sa"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_hilbert</span><span class="p">,</span> <span class="n">f</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">moveaxis</span><span class="p">(</span><span class="n">out</span><span class="p">,</span> <span class="p">(</span><span class="o">-</span><span class="mi">2</span><span class="p">,</span> <span class="o">-</span><span class="mi">1</span><span class="p">),</span> <span class="n">dims</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_warn_unsupported</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">clause</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Report a mean state outside the implemented envelope, once per excursion.</span>
+<span class="w">        </span><span class="sd">"""Report a mean state outside the implemented envelope, once per excursion.</span>
 
 <span class="sd">        See :class:`UnsupportedMeanStateWarning` for why this warns rather than</span>
 <span class="sd">        raises. ``stacklevel`` is left at the default: the useful frame is the</span>
-<span class="sd">        solver loop, which is many frames up and varies, so the patch&#39;s own</span>
+<span class="sd">        solver loop, which is many frames up and varies, so the patch's own</span>
 <span class="sd">        line is as good a place to point as any.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_warned_unsupported</span><span class="p">:</span>
             <span class="k">return</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_warned_unsupported</span> <span class="o">=</span> <span class="kc">True</span>
         <span class="n">warnings</span><span class="o">.</span><span class="n">warn</span><span class="p">(</span>
-            <span class="sa">f</span><span class="s2">&quot;</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_desc</span><span class="o">.</span><span class="n">capitalize</span><span class="p">()</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">label</span><span class="si">!r}</span><span class="s2"> </span><span class="si">{</span><span class="n">clause</span><span class="si">}</span><span class="s2">. Continuing; &quot;</span>
-            <span class="s2">&quot;the boundary state from here is not meaningful and the march will &quot;</span>
-            <span class="s2">&quot;most likely diverge.&quot;</span><span class="p">,</span>
+            <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_desc</span><span class="o">.</span><span class="n">capitalize</span><span class="p">()</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">label</span><span class="si">!r}</span><span class="s2"> </span><span class="si">{</span><span class="n">clause</span><span class="si">}</span><span class="s2">. Continuing; "</span>
+            <span class="s2">"the boundary state from here is not meaningful and the march will "</span>
+            <span class="s2">"most likely diverge."</span><span class="p">,</span>
             <span class="n">UnsupportedMeanStateWarning</span><span class="p">,</span>
         <span class="p">)</span>
 
     <span class="nd">@util</span><span class="o">.</span><span class="n">profile</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">_recombine</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;The face state this patch stands behind, given the marched interior.</span>
+<span class="w">        </span><span class="sa">r</span><span class="sd">"""The face state this patch stands behind, given the marched interior.</span>
 
 <span class="sd">        The interior march updates all five characteristics at the boundary</span>
 <span class="sd">        node, but only the outgoing ones carry legitimate information from</span>
-<span class="sd">        inside the domain. Giles discards the scheme&#39;s increments in the</span>
+<span class="sd">        inside the domain. Giles discards the scheme's increments in the</span>
 <span class="sd">        incoming characteristics outright (his Eq. 5.25 applies only the</span>
 <span class="sd">        boundary-condition change), and so must this: keeping them and merely</span>
 <span class="sd">        under-relaxing on top lets the interior drive the incoming</span>
 <span class="sd">        characteristics, which is unstable, and worse the smaller</span>
 <span class="sd">        :attr:`sigma` is. So the outgoing characteristics are taken from the</span>
-<span class="sd">        marched face and the incoming ones from this patch&#39;s own last output.</span>
+<span class="sd">        marched face and the incoming ones from this patch's own last output.</span>
 
 <span class="sd">        Because the characteristic transform is linear with frozen</span>
 <span class="sd">        coefficients, this reconstruction introduces no reflection of its own.</span>
@@ -1514,7 +1515,7 @@
 <span class="sd">            shape ``(*shape, 5)``.</span>
 <span class="sd">        prim : array</span>
 <span class="sd">            The same state in primitives, shape ``(*shape, 5)``.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="n">b</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block_view</span>
         <span class="n">ref</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_ref</span>
 
@@ -1522,7 +1523,7 @@
             <span class="bp">self</span><span class="o">.</span><span class="n">_prim_prev</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_prim</span><span class="p">(</span><span class="n">b</span><span class="p">)</span>
 
         <span class="c1"># Resolved by span_dim on every call rather than cached on attach: a</span>
-        <span class="c1"># cached bound reference to an f2py-wrapped subroutine isn&#39;t</span>
+        <span class="c1"># cached bound reference to an f2py-wrapped subroutine isn't</span>
         <span class="c1"># picklable (Grid.write_emb pickles the whole grid, patches</span>
         <span class="c1"># included), and the lookup itself -- a module attribute access -- is</span>
         <span class="c1"># negligible next to the kernel call it selects.</span>
@@ -1531,7 +1532,7 @@
             <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">span_dim</span> <span class="o">==</span> <span class="mi">1</span>
             <span class="k">else</span> <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">nonreflecting_recombine_bcast_k</span>
         <span class="p">)</span>
-        <span class="c1"># The marched face&#39;s primitives, without the block view&#39;s derived-</span>
+        <span class="c1"># The marched face's primitives, without the block view's derived-</span>
         <span class="c1"># property machinery: on a face this small its per-access overhead,</span>
         <span class="c1"># not the arithmetic, was the cost. One gather makes the strided</span>
         <span class="c1"># face contiguous for both kernels; the kinematics are fluid-agnostic</span>
@@ -1550,9 +1551,9 @@
             <span class="n">r</span><span class="p">,</span>
             <span class="n">P</span><span class="p">,</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_prim_prev</span><span class="p">,</span>
-            <span class="n">ref</span><span class="p">[</span><span class="s2">&quot;prim&quot;</span><span class="p">],</span>
-            <span class="n">ref</span><span class="p">[</span><span class="s2">&quot;p2c&quot;</span><span class="p">],</span>
-            <span class="n">ref</span><span class="p">[</span><span class="s2">&quot;c2p&quot;</span><span class="p">],</span>
+            <span class="n">ref</span><span class="p">[</span><span class="s2">"prim"</span><span class="p">],</span>
+            <span class="n">ref</span><span class="p">[</span><span class="s2">"p2c"</span><span class="p">],</span>
+            <span class="n">ref</span><span class="p">[</span><span class="s2">"c2p"</span><span class="p">],</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_mask_out_bcast</span><span class="p">,</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_recombine_dchic</span><span class="p">,</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_recombine_prim</span><span class="p">,</span>
@@ -1562,17 +1563,17 @@
 <div class="viewcode-block" id="NonReflectingPatch.advance">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.NonReflectingPatch.advance">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">advance</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Take the boundary condition&#39;s one step; call once per timestep.</span>
+<span class="w">        </span><span class="sa">r</span><span class="sd">"""Take the boundary condition's one step; call once per timestep.</span>
 
 <span class="sd">        The change in the incoming characteristics is scaled by :attr:`sigma`,</span>
-<span class="sd">        which is exactly Giles&#39; Eq. 5.25 correction. This is the whole of a</span>
-<span class="sd">        timestep&#39;s boundary-condition change: :meth:`apply` only imposes the</span>
+<span class="sd">        which is exactly Giles' Eq. 5.25 correction. This is the whole of a</span>
+<span class="sd">        timestep's boundary-condition change: :meth:`apply` only imposes the</span>
 <span class="sd">        result, once per stage.</span>
 
 <span class="sd">        Per timestep and not per stage because the harmonic relations couple</span>
 <span class="sd">        every pitchwise node to every other through the Hilbert transform, so</span>
 <span class="sd">        one application can spread information across the whole pitch while the</span>
-<span class="sd">        explicit interior march moves it one cell. Giles&#39; :math:`1/N` for</span>
+<span class="sd">        explicit interior march moves it one cell. Giles' :math:`1/N` for</span>
 <span class="sd">        :math:`N` pitchwise nodes is the restriction that keeps the two in step,</span>
 <span class="sd">        and it is a bound per timestep; taking the step once per stage</span>
 <span class="sd">        multiplied the rate by the stage count and left :attr:`sigma` dependent</span>
@@ -1580,7 +1581,7 @@
 
 <span class="sd">        A no-op until something has been prescribed, so that a patch missing a</span>
 <span class="sd">        setter still reports it from :meth:`apply` rather than from here.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target_set</span><span class="p">[</span><span class="nb">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_target_setters</span><span class="p">)]</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
             <span class="k">return</span>
         <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resolved</span><span class="p">():</span>
@@ -1589,7 +1590,7 @@
 
             <span class="n">dchic</span><span class="p">,</span> <span class="n">prim</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_recombine</span><span class="p">()</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_prim_prev</span> <span class="o">=</span> <span class="n">prim</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">sigma</span> <span class="o">*</span> <span class="n">util</span><span class="o">.</span><span class="n">matvec</span><span class="p">(</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">_ref</span><span class="p">[</span><span class="s2">&quot;c2p&quot;</span><span class="p">],</span> <span class="bp">self</span><span class="o">.</span><span class="n">_calc_dchic</span><span class="p">(</span><span class="n">dchic</span><span class="p">,</span> <span class="n">prim</span><span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_ref</span><span class="p">[</span><span class="s2">"c2p"</span><span class="p">],</span> <span class="bp">self</span><span class="o">.</span><span class="n">_calc_dchic</span><span class="p">(</span><span class="n">dchic</span><span class="p">,</span> <span class="n">prim</span><span class="p">)</span>
             <span class="p">)</span></div>
 
 
@@ -1597,7 +1598,7 @@
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.NonReflectingPatch.apply">[docs]</a>
     <span class="nd">@util</span><span class="o">.</span><span class="n">profile</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">apply</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sa">r</span><span class="sd">&quot;&quot;&quot;Impose the non-reflecting condition on the patch.</span>
+<span class="w">        </span><span class="sa">r</span><span class="sd">"""Impose the non-reflecting condition on the patch.</span>
 
 <span class="sd">        Called once per Runge-Kutta stage, and imposes only: the outgoing</span>
 <span class="sd">        characteristics are re-read from the marched face every stage so a wave</span>
@@ -1605,7 +1606,7 @@
 <span class="sd">        incoming ones are the state :meth:`update_soln` last authored. The</span>
 <span class="sd">        :attr:`sigma`-relaxed correction that advances that state is taken there,</span>
 <span class="sd">        once per timestep, not here.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_target_set</span><span class="p">[</span><span class="nb">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_target_setters</span><span class="p">)]</span><span class="o">.</span><span class="n">all</span><span class="p">():</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_raise_unset</span><span class="p">()</span>
         <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resolved</span><span class="p">():</span>
@@ -1621,7 +1622,7 @@
 <div class="viewcode-block" id="NonReflectingPatch.attach_to_block">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.NonReflectingPatch.attach_to_block">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">attach_to_block</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">block</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Attach to a block, validate the boundary plane and build the transform.</span>
+<span class="w">        </span><span class="sd">"""Attach to a block, validate the boundary plane and build the transform.</span>
 
 <span class="sd">        Safe to call repeatedly; a target of the right shape survives</span>
 <span class="sd">        re-attachment, and one of the wrong shape is rebuilt at the new shape</span>
@@ -1632,7 +1633,7 @@
 <span class="sd">        multigrid hierarchy and :func:`~ember.block_util.resample` do it,</span>
 <span class="sd">        therefore goes through :meth:`attach_to_block_resampled`, which</span>
 <span class="sd">        interpolates those profiles onto the new stations first.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">attach_to_block</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">_check_face</span><span class="p">()</span>
@@ -1647,7 +1648,7 @@
             <span class="bp">self</span><span class="o">.</span><span class="n">_convert_targets</span><span class="p">()</span>
 
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_calls_to_migrate</span><span class="p">:</span>
-            <span class="c1"># Deprecated with __setstate__&#39;s hook for pre-0.7.0 EMB files.</span>
+            <span class="c1"># Deprecated with __setstate__'s hook for pre-0.7.0 EMB files.</span>
             <span class="c1"># Through the setters, which check, convert and store as now</span>
             <span class="n">calls</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_calls_to_migrate</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_calls_to_migrate</span><span class="p">,</span> <span class="kc">None</span>
             <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="p">(</span><span class="n">args</span><span class="p">,</span> <span class="n">kwargs</span><span class="p">)</span> <span class="ow">in</span> <span class="n">calls</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
@@ -1670,7 +1671,7 @@
 <div class="viewcode-block" id="NonReflectingPatch.attach_to_block_resampled">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.NonReflectingPatch.attach_to_block_resampled">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">attach_to_block_resampled</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">block</span><span class="p">,</span> <span class="n">src</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Attach to a resampled ``block``, interpolating prescribed profiles.</span>
+<span class="w">        </span><span class="sd">"""Attach to a resampled ``block``, interpolating prescribed profiles.</span>
 
 <span class="sd">        The prescription is kept as the caller gave it to the setters, which</span>
 <span class="sd">        for a spanwise profile is one number per span station of the grid</span>
@@ -1678,14 +1679,14 @@
 <span class="sd">        different number of stations, as :meth:`attach_to_block` does on its</span>
 <span class="sd">        own, would hand the target a profile of the wrong length. So the</span>
 <span class="sd">        conversion waits until every profile has been re-expressed on this</span>
-<span class="sd">        patch&#39;s own stations, interpolated against span fraction</span>
+<span class="sd">        patch's own stations, interpolated against span fraction</span>
 <span class="sd">        (:attr:`~ember.patch.RevolutionPatch.spf`, meridional arc-length)</span>
 <span class="sd">        rather than node index, so a prescription follows the geometry it was</span>
 <span class="sd">        written against and not the mesh spacing.</span>
 
 <span class="sd">        Scalars pass through untouched, which is what makes this agree with</span>
 <span class="sd">        plain re-attachment wherever plain re-attachment worked.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="c1"># Set aside while attaching, so attach_to_block has nothing to convert</span>
         <span class="n">prescribed</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_prescribed</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_prescribed</span><span class="p">,</span> <span class="p">{}</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">attach_to_block</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>
@@ -1702,10 +1703,10 @@
 <div class="viewcode-block" id="NonReflectingPatch.update_ref_scales">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.NonReflectingPatch.update_ref_scales">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">update_ref_scales</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Re-derive the prescribed target against the block&#39;s current fluid.</span>
+<span class="w">        </span><span class="sd">"""Re-derive the prescribed target against the block's current fluid.</span>
 
 <span class="sd">        Every prescription is converted again from what the caller gave, in the</span>
-<span class="sd">        caller&#39;s units, so a prescribed condition keeps meaning what it says:</span>
+<span class="sd">        caller's units, so a prescribed condition keeps meaning what it says:</span>
 <span class="sd">        ``set_Po_To(4e5, 300)`` is four bar and three hundred kelvin whatever</span>
 <span class="sd">        reference scales and datum come to be in force, and so is the stagnation</span>
 <span class="sd">        state a ``set_ho_s`` implied when it was called. That makes</span>
@@ -1724,7 +1725,7 @@
 <span class="sd">        marched state rather than continuing on the one it was solving: a</span>
 <span class="sd">        small perturbation, and the alternative is carrying numbers that mean</span>
 <span class="sd">        nothing under the new scales.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">update_ref_scales</span><span class="p">()</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">_ref</span> <span class="o">=</span> <span class="kc">None</span>
@@ -1741,15 +1742,15 @@
 <div class="viewcode-block" id="NonReflectingPatch.update_soln">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.NonReflectingPatch.update_soln">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">update_soln</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">&quot;&quot;&quot;Refresh the frozen reference state; call once per timestep.</span>
+<span class="w">        </span><span class="sd">"""Refresh the frozen reference state; call once per timestep.</span>
 
 <span class="sd">        Re-derives the pitchwise-mean state and every Jacobian evaluated on it,</span>
 <span class="sd">        which :meth:`apply` then holds fixed across the Runge-Kutta stages of</span>
 <span class="sd">        the step.</span>
 
-<span class="sd">        Pairs with :meth:`advance`, which takes the boundary condition&#39;s own</span>
+<span class="sd">        Pairs with :meth:`advance`, which takes the boundary condition's own</span>
 <span class="sd">        step on the reference this leaves behind.</span>
-<span class="sd">        &quot;&quot;&quot;</span>
+<span class="sd">        """</span>
         <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resolved</span><span class="p">():</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_calc_reference</span><span class="p">()</span></div>
 </div>
@@ -1766,7 +1767,7 @@
       &#169;2023–2026, James Brind.
       
       |
-      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.0</a>
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.2.0</a>
       &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
       
     </div>
