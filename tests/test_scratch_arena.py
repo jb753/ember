@@ -37,6 +37,7 @@ def _phase_buffers(block):
     """Every buffer, grouped by the phase it is live in."""
     ni, nj, nk = block.shape
     njp = nj + 1 if (ni * nj) % 1024 == 0 else nj
+    nirs = ember.fortran.residual_irs_len(ni)
     faces, tq, planes, rows, vel, transport = ember.block._carve_viscous(block)
 
     tmp_shape = (ni - 1, nj - 1, nk - 1, 5)
@@ -51,9 +52,9 @@ def _phase_buffers(block):
         "update_sources": [*faces, tq, planes, rows, vel, *transport],
         "update_timestep": [_buffers.carve_view(block.scratch, block.shape)],
         "update_residual": list(
-            _buffers.carve_view(block.scratch, (ni, njp, 5, 2), (ni, 5, 3))
+            _buffers.carve_view(block.scratch, (ni, njp, 5, 2), (ni, 5, 3), (nirs,))
         )
-        + [_buffers.carve_view(block.scratch, (ni, nj, nk, 5))],
+        + [_buffers.carve_view(block.scratch, (2 * (ni + nj + nk - 3),))],
         "march_mg": list(mg_on),
         "march_nomg": list(_buffers.carve_view(block.scratch, tmp_shape, (ni - 1,))),
     }
@@ -119,8 +120,7 @@ def test_arena_is_smaller_than_the_buffers_it_replaced():
 
     Three allocations became one: the tau/q volume (with its spare tenth
     slot), the six face buffers, and the nodal scratch. The arena is sized by
-    the multigrid phase, which binds at every shape tried, so it is smaller
-    than their sum -- and smaller again since the viscous fusion deleted the
+    its largest phase alone, so it is smaller than their sum -- and smaller again since the viscous fusion deleted the
     volume, which used to be what bound it.
     """
     ni, nj, nk = 273, 65, 57
@@ -131,7 +131,7 @@ def test_arena_is_smaller_than_the_buffers_it_replaced():
     )
     after = _scratch_len((ni, nj, nk))
     assert after < before
-    assert after / before < 0.4  # measured 0.363 at this shape
+    assert after / before < 0.32  # measured 0.289 at this shape
 
 
 def test_no_phase_needs_a_volume_of_tau_q():

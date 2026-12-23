@@ -1547,8 +1547,8 @@ class Grid(_LabelledList):
             convergence) it does not change the steady-state solution. Per-block
             only: block/periodic interfaces are treated as zero-gradient. Borrows
             ``block.scratch`` as its work buffer -- free at this point, since
-            ``set_residual`` stages its face flows further into the arena and
-            the march reuses the head of ``scratch`` only afterwards.
+            ``set_residual`` has finished with its rolling buffers and the
+            march only reuses the arena afterwards.
 
         """
         for block in self:
@@ -1612,9 +1612,8 @@ class Grid(_LabelledList):
                 if sf > 0.0:
                     # Exact factored-tridiagonal IRS (Jameson ADI): a direct
                     # solve. Scratch is just the Thomas coefficients, 2*(nci+ncj+nck)
-                    # floats; carve a 1D leading view of block.scratch (nodal
-                    # (ni,nj,nk,5), vastly oversized). Free here: set_residual
-                    # does not touch it and the march reuses it only after this
+                    # floats, from block.scratch. Free here: set_residual is
+                    # done with it and the march reuses it only after this
                     # returns.
                     nwork = 2 * ((ni - 1) + (nj - 1) + (nk - 1))
                     smoother = (

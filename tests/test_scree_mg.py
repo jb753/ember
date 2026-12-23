@@ -73,7 +73,6 @@ def _run_plain(residual, dt_vol, store, cons, ni, nj, nk):
         drow=np.zeros(ni - 1, dtype=np.float32),
         rfac=np.zeros(NP, dtype=np.float32),
         dampin=0.0,
-        damp_shared=0,
     )
     return cons_out, store_out
 
@@ -133,7 +132,6 @@ def _run_mg(
         triw=Z(n_tri),
         rfac=Z(NP),
         dampin=0.0,
-        damp_shared=0,
         rde=Z(nc1i, nc1j, nc1k, NP),
         qs1=Z(nc1i, nc1j, nc1k, NP),
         use_rd=0,

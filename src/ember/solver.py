@@ -833,7 +833,6 @@ def _scree_step(
                 rbuf=rbuf,
                 rfac=block.damp_rfac,
                 dampin=dampin,
-                damp_shared=1,
                 rde=rde,
                 qs1=qs1,
                 use_rd=use_rd,
@@ -863,7 +862,6 @@ def _scree_step(
                 drow=drow,
                 rfac=block.damp_rfac,
                 dampin=dampin,
-                damp_shared=1,
             )
 
 
@@ -943,7 +941,7 @@ def _lag_reset(grid):
 
 
 def _mg_coarse_scratch_sizes(ni, nj, nk, n_levels, np=5):
-    """Element counts for the hier2 kernels' flat packed scratch.
+    """Element counts for the multigrid kernels' flat packed scratch.
 
     ``n_corr`` sizes ``corr_all``, which holds every coarse level's scaled
     correction back-to-back (coarsest level first, where the collapse starts) --
@@ -970,7 +968,7 @@ _MG_COARSE_NAMES = ("dtblk", "rawbuf", "sdt", "sv", "corr_all", "triw")
 
 
 def _mg_coarse_shapes(ni, nj, nk, n_levels):
-    """Shapes of the multigrid kernels' seven scratch buffers, in _MG_COARSE_NAMES order.
+    """Shapes of the multigrid kernels' six coarse scratch buffers, in _MG_COARSE_NAMES order.
 
     Separated from the carve so a CALLER can fold these into the single
     ``_buffers.carve_view`` that also carves its own buffers. That matters because
@@ -1097,7 +1095,6 @@ def _advance_rk_stage_mg(
                 rbuf=rbuf,
                 rfac=block.damp_rfac,
                 dampin=dampin,
-                damp_shared=1,
                 rde=rde,
                 qs1=qs1,
                 use_rd=use_rd,
@@ -1123,12 +1120,11 @@ def _advance_rk_stage_mg(
                 drow=drow,
                 rfac=block.damp_rfac,
                 dampin=dampin,
-                damp_shared=1,
             )
 
 
 @util.profile
-def _rk_step(grid, conf, i_step=0):
+def _rk_step(grid, conf):
     """Advance every block one Jameson multi-stage RK step in place."""
     # Snapshot the bconds-consistent step-top state U_n into block.store (the
     # caller's residual build did not touch conserved_nd); every stage marches
@@ -1408,7 +1404,7 @@ def _run(grid, conf):
                 lag=conf.lag_mgrid,
             )
         else:
-            _rk_step(grid, conf, i_step)
+            _rk_step(grid, conf)
 
         _log_rss("step %d after integrator", i_step)
 

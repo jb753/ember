@@ -462,7 +462,7 @@ def _embed(xrt, pitch):
     )
 
 
-def _triangles(blocks, xr_ext, ix, pitch, xr_nd):
+def _triangles(blocks, ix, pitch, xr_nd):
     """Marching cubes triangles of the ragged blocks, merged and described.
 
     `blocks` are (block, crossings) pairs, the cut's distance at the nodes
@@ -1114,7 +1114,7 @@ def traverse(grid, xr_cut, factor=1, untwist=0, cache=None):
     chains, tol = stitch(patches, ix, pitch)
     chains = [orient(c, ix, xr_nd, pitch) for c in chains]
 
-    tri = _triangles(ragged, xr_ext, ix, pitch, xr_nd) if ragged else None
+    tri = _triangles(ragged, ix, pitch, xr_nd) if ragged else None
     if tri is not None:
         if tri["status"] != 0:
             raise ValueError("The cut's triangles are not a manifold surface.")
@@ -1429,7 +1429,7 @@ def _row_multiblock(grid, xr_cut, factor=1, untwist=0):
         return _short_of_a_pitch(
             [_finish(tmpl, c[0][..., :sc], ix, pitch, 0) for c in chains], untwist
         )
-    tri = _triangles(ragged, xr_ext, ix, pitch, xr_nd)
+    tri = _triangles(ragged, ix, pitch, xr_nd)
 
     n_main = max(c[0].shape[0] for c in chains)
     extra = [c[0] for c in chains if c[0].shape[0] != n_main]

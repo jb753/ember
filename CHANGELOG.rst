@@ -58,6 +58,10 @@ public API without a deprecation period.
 * Choking in ``set_iterative.set_ho_s_rhoVm_Vt_Beta`` raises the new
   ``set_iterative.ChokedError``, a ``RuntimeError``, so a caller can tell a
   choked flow from a failed solve
+* Fix ``Block.masked`` letting through the setters of whole-block properties, such
+  as ``set_fluid``, ``set_L_ref`` and ``set_Omega``. They changed the block outside
+  the mask too, and a new fluid or length scale left wrong values there. They now
+  raise an ``AttributeError``
 
 .. _v0.8.1:
 

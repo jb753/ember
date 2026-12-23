@@ -209,7 +209,6 @@ def _scree_call(inp, use_rd, rde, qs1, n_levels=2, rf_lag=1.0):
         triw=Z(n_tri),
         rfac=Z(NP),
         dampin=0.0,
-        damp_shared=0,
         rde=rde,
         qs1=qs1,
         use_rd=use_rd,

@@ -94,7 +94,6 @@ def _run(
         triw=Z(n_tri),
         rfac=Z(NP),
         dampin=0.0,
-        damp_shared=0,
         rde=Z(nc1i, nc1j, nc1k, NP),
         qs1=Z(nc1i, nc1j, nc1k, NP),
         use_rd=0,
@@ -179,7 +178,6 @@ def test_rk_plain_matches_mg_at_fac_mgrid_zero():
         drow=np.zeros(NI - 1, dtype=np.float32),
         rfac=np.zeros(NP, dtype=np.float32),
         dampin=0.0,
-        damp_shared=0,
     )
     np.testing.assert_allclose(cons_plain, cons_mg, atol=1e-6, rtol=1e-3)
 
