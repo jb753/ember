@@ -490,6 +490,30 @@ class TestGridMixingConnectivity:
         assert all_pairs[(0, 0)][0] == (1, 0)
         assert all_pairs[(1, 0)][0] == (0, 0)
 
+    def test_sides_of_very_different_pitchwise_counts_pair(self):
+        """The span fractions of a side with over a thousand pitchwise nodes
+        are as exact as the other's, so the two sides still match."""
+        r = 0.94 + 0.12 * np.linspace(0.0, 1.0, 81) ** 2
+        grid = Grid()
+        for x_lim, npitch, Nb in (((0.0, 0.13), 1193, 2), ((0.13, 0.3), 65, 73)):
+            block = ember.block.Block(shape=(3, 81, npitch))
+            block.set_Nb(Nb)
+            xv, rv, tv = np.meshgrid(
+                np.linspace(*x_lim, 3),
+                r,
+                np.linspace(0.0, 2 * np.pi / Nb, npitch),
+                indexing="ij",
+            )
+            block.set_x(xv)
+            block.set_r(rv)
+            block.set_t(tv)
+            grid.append(block)
+        self.block1, self.block2 = grid
+        patch1, patch2 = self._add_plane()
+
+        assert len(grid.connectivity.mixing.pair()) == 2
+        np.testing.assert_allclose(patch1.spf, patch2.spf, rtol=0, atol=1e-6)
+
     def test_mixing_connectivity_with_no_patches(self):
         """Test mixing connectivity when no mixing patches exist."""
         # Don't add any mixing patches

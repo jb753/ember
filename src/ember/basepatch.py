@@ -1110,9 +1110,11 @@ class RevolutionPatch(Patch):
             dtype=np.float32,
         )
 
-        # If we found a span direction, set span fraction vector
-        xm = x.mean(axis=self.pitch_dim).squeeze()
-        rm = r.mean(axis=self.pitch_dim).squeeze()
+        # If we found a span direction, set span fraction vector. Averaged in
+        # double precision: over a thousand pitchwise nodes, single rounds by
+        # more than two faces may differ by and still match
+        xm = x.mean(axis=self.pitch_dim, dtype=np.float64).squeeze()
+        rm = r.mean(axis=self.pitch_dim, dtype=np.float64).squeeze()
         spf = util.cum_arc_length(np.stack((xm, rm), axis=-1))
         self._spf = spf / spf[-1]
 
