@@ -457,9 +457,11 @@ class Solver(BaseSolver):
     """
 
     n_step: int
+    """Number of time steps to march [--]."""
 
-    n_step_log: int = 10
-    """Number of steps between convergence log messages."""
+    n_step_log: int = 50
+    """Number of steps between convergence log messages, and between the records
+    of the convergence history the march returns."""
 
     n_step_avg: int = 1
     """Number of steps at the end of the march to average the solution over.

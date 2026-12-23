@@ -5,6 +5,14 @@ ember roughly follows `semantic versioning <https://semver.org/>`_ starting at
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.
 
+.. _v0.9.1:
+
+0.9.1 (unreleased)
+------------------
+
+* Change the default ``Solver.n_step_log`` from 10 to 50. The convergence history
+  has a record for each message, so a march that sets nothing has five times fewer
+
 .. _v0.9.0:
 
 0.9.0 (2026-12-23)

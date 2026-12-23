@@ -320,7 +320,7 @@ take time to settle. So first comes a short march with
 
  .. code-block:: none
 
-    Mass flow error: 0.44%
+    Mass flow error: 0.50%
 
 
 
@@ -372,7 +372,7 @@ rather than to start from a guess. Another 500 steps all but close the mass flow
 
  .. code-block:: none
 
-    Mass flow error: -0.06%
+    Mass flow error: -0.07%
 
 
 
@@ -478,7 +478,7 @@ passages of each row. Each sheet carries the number of blades of its row.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (15 minutes 34.404 seconds)
+   **Total running time of the script:** (23 minutes 45.461 seconds)
 
 
 .. _sphx_glr_download_auto_examples_run_stage.py:
