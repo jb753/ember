@@ -1358,6 +1358,24 @@ class TestCutField:
         assert np.all(d[inside] > 0.0)
         assert np.all(d[outside] < 0.0)
 
+    @pytest.mark.parametrize("side", [-1.0, 1.0])
+    def test_nodes_in_line_with_a_curve_node_are_signed_by_side(self, side):
+        """Nodes just below or above a node of the curve, where the ray that
+        signs a tile passes through the end two segments share.
+
+        Beside x = 0, where a segment's end rebuilt from its start and its
+        direction rounds differently from the start of the next, and with
+        straight axial ends, which send the ray straight up or down.
+        """
+        for dx in np.linspace(0.01, 0.03, 41):
+            for x0 in (-3e-6, -1e-6, 1e-6, 3e-6):
+                xr = np.ones((21, 2))
+                xr[:, 0] = x0 + dx * np.arange(-10, 11)
+                q = np.empty((1, 4, 1, 2))
+                q[..., 0] = x0
+                q[0, :, 0, 1] = 1.0 + side * np.linspace(0.002, 0.005, 4)
+                assert np.all(np.sign(_cut_field(xr, q)) == side), (dx, x0)
+
     def test_no_sign_change_off_the_cut(self):
         """Where the nearest segment switches, the sign does not.
 

@@ -131,6 +131,13 @@ subroutine cut_distance(xr, xq, d, keep, pc, nseg, ni, nj, nk)
         pc(q, C_ZX) = pc(q, C_OX) + pc(q, C_BX) * pc(q, C_HMAX)
         pc(q, C_ZR) = pc(q, C_OR) + pc(q, C_BR) * pc(q, C_HMAX)
         pc(q, C_DEN) = ex * pc(q, C_BR) - er * pc(q, C_BX)
+        ! A segment's end is the next one's start to the last bit: rebuilt from
+        ! its direction it rounds differently, and a ray through the node that
+        ! joins them could cross both segments or neither
+        if (p >= 1 .and. p < nseg) then
+            pc(q, C_ZX) = xr(p + 1, 1)
+            pc(q, C_ZR) = xr(p + 1, 2)
+        end if
         pc(q, C_XLO) = min(pc(q, C_AX), pc(q, C_ZX))
         pc(q, C_XHI) = max(pc(q, C_AX), pc(q, C_ZX))
     end do
