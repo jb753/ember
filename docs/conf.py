@@ -53,6 +53,8 @@ sphinx_gallery_conf = {
     # docs/auto_examples/run_* files and commit them.
     "filename_pattern": r"[\\/]plot_",
     "within_subsection_order": "FileNameSortKey",
+    # As many examples at once as sphinx-build's -j, which `make docs-full` sets
+    "parallel": True,
     "matplotlib_animations": False,
     "remove_config_comments": True,
 }

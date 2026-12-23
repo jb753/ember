@@ -320,7 +320,7 @@ take time to settle. So first comes a short march with
 
  .. code-block:: none
 
-    Mass flow error: 0.40%
+    Mass flow error: 0.44%
 
 
 
@@ -371,7 +371,7 @@ rather than to start from a guess. Another thousand steps close the mass flow.
 
  .. code-block:: none
 
-    Mass flow error: 0.01%
+    Mass flow error: 0.02%
 
 
 
@@ -418,7 +418,7 @@ then reduce a sheet to single values.
  .. code-block:: none
 
                               ember  measured
-    Mass flow [kg/s]          11.83    11.70
+    Mass flow [kg/s]          11.82    11.70
     Stage loading              2.29     2.26
     Stage pressure ratio      1.354    1.350
     Stage efficiency          0.891    0.910
@@ -477,7 +477,7 @@ passages of each row. Each sheet carries the number of blades of its row.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (10 minutes 9.724 seconds)
+   **Total running time of the script:** (28 minutes 47.059 seconds)
 
 
 .. _sphx_glr_download_auto_examples_run_stage.py:
