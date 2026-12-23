@@ -64,15 +64,15 @@ import ember.block
 from ember import util
 from ember.grid import Grid
 from ember.patch import (
-    InletPatch,
-    OutletPatch,
-    PeriodicPatch,
-    MixingPatch,
-    NonMatchPatch,
-    InviscidPatch,
-    RotatingPatch,
     CoolingPatch,
     CuspPatch,
+    InletPatch,
+    InviscidPatch,
+    MixingPatch,
+    NonMatchPatch,
+    OutletPatch,
+    PeriodicPatch,
+    RotatingPatch,
 )
 
 # Threshold separating "is a wall" (near-zero KDTree noise on coincident points)
@@ -160,7 +160,7 @@ def test_smear_face_centre_node_needs_all_four_touching_faces_free(block):
     A non-matching patch rather than an inlet: the rule under test is the
     permeability smearing, and the characteristic inlet cannot be partial.
     """
-    ni, nj, nk = block.shape
+    _, nj, nk = block.shape
     # Patch covers only the first half of the j/k extent on i=0
     block.patches.append(NonMatchPatch(i=0, j=(0, nj // 2 - 1), k=(0, nk // 2 - 1)))
     wall = block._get_wall_nodes()

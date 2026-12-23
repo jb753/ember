@@ -17,12 +17,12 @@ Test cases:
 
 import numpy as np
 import pytest
+
 import ember.average
 import ember.block
 import ember.nonmatch_communicator
 from ember import util
 from ember.block import Block
-
 
 rtol = 1e-7
 
@@ -464,8 +464,8 @@ def test_geometry_dA_tri_property():
 
 def test_geometry_dA_dispatch():
     """Test that _get_dA dispatches to dA_quad or dA on the block type."""
-    from ember.block import Block
     from ember.average import _get_dA
+    from ember.block import Block
     from ember.unstructured import UnstructuredBlock
 
     # Create 2D block for testing
@@ -492,8 +492,8 @@ def test_structured_vs_triangulated_total_area():
     """Test that total area matches between structured and triangulated blocks."""
     print("Testing structured vs triangulated total area...")
 
-    from ember.unstructured import UnstructuredBlock
     from ember.fluid import PerfectFluid
+    from ember.unstructured import UnstructuredBlock
 
     # Use the same block setup as the mix_out test
     shape = (7, 8, 9)
@@ -546,9 +546,9 @@ def test_structured_vs_triangulated_flux():
     """Test that flux calculations match between structured and triangulated blocks for uniform flow."""
     print("Testing structured vs triangulated flux calculations...")
 
-    from ember.unstructured import UnstructuredBlock
-    from ember.fluid import PerfectFluid
     from ember import average
+    from ember.fluid import PerfectFluid
+    from ember.unstructured import UnstructuredBlock
 
     # Use the same block setup as the mix_out test
     shape = (7, 8, 9)
@@ -601,8 +601,8 @@ def test_radial_momentum_flux_pressure():
     """Test that radial momentum flux equals pressure P when Vr=0 for 2D, but 0 for 3D."""
     print("Testing radial momentum flux vs pressure relationship...")
 
-    from ember.unstructured import UnstructuredBlock
     from ember.fluid import PerfectFluid
+    from ember.unstructured import UnstructuredBlock
 
     # Create 3D block with only axial velocity (Vr=0)
     shape = (5, 5, 5)

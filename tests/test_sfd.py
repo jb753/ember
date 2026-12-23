@@ -27,13 +27,13 @@ Test cases:
   conserved_nd
 """
 
+import ember.fortran
 import numpy as np
 import pytest
+from conftest import cell_conserved
 
-import ember.fortran
 import ember.grid
 import ember.solver
-from conftest import cell_conserved
 from ember.cases import build_duct_grid
 
 NCELL = 150000
@@ -54,18 +54,18 @@ def _grid():
 
 
 def _conf(**kwargs):
-    settings = dict(
-        n_step=N_STEP,
-        n_step_log=N_STEP,
-        cfl=2.0,
-        n_stage=4,
-        n_levels=0,
-        fac_mgrid=0.0,
-        inviscid=True,
-        gain_filt=GAIN_FILT,
+    settings = {
+        "n_step": N_STEP,
+        "n_step_log": N_STEP,
+        "cfl": 2.0,
+        "n_stage": 4,
+        "n_levels": 0,
+        "fac_mgrid": 0.0,
+        "inviscid": True,
+        "gain_filt": GAIN_FILT,
         # SFD needs the timestep pass every step; see Solver.n_step_dt.
-        n_step_dt=1,
-    )
+        "n_step_dt": 1,
+    }
     settings.update(kwargs)
     return ember.solver.Solver(**settings)
 

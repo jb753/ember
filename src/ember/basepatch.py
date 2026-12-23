@@ -34,10 +34,10 @@ from abc import ABC
 
 import numpy as np
 
-from ember.util import pol_to_pseudocart
-from ember import util
 import ember.block
 import ember.fortran as ft
+from ember import util
+from ember.util import pol_to_pseudocart
 
 logger = logging.getLogger(__name__)
 
@@ -583,7 +583,7 @@ class Patch(ABC):
         rtol : float, optional
             Relative tolerance for matching
         """
-        return None
+        return
 
     def copy(self):
         """Return a new unattached patch of the same type with the same limits, label, and boundary condition state.

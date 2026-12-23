@@ -10,7 +10,7 @@ from ember.cases import build_duct_grid, er_for_duct_yplus
 
 # Smallest duct that still clears build_duct_grid's ni >= 25 floor at these
 # cross-stream counts, so the probe build stays cheap.
-SETTINGS = dict(ncell=30_000, nj=33, nk=29)
+SETTINGS = {"ncell": 30_000, "nj": 33, "nk": 29}
 SIDE = 0.1  # build_duct_grid's own default cross-section side
 
 

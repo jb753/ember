@@ -17,9 +17,10 @@ The following fixes are applied:
 """
 
 import re
-import yaml
-import numpy as np
 from pathlib import Path, PurePath
+
+import numpy as np
+import yaml
 
 
 def _represent_float(dumper, data):
@@ -173,7 +174,7 @@ def _float_loader():
     """
     _Loader.add_implicit_resolver(
         "tag:yaml.org,2002:float",
-        re.compile(_FLOAT_PATTERN, re.X),
+        re.compile(_FLOAT_PATTERN, re.VERBOSE),
         list("-+0123456789."),
     )
     return _Loader

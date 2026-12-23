@@ -25,7 +25,6 @@ import pytest
 
 from ember._ohmesh import polish_cost, settle_sweeps
 
-
 #
 # WINSLOW SWEEPS
 #
@@ -494,9 +493,11 @@ def test_settling_sweeps_stretch_the_lines_out_from_the_wall():
 def test_settling_sweeps_in_one_call_are_those_in_many():
     X, g, s, irregular, slide, corner, wall = ring_case()
     tab, c_tab = _wanted(wall[5])
-    how = dict(
-        spacing=(tab, c_tab, 2.0, 0.1, 0.6, 3.0), every=5, lines=_lines_out(wall)
-    )
+    how = {
+        "spacing": (tab, c_tab, 2.0, 0.1, 0.6, 3.0),
+        "every": 5,
+        "lines": _lines_out(wall),
+    }
     args = (g, s, 0.0, irregular, slide, corner)
     once = settle_sweeps(X, *args, wall, 20, **how)[0]
     Y, seg = X, wall[6:]

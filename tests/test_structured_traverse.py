@@ -97,13 +97,13 @@ Test cases:
 - test_a_cut_of_no_length_is_refused: every point the same
 """
 
+import ember.fortran
 import numpy as np
 import pytest
 
 import ember._traverse
 import ember.cut
 import ember.fluid
-import ember.fortran
 import ember.grid
 from ember import util
 from ember.block import Block
@@ -261,7 +261,7 @@ def _on_an_inclined_cut(rng, shape):
     """Fields x and r of a block, the coefficients of an inclined cut, and
     many of the block's nodes moved onto the cut in double precision: in
     single precision they lie on it to within round-off, either side."""
-    ni, nj, nk = shape
+    ni, nj, _ = shape
     x = np.cumsum(rng.uniform(0.5, 1.5, shape), axis=0) / ni
     r = 1.0 + np.cumsum(rng.uniform(0.5, 1.5, shape), axis=1) / nj
     phi = rng.uniform(0.1, 1.4)
@@ -341,7 +341,7 @@ def test_polyline_arc_matches_numpy():
 
 def test_a_ring_comes_back_on_the_blocks_own_lines():
     block = _block([0.0, 1.0], [0.0, PITCH])
-    ni, nj, nk = block.shape
+    _, nj, nk = block.shape
     x_cut = 0.37
     sheet = ember.cut.structured_traverse(
         block, [[x_cut, 0.4], [x_cut, 1.1]], untwist=0

@@ -11,15 +11,16 @@ Test cases:
 - test_nonmatch_vs_periodic_identical_meshes: NonMatch matches Periodic for coincident faces
 """
 
-import pytest
 import numpy as np
+import pytest
+
 import ember.block
-import ember.grid
-from ember.patch import NonMatchPatch, PeriodicPatch
-from ember.nonmatch_communicator import NonMatchCommunicator
-from ember.periodic_communicator import PeriodicCommunicator
 import ember.fluid
+import ember.grid
 from ember import util
+from ember.nonmatch_communicator import NonMatchCommunicator
+from ember.patch import NonMatchPatch, PeriodicPatch
+from ember.periodic_communicator import PeriodicCommunicator
 
 
 @pytest.fixture

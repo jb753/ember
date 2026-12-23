@@ -60,10 +60,11 @@ Test cases:
 
 import dataclasses
 
-import ember.fluid
 import ember.fortran
 import numpy as np
 import pytest
+
+import ember.fluid
 
 
 @dataclasses.dataclass(frozen=True)
@@ -400,7 +401,7 @@ def test_get_set_pairs(case):
 
         rtol = 1e-4  # Original tolerance maintained for round-trip tests
 
-        def _check(name, got):
+        def _check(name, got, rho=rho, u=u, rtol=rtol):
             # Density and energy are checked separately: density is strictly
             # positive so a relative test is sound, while energy is measured
             # from the datum and vanishes there, needing an absolute floor.
@@ -647,7 +648,7 @@ def test_real_fluid_datum_energy_outside_the_box():
     fluid = fit_real_fluid(VanDerWaals(), (1.0, 150.0), (3.0e5, 5.0e5))
     P, T = float(fluid.get_P(25.0, 0.0)), float(fluid.get_T(25.0, 0.0))
     moved = fluid.change_datum(P, T, u_dtm=-5.0e5)
-    rho, u = moved.set_P_T(P, T)
+    _, u = moved.set_P_T(P, T)
     np.testing.assert_allclose(u, -5.0e5, rtol=1e-6)
     lo, hi = moved.u_lim_nd
     assert lo < -5.0e5 < hi
@@ -941,6 +942,7 @@ def test_fluid_member_order():
     """Fluid and all concrete subclasses follow the standard member ordering convention."""
     import inspect
     from pathlib import Path
+
     from conftest import assert_class_member_order
 
     fluid_cls = ember.fluid.Fluid
@@ -1799,8 +1801,9 @@ def test_from_dict_on_subclass():
 
 def _fit_kwargs(model, rho_lim, u_lim, order=6, ni=40):
     """Coefficients for a box, without the fluid that fit_real_fluid builds."""
-    import ember.realgas_fit as rgf
     from conftest import VanDerWaals  # noqa: F401  (models are passed in)
+
+    import ember.realgas_fit as rgf
 
     rho_g, u_g = np.meshgrid(
         np.linspace(*rho_lim, ni), np.linspace(*u_lim, ni), indexing="ij"
@@ -1828,14 +1831,14 @@ def _fit_kwargs(model, rho_lim, u_lim, order=6, ni=40):
 _DATUM_BOXES = [
     (
         "air-like",
-        dict(Rgas=287.0, cv=717.5, a=5.0, b=1.0e-4),
+        {"Rgas": 287.0, "cv": 717.5, "a": 5.0, "b": 1.0e-4},
         (0.4, 2.5),
         (1.3e5, 3.1e5),
     ),
-    ("heavy-vapour", dict(), (1.0, 50.0), (3.0e5, 4.0e5)),
+    ("heavy-vapour", {}, (1.0, 50.0), (3.0e5, 4.0e5)),
     (
         "dense",
-        dict(Rgas=188.9, cv=900.0, a=180.0, b=1.0e-3),
+        {"Rgas": 188.9, "cv": 900.0, "a": 180.0, "b": 1.0e-3},
         (200.0, 700.0),
         (2.0e5, 4.5e5),
     ),
@@ -1947,7 +1950,7 @@ def test_zero_dimensional_input_gives_a_formattable_scalar(case):
     for prop in ("get_P", "get_T", "get_h", "get_s", "get_a", "get_cp"):
         got = getattr(fluid, prop)(rho, u)
         assert np.ndim(got) == 0, f"{prop} changed shape"
-        assert f"{got:.3f}"  # the assertion is that this does not raise
+        format(got, ".3f")  # the test is that this does not raise
 
 
 @pytest.mark.parametrize("case", CASES, ids=CASE_IDS)
@@ -1965,9 +1968,9 @@ def test_zero_dimensional_solves_give_formattable_scalars(case):
 
     for name, got in (("rho", rho_out), ("u", u_out)):
         assert np.ndim(got) == 0, f"set_h_s {name} changed shape"
-        assert f"{got:.3f}"
+        format(got, ".3f")
 
-    assert f"{fluid.get_T(rho_out, u_out):.3f}"
+    format(fluid.get_T(rho_out, u_out), ".3f")
 
 
 @pytest.mark.parametrize("case", CASES, ids=CASE_IDS)
@@ -2050,8 +2053,9 @@ def test_a_fluid_cannot_be_changed_once_built(fluid_name, real_fluid):
     fluid = _air() if fluid_name == "perfect" else real_fluid
     with pytest.raises(AttributeError, match="immutable"):
         fluid._mu = 1.0
+    new_name = "anything_new"
     with pytest.raises(AttributeError, match="immutable"):
-        setattr(fluid, "anything_new", 1.0)
+        setattr(fluid, new_name, 1.0)
     with pytest.raises(AttributeError, match="immutable"):
         del fluid._P_dtm
 

@@ -132,7 +132,6 @@ import ember.fortran
 from ember import perturbation, util
 from ember.basepatch import RevolutionPatch
 
-
 # Numpy error state for a mean state already reported outside the implemented
 # envelope; see NonReflectingPatch._calc_reference.
 _INVALID_IGNORED = {"invalid": "ignore", "divide": "ignore", "over": "ignore"}

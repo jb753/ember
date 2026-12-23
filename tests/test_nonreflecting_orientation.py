@@ -21,8 +21,6 @@ not merely similar between orientations but identical, to float32 round-off.
 
 import numpy as np
 import pytest
-
-from ember.patch import InletPatch
 from nonreflecting_util import (
     FLUID,
     PATCH_KINDS,
@@ -36,6 +34,8 @@ from nonreflecting_util import (
     seed_chic,
     turn,
 )
+
+from ember.patch import InletPatch
 
 # Axial, conical, radially outward, reversed, radially inward, and conical the
 # other way. The first is the case every other test in the suite runs, and is
@@ -368,7 +368,7 @@ def test_Beta_is_measured_from_the_machine_axis(chi):
     offset entirely would still have to get the duct angle right to pass.
     """
     Vn = 20.0
-    block, patch = attached("inlet", chi=chi, Vr=Vn)
+    _, patch = attached("inlet", chi=chi, Vr=Vn)
 
     # The angle the block's own flow makes with the axis, which is what the
     # fixture prescribed, and which is the duct angle plus the cross-flow's.

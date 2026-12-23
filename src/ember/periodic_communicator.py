@@ -14,7 +14,6 @@ periodicity or other rotationally symmetric configurations.
 import numpy as np
 
 import ember.fortran
-
 from ember.util import apply_perm_flip
 
 

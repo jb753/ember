@@ -46,7 +46,7 @@ __all__ = [
 try:
     from ember._version import __version__
 except ImportError:  # pragma: no cover - only hit in a bare, unbuilt source tree
-    from importlib.metadata import version, PackageNotFoundError
+    from importlib.metadata import PackageNotFoundError, version
 
     try:
         __version__ = version("ember-cfd")

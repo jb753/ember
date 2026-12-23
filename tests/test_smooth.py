@@ -275,7 +275,7 @@ def test_components_are_independent():
     """The operator acts componentwise: np separate fields, one shared sensor."""
     x = random_state(SHAPE, seed=7)
     P, T = varying_sensor_fields(SHAPE3)
-    kw = dict(sf4=0.3, sf2P=0.5, sf2T=0.5)
+    kw = {"sf4": 0.3, "sf2P": 0.5, "sf2T": 0.5}
 
     together = run_adaptive(x, P, T, **kw)
     for ip in range(SHAPE[3]):

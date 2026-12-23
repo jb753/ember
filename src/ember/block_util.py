@@ -45,6 +45,7 @@ Post-processing and I/O
    to_tm3
 """
 
+import itertools
 import logging
 import numbers
 
@@ -409,11 +410,9 @@ def resample(block, factors, ijk_crit=None, mult=1):
         block.patches, old_patch_limits, new_block.patches
     ):
         new_limits = [
-            tuple(
-                [
-                    ijk_mappings[dim][old_limits[dim][0]],
-                    ijk_mappings[dim][old_limits[dim][1]],
-                ]
+            (
+                ijk_mappings[dim][old_limits[dim][0]],
+                ijk_mappings[dim][old_limits[dim][1]],
             )
             for dim in range(3)
         ]
@@ -440,7 +439,7 @@ def _segment_bounds(crit, n):
     """
     lo = np.ones(n, dtype=np.int32)
     hi = np.ones(n, dtype=np.int32)
-    for a, b in zip(crit[:-1], crit[1:]):
+    for a, b in itertools.pairwise(crit):
         lo[a:b] = a + 1
         hi[a:b] = b + 1
     if n > 1:
@@ -766,12 +765,13 @@ def to_tm3(block, filename, clip_quantile=0.01, **kwargs):
 
     Raises
     ------
+    TypeError
+        If the block is not unstructured.
     ValueError
-        If the block is not unstructured, kwargs count != 1, or the value
-        shape does not match the block shape.
+        If kwargs count != 1, or the value shape does not match the block shape.
     """
     if not isinstance(block, UnstructuredBlock):
-        raise ValueError("to_tm3 requires an UnstructuredBlock")
+        raise TypeError("to_tm3 requires an UnstructuredBlock")
     if len(kwargs) != 1:
         raise ValueError(
             f"to_tm3 requires exactly one keyword argument (property name=array), "

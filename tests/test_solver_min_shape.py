@@ -46,7 +46,11 @@ except ValueError as err:
 def test_a_block_under_five_nodes_across_is_refused(call, adaptive):
     script = _SCRIPT.format(ncell=NCELL, adaptive=adaptive, call=call)
     proc = subprocess.run(
-        [sys.executable, "-c", script], capture_output=True, text=True, timeout=120
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
     )
     assert "REFUSED" in proc.stdout, proc.stdout + proc.stderr
     assert "at least 5 nodes" in proc.stdout

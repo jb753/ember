@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+
 from ember.convergence_history import ConvergenceHistory
 from ember.fluid import PerfectFluid
 from ember.grid import ConvergenceStep

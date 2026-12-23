@@ -162,14 +162,14 @@ def test_cusp_transforms(flip):
 
 # Every face of a (4, 5, 6) block, whole and in part
 PATCH_LIMITS = [
-    dict(i=0),
-    dict(i=-1),
-    dict(j=0),
-    dict(j=-1),
-    dict(k=0),
-    dict(k=-1),
-    dict(k=-1, i=(1, 2), j=(2, 4)),
-    dict(i=0, j=(1, 3), k=(0, 2)),
+    {"i": 0},
+    {"i": -1},
+    {"j": 0},
+    {"j": -1},
+    {"k": 0},
+    {"k": -1},
+    {"k": -1, "i": (1, 2), "j": (2, 4)},
+    {"i": 0, "j": (1, 3), "k": (0, 2)},
 ]
 TRANSFORMS = [((0, 1, 2), ()), ((1, 0, 2), (0,)), ((2, 0, 1), (1, 2))]
 

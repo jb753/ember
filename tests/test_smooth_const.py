@@ -175,7 +175,7 @@ def test_matches_numpy_reference(shape):
 def _run_kr(x, sf4, sf2, kr):
     """Call the kernel with an explicit rolling-buffer depth ``kr``."""
     xf = np.asfortranarray(x, dtype=typ)
-    ni, nj, nk = xf.shape[:3]
+    ni, nj, _ = xf.shape[:3]
     xs = np.zeros((ni, nj, kr), order="F", dtype=typ)
     fortran.smooth3d_const(
         x=xf,

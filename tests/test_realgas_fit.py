@@ -31,12 +31,11 @@ import types
 
 import numpy as np
 import pytest
+from conftest import VanDerWaals
 
 import ember.fluid
 import ember.realgas_fit as rgf
 from ember import _realgas_poly as poly
-from conftest import VanDerWaals
-
 
 # ---------------------------------------------------------------------------
 # Analytic equations of state used as ground truth for the fits
@@ -206,7 +205,7 @@ def test_legfit2d_recovers_known_polynomial():
 # ---------------------------------------------------------------------------
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _leggauss(n):
     """Cached Gauss-Legendre nodes and weights.
 

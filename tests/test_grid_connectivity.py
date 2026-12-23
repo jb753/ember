@@ -24,6 +24,7 @@ Test cases:
 
 import numpy as np
 import pytest
+
 import ember.block
 import ember.fluid
 from ember.grid import Grid, GridConnectivity
@@ -561,8 +562,8 @@ class TestGridMixingConnectivity:
 def _cusp_block(Nb=40):
     """One passage, its k faces a pitch apart, joined periodically up to the
     trailing edge at i = 2 and by a cusp from there to the outlet."""
-    from ember.patch import CuspPatch
     from ember import util
+    from ember.patch import CuspPatch
 
     shape = (5, 4, 5)
     pitch = 2 * np.pi / Nb
@@ -597,8 +598,8 @@ def test_manager_pair_includes_every_kind():
 
 def _cusp_only_block(t0, t1, k_faces=(0, -1), Nb=40):
     """Block spanning theta t0..t1, with cusps on the given k faces."""
-    from ember.patch import CuspPatch
     from ember import util
+    from ember.patch import CuspPatch
 
     shape = (5, 4, 5)
     xrt = util.linmesh3([0.0, 0.1], [1.0, 1.1], [t0, t1], shape)
@@ -644,9 +645,9 @@ class TestCuspSameBlock:
     def test_one_sided_cusp_refused_by_kernel_limits(self, k_faces):
         block = _cusp_only_block(0.0, self.pitch, k_faces=k_faces)
         with pytest.raises(ValueError, match="same block"):
-            block.i_cusp
+            _ = block.i_cusp
         with pytest.raises(ValueError, match="same block"):
-            block.j_cusp
+            _ = block.j_cusp
 
     def test_cusp_pair_gives_kernel_limits(self):
         block = _cusp_only_block(0.0, self.pitch)

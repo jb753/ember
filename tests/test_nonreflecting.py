@@ -32,15 +32,10 @@ import warnings
 
 import numpy as np
 import pytest
-
-import ember.grid
-from ember import perturbation, util
-from ember.nonreflecting import UnsupportedMeanStateWarning
-from ember.patch import PERMEABLE_TYPES
 from nonreflecting_util import (
+    P_MEAN,
     PATCH_KINDS,
     PITCH,
-    P_MEAN,
     VT_MEAN,
     VX_MEAN,
     attached,
@@ -52,6 +47,11 @@ from nonreflecting_util import (
     seed_chic,
     span_stretch,
 )
+
+import ember.grid
+from ember import perturbation, util
+from ember.nonreflecting import UnsupportedMeanStateWarning
+from ember.patch import PERMEABLE_TYPES
 
 # Target that mismatches the flow the block is built with, per kind, for the
 # tests that need the patch to actually do something.
@@ -341,7 +341,7 @@ def test_recombine_matches_reference_formula(kind, span_dim):
     # float32 round-off, scaled to the field: the kernel forms the velocities
     # itself and vectorises the 5x5 transforms, so entries near zero differ
     # from the numpy reference by a few ulp of the field's larger terms.
-    tol = dict(rtol=1e-5, atol=1e-5)
+    tol = {"rtol": 1e-5, "atol": 1e-5}
     np.testing.assert_allclose(
         got_dchic,
         expect_dchic,
@@ -369,7 +369,7 @@ def test_attached_patch_survives_write_emb(kind, tmp_path):
     sibling ember-paper repo the moment a non-reflecting patch was
     attached, before even running the solver.
     """
-    block, patch = attached(kind, target=MISMATCH[kind])
+    block, _ = attached(kind, target=MISMATCH[kind])
     grid = ember.grid.Grid([block])
 
     emb_file = tmp_path / "test_nonreflecting_patch.emb"

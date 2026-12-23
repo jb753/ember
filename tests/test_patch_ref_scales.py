@@ -15,7 +15,6 @@ the same state, to float32 round-off.
 """
 
 import pytest
-
 from patch_configurations import (
     FLUID,
     assert_same,
@@ -24,6 +23,7 @@ from patch_configurations import (
     patch_classes,
     state,
 )
+
 from ember.fluid import PerfectFluid
 
 _L_REF = 0.3

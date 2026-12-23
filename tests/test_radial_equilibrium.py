@@ -13,9 +13,9 @@ Test cases:
 """
 
 import numpy as np
+from nonreflecting_util import P_MEAN, PITCH, make_block, pitch_coords
 
 from ember.outlet import OutletPatch
-from nonreflecting_util import PITCH, P_MEAN, make_block, pitch_coords
 
 # Swirl scale for the analytic cases; large enough that the profile is well
 # above float32 noise on the pressure it is added to.

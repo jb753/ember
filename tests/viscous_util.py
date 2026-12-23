@@ -13,11 +13,11 @@ phase 2 a synthetic boundary shell instead of phase 1's output, which is what
 makes its two goldens fail independently.
 """
 
+import ember.fortran
 import numpy as np
 
 import ember._buffers
 import ember.block
-import ember.fortran
 
 
 def fill_faces(block, pr_turb):
@@ -68,7 +68,7 @@ def run_visc_force(block, pr_turb, i_cusp=None, j_cusp=None, jbw=0):
 
     i_cusp_start, i_cusp_end = block.i_cusp if i_cusp is None else i_cusp
     j_cusp_start, j_cusp_end = block.j_cusp if j_cusp is None else j_cusp
-    faces, tq, planes, rows, vel, transport = ember.block._carve_viscous(block)
+    faces, tq, planes, rows, vel, _ = ember.block._carve_viscous(block)
     ember.fortran.set_visc_force(
         cons=block.conserved_nd,
         vol=block.vol_nd,

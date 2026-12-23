@@ -21,9 +21,9 @@ Correctness contract:
 import numpy as np
 import pytest
 
-import ember._multigrid
 import ember._buffers
-import ember.grid  # noqa: F401  binds ember.fortran
+import ember._multigrid
+import ember.grid
 import ember.solver
 
 NP = 5
@@ -42,13 +42,13 @@ def _make_inputs(ni, nj, nk, seed):
     def F(a):
         return np.asfortranarray(a.astype(np.float32))
 
-    return dict(
-        residual=F(rng.standard_normal((ni - 1, nj - 1, nk - 1, NP))),
-        dt_vol=F(0.5 + rng.random((ni - 1, nj - 1, nk - 1))),
-        vol=F(0.5 + rng.random((ni - 1, nj - 1, nk - 1))),
-        store=F(rng.standard_normal((ni - 1, nj - 1, nk - 1, NP))),
-        cons=F(rng.standard_normal((ni, nj, nk, NP))),
-    )
+    return {
+        "residual": F(rng.standard_normal((ni - 1, nj - 1, nk - 1, NP))),
+        "dt_vol": F(0.5 + rng.random((ni - 1, nj - 1, nk - 1))),
+        "vol": F(0.5 + rng.random((ni - 1, nj - 1, nk - 1))),
+        "store": F(rng.standard_normal((ni - 1, nj - 1, nk - 1, NP))),
+        "cons": F(rng.standard_normal((ni, nj, nk, NP))),
+    }
 
 
 def _Z(*shape):

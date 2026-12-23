@@ -25,6 +25,8 @@ Anything that scales with the grid is done in the kernels of
 sides, and the few surfaces cut alone.
 """
 
+import itertools
+
 import numpy as np
 from pykdtree.kdtree import KDTree
 
@@ -521,20 +523,22 @@ def _triangles(blocks, ix, pitch, xr_nd):
     first = np.full(n_mid, -1)
     first[mid[::-1]] = np.arange(len(mid))[::-1]
     bnd_ids = loops[: max(loop_start[n_loop] - 1, 0)]
-    return dict(
-        V=V,
-        faces=faces,
-        z=_arc(xr_nd, xrt[:, :2]).astype(float),
-        tn=xrt[:, 2].astype(float) / pitch,
-        mid=mid,
-        first=first,
-        tol=tol,
-        bnd_ids=bnd_ids,
-        bnd_emb=emb[first[bnd_ids]],
-        chi=n_used - n_edge + int((~degenerate).sum()),
-        status=status,
-        loops=[loops[loop_start[q] - 1 : loop_start[q + 1] - 1] for q in range(n_loop)],
-    )
+    return {
+        "V": V,
+        "faces": faces,
+        "z": _arc(xr_nd, xrt[:, :2]).astype(float),
+        "tn": xrt[:, 2].astype(float) / pitch,
+        "mid": mid,
+        "first": first,
+        "tol": tol,
+        "bnd_ids": bnd_ids,
+        "bnd_emb": emb[first[bnd_ids]],
+        "chi": n_used - n_edge + int((~degenerate).sum()),
+        "status": status,
+        "loops": [
+            loops[loop_start[q] - 1 : loop_start[q + 1] - 1] for q in range(n_loop)
+        ],
+    }
 
 
 def _corner(tri, xrt, pitch):
@@ -686,7 +690,7 @@ def _side(chain, Z, T, col, shift=0.0, pitch=0.0, ix=None):
     d = chain[:, col].astype(F32).copy()
     if shift:
         d[:, ix[2]] += F32(shift * pitch)
-    return dict(z=Z[:, col], t=T[:, col] + shift, d=d)
+    return {"z": Z[:, col], "t": T[:, col] + shift, "d": d}
 
 
 def _seam(tri, ix, pitch):
@@ -715,10 +719,10 @@ def _seam(tri, ix, pitch):
     v, zs, ts = v[keep], zs[keep], ts[keep]
     d = tri["V"][v].astype(F32).copy()
     d[:, ix[2]] = (ts * pitch).astype(F32)
-    L = dict(z=zs, t=ts, d=d)
+    L = {"z": zs, "t": ts, "d": d}
     dR = d.copy()
     dR[:, ix[2]] += F32(pitch)
-    R = dict(z=zs, t=ts + 1.0, d=dR)
+    R = {"z": zs, "t": ts + 1.0, "d": dR}
     return L, R
 
 
@@ -798,7 +802,7 @@ def _split(strips, jc):
     out = []
     for S in strips:
         j = S[:, 0, jc].astype(int)
-        for lo, hi in zip(cuts[:-1], cuts[1:]):
+        for lo, hi in itertools.pairwise(cuts):
             keep = (j >= lo) & (j < hi)
             if keep.any():
                 out.append(S[keep])
@@ -1045,7 +1049,7 @@ def _rings(ragged, ix, pitch, xr_nd):
 
     # The surfaces between rings: their exact loops at blended thetas
     sheet = [rows[0][..., :nvar]]
-    for below, above in zip(rows[:-1], rows[1:]):
+    for below, above in itertools.pairwise(rows):
         ja, jb = int(below[-1, 0, jc]), int(above[0, 0, jc])
         ta = below[-1, :, ix[2]].astype(float) / pitch
         tb = above[0, :, ix[2]].astype(float) / pitch

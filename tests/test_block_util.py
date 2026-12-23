@@ -25,14 +25,15 @@ Test cases:
 - test_mixed_sign_velocities: Mixed positive/negative velocities across domain
 """
 
-import pytest
 import numpy as np
+import pytest
+
 import ember.block
 import ember.block_util
 import ember.fluid
-import ember.set_iterative
 import ember.patch
-import ember.util as util
+import ember.set_iterative
+from ember import util
 
 
 @pytest.fixture
@@ -919,7 +920,7 @@ class TestConcatenatePatches:
             block2 = block1.copy()
         n1 = block1.shape[axis]
         n2 = block2.shape[axis]
-        lim = dict(i=(0, -1), j=(0, -1), k=0)
+        lim = {"i": (0, -1), "j": (0, -1), "k": 0}
         block1.patches.append(ember.patch.InviscidPatch(**lim))
         block2.patches.append(ember.patch.InviscidPatch(**lim))
 

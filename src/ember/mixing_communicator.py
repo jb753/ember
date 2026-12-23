@@ -8,9 +8,10 @@ result in the mix variables :math:`[h_0, s, V_r, V_\theta, p]` its patches
 take their pitchwise-mean residuals against.
 """
 
+import numpy as np
+
 from ember import perturbation, util
 from ember.util import profile
-import numpy as np
 
 
 class MixingCommunicator:

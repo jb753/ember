@@ -28,7 +28,7 @@ import pytest
 
 import ember._multigrid
 import ember.block
-import ember.grid  # noqa: F401  binds ember.fortran
+import ember.grid
 import ember.solver
 from ember import _buffers, util
 from ember.block import Block
@@ -63,7 +63,7 @@ def _make_block(shape, cluster=False):
     """
     block = Block(shape=shape)
     block.set_fluid(PerfectFluid(cp=1005.0, gamma=1.4, mu=1.8e-5, Pr=0.72))
-    ni, nj, nk = shape
+    _, nj, _ = shape
     xrt = util.linmesh3((0.0, 0.3), (0.5, 0.9), (0.0, 0.2), shape)
     if cluster:
         s = np.linspace(0.0, 1.0, nj) ** 2.5
@@ -88,16 +88,16 @@ def _seed(block, residual, dt_vol):
 
 def _conf(**kwargs):
     """Settings of one bare step: no multigrid, smoothing or limiter unless asked."""
-    settings = dict(
-        n_step=1,
-        cfl=CFL,
-        n_stage=0,
-        n_levels=0,
-        fac_mgrid=0.0,
-        lag_mgrid=0.0,
-        sf_resid=0.0,
-        dampin=0.0,
-    )
+    settings = {
+        "n_step": 1,
+        "cfl": CFL,
+        "n_stage": 0,
+        "n_levels": 0,
+        "fac_mgrid": 0.0,
+        "lag_mgrid": 0.0,
+        "sf_resid": 0.0,
+        "dampin": 0.0,
+    }
     settings.update(kwargs)
     return ember.solver.Solver(**settings)
 

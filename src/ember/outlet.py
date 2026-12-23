@@ -47,6 +47,8 @@ ember.patch.InletPatch : The inflow counterpart
 ember.perturbation.chic_to_mix : Jacobian the mean-mode solves are built on
 """
 
+from types import MappingProxyType
+
 import numpy as np
 
 from ember import average, util
@@ -95,7 +97,7 @@ class OutletPatch(NonReflectingPatch):
 
     _sign_interior = -1
 
-    _target_setters = {4: "set_P"}
+    _target_setters = MappingProxyType({4: "set_P"})
 
     # The inflow state a reversed station is driven to. Not required of the
     # user: seeded from the exit plane if the set_backflow_* setters are never
@@ -431,27 +433,27 @@ class OutletPatch(NonReflectingPatch):
             the ``.cnv`` record layout stays readable in both directions.
         """
         if self._mdot_target is None:
-            return dict(
-                mdot_target=0.0,
-                mdot_throttle=0.0,
-                dP_throttle=0.0,
-                dP_P=0.0,
-                dP_I=0.0,
-                dP_D=0.0,
-            )
+            return {
+                "mdot_target": 0.0,
+                "mdot_throttle": 0.0,
+                "dP_throttle": 0.0,
+                "dP_P": 0.0,
+                "dP_I": 0.0,
+                "dP_D": 0.0,
+            }
 
         P_ref = float(self.block.fluid.P_ref)
         eps = self._mdot / self._mdot_target - 1.0
         dP_P = self._Kp * eps * P_ref
         dP_I = self._Ki * self._eps_int * P_ref
-        return dict(
-            mdot_target=self._mdot_target,
-            mdot_throttle=self._mdot,
-            dP_throttle=dP_P + dP_I,
-            dP_P=dP_P,
-            dP_I=dP_I,
-            dP_D=0.0,
-        )
+        return {
+            "mdot_target": self._mdot_target,
+            "mdot_throttle": self._mdot,
+            "dP_throttle": dP_P + dP_I,
+            "dP_P": dP_P,
+            "dP_I": dP_I,
+            "dP_D": 0.0,
+        }
 
     def attach_to_block(self, block):
         """Attach to a block and pin the in-surface backflow velocity at zero.

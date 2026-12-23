@@ -23,8 +23,9 @@ the SFD half is off (zero gain, zero-size filter state), so ``net_flow`` sees
 the polar source and nothing else.
 """
 
-from ember import fortran
 import numpy as np
+
+from ember import fortran
 
 typ = np.float32
 

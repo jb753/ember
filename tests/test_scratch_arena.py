@@ -66,7 +66,6 @@ def test_buffers_within_a_phase_never_overlap(shape):
     ``update_residual`` is the exception that proves the rule and is checked
     separately below: its two carves are two different kernel calls, not one.
     """
-    ni, nj, nk = shape
     block = ember.block.Block(shape=shape)
     for phase, bufs in _phase_buffers(block).items():
         if phase == "update_residual":
@@ -109,7 +108,7 @@ def test_viscous_views_are_stable_and_inside_the_arena(shape):
             face_a.__array_interface__["data"][0]
             == (face_b.__array_interface__["data"][0])
         )
-    faces, tq, planes, rows, vel, transport = ember.block._carve_viscous(block)
+    _, tq, planes, rows, vel, transport = ember.block._carve_viscous(block)
     for buf in (*block.tau_q_faces, tq, planes, rows, vel, *transport):
         assert np.shares_memory(block.scratch, buf)
 
@@ -164,7 +163,7 @@ def test_degenerate_block_raises_rather_than_overlapping():
     """
     block = ember.block.Block(shape=(5, 5, 3))
     huge = (block.scratch.size,)
-    with pytest.raises(Exception):
+    with pytest.raises(ValueError):
         _buffers.carve_view(block.scratch, huge, huge)
 
 

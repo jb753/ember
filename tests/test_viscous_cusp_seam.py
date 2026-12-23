@@ -54,16 +54,15 @@ that branch, the difference isolates the correction exactly, and every other
 term cancels.
 """
 
+import ember.fortran
 import numpy as np
+import viscous_util
 
 import ember.block
-import ember.fortran
 from ember import util
 from ember.cusp import CuspPatch
 from ember.fluid import PerfectFluid
 from ember.inviscid import InviscidPatch
-
-import viscous_util
 
 SHAPE = (7, 9, 9)
 NB = 36

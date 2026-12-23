@@ -97,9 +97,11 @@ unpickles a history written by :meth:`ConvergenceHistory.write_cnv`.
 import gzip
 import json
 import pickle
+import time as _time
+from types import MappingProxyType
 
 import numpy as np
-import time as _time
+
 from ember._struct import StructuredData
 
 f32 = np.float32
@@ -115,7 +117,7 @@ class ConvergenceHistory(StructuredData):
 
     # A history built by any route other than a completed solver run has not
     # observed a divergence, so `diverged` reads False without being set.
-    _defaults = {"diverged": False}
+    _defaults = MappingProxyType({"diverged": False})
 
     def __init__(self, shape=(), n_row=1):
         """Allocate the data array, sized for ``n_row`` blade rows.

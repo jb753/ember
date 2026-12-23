@@ -55,11 +55,13 @@ Test cases:
 """
 
 # test_structured_data.py
+from types import MappingProxyType
+
 import numpy as np
 import pytest
 
-from ember._struct import StructuredData, cached_array
 import ember._struct
+from ember._struct import StructuredData, cached_array
 
 
 # helper subclasses for tests
@@ -200,7 +202,7 @@ def test_flat_raises_rather_than_copying_a_strided_view():
     # A strided slice of the first (fastest-varying) axis leaves gaps in
     # memory, so no contiguous single-axis view of it exists.
     with pytest.raises(ValueError, match="without copying"):
-        orig[1:3].flat
+        _ = orig[1:3].flat
 
 
 def test_getitem_scalar_index_and_slice_behavior():
@@ -659,7 +661,7 @@ def test_structured_data_defaults_inheritance():
     """Test that _defaults are properly inherited."""
 
     class DefaultsData(ember._struct.StructuredData):
-        _defaults = {"custom_param": 42, "string_param": "default"}
+        _defaults = MappingProxyType({"custom_param": 42, "string_param": "default"})
         _data_keys = ("x",)
 
     obj = DefaultsData(shape=(2, 2))
@@ -1164,7 +1166,6 @@ allocation_counts = {}
 
 def reset_counters():
     """Reset global counters for testing."""
-    global call_counts, allocation_counts
     call_counts.clear()
     allocation_counts.clear()
 

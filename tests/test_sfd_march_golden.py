@@ -26,9 +26,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from conftest import cell_conserved
 
 import ember.solver
-from conftest import cell_conserved
 from ember.cases import build_duct_grid
 
 GOLDEN_FILE = Path(__file__).parent / "data" / "sfd_march_golden.npz"

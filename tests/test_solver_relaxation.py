@@ -20,15 +20,16 @@ Test cases:
   every level of its chain
 """
 
+import itertools
 from collections import Counter
 
 import numpy as np
 import pytest
+from nonreflecting_util import make_block
 
 import ember.solver
 from ember.grid import Grid
 from ember.patch import InletPatch, MixingPatch, OutletPatch, PeriodicPatch
-from nonreflecting_util import make_block
 
 # Nothing here marches to convergence; two steps is enough to prove the push ran.
 N_STEP = 2
@@ -48,7 +49,7 @@ def make_grid(nblock=2):
         x_next += float(np.ptp(block.x))
         blocks.append(block)
 
-    for i, (block_up, block_dn) in enumerate(zip(blocks[:-1], blocks[1:])):
+    for i, (block_up, block_dn) in enumerate(itertools.pairwise(blocks)):
         block_up.patches.append(MixingPatch(i=-1, label=f"plane{i}_up"))
         block_dn.patches.append(MixingPatch(i=0, label=f"plane{i}_dn"))
 

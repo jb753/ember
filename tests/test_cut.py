@@ -45,25 +45,28 @@ Test cases:
 - TestCutField: the narrow-band field the cutting kernels take a polyline from
 """
 
+from types import MappingProxyType
+
 import numpy as np
 import pytest
+
 import ember.average
-import ember.grid
 import ember.block
 import ember.fluid
+import ember.grid
 from ember import util
-from ember.unstructured import UnstructuredBlock
 from ember.cut import (
-    _marching_cubes,
     _TRITABLE,
-    unstructured,
-    _vijk,
-    _eijk,
+    _cut_field,
     _cut_reaches_block,
+    _eijk,
     _line_distance,
     _line_normal,
-    _cut_field,
+    _marching_cubes,
+    _vijk,
+    unstructured,
 )
+from ember.unstructured import UnstructuredBlock
 
 
 @pytest.fixture
@@ -1293,18 +1296,20 @@ class TestCutField:
 
     SHAPE = (60, 50, 7)
 
-    CURVES = {
-        "radial_wiggle": np.stack(
-            [0.5 + 0.1 * np.sin(np.linspace(0, 3, 17)), np.linspace(0.6, 1.4, 17)],
-            -1,
-        ),
-        "along_x": np.stack(
-            [np.linspace(0.1, 0.9, 9), 1.0 + 0.1 * np.sin(np.linspace(0, 3, 9))], -1
-        ),
-        "hook": np.array([[0.3, 0.6], [0.4, 1.0], [0.6, 1.2], [0.8, 1.1]]),
-        "single": np.array([[0.2, 0.7], [0.6, 1.3]]),
-        "u_turn": np.array([[0.2, 0.8], [0.7, 0.8], [0.7, 1.2], [0.2, 1.2]]),
-    }
+    CURVES = MappingProxyType(
+        {
+            "radial_wiggle": np.stack(
+                [0.5 + 0.1 * np.sin(np.linspace(0, 3, 17)), np.linspace(0.6, 1.4, 17)],
+                -1,
+            ),
+            "along_x": np.stack(
+                [np.linspace(0.1, 0.9, 9), 1.0 + 0.1 * np.sin(np.linspace(0, 3, 9))], -1
+            ),
+            "hook": np.array([[0.3, 0.6], [0.4, 1.0], [0.6, 1.2], [0.8, 1.1]]),
+            "single": np.array([[0.2, 0.7], [0.6, 1.3]]),
+            "u_turn": np.array([[0.2, 0.8], [0.7, 0.8], [0.7, 1.2], [0.2, 1.2]]),
+        }
+    )
 
     @classmethod
     def _query(cls):

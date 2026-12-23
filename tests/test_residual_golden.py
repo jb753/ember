@@ -21,9 +21,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from conftest import cell_conserved
 
 import ember.block
-from conftest import cell_conserved
 import ember.grid
 from ember import util
 from ember.fluid import PerfectFluid

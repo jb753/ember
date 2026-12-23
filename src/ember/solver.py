@@ -329,7 +329,6 @@ from ember import _buffers, _multigrid, util
 from ember.convergence_history import ConvergenceHistory
 from ember.grid import DivergenceError
 
-
 logger = logging.getLogger(__name__)
 
 

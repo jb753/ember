@@ -84,12 +84,13 @@ We can get a new instance with different reference scales using the :meth:`Fluid
 
 import functools
 import inspect
+from abc import ABC, abstractmethod
 
 import numpy as np
-from abc import ABC, abstractmethod
+
+import ember.fortran
 from ember import _buffers, util
 from ember._realgas_poly import entropy_integral
-import ember.fortran
 
 __all__ = ["Fluid", "PerfectFluid", "RealFluid"]
 

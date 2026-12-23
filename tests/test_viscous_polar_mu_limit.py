@@ -28,13 +28,12 @@ with the molecular term).
 """
 
 import numpy as np
+import viscous_util
 
 import ember.block
 import ember.grid
 from ember import util
 from ember.fluid import PerfectFluid
-
-import viscous_util
 from ember.inviscid import InviscidPatch
 from ember.periodic import PeriodicPatch
 

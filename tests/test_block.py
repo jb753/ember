@@ -78,11 +78,13 @@ Test cases:
 """
 
 import inspect
-import ember.block
-import ember.set_iterative
-import pytest
-import ember.fluid
+
 import numpy as np
+import pytest
+
+import ember.block
+import ember.fluid
+import ember.set_iterative
 from ember import util
 from ember.patch import (
     InletPatch,
@@ -2624,6 +2626,7 @@ def test_Vxrt_rel_with_rotation():
 def test_block_member_order():
     """Block members follow the standard ordering convention."""
     import pathlib
+
     from conftest import assert_class_member_order
 
     src = pathlib.Path(ember.block.__file__).read_text()
@@ -2820,11 +2823,12 @@ def _exec_docstring_example(name):
     docstring, exec it, assert all '# value' annotations against captured print output,
     and return (ns, raises) where raises is a list of (expr, exc_type) from
     '# raises ExcType' annotations."""
-    import ember.block
-    import textwrap
-    import re
-    import io
     import contextlib
+    import io
+    import re
+    import textwrap
+
+    import ember.block
 
     blocks = re.findall(r"::\n\n((?:    .+\n|\n)+)", ember.block.__doc__)
     for raw in blocks:
@@ -2863,7 +2867,7 @@ def _exec_docstring_example(name):
             import re as _re
 
             s = _re.sub(r"(?<=[\d.])\s+(?=[-\d.])", ", ", s)
-            return np.array(eval(s, {"np": np}))  # noqa: S307
+            return np.array(eval(s, {"np": np}))
 
         for actual_str, expected_str in zip(actual_outputs, expected_outputs):
             actual = _parse(actual_str)
@@ -2883,7 +2887,7 @@ def _exec_docstring_example(name):
         }
         for expr_str, exc_name in raises:
             with pytest.raises(exc_map[exc_name]):
-                eval(expr_str, ns)  # noqa: S307
+                eval(expr_str, ns)
 
         return ns
     raise KeyError(f"No docstring example named {name!r}")
@@ -3067,12 +3071,13 @@ def test_masked_forwards_non_setter_attributes():
 
 def test_masked_docstring_example():
     """The masked() method docstring example runs and matches its annotations."""
-    import ember.block
-    import inspect
-    import textwrap
-    import re
-    import io
     import contextlib
+    import inspect
+    import io
+    import re
+    import textwrap
+
+    import ember.block
 
     # inspect.cleandoc (not raw __doc__) so this is consistent regardless of
     # Python version: 3.13+ dedents docstrings at compile time, 3.11/3.12

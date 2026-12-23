@@ -15,8 +15,8 @@ from pathlib import Path
 import numpy as np
 
 import ember.block
-import ember.grid
 import ember.fluid
+import ember.grid
 import ember.patch
 import ember.set_iterative
 from ember import util

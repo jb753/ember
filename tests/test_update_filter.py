@@ -9,9 +9,9 @@ may not change ``dt_vol``, and a filter-only step may not touch ``F_body``.
 """
 
 import numpy as np
+from conftest import cell_conserved
 
 import ember.block
-from conftest import cell_conserved
 import ember.grid
 from ember import util
 from ember.fluid import PerfectFluid

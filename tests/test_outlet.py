@@ -28,21 +28,10 @@ Test cases:
 
 import numpy as np
 import pytest
-
-import ember.solver
-from ember import average, solver
-from ember.convergence_history import ConvergenceHistory
-from ember.grid import Grid
-from ember.patch import (
-    InviscidPatch,
-    InletPatch,
-    OutletPatch,
-    PeriodicPatch,
-)
 from nonreflecting_util import (
     FLUID,
-    PITCH,
     P_MEAN,
+    PITCH,
     VT_MEAN,
     attached,
     face_chic,
@@ -52,6 +41,17 @@ from nonreflecting_util import (
     reference_state,
     seed_chic,
     span_stretch,
+)
+
+import ember.solver
+from ember import average, solver
+from ember.convergence_history import ConvergenceHistory
+from ember.grid import Grid
+from ember.patch import (
+    InletPatch,
+    InviscidPatch,
+    OutletPatch,
+    PeriodicPatch,
 )
 
 
@@ -294,7 +294,7 @@ def test_update_target_without_adjustment_is_the_prescribed_level():
 
 def test_target_carries_the_radial_equilibrium_profile():
     """At rf=1 the target is the prescribed level plus the integrated profile."""
-    block, patch = _attached(Vt=VT_MEAN)
+    _, patch = _attached(Vt=VT_MEAN)
     patch.set_adjustment(radial_equilibrium=True, rf=1.0)
     patch.update_target()
 
@@ -530,7 +530,7 @@ def test_P_throttle_needs_a_prescription_first():
     block.patches.append(patch)
 
     with pytest.raises(ValueError, match="set_P"):
-        patch.P_throttle
+        _ = patch.P_throttle
 
 
 @pytest.mark.parametrize("ratio, sign", [(0.9, +1.0), (1.1, -1.0)])
@@ -732,14 +732,14 @@ def test_unthrottled_outlet_reports_zeros():
     _, patch = _attached()
     patch.update_soln()
     patch.update_target()
-    assert patch.get_throttle_stats() == dict(
-        mdot_target=0.0,
-        mdot_throttle=0.0,
-        dP_throttle=0.0,
-        dP_P=0.0,
-        dP_I=0.0,
-        dP_D=0.0,
-    )
+    assert patch.get_throttle_stats() == {
+        "mdot_target": 0.0,
+        "mdot_throttle": 0.0,
+        "dP_throttle": 0.0,
+        "dP_P": 0.0,
+        "dP_I": 0.0,
+        "dP_D": 0.0,
+    }
 
 
 def test_frozen_update_does_not_advance_the_controller():

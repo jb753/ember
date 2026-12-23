@@ -16,10 +16,13 @@ Indexing and slicing over the spatial axes is supported numpy-style; see the
 """
 
 import logging
-import numpy as np
+import warnings
 from collections import defaultdict
 from functools import wraps
-import warnings
+from types import MappingProxyType
+
+import numpy as np
+
 from ember import util
 
 logger = logging.getLogger(__name__)
@@ -156,7 +159,7 @@ class StructuredData:
     instance; they do not share the backing array.
     """
 
-    _defaults = {}
+    _defaults = MappingProxyType({})
 
     _data_keys = ()
     """String keys for each subarray in the data array."""
@@ -191,7 +194,6 @@ class StructuredData:
     def __post_init__(self):
         """Post-initialisation function to be called after all variables are set."""
         # Default no-op
-        pass
 
     def __getitem__(self, key):
         """Index or slice the spatial axes, returning a view.
