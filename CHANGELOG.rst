@@ -63,6 +63,9 @@ public API without a deprecation period.
   the mask too, and a new fluid or length scale left wrong values there. They now
   raise an ``AttributeError``
 * Change the default ``Solver.n_levels`` from 3 to 2
+* Accept numpy from 2.3 up to but not including 3, where only 2.5 was allowed, and
+  later releases of pykdtree and PyYAML. The ``fit`` extra now asks for
+  CoolProp 8 or later
 
 .. _v0.8.1:
 
