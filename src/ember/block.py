@@ -381,6 +381,7 @@ Miscellaneous:
    Block.j_cusp
    Block.scratch
    Block.store
+   Block.store_mgrid
    Block.tau_q_faces
 
 Nondimensional:
@@ -3722,6 +3723,27 @@ class Block(ember._struct.StructuredData):
             self.shape,
         )
         return util.zeros(self.shape + (5,))
+
+    @scratch_array
+    def store_mgrid(self, out):
+        """Persistent buffer of the lagged multigrid correction, flat.
+
+        Like :attr:`store` it carries meaning from step to step, and like
+        :attr:`scratch` the integrators carve what they need from it. The first
+        step of a march writes it before any reads it, so nothing passes from one
+        march to the next. Allocated only if :attr:`ember.solver.Solver.lag_mgrid`
+        is on.
+
+        Sized for the scree march, which keeps a nodal state and two arrays on the
+        first coarse level. The Runge--Kutta march keeps one such array and another
+        for each stage, so there is room for nine stages.
+
+        Returns
+        -------
+        Array, 1D
+        """
+        n_coarse = math.prod((n - 1) // 2 for n in self.shape)
+        return util.zeros(5 * (math.prod(self.shape) + 2 * n_coarse))
 
     @derived_array
     def t(self):

@@ -62,6 +62,7 @@ public API without a deprecation period.
   as ``set_fluid``, ``set_L_ref`` and ``set_Omega``. They changed the block outside
   the mask too, and a new fluid or length scale left wrong values there. They now
   raise an ``AttributeError``
+* Change the default ``Solver.n_levels`` from 3 to 2
 
 .. _v0.8.1:
 
