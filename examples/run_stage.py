@@ -174,8 +174,9 @@ grid = ember.grid.Grid.read_emb("lisa.emb")
 
 # %%
 # :meth:`~ember.solver.BaseSolver.restart` gives the solver set up to continue a solution,
-# rather than to start from a guess. Another thousand steps close the mass flow.
+# rather than to start from a guess. Another 500 steps all but close the mass flow.
 
+solver = ember.solver.Solver(n_step=500, n_step_avg=250)
 history = solver.restart().run(grid)
 assert not history.diverged
 print(f"Mass flow error: {history.err_mdot[-1]:.2%}")

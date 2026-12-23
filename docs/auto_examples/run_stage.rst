@@ -352,13 +352,14 @@ and can be read back in another session.
 .. GENERATED FROM PYTHON SOURCE LINES 176-178
 
 :meth:`~ember.solver.BaseSolver.restart` gives the solver set up to continue a solution,
-rather than to start from a guess. Another thousand steps close the mass flow.
+rather than to start from a guess. Another 500 steps all but close the mass flow.
 
-.. GENERATED FROM PYTHON SOURCE LINES 178-183
+.. GENERATED FROM PYTHON SOURCE LINES 178-184
 
 .. code-block:: Python
 
 
+    solver = ember.solver.Solver(n_step=500, n_step_avg=250)
     history = solver.restart().run(grid)
     assert not history.diverged
     print(f"Mass flow error: {history.err_mdot[-1]:.2%}")
@@ -371,12 +372,12 @@ rather than to start from a guess. Another thousand steps close the mass flow.
 
  .. code-block:: none
 
-    Mass flow error: 0.02%
+    Mass flow error: -0.06%
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 184-192
+.. GENERATED FROM PYTHON SOURCE LINES 185-193
 
 Performance
 -----------
@@ -387,7 +388,7 @@ here from hub to casing at one axial distance, into a structured sheet that runs
 round the pitch, whichever blocks it crosses. The functions of :mod:`ember.average`
 then reduce a sheet to single values.
 
-.. GENERATED FROM PYTHON SOURCE LINES 192-210
+.. GENERATED FROM PYTHON SOURCE LINES 193-211
 
 .. code-block:: Python
 
@@ -421,12 +422,12 @@ then reduce a sheet to single values.
     Mass flow [kg/s]          11.82    11.70
     Stage loading              2.29     2.26
     Stage pressure ratio      1.354    1.350
-    Stage efficiency          0.891    0.910
+    Stage efficiency          0.892    0.910
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 211-221
+.. GENERATED FROM PYTHON SOURCE LINES 212-222
 
 The mesh is a coarse one, with its first cells at a :math:`y^+` of about 30.
 
@@ -439,7 +440,7 @@ into several sheets. A line at constant radius through the whole machine gives t
 blade-to-blade surface at mid-span, here coloured by the relative Mach number over two
 passages of each row. Each sheet carries the number of blades of its row.
 
-.. GENERATED FROM PYTHON SOURCE LINES 221-240
+.. GENERATED FROM PYTHON SOURCE LINES 222-241
 
 .. code-block:: Python
 
@@ -477,7 +478,7 @@ passages of each row. Each sheet carries the number of blades of its row.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (28 minutes 47.059 seconds)
+   **Total running time of the script:** (15 minutes 34.404 seconds)
 
 
 .. _sphx_glr_download_auto_examples_run_stage.py:
