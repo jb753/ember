@@ -1,4 +1,4 @@
-/* Stage 1 of the viscous tau/q producer, in C (EXPERIMENT).
+/* Stage 1 of the viscous tau/q producer, in C.
  *
  * One chunk of up to S1W cells of one (j, k) cell row: the cell metrics and
  * the Gauss velocity gradients, written to a fixed-width row buffer that the

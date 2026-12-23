@@ -12,8 +12,6 @@ enough. It is extruded a short way across the span, the faces of the block are
 given their boundary conditions, and the flow is marched to a steady state.
 """
 
-import dataclasses
-
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -163,24 +161,34 @@ block.set_Vt(Vt)
 # that damps the shedding of vortices from the trailing edge, so that the flow can be
 # steady. All we choose is how long to march for, and how many of the last
 # steps to average the solution over.
-#
-# The guess is too far from the answer to start with these settings, so first comes
-# a short march with :meth:`~ember.solver.Solver.soft`, the same solver made slower
-# and more robust.
 
 solver = ember.solver.Solver(n_step=1000, n_step_avg=250)
-soft = dataclasses.replace(solver.soft(), n_step=250)
-
-soft.run(grid)
 history = solver.run(grid)
 assert not history.diverged
+
+# %%
+# Convergence
+# -----------
+#
+# The solver returns a history of the march, recorded every few steps. Two things show
+# whether it has settled: the residual, how much the flow is still changing each step,
+# here of the density, and the difference between the mass flows out and in.
+
+fig, (ax_res, ax_mdot) = plt.subplots(2, 1, sharex=True)
+ax_res.semilogy(history.i_step, history.residual[:, 0])
+ax_res.set_ylabel("Density residual")
+ax_mdot.plot(history.i_step, history.err_mdot * 100.0)
+ax_mdot.set_ylim(-5.0, 5.0)
+ax_mdot.set_ylabel("Mass flow error [%]")
+ax_mdot.set_xlabel("Time step")
+plt.show()
 
 # %%
 # Results
 # -------
 #
-# The march is converged when as much flow leaves as enters. Averaging
-# the exit plane gives the flow angle, against 74.5 degrees measured.
+# At the end of the march, as much flow leaves as enters. Averaging the exit plane
+# gives the flow angle, against 74.5 degrees measured.
 
 mdot_in, mdot_out = (ember.average.flow_mass(block[i]) for i in (0, -1))
 print(f"Mass flow error: {mdot_out / mdot_in - 1.0:.2%}")

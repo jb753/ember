@@ -81,6 +81,35 @@ from ember import util
 import ember.fortran
 
 
+def _angle_derivs(Vx, Vr, Vt):
+    """Derivatives of tanAlpha and sinBeta with respect to velocity.
+
+    Both angles are measured against the meridional velocity. Returns those of
+    tanAlpha by Vx, Vr and Vt, then of sinBeta by Vx and Vr.
+    """
+    Vm_sq = Vx**2 + Vr**2
+    Vm = np.sqrt(Vm_sq)
+    Vm_cb = Vm * Vm_sq
+    tanAlpha = Vt / Vm
+    dtanAl_dVx = -tanAlpha * Vx / Vm_sq
+    dtanAl_dVr = -tanAlpha * Vr / Vm_sq
+    dtanAl_dVt = 1.0 / Vm
+
+    dsinBe_dVx = -Vr * Vx / Vm_cb
+    dsinBe_dVr = Vx**2 / Vm_cb
+    return dtanAl_dVx, dtanAl_dVr, dtanAl_dVt, dsinBe_dVx, dsinBe_dVr
+
+
+def _density_velocity(block):
+    """Nondimensional density and polar velocity components of a block."""
+    q = block.conserved_nd
+    rho = q[..., 0]
+    Vx = q[..., 1] / rho
+    Vr = q[..., 2] / rho
+    Vt = q[..., 3] / (rho * block.r_nd)
+    return rho, Vx, Vr, Vt
+
+
 def _stack_matrix(*args, shape, out=None):
     """Stack nested iterables into a matrix with trailing matrix dimensions.
 
@@ -146,10 +175,7 @@ def primitive_to_conserved(block, out=None):
 
     q = b.conserved_nd
     r = b.r_nd
-    rho = q[..., 0]
-    Vx = q[..., 1] / rho
-    Vr = q[..., 2] / rho
-    Vt = q[..., 3] / (rho * r)
+    rho, Vx, Vr, Vt = _density_velocity(b)
     e = q[..., 4] / rho
     drhoe_drho_P = e + rho * b.dudrho_P_nd
     drhoe_dP_rho = rho * b.dudP_rho_nd
@@ -190,10 +216,7 @@ def conserved_to_primitive(block):
 
     q = b.conserved_nd
     r = b.r_nd
-    rho = q[..., 0]
-    Vx = q[..., 1] / rho
-    Vr = q[..., 2] / rho
-    Vt = q[..., 3] / (rho * r)
+    rho, Vx, Vr, Vt = _density_velocity(b)
     e = q[..., 4] / rho
     Vsq = Vx**2 + Vr**2 + Vt**2
     drhoe_drho_P = e + rho * b.dudrho_P_nd
@@ -374,10 +397,6 @@ def flux_to_primitive(block, out=None):
 
     q = b.conserved_nd
     r = b.r_nd
-    rho = q[..., 0]
-    Vx = q[..., 1] / rho
-    Vr = q[..., 2] / rho
-    Vt = q[..., 3] / (rho * r)
     ho = b.ho_nd
     dhdP_rho = b.dhdP_rho_nd
     dhdrho_P = b.dhdrho_P_nd
@@ -387,6 +406,7 @@ def flux_to_primitive(block, out=None):
         ember.fortran.flux_to_primitive(q, r, ho, dhdP_rho, dhdrho_P, out)
         return out
 
+    rho, Vx, Vr, Vt = _density_velocity(b)
     VxVx = Vx * Vx
     Vsq = Vr * Vr + Vt * Vt
     dhdP_rho_rho = dhdP_rho * rho
@@ -460,22 +480,10 @@ def primitive_to_bcond(block, out=None):
     """
     b = block
 
-    q = b.conserved_nd
-    r = b.r_nd
-    rho = q[..., 0]
-    Vx = q[..., 1] / rho
-    Vr = q[..., 2] / rho
-    Vt = q[..., 3] / (rho * r)
-    Vm_sq = Vx**2 + Vr**2
-    Vm = np.sqrt(Vm_sq)
-    Vm_cb = Vm * Vm_sq
-    tanAlpha = Vt / Vm
-    dtanAl_dVx = -tanAlpha * Vx / Vm_sq
-    dtanAl_dVr = -tanAlpha * Vr / Vm_sq
-    dtanAl_dVt = 1.0 / Vm
-
-    dsinBe_dVx = -Vr * Vx / Vm_cb
-    dsinBe_dVr = Vx**2 / Vm_cb
+    _, Vx, Vr, Vt = _density_velocity(b)
+    dtanAl_dVx, dtanAl_dVr, dtanAl_dVt, dsinBe_dVx, dsinBe_dVr = _angle_derivs(
+        Vx, Vr, Vt
+    )
 
     return _stack_matrix(
         (b.dhdrho_P_nd, Vx, Vr, Vt, b.dhdP_rho_nd),
@@ -534,10 +542,6 @@ def bcond_to_primitive(block, out=None):
 
     q = b.conserved_nd
     r = b.r_nd
-    rho = q[..., 0]
-    Vx = q[..., 1] / rho
-    Vr = q[..., 2] / rho
-    Vt = q[..., 3] / (rho * r)
     dhdrho_P = b.dhdrho_P_nd
     dhdP_rho = b.dhdP_rho_nd
     dsdrho_P = b.dsdrho_P_nd
@@ -549,6 +553,7 @@ def bcond_to_primitive(block, out=None):
         )
         return out
 
+    _, Vx, Vr, Vt = _density_velocity(b)
     Vm_sq = Vx**2 + Vr**2
     Vsq = Vm_sq + Vt**2
     Vm = np.sqrt(Vm_sq)
@@ -602,10 +607,6 @@ def primitive_to_mix(block, out=None):
 
     q = b.conserved_nd
     r = b.r_nd
-    rho = q[..., 0]
-    Vx = q[..., 1] / rho
-    Vr = q[..., 2] / rho
-    Vt = q[..., 3] / (rho * r)
     dhdrho_P = b.dhdrho_P_nd
     dhdP_rho = b.dhdP_rho_nd
     dsdrho_P = b.dsdrho_P_nd
@@ -617,6 +618,7 @@ def primitive_to_mix(block, out=None):
         )
         return out
 
+    _, Vx, Vr, Vt = _density_velocity(b)
     out.fill(0.0)
     out[..., 0, 0] = dhdrho_P
     out[..., 0, 1] = Vx
@@ -655,10 +657,6 @@ def mix_to_primitive(block, out=None):
 
     q = b.conserved_nd
     r = b.r_nd
-    rho = q[..., 0]
-    Vx = q[..., 1] / rho
-    Vr = q[..., 2] / rho
-    Vt = q[..., 3] / (rho * r)
     dhdrho_P = b.dhdrho_P_nd
     dhdP_rho = b.dhdP_rho_nd
     dsdrho_P = b.dsdrho_P_nd
@@ -670,6 +668,7 @@ def mix_to_primitive(block, out=None):
         )
         return out
 
+    _, Vx, Vr, Vt = _density_velocity(b)
     Vx_inv = 1.0 / Vx
     dsdrho_inv = 1.0 / dsdrho_P
     cross = (dhdrho_P * dsdP_rho - dhdP_rho * dsdrho_P) * dsdrho_inv
@@ -715,10 +714,7 @@ def mix_to_conserved(block, out=None):
 
     q = b.conserved_nd
     r = b.r_nd
-    rho = q[..., 0]
-    Vx = q[..., 1] / rho
-    Vr = q[..., 2] / rho
-    Vt = q[..., 3] / (rho * r)
+    rho, Vx, Vr, Vt = _density_velocity(b)
     e = q[..., 4] / rho
     dhdrho_P = b.dhdrho_P_nd
     dhdP_rho = b.dhdP_rho_nd
@@ -796,12 +792,7 @@ def chic_to_bcond(block, out=None):
     """
     b = block
 
-    q = b.conserved_nd
-    r = b.r_nd
-    rho = q[..., 0]
-    Vx = q[..., 1] / rho
-    Vr = q[..., 2] / rho
-    Vt = q[..., 3] / (rho * r)
+    rho, Vx, Vr, Vt = _density_velocity(b)
     a = b.a_nd
     dhdrho_P = b.dhdrho_P_nd
     dhdP_rho = b.dhdP_rho_nd
@@ -812,15 +803,9 @@ def chic_to_bcond(block, out=None):
     half_asq = asq_recip / 2.0
     half_rhoa_recip = rhoa_recip / 2.0
 
-    Vm_sq = Vx**2 + Vr**2
-    Vm = np.sqrt(Vm_sq)
-    Vm_cb = Vm * Vm_sq
-    tanAlpha = Vt / Vm
-    dtanAl_dVx = -tanAlpha * Vx / Vm_sq
-    dtanAl_dVr = -tanAlpha * Vr / Vm_sq
-    dtanAl_dVt = 1.0 / Vm
-    dsinBe_dVx = -Vr * Vx / Vm_cb
-    dsinBe_dVr = Vx**2 / Vm_cb
+    dtanAl_dVx, dtanAl_dVr, dtanAl_dVt, dsinBe_dVx, dsinBe_dVr = _angle_derivs(
+        Vx, Vr, Vt
+    )
 
     # Common sub-expressions for row 0
     half_dhdP = dhdP_rho / 2.0
@@ -899,12 +884,7 @@ def chic_to_mix(block, out=None):
     """
     b = block
 
-    q = b.conserved_nd
-    r = b.r_nd
-    rho = q[..., 0]
-    Vx = q[..., 1] / rho
-    Vr = q[..., 2] / rho
-    Vt = q[..., 3] / (rho * r)
+    rho, Vx, Vr, Vt = _density_velocity(b)
     a = b.a_nd
     dhdrho_P = b.dhdrho_P_nd
     dhdP_rho = b.dhdP_rho_nd

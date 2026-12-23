@@ -58,6 +58,22 @@ jobs:
           OMP_NUM_THREADS: "1"
         run: uv run --no-sync pytest tests -n auto --dist worksteal
 
+      - name: Test on the oldest runtime dependencies
+        # The floors in pyproject.toml, under the wheel built above against a
+        # newer numpy, as an install from PyPI may pair them. In an environment
+        # of its own, so the steps below keep the locked versions.
+        env:
+          OMP_NUM_THREADS: "1"
+          UV_PROJECT_ENVIRONMENT: .venv-oldest
+          VIRTUAL_ENV: .venv-oldest
+        run: |
+          uv sync --no-install-project
+          # --upgrade, or uv keeps the newer versions already installed
+          uv pip install --upgrade --resolution lowest-direct -r pyproject.toml
+          uv pip install --no-deps dist/*.whl
+          uv pip list | grep -iE '^(numpy|pykdtree|pyyaml) '
+          uv run --no-sync pytest tests -n auto --dist worksteal
+
       - name: Pre-commit hooks
         # Every hook, as a local commit runs them, bar the two this workflow
         # already runs: the tests (Test above) and the docs build (docs job).

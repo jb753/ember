@@ -206,9 +206,6 @@ import ember.nonmatch_communicator
 # (RES_JAREA/RES_JMIN, VISC_JAREA). Do not sweep this; see bench/README.md.
 _KB_SLAB = 8
 
-# Stand-in for conserved_filt_nd when SFD is off: set_timestep_sources takes the
-# filter state with its own extents and never touches it at zero gain, so a
-# zero-size array keeps the (cell-sized) filter buffer unallocated.
 _SF2_MAX = 0.25
 """Most the adaptive smoother's local second-order factor, sensor times weight, may be. It
 amplifies a node-to-node wiggle instead of damping it past 2 / (3 * 2.366) = 0.282, with
@@ -216,6 +213,12 @@ the factor that high in all three directions: -2.366 is the least eigenvalue of 
 direction's operator on a block of 5 nodes, the fewest there can be, its boundary rows
 included, and -2.25 on a long one. Less a tenth or so."""
 
+_PR_TURB = 1.0
+"""Turbulent Prandtl number of the viscous kernels."""
+
+# Stand-in for conserved_filt_nd when SFD is off: set_timestep_sources takes the
+# filter state with its own extents and never touches it at zero gain, so a
+# zero-size array keeps the (cell-sized) filter buffer unallocated.
 _NO_FILT = np.zeros((0, 0, 0, 5), dtype=np.float32, order="F")
 
 # The communicator that exchanges data across each kind of paired patch. Cusp
@@ -1547,8 +1550,8 @@ class Grid(_LabelledList):
             convergence) it does not change the steady-state solution. Per-block
             only: block/periodic interfaces are treated as zero-gradient. Borrows
             ``block.scratch`` as its work buffer -- free at this point, since
-            ``set_residual`` stages its face flows further into the arena and
-            the march reuses the head of ``scratch`` only afterwards.
+            ``set_residual`` has finished with its rolling buffers and the
+            march only reuses the arena afterwards.
 
         """
         for block in self:
@@ -1612,9 +1615,8 @@ class Grid(_LabelledList):
                 if sf > 0.0:
                     # Exact factored-tridiagonal IRS (Jameson ADI): a direct
                     # solve. Scratch is just the Thomas coefficients, 2*(nci+ncj+nck)
-                    # floats; carve a 1D leading view of block.scratch (nodal
-                    # (ni,nj,nk,5), vastly oversized). Free here: set_residual
-                    # does not touch it and the march reuses it only after this
+                    # floats, from block.scratch. Free here: set_residual is
+                    # done with it and the march reuses it only after this
                     # returns.
                     nwork = 2 * ((ni - 1) + (nj - 1) + (nk - 1))
                     smoother = (
@@ -1679,7 +1681,7 @@ class Grid(_LabelledList):
                 law = ember.block_util._wall_law_code(wall_law)
                 # The face buffers are pure scratch (always writeable); no locking
                 # needed. First viscous phase: tau/q on the boundary SHELL only
-                # (Pr_turb fixed at 1.0 for the grid march; mixing-length vorticity
+                # (mixing-length vorticity
                 # always evaluated absolute-frame). Interior tau/q is not computed
                 # here at all -- set_visc_force produces it inside its own k walk,
                 # into a rolling cell-plane pair that never reaches memory -- so
@@ -1707,7 +1709,7 @@ class Grid(_LabelledList):
                         mu=mu,
                         cp=cp,
                         kappa=kappa,
-                        pr_turb=1.0,
+                        pr_turb=_PR_TURB,
                         wdist=block.wdist_nd,
                         fac_lam=block.fac_lam,
                         vol=block.vol_nd,
@@ -1769,7 +1771,7 @@ class Grid(_LabelledList):
                         t=block.T_nd,
                         cp=cp,
                         kappa=kappa,
-                        pr_turb=1.0,
+                        pr_turb=_PR_TURB,
                         wdist=block.wdist_nd,
                         fac_lam=block.fac_lam,
                         mu_turb=mu_turb,
@@ -1876,7 +1878,7 @@ class Grid(_LabelledList):
                     dai=block.dAi_nd,
                     daj=block.dAj_nd,
                     dak=block.dAk_nd,
-                    # Produced by the viscous pass (set_tau_q_soa, via
+                    # Produced by the viscous pass (set_visc_force, via
                     # update_sources), so it is still zero on a grid that has not
                     # yet marched -- tolerate it uninitialised. Zero mu_turb makes
                     # lam_diff vanish and dt_vol fall back to the convective limit.

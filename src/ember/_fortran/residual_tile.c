@@ -1,4 +1,4 @@
-/* One residual tile, hand-written in C (EXPERIMENT).
+/* One residual tile, hand-written in C.
  *
  * Drop-in for residual.f90's residual_tile: same arguments, same rolling
  * buffers, same walk -- k-face planes for face rows jp0..jp1 in two slots,

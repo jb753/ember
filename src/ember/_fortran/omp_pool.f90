@@ -1,7 +1,7 @@
-! EXPERIMENTAL OpenMP support shared by the threaded kernels.
+! OpenMP support shared by the threaded kernels.
 !
 ! Every line that touches OpenMP is either a !$omp directive or a !$ sentinel,
-! so without -fopenmp (the default build; see setup.py's EMBER_OPENMP) this
+! so without -fopenmp (EMBER_OPENMP=0; see setup.py) this
 ! module compiles to a one-thread stub and every kernel runs its serial path.
 !
 ! The pool. The rolling-buffer kernels (set_residual, set_visc_force,

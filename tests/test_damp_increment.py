@@ -21,6 +21,7 @@ Correctness contract:
 import numpy as np
 import pytest
 
+import ember._multigrid
 import ember._buffers
 import ember.grid  # noqa: F401  binds ember.fortran
 import ember.solver
@@ -54,7 +55,7 @@ def _Z(*shape):
     return np.asfortranarray(np.zeros(shape, dtype=np.float32))
 
 
-def _run_plain(inp, rfac, dampin, cfl=CFL, ni=NI, nj=NJ, nk=NK, shared=False):
+def _run_plain(inp, rfac, dampin, cfl=CFL, ni=NI, nj=NJ, nk=NK):
     """One scree_plain call. ``rfac`` is carried in and updated in place."""
     cons = np.asfortranarray(inp["cons"].copy())
     store = np.asfortranarray(inp["store"].copy())
@@ -68,7 +69,6 @@ def _run_plain(inp, rfac, dampin, cfl=CFL, ni=NI, nj=NJ, nk=NK, shared=False):
         drow=_Z(ni - 1),
         rfac=rfac,
         dampin=dampin,
-        damp_shared=int(shared),
     )
     return cons, store
 
@@ -83,13 +83,12 @@ def _run_mg(
     nk=NK,
     n_levels=N_LEVELS,
     fmgrid=FAC_MGRID,
-    shared=False,
 ):
     """One scree_mg_noirs call. ``rfac`` is carried in and updated in place."""
     cons = np.asfortranarray(inp["cons"].copy())
     store = np.asfortranarray(inp["store"].copy())
     nc1i, nc1j, nc1k = (ni - 1) // 2, (nj - 1) // 2, (nk - 1) // 2
-    n_corr, n_tri = ember.solver._mg_coarse_scratch_sizes(ni, nj, nk, n_levels)
+    n_corr, n_tri = ember._multigrid.coarse_scratch_sizes(ni, nj, nk, n_levels)
     ember.fortran.scree_mg_noirs(
         cons=cons,
         residual=inp["residual"],
@@ -111,7 +110,6 @@ def _run_mg(
         triw=_Z(n_tri),
         rfac=rfac,
         dampin=dampin,
-        damp_shared=int(shared),
         rde=_Z(nc1i, nc1j, nc1k, NP),
         qs1=_Z(nc1i, nc1j, nc1k, NP),
         use_rd=0,
@@ -238,8 +236,8 @@ def test_outlier_is_clipped_towards_dampin_times_the_mean():
 
 
 @pytest.mark.parametrize("path", ["plain", "mg"])
-def test_shared_mode_scales_each_cell_by_its_largest_outlier(path):
-    """In shared mode every variable of a cell is scaled by ONE factor.
+def test_limiter_scales_each_cell_by_its_largest_outlier(path):
+    """Every variable of a cell is scaled by ONE factor.
 
     The factor is ``1/(1 + max_m |dU_m| r_m)``, ``r_m`` the lagged reciprocal
     of variable m's block mean. Both paths are linear in the increment until
@@ -250,14 +248,14 @@ def test_shared_mode_scales_each_cell_by_its_largest_outlier(path):
     per-cell rescale of q, is zero and the fine scatter is all that remains.
 
     The energy residual carries outliers far above its mean while the momentum
-    residual does not; that is the case the shared mode exists for, and where
+    residual does not; that is the case the one factor exists for, and where
     it differs from clipping each variable on its own.
     """
 
-    def runner(inp, rfac, dampin, shared=True):
+    def runner(inp, rfac, dampin):
         if path == "plain":
-            return _run_plain(inp, rfac, dampin, shared=shared)
-        return _run_mg(inp, rfac, dampin, fmgrid=0.0, shared=shared)
+            return _run_plain(inp, rfac, dampin)
+        return _run_mg(inp, rfac, dampin, fmgrid=0.0)
 
     dampin = 2.0
     inp = _make_inputs(NI, NJ, NK, seed=7)
@@ -270,21 +268,25 @@ def test_shared_mode_scales_each_cell_by_its_largest_outlier(path):
 
     q = 2.0 * inp["residual"] - inp["store"]
     dU = CFL * inp["dt_vol"][..., None] * q
-    g = 1.0 / (1.0 + np.max(np.abs(dU) * (rfac_in / CFL), axis=-1))
-    scaled = dict(
-        inp,
-        residual=np.asfortranarray(inp["residual"] * g[..., None]),
-        store=np.asfortranarray(inp["store"] * g[..., None]),
-    )
-    cons_ref, _ = runner(scaled, _Z(NP), dampin=0.0)
+    outlier = np.abs(dU) * (rfac_in / CFL)
+
+    def march_scaled(g):
+        """An unlimited march with q scaled by `g`."""
+        scaled = dict(
+            inp,
+            residual=np.asfortranarray(inp["residual"] * g),
+            store=np.asfortranarray(inp["store"] * g),
+        )
+        return runner(scaled, _Z(NP), dampin=0.0)[0]
+
+    cons_ref = march_scaled(1.0 / (1.0 + outlier.max(axis=-1, keepdims=True)))
     change = np.abs(cons_ref - inp["cons"]).max()
     np.testing.assert_allclose(cons_shared, cons_ref, rtol=0, atol=1e-5 * change)
 
-    # The roll is over the unscaled increment in either mode, so the state
-    # carried to the next call must not depend on the mode.
-    rfac_own = rfac_in.copy()
-    cons_own, _ = runner(inp, rfac_own, dampin, shared=False)
-    np.testing.assert_allclose(rfac, rfac_own, rtol=1e-5)
+    # The sums rolled into the state are of the unscaled increment, which is
+    # the same on both calls
+    np.testing.assert_allclose(rfac, rfac_in, rtol=1e-5)
     # And the test means something: clipping each variable on its own lands
     # somewhere visibly different.
+    cons_own = march_scaled(1.0 / (1.0 + outlier))
     assert np.abs(cons_own - cons_shared).max() > 1e-2 * change

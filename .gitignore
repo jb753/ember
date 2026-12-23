@@ -11,6 +11,7 @@ wheels/
 .coverage
 
 examples/.ipynb_checkpoints
+*.emb
 
 # Virtual environments
 .venv
@@ -40,6 +41,8 @@ docs/_build/
 # after changing a run_*.py example.
 docs/auto_examples/*
 !docs/auto_examples/run_*
+# How long each took to run, which changes every time
+docs/auto_examples/*.cost.json
 !docs/auto_examples/images
 docs/auto_examples/images/*
 !docs/auto_examples/images/sphx_glr_run_*.png

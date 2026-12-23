@@ -11,12 +11,11 @@ The case is the LISA research turbine at ETH Zurich, at the design point given b
 Behr (Diss. ETH No. 17283, 2007).
 """
 
-import dataclasses
-
 import matplotlib.pyplot as plt
 import numpy as np
 
 import ember.average
+import ember.cut
 import ember.fluid
 import ember.grid
 import ember.patch
@@ -130,8 +129,7 @@ outlet.set_adjustment(radial_equilibrium=True)
 # -------------
 #
 # Along each blade, the flow goes steadily from one station of the mean line to the
-# next, and between blades it stays the same. In the O-mesh it slows to rest towards
-# the walls: at full speed it would start by blowing into the trailing edge.
+# next, and between blades it stays the same.
 
 x_edge = []
 for row in (stator1, rotor, stator2):
@@ -142,11 +140,6 @@ for block in grid:
     P_block, T_block, Vx_block, Vt_block = (
         np.interp(block.x, x_edge, value[station]) for value in (P, T, Vx, Vt)
     )
-    if block in (stator1[0], rotor[0], stator2[0]):
-        slow = np.sqrt(block.wdist / block.wdist.max())
-        Vx_block = Vx_block * slow
-        Vt_wall = block.Omega * block.r
-        Vt_block = Vt_wall + (Vt_block - Vt_wall) * slow
     block.set_P_T(P_block, T_block)
     block.set_Vx(Vx_block)
     block.set_Vr(0.0)
@@ -156,39 +149,58 @@ for block in grid:
 # Solution
 # --------
 #
-# As for :doc:`the cascade <run_cascade>`, a soft start comes before the full solver. It
-# is longer here, as the mixing planes between the rows take time to settle.
+# The guess is too far from the answer to start with the solver's default settings,
+# which suited :doc:`the cascade <run_cascade>`: the mixing planes between the rows
+# take time to settle. So first comes a short march with
+# :meth:`~ember.solver.Solver.soft`, the same solver made slower and more robust.
 
 solver = ember.solver.Solver(n_step=1000, n_step_avg=250)
-soft = dataclasses.replace(solver.soft(), n_step=500)
 
-soft.run(grid)
+solver.soft(n_step=500).run(grid)
 history = solver.run(grid)
 assert not history.diverged
+print(f"Mass flow error: {history.err_mdot[-1]:.2%}")
+
+# %%
+# Saving and restarting
+# ---------------------
+#
+# That is only loosely converged: more flow leaves than enters. A grid is saved with
+# everything needed to carry on from it, the mesh, the patches, the fluid and the flow,
+# and can be read back in another session.
+
+grid.write_emb("lisa.emb")
+grid = ember.grid.Grid.read_emb("lisa.emb")
+
+# %%
+# :meth:`~ember.solver.BaseSolver.restart` gives the solver set up to continue a solution,
+# rather than to start from a guess. Another 500 steps all but close the mass flow.
+
+solver = ember.solver.Solver(n_step=500, n_step_avg=250)
+history = solver.restart().run(grid)
+assert not history.diverged
+print(f"Mass flow error: {history.err_mdot[-1]:.2%}")
 
 # %%
 # Performance
 # -----------
 #
-# In each row the last of the eight blocks round the blade runs to the exit, and the one
-# before it from the inlet, each right across the passage. Averages over their
-# ends give the performance.
+# The performance is judged at three stations: the inlet, behind the rotor, and the
+# exit. :func:`ember.cut.structured_traverse` cuts the grid along a meridional line,
+# here from hub to casing at one axial distance, into a structured sheet that runs once
+# round the pitch, whichever blocks it crosses. The functions of :mod:`ember.average`
+# then reduce a sheet to single values.
 
-
-def average(face, name):
-    """Mass average of the property `name` over `face`."""
-    return ember.average.mass_average(getattr(face, name), face)
-
-
-inlet_face, rotor_exit, exit_face = stator1[6][0], rotor[7][-1], stator2[7][-1]
-Po, To = (
-    np.array([average(face, name) for face in (inlet_face, rotor_exit)])
-    for name in ("Po", "To")
+stage_in, rotor_out, stage_out = (
+    ember.cut.structured_traverse(grid, [[x, 0.33], [x, 0.40]])
+    for x in (0.13, 0.32, 0.45)  # Axial distance [m]
 )
+Po = np.array([ember.average.mass_average(c.Po, c) for c in (stage_in, rotor_out)])
+To = np.array([ember.average.mass_average(c.To, c) for c in (stage_in, rotor_out)])
 U = Omega * 0.365  # Blade speed at mid-span [m/s]
 psi = cp * (To[0] - To[1]) / U**2
 eta = (1.0 - To[1] / To[0]) / (1.0 - (Po[1] / Po[0]) ** (1.0 - 1.0 / gamma))
-mdot = ember.average.flow_mass(exit_face) * stator2[0].Nb
+mdot = ember.average.flow_mass(stage_out) * stage_out.Nb
 
 print("                          ember  measured")
 print(f"Mass flow [kg/s]          {mdot:5.2f}    11.70")
@@ -197,24 +209,27 @@ print(f"Stage pressure ratio      {Po[0] / Po[1]:5.3f}    1.350")
 print(f"Stage efficiency          {eta:5.3f}    0.910")
 
 # %%
-# This is loosely converged, to keep the example short: about 1% more flow still leaves
-# than enters, which more steps would close. The mesh is a coarse one too, with
-# its first cells at a :math:`y^+` of about 30.
+# The mesh is a coarse one, with its first cells at a :math:`y^+` of about 30.
 #
 # Flow field
 # ----------
 #
-# The relative Mach number at mid-span, over two passages of each row.
+# :func:`ember.cut.structured_multiblock` cuts the grid along a meridional line as
+# :func:`~ember.cut.structured_traverse` does, but where the cut meets a blade it splits
+# into several sheets. A line at constant radius through the whole machine gives the
+# blade-to-blade surface at mid-span, here coloured by the relative Mach number over two
+# passages of each row. Each sheet carries the number of blades of its row.
+
+b2b = ember.cut.structured_multiblock(grid, [[0.12, 0.365], [0.46, 0.365]])
 
 fig, ax = plt.subplots(figsize=(8.0, 4.0))
-for block in (*stator1, *rotor[:8], *stator2):
-    j = block.nj // 2
+for cut in b2b:
     for n in (0, 1):
-        theta = block.t[:, j] + n * 2.0 * np.pi / block.Nb
+        theta = cut.t + n * 2.0 * np.pi / cut.Nb
         contours = ax.contourf(
-            block.x[:, j],
-            block.r[:, j] * theta,
-            block.Ma_rel[:, j],
+            cut.x,
+            cut.r * theta,
+            cut.Ma_rel,
             np.linspace(0.0, 0.8, 17),
             extend="max",
         )

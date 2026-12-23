@@ -77,6 +77,7 @@ Test cases:
 - test_Vxrt_rel_with_rotation: Vxrt_rel tangential component equals Vt minus blade speed.
 """
 
+import inspect
 import ember.block
 import ember.set_iterative
 import pytest
@@ -3003,6 +3004,56 @@ def test_masked_shape_mismatch_raises():
     b = _masked_block_1d()
     with pytest.raises(ValueError, match="does not match block shape"):
         b.masked(np.array([True, False]))
+
+
+@pytest.mark.parametrize(
+    "name, value",
+    [
+        ("set_fluid", ember.fluid.PerfectFluid(1005.0, 1.4, 1.8e-5, 0.7, V_ref=100.0)),
+        ("set_L_ref", 2.0),
+        ("set_label", "row"),
+        ("set_Nb", 7),
+        ("set_Omega", 100.0),
+        ("set_rpm", 1000.0),
+    ],
+)
+def test_masked_refuses_whole_block_setters(name, value):
+    """A setter of block metadata cannot be masked, and leaves the block alone."""
+    b = _masked_block_1d()
+    data, metadata = b._data.copy(), dict(b._metadata)
+
+    with pytest.raises(AttributeError, match=f"{name} applies to a whole block"):
+        getattr(b.masked(np.array([True, False, True, False])), name)(value)
+
+    assert np.array_equal(b._data, data, equal_nan=True)
+    assert b._metadata == metadata
+
+
+def test_masked_refuses_every_metadata_setter(monkeypatch):
+    """No setter that writes metadata is missing from those masked() refuses."""
+    args = {
+        "set_fluid": (ember.fluid.PerfectFluid(1005.0, 1.4, 1.8e-5, 0.7),),
+        "set_label": ("row",),
+        "set_Vxrt": (np.ones((4, 3)),),
+        "set_xrt": (np.ones((4, 3)),),
+        "set_xyz": (np.ones((4, 3)),),
+        "set_conserved": (np.ones((4, 5)),),
+    }
+    writers = set()
+    for name in dir(ember.block.Block):
+        if not name.startswith("set_"):
+            continue
+        b = _masked_block_1d()
+        monkeypatch.setattr(
+            b, "_set_metadata_by_key", lambda key, val, name=name: writers.add(name)
+        )
+        setter = getattr(b, name)
+        n_arg = len(inspect.signature(setter).parameters)
+        try:
+            setter(*args.get(name, (1.0,) * n_arg))
+        except ValueError:
+            pass  # values out of range for this setter, which writes no metadata
+    assert writers == ember.block._WHOLE_BLOCK_SETTERS
 
 
 def test_masked_forwards_non_setter_attributes():

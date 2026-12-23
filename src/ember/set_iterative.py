@@ -31,6 +31,10 @@ to zero if not set).
    set_I_s_Ma_rel_Alpha_rel_Beta
    set_Po_To_Ma_rel_Alpha_rel_Beta
 
+A mass flux no subsonic or supersonic state can carry raises
+:class:`ChokedError`, so a caller can tell a choked flow from a solve that
+failed.
+
 Example usage
 =============
 
@@ -67,16 +71,44 @@ from ember.util import angles_to_components
 
 f32 = np.float32
 
+
+class ChokedError(RuntimeError):
+    """A meridional mass flux is above the most the flow can carry.
+
+    A :class:`RuntimeError`, as every failure of these setters is, so code
+    that catches those still catches this; a caller that treats choking as a
+    state rather than a failure catches this alone.
+    """
+
+
 # Default convergence parameters for iterative setters
 _DEFAULT_MAX_ITER = 200
 _DEFAULT_TOL = 1e-6
+# set_ho_s_rhoVm_Vt_Beta in double precision: Newton keeps the state it last
+# evaluated, so its error is about the tolerance, and 1e-6 would throw away
+# the precision a double solve is for
+_DEFAULT_TOL_F64 = 1e-10
 # set_ho_s_rhoVm_Vt_Beta: most fixed-point steps a Newton step may take
-# before its root is bracketed, a floor on the squared velocity that keeps
-# the log finite, and the mass flux residual at float32 round-off, before
-# the cancellation in ho_m - h that scales it up
+# before its root is bracketed, and a floor on the squared velocity that
+# keeps the log finite. The mass flux residual at round-off is set in the
+# function, from the precision it works in.
 _NEWTON_STEP_CAP = f32(4.0)
+# set_ho_s_rhoVm_Vt_Beta: largest subsonic Newton step in ln(rho), a tenth of
+# the density, small against the drop of about a half from stagnation to sonic
+_SUBSONIC_STEP_CAP = f32(0.1)
 _TINY = f32(1e-30)
-_G_FLOOR = f32(4.0) * np.finfo(f32).eps
+
+
+def _working_dtype(*values):
+    """Single precision if every array among `values` is, else double.
+
+    Python numbers are left out, as NumPy leaves them out of promotion, so they
+    neither force double precision nor count as single.
+    """
+    arrays = [v for v in values if isinstance(v, (np.ndarray, np.generic))]
+    if arrays and all(np.asarray(v).dtype == f32 for v in arrays):
+        return f32
+    return np.float64
 
 
 def _iterate_rho(
@@ -280,7 +312,7 @@ def set_ho_s_rhoVm_Vt_Beta(
     Vt,
     Beta=0.0,
     max_iter=_DEFAULT_MAX_ITER,
-    tol=_DEFAULT_TOL,
+    tol=None,
     supersonic=False,
 ):
     r"""Set the flow field from stagnation enthalpy, entropy, meridional mass flux and fixed swirl.
@@ -314,20 +346,46 @@ def set_ho_s_rhoVm_Vt_Beta(
         Pitch angle [deg]. Must broadcast to block shape.
     max_iter : int, default 200
         Maximum number of iterations before a :class:`RuntimeError` is raised.
-    tol : float, default 1e-6
-        Relative convergence tolerance on density.
+    tol : float, optional
+        Relative convergence tolerance on density. Defaults to 1e-6 in single
+        precision, about where float32 stalls, and 1e-10 in double.
     supersonic : bool or array-like of bool, default False
         Solve for the supersonic meridional branch rather than the subsonic,
         everywhere or element by element. Must broadcast to block shape.
+
+    Raises
+    ------
+    ChokedError
+        If any mass flux is above the sonic maximum. The subsonic branch
+        finds this on its way to the root, never evaluating a state beyond
+        it, so a real fluid need only be fitted as far as the flow goes.
+    RuntimeError
+        If the iteration does not converge.
+
+    Notes
+    -----
+    The solve is in single precision when every array among ``ho``, ``s``,
+    ``rhoVm`` and ``Vt`` is, and otherwise in double, as the fluid's own
+    methods follow their inputs; plain Python numbers do not count. The state
+    is stored at the block's precision either way.
     """
 
-    # Nondimensionalise inputs
+    # Working precision, from the arrays given; Python numbers are weak, as
+    # NumPy treats them, so a literal zero swirl leaves a float32 solve alone
+    ft = _working_dtype(ho, s, rhoVm, Vt)
+    if tol is None:
+        tol = _DEFAULT_TOL if ft == f32 else _DEFAULT_TOL_F64
+    half, one, two = ft(0.5), ft(1.0), ft(2.0)
+    G_floor = ft(4.0) * np.finfo(ft).eps
+
+    # Nondimensionalise inputs, scales cast first so that a float32 scale does
+    # not round a double input
     fluid = block.fluid
-    ho_nd = np.asarray(ho / fluid.u_ref, dtype=f32)
-    s_nd = np.asarray(s / fluid.Rgas_ref, dtype=f32)
-    rhoVm_nd = np.asarray(rhoVm / fluid.rhoV_ref, dtype=f32)
-    Vt_nd = np.asarray(Vt / fluid.V_ref, dtype=f32)
-    Beta = np.asarray(Beta, dtype=f32)
+    ho_nd = np.asarray(np.asarray(ho, dtype=ft) / ft(fluid.u_ref), dtype=ft)
+    s_nd = np.asarray(np.asarray(s, dtype=ft) / ft(fluid.Rgas_ref), dtype=ft)
+    rhoVm_nd = np.asarray(np.asarray(rhoVm, dtype=ft) / ft(fluid.rhoV_ref), dtype=ft)
+    Vt_nd = np.asarray(np.asarray(Vt, dtype=ft) / ft(fluid.V_ref), dtype=ft)
+    Beta = np.asarray(Beta, dtype=ft)
 
     # Meridional stagnation enthalpy: kinetic energy of the fixed swirl is
     # always present, so the meridional component sees a reduced stagnation
@@ -335,7 +393,7 @@ def set_ho_s_rhoVm_Vt_Beta(
     # (u = s = 0 at the datum state), so ho_m may be negative without being
     # unphysical; feasibility is governed by the sonic limit below, not by the
     # sign of ho_m.
-    ho_m_nd = ho_nd - f32(0.5) * Vt_nd**2
+    ho_m_nd = ho_nd - half * Vt_nd**2
 
     # Solve flat, over the broadcast shape of the inputs, so that each
     # branch's map below can run on its own elements alone: the supersonic map
@@ -350,35 +408,46 @@ def set_ho_s_rhoVm_Vt_Beta(
     sub = ~sup
 
     # The meridional mass flux rho*Vm is maximised at meridional Mach number
-    # unity. Locate the sonic state (Vm = a) to check for choking. At the sonic
-    # point, h_static = ho_m - 0.5*a^2 with a^2 = a(h_static, s)^2, solved by
-    # simple fixed-point iteration.
+    # unity. Only the supersonic branch needs that sonic state, as the end of
+    # its bracket: a supersonic flow has passed through it, so it is a state
+    # the fluid must hold. The subsonic branch never evaluates it, so a real
+    # fluid fitted only as far as a subsonic flow reaches can still be solved;
+    # it detects choking on its way instead, below. At the sonic point,
+    # h_static = ho_m - 0.5*a^2 with a^2 = a(h_static, s)^2, solved by simple
+    # fixed-point iteration.
     rho_stag, u_stag = fluid.set_h_s(ho_m_nd, s_nd)
-    rho_sonic, u_sonic = rho_stag, u_stag
-    for _ in range(max_iter):
-        a_sonic = fluid.get_a(rho_sonic, u_sonic)
-        h_sonic = ho_m_nd - f32(0.5) * a_sonic**2
-        rho_new, u_new = fluid.set_h_s(h_sonic, s_nd)
-        if np.all(np.abs(rho_new - rho_sonic) <= tol * rho_new):
-            rho_sonic, u_sonic = rho_new, u_new
-            break
-        rho_sonic = f32(0.5) * rho_new + f32(0.5) * rho_sonic
-        u_sonic = f32(0.5) * u_new + f32(0.5) * u_sonic
-    Vm_sonic = fluid.get_a(rho_sonic, u_sonic)
-    rhoVm_max = rho_sonic * Vm_sonic
-
-    if np.any(rhoVm_nd > rhoVm_max):
-        raise RuntimeError(
-            "Meridional flow chokes: requested mass flux exceeds the sonic "
-            f"maximum (rhoVm={rhoVm_nd * fluid.rhoV_ref}, "
-            f"rhoVm_max={rhoVm_max * fluid.rhoV_ref} [kg/m^2/s])."
-        )
+    x_sonic = np.full_like(ho_m_nd, -np.inf)
+    Vm_sonic = np.ones_like(ho_m_nd)
+    if sup.any():
+        ho_sup, s_sup = ho_m_nd[sup], s_nd[sup]
+        rho_sonic, u_sonic = rho_stag[sup], u_stag[sup]
+        for _ in range(max_iter):
+            a_sonic = fluid.get_a(rho_sonic, u_sonic)
+            h_sonic = ho_sup - half * a_sonic**2
+            rho_new, u_new = fluid.set_h_s(h_sonic, s_sup)
+            if np.all(np.abs(rho_new - rho_sonic) <= tol * rho_new):
+                rho_sonic, u_sonic = rho_new, u_new
+                break
+            rho_sonic = half * rho_new + half * rho_sonic
+            u_sonic = half * u_new + half * u_sonic
+        Vm_sonic[sup] = fluid.get_a(rho_sonic, u_sonic)
+        x_sonic[sup] = np.log(rho_sonic)
+        rhoVm_max = rho_sonic * Vm_sonic[sup]
+        if np.any(rhoVm_nd[sup] > rhoVm_max):
+            raise ChokedError(
+                "Meridional flow chokes: requested mass flux exceeds the sonic "
+                f"maximum (rhoVm={rhoVm_nd[sup] * fluid.rhoV_ref}, "
+                f"rhoVm_max={rhoVm_max * fluid.rhoV_ref} [kg/m^2/s])."
+            )
 
     # Newton on x = ln(rho) for G(x) = ln(rho Vm) - ln(rhoVm), with Vm from the
     # energy, sqrt(2 (ho_m - h)). Along the isentrope dG/dx = 1 - 1/Ma_m^2, and
     # G is concave for any classical gas, so seeded on the stagnation side of a
     # subsonic root Newton converges without crossing it, and seeded on the
     # sonic side of a supersonic root it overshoots, then converges from below.
+    # Not crossing it is what detects choking on the subsonic branch: a
+    # subsonic iterate that reaches Ma_m = 1 has passed the peak of the mass
+    # flux without meeting the root, so there is no root to meet.
 
     # No meridional flow is the stagnation state on the subsonic branch, where
     # G is singular, and no state at all on the supersonic one.
@@ -388,29 +457,28 @@ def set_ho_s_rhoVm_Vt_Beta(
             "No supersonic state carries zero meridional mass flux "
             f"(rhoVm={rhoVm_nd[still & sup] * fluid.rhoV_ref} [kg/m^2/s])."
         )
-    lnm = np.log(np.where(still, f32(1.0), rhoVm_nd))
-    x_sonic = np.log(rho_sonic)
+    lnm = np.log(np.where(still, one, rhoVm_nd))
     x = np.empty_like(lnm)
     if sub.any():
         # One step of the subsonic fixed-point map from stagnation, velocity
         # from the mass flux then density from the energy: it lands between the
         # root and stagnation, and away from Vm = 0, where G is singular.
         Vm = rhoVm_nd[sub] / rho_stag[sub]
-        rho_sub, _ = fluid.set_h_s(ho_m_nd[sub] - f32(0.5) * Vm**2, s_nd[sub])
+        rho_sub, _ = fluid.set_h_s(ho_m_nd[sub] - half * Vm**2, s_nd[sub])
         x[sub] = np.log(rho_sub)
     if sup.any():
         # One step of the supersonic fixed-point map from sonic, which lands
         # between the root and sonic.
         x[sup] = lnm[sup] - np.log(Vm_sonic[sup])
-    x_lo = np.where(sup, -np.inf, x_sonic).astype(f32)
-    x_hi = np.where(sup, x_sonic, np.log(rho_stag)).astype(f32)
-    slope_sign = np.where(sup, f32(1.0), f32(-1.0))
+    x_lo = np.where(sup, -np.inf, x_sonic).astype(ft)
+    x_hi = np.where(sup, x_sonic, np.log(rho_stag)).astype(ft)
+    slope_sign = np.where(sup, one, -one)
 
     rho = np.empty_like(lnm)
     u = np.empty_like(lnm)
     G_last = np.zeros_like(lnm)
     dG_last = np.ones_like(lnm)
-    G_tol_last = np.full_like(lnm, _G_FLOOR)
+    G_tol_last = np.full_like(lnm, G_floor)
     rho[still], u[still] = rho_stag[still], u_stag[still]
     active = ~still
     for _ in range(max_iter):
@@ -422,13 +490,21 @@ def set_ho_s_rhoVm_Vt_Beta(
         rho[i], u[i] = rho_i, u_i
         h_i = fluid.get_h(rho_i, u_i)
         a_i = fluid.get_a(rho_i, u_i)
-        Vm2 = np.maximum(f32(2.0) * (ho_m_nd[i] - h_i), _TINY)
-        G = f32(0.5) * np.log(Vm2) + x[i] - lnm[i]
-        dG = f32(1.0) - a_i**2 / Vm2
+        Vm2 = np.maximum(two * (ho_m_nd[i] - h_i), _TINY)
+        G = half * np.log(Vm2) + x[i] - lnm[i]
+        dG = one - a_i**2 / Vm2
         # Round-off in G, from the cancellation in ho_m - h, which grows as the
         # kinetic energy becomes small against the enthalpy
-        G_tol = _G_FLOOR * (f32(1.0) + (np.abs(ho_m_nd[i]) + np.abs(h_i)) / Vm2)
+        G_tol = G_floor * (one + (np.abs(ho_m_nd[i]) + np.abs(h_i)) / Vm2)
         G_last[i], dG_last[i], G_tol_last[i] = G, dG, G_tol
+
+        choked = sub[i] & (dG >= 0.0)
+        if np.any(choked):
+            raise ChokedError(
+                "Meridional flow chokes: the flow reaches sonic before it "
+                "carries the requested mass flux "
+                f"(rhoVm={rhoVm_nd[i[choked]] * fluid.rhoV_ref} [kg/m^2/s])."
+            )
 
         # Narrow the bracket on the side this point turned out to be
         below = slope_sign[i] * G > 0.0
@@ -443,12 +519,23 @@ def set_ho_s_rhoVm_Vt_Beta(
         # leave the box, and the fluid raises.
         with np.errstate(divide="ignore", invalid="ignore"):
             step = G / dG
-        capped = ~np.isfinite(x_lo[i]) & ~(np.abs(step) <= _NEWTON_STEP_CAP * np.abs(G))
+        sup_i = sup[i]
+        capped = (
+            sup_i
+            & ~np.isfinite(x_lo[i])
+            & ~(np.abs(step) <= _NEWTON_STEP_CAP * np.abs(G))
+        )
         step = np.where(capped, _NEWTON_STEP_CAP * G, step)
+        # A subsonic state converges uncapped, as Newton does not cross its
+        # root, but one with no root steps past the flux peak by more as dG
+        # vanishes; this bounds how far past sonic it lands before it is
+        # caught. With dG < 0 the Newton step is against the sign of G.
+        capped = ~sup_i & ~(np.abs(step) <= _SUBSONIC_STEP_CAP)
+        step = np.where(capped, -_SUBSONIC_STEP_CAP * np.sign(G), step)
         x_new = x[i] - step
         outside = ~((x_new > x_lo[i]) & (x_new < x_hi[i]))
         bisect = outside & np.isfinite(x_lo[i])
-        x_new = np.where(bisect, f32(0.5) * (x_lo[i] + x_hi[i]), x_new)
+        x_new = np.where(bisect, half * (x_lo[i] + x_hi[i]), x_new)
 
         # Done on a step below the tolerance, or on a mass flux matched to
         # round-off: near sonic, where dG/dx vanishes, the density is
@@ -465,7 +552,7 @@ def set_ho_s_rhoVm_Vt_Beta(
     # A step can fall below the tolerance without the mass flux being matched,
     # on a bracket that missed its root because the sonic state bounding it is
     # a little out: raise rather than hand that state back.
-    missed = np.abs(G_last) > np.maximum(G_tol_last, f32(2.0) * tol * np.abs(dG_last))
+    missed = np.abs(G_last) > np.maximum(G_tol_last, two * tol * np.abs(dG_last))
     if np.any(missed):
         idx = np.flatnonzero(missed)
         raise RuntimeError(

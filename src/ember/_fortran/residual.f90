@@ -75,7 +75,7 @@ module residual_helpers
     ! OpenMP: cell count below which the IRS smoother stays serial.
     integer, parameter :: IRS_OMP_MIN = 8192
 
-    ! EXPERIMENT: the whole residual tile in C, see residual_tile.c.
+    ! The whole residual tile in C, see residual_tile.c.
     interface
         subroutine ember_residual_tile(P, P_offset, r, cons, Omega, dAi, dAj, dAk, &
                 f_body, walli1, wallni, wallj1, wallnj, wallk1, wallnk, dU, &
@@ -105,7 +105,7 @@ module residual_helpers
             real(c_float), intent(inout) :: dU(*), scratch(*)
             integer(c_int32_t), value, intent(in) :: ics, ice, jcs, jce, ni, nj, nk
         end subroutine ember_correct_cusp
-        ! EXPERIMENT: the IRS i-solve of one (k, m) plane, see irs.c.
+        ! The IRS i-solve of one (k, m) plane, see irs.c.
         subroutine ember_irs_iplane(x, nci, ncj, e, cp, minv, tile) &
                 bind(C, name="ember_irs_iplane")
             use iso_c_binding, only: c_int32_t, c_float
@@ -979,7 +979,7 @@ contains
         integer :: j, k
         real    :: mm, cc
 
-        ! EXPERIMENT: plane k's k-forward step runs right after its j-solve,
+        ! Plane k's k-forward step runs right after its j-solve,
         ! while the plane is still in L1; only the k back substitution is a
         ! separate pass. Same operations per element in the same order:
         ! plane k is j-solved before its k step, and plane k-1 k-forwarded.
@@ -1251,7 +1251,7 @@ subroutine set_residual( &
     ! a deferred O(surface) correction to dU after the sweep. nk=2 (the two
     ! seam cells coincide) is not supported.
     if (i_cusp_start > 0 .and. nk > 2) then
-        ! EXPERIMENT: the C correction, recomputing the raw seam fluxes
+        ! The C correction, recomputing the raw seam fluxes
         ! with the tile's own face routine. Thread 0's planes are idle now
         ! and hold its four seam rows (20*(ni-1) floats).
         call ember_correct_cusp(P, P_offset, r, cons, Omega, dAk, &
@@ -1404,7 +1404,7 @@ subroutine smooth_residual_tri_core(dU, sf, work, ni, nj, nk, do_i)
         !$omp do collapse(2) schedule(static)
         do k = 1, nck
         do m = 1, 5
-            ! EXPERIMENT: the whole plane's i-solve in C (irs.c).
+            ! The whole plane's i-solve in C (irs.c).
             call ember_irs_iplane(dU(1,1,k,m), int(nci, c_int32_t), int(ncj, c_int32_t), &
                                   sf, work(bcpi+1), work(bmii+1), tile)
         end do

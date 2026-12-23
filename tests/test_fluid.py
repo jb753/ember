@@ -10,6 +10,8 @@ Test cases:
 - test_derivatives: Derivatives of fluid properties
 - test_change_datum: change_datum method preserves thermodynamic state
 - test_change_datum_effect: change_datum correctly affects u and s datum
+- test_change_datum_u_dtm_moves_energy_alone: u_dtm shifts u and h by itself, nothing else
+- test_real_fluid_datum_energy_outside_the_box: u_dtm may put zero energy off the box
 - test_change_visc: change_visc scales viscosity and nothing else
 - test_change_visc_nondim: change_visc with non-unity reference values
 - test_real_fluid_transport_surfaces_track_the_model: fitted mu and kappa
@@ -598,6 +600,57 @@ def test_change_datum_effect():
     assert np.allclose(u_datum, 0.0, atol=1e-10)
     s_datum = fluid_new.get_s(rho_dtm, u_datum)
     assert np.allclose(s_datum, 0.0, atol=1e-4)
+
+
+@pytest.mark.parametrize("case", CASES, ids=CASE_IDS)
+def test_change_datum_u_dtm_moves_energy_alone(case):
+    """A datum energy u_dtm puts u = u_dtm, s = 0 at the datum state, and
+    lowers internal energy and enthalpy everywhere by exactly that, leaving
+    every other property where it was; zero is the plain datum."""
+    fluid = case.fluid
+    P_dtm, T_dtm = case.datum_new
+    u_dtm = -2.5e5
+    plain = fluid.change_datum(P_dtm, T_dtm)
+    moved = fluid.change_datum(P_dtm, T_dtm, u_dtm=u_dtm)
+    assert fluid.change_datum(P_dtm, T_dtm, u_dtm=0.0) == plain
+    assert moved.u_dtm == np.float32(u_dtm)
+
+    rho, u = moved.set_P_T(P_dtm, T_dtm)
+    assert np.allclose(u, u_dtm, rtol=1e-6, atol=case.u_atol)
+    assert np.allclose(moved.get_s(rho, u), 0.0, atol=1e-3)
+
+    # Another state, through each fluid's own datum
+    T = T_dtm + case.T_off
+    rho0, u0 = plain.set_P_T(P_dtm, T)
+    rho1, u1 = moved.set_P_T(P_dtm, T)
+    np.testing.assert_allclose(rho1, rho0, rtol=1e-6)
+    np.testing.assert_allclose(u1 - u0, u_dtm, rtol=1e-6)
+    np.testing.assert_allclose(
+        moved.get_h(rho1, u1) - plain.get_h(rho0, u0), u_dtm, rtol=1e-6
+    )
+    np.testing.assert_allclose(moved.get_s(rho1, u1), plain.get_s(rho0, u0), atol=1e-3)
+    for name in ("P", "T", "a", "cp", "gamma", "mu"):
+        np.testing.assert_allclose(
+            getattr(moved, f"get_{name}")(rho1, u1),
+            getattr(plain, f"get_{name}")(rho0, u0),
+            rtol=1e-5,
+            err_msg=f"get_{name} moved with u_dtm",
+        )
+    assert ember.fluid.Fluid.from_dict(moved.to_dict()) == moved
+
+
+def test_real_fluid_datum_energy_outside_the_box():
+    """A real fluid's datum state must be in its fit box, but the energy that
+    u_dtm makes zero need not be: here it is further off than the box is wide."""
+    from conftest import VanDerWaals, fit_real_fluid
+
+    fluid = fit_real_fluid(VanDerWaals(), (1.0, 150.0), (3.0e5, 5.0e5))
+    P, T = float(fluid.get_P(25.0, 0.0)), float(fluid.get_T(25.0, 0.0))
+    moved = fluid.change_datum(P, T, u_dtm=-5.0e5)
+    rho, u = moved.set_P_T(P, T)
+    np.testing.assert_allclose(u, -5.0e5, rtol=1e-6)
+    lo, hi = moved.u_lim_nd
+    assert lo < -5.0e5 < hi
 
 
 @pytest.mark.parametrize("case", CASES, ids=CASE_IDS)
@@ -1946,3 +1999,137 @@ def test_a_zero_dimensional_out_array_is_returned_as_itself(case):
 
     assert got is out
     assert float(out) == pytest.approx(float(fluid.get_P(rho, u)), rel=1e-5)
+
+
+# A fluid is an immutable value
+# ---------------------------------------------------------------------------
+
+
+def _air(**over):
+    return ember.fluid.PerfectFluid(
+        **{"cp": 1005.0, "gamma": 1.4, "mu": 1.8e-5, "Pr": 0.7, **over}
+    )
+
+
+def test_fluids_built_alike_are_equal_and_hash_alike():
+    """Equal by value, so two separately built fluids can key one cache entry."""
+    a, b = _air(), _air()
+    assert a is not b
+    assert a == b
+    assert hash(a) == hash(b)
+    assert len({a, b}) == 1
+
+
+@pytest.mark.parametrize(
+    "over",
+    [{"mu": 1.9e-5}, {"gamma": 1.3}, {"P_dtm": 2e5}, {"V_ref": 2.0}],
+    ids=["mu", "gamma", "datum", "ref"],
+)
+def test_fluids_differing_in_any_stored_value_are_unequal(over):
+    assert _air() != _air(**over)
+
+
+def test_fluid_equality_is_exact_on_the_single_precision_kept():
+    """Inputs that round to the same float32 make the same fluid, and compare
+    equal; one ulp of float32 apart is a different fluid."""
+    mu = np.float32(1.8e-5)
+    below_resolution = float(mu) * (1.0 + 1e-10)
+    next_up = float(np.nextafter(mu, np.float32(1.0)))
+    assert _air(mu=below_resolution) == _air(mu=float(mu))
+    assert _air(mu=next_up) != _air(mu=float(mu))
+
+
+def test_a_fluid_is_not_equal_to_another_class_or_a_non_fluid(real_fluid):
+    assert _air() != real_fluid
+    assert _air() != _air().to_dict()
+    assert real_fluid == ember.fluid.Fluid.from_dict(real_fluid.to_dict())
+
+
+@pytest.mark.parametrize("fluid_name", ["perfect", "real"])
+def test_a_fluid_cannot_be_changed_once_built(fluid_name, real_fluid):
+    fluid = _air() if fluid_name == "perfect" else real_fluid
+    with pytest.raises(AttributeError, match="immutable"):
+        fluid._mu = 1.0
+    with pytest.raises(AttributeError, match="immutable"):
+        setattr(fluid, "anything_new", 1.0)
+    with pytest.raises(AttributeError, match="immutable"):
+        del fluid._P_dtm
+
+
+def test_a_real_fluid_holds_only_read_only_arrays(real_fluid):
+    arrays = [v for v in vars(real_fluid).values() if isinstance(v, np.ndarray)]
+    assert arrays
+    for array in arrays:
+        with pytest.raises(ValueError, match="read-only"):
+            array[...] = 0.0
+
+
+def test_a_real_fluid_does_not_lock_the_arrays_it_was_built_from(real_fluid):
+    kwargs = {
+        key: np.array(value) if isinstance(value, np.ndarray) else value
+        for key, value in real_fluid._kwargs().items()
+    }
+    fluid = ember.fluid.RealFluid(**kwargs)
+    assert kwargs["alpha"].flags.writeable
+    assert fluid == real_fluid
+
+
+def test_the_change_factories_leave_the_fluid_as_it_was():
+    fluid = _air()
+    for changed in (
+        fluid.change_visc(2.0),
+        fluid.change_datum(2e5, 350.0),
+        fluid.change_ref(V_ref=100.0),
+    ):
+        assert changed != fluid
+    assert fluid == _air()
+
+
+@pytest.mark.parametrize("fluid_name", ["perfect", "real"])
+def test_an_unpickled_fluid_is_equal_and_still_immutable(fluid_name, real_fluid):
+    import pickle
+
+    fluid = _air() if fluid_name == "perfect" else real_fluid
+    copy = pickle.loads(pickle.dumps(fluid))
+    assert copy == fluid
+    assert hash(copy) == hash(fluid)
+    with pytest.raises(AttributeError, match="immutable"):
+        copy._P_dtm = 1.0
+    for value in vars(copy).values():
+        if isinstance(value, np.ndarray):
+            assert not value.flags.writeable
+
+
+def test_a_subclass_is_frozen_after_its_own_constructor():
+    """The freeze waits for the outermost constructor, so a subclass may set
+    attributes after calling super().__init__, and none after it returns."""
+
+    class Tagged(ember.fluid.PerfectFluid):
+        def __init__(self, tag, **kwargs):
+            super().__init__(**kwargs)
+            self.tag = tag
+
+    fluid = Tagged("x", cp=1005.0, gamma=1.4, mu=1.8e-5, Pr=0.7)
+    assert fluid.tag == "x"
+    with pytest.raises(AttributeError, match="immutable"):
+        fluid.tag = "y"
+
+
+def test_the_constructor_signature_is_still_visible():
+    """Freezing wraps the constructor without hiding what it takes."""
+    import inspect
+
+    params = inspect.signature(ember.fluid.PerfectFluid).parameters
+    assert list(params)[:4] == ["cp", "gamma", "mu", "Pr"]
+
+
+def test_a_real_fluid_keeps_its_coefficients_in_single_precision(real_fluid):
+    """Stored as float32, like a perfect fluid's constants, so two fits that
+    differ below single precision are one fluid."""
+    kwargs = real_fluid._kwargs()
+    for name in ("alpha", "beta", "delta", "gamma"):
+        assert kwargs[name].dtype == np.float32
+
+    nudged = dict(kwargs)
+    nudged["alpha"] = kwargs["alpha"].astype(np.float64) * (1.0 + 1e-10)
+    assert ember.fluid.RealFluid(**nudged) == real_fluid

@@ -18,6 +18,8 @@ Test cases:
 - test_relaxation_matches_its_recursion: L over several steps, against numpy
 - test_first_step_runs_multigrid_free: the first step only records, with no
   coarse correction, scree and RK
+- test_each_march_starts_the_lag_afresh: nothing in store_mgrid reaches the
+  next march, scree and RK
 - test_lag_holds_a_converged_state: from a state converged without multigrid,
   multigrid with the lag ends where multigrid off does, scree and RK; without
   it, it drifts
@@ -28,6 +30,7 @@ import logging
 import numpy as np
 import pytest
 
+import ember._multigrid
 import ember.fortran
 import ember.grid  # noqa: F401  binds ember.fortran
 import ember.solver
@@ -181,7 +184,7 @@ def _scree_call(inp, use_rd, rde, qs1, n_levels=2, rf_lag=1.0):
     residual, store, dt, vol, cons = (inp[k] for k in ("r", "h", "dt", "vol", "u"))
     ni, nj, nk = cons.shape[:3]
     nc1 = ((ni - 1) // 2, (nj - 1) // 2, (nk - 1) // 2)
-    n_corr, n_tri = ember.solver._mg_coarse_scratch_sizes(ni, nj, nk, n_levels)
+    n_corr, n_tri = ember._multigrid.coarse_scratch_sizes(ni, nj, nk, n_levels)
     cons = cons.copy(order="F")
     store = store.copy(order="F")
 
@@ -209,7 +212,6 @@ def _scree_call(inp, use_rd, rde, qs1, n_levels=2, rf_lag=1.0):
         triw=Z(n_tri),
         rfac=Z(NP),
         dampin=0.0,
-        damp_shared=0,
         rde=rde,
         qs1=qs1,
         use_rd=use_rd,
@@ -340,6 +342,23 @@ def test_first_step_runs_multigrid_free(n_stage):
     np.testing.assert_allclose(
         on[0].conserved_nd, off[0].conserved_nd, rtol=1e-6, atol=1e-7
     )
+
+
+@pytest.mark.parametrize("n_stage", [0, 4], ids=["scree", "rk4"])
+def test_each_march_starts_the_lag_afresh(n_stage):
+    """A second march on a grid never reads what the first left in store_mgrid."""
+    conf = _conf(n_stage=n_stage, n_step=3, lag_mgrid=0.5)
+    grid, spoiled = _duct(), _duct()
+    conf.run(grid)
+    conf.run(spoiled)
+    assert spoiled[0].store_mgrid.any()
+    spoiled[0].store_mgrid.fill(np.nan)
+
+    conf.run(grid)
+    hist = conf.run(spoiled)
+
+    assert not hist.diverged
+    np.testing.assert_array_equal(spoiled[0].conserved_nd, grid[0].conserved_nd)
 
 
 @pytest.fixture(scope="module")

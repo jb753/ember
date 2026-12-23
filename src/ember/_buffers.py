@@ -26,7 +26,7 @@ _OMP_POOL = None
 
 
 def omp_pool(n):
-    """Per-thread scratch for the threaded (EXPERIMENTAL OpenMP) kernels.
+    """Per-thread scratch for the threaded (OpenMP) kernels.
 
     The rolling-buffer kernels walk one tile per thread, and each thread past
     the first needs its own copy of the scratch the caller hands thread 0.
@@ -59,7 +59,7 @@ def _flat_f32(a):
 def par_fill(a, value):
     """``a[...] = value``, threaded when ``a`` is contiguous float32.
 
-    EXPERIMENTAL (OpenMP): the full-volume fills of a timestep are memory
+    The full-volume fills of a timestep are memory
     bound, and numpy runs them on one core. Exact, so identical to numpy.
     """
     flat = _flat_f32(a)
@@ -72,7 +72,7 @@ def par_fill(a, value):
 def par_copy(dst, src):
     """``dst[...] = src`` for same-layout contiguous float32, threaded.
 
-    EXPERIMENTAL (OpenMP); see :func:`par_fill`. Falls back to numpy for
+    See :func:`par_fill`. Falls back to numpy for
     anything else, broadcasting included.
     """
     fd, fs = _flat_f32(dst), _flat_f32(src)

@@ -15,7 +15,7 @@ module mg_plane_helpers
     public :: mg_copy_plane, mg_scale_plane, mg_inject_plane
     public :: ember_restrict_q_plane, ember_restrict_dt_plane, ember_fine_assemble
 
-    ! EXPERIMENT: the fine-grid plane kernels in C, see mg.c. Each takes one
+    ! The fine-grid plane kernels in C, see mg.c. Each takes one
     ! contiguous plane (or plane pair) and is called from the threaded loops
     ! below exactly as the Fortran plane helpers were.
     interface
@@ -103,8 +103,8 @@ end module mg_plane_helpers
 
 ! No-op coarse-residual smoother: the plain (non-IRS) kernels pass this to
 ! mg_restrict_levels so the smoothing step is structurally absent (no sf_irs<=0
-! test, no tri_coeffs call), rather than relying on smooth_residual_tri's internal
-! guard. Signature matches smooth_residual_tri so either can be handed to the
+! test, no tri_coeffs call), rather than relying on the smoother's internal
+! guard. Signature matches smooth_residual_tri_tiled so either can be handed to the
 ! shared engine's `smoother` dummy argument.
 subroutine mg_smooth_noop(dU, sf, work, ni, nj, nk)
     implicit none
@@ -119,7 +119,7 @@ end subroutine mg_smooth_noop
 
 
 ! Gather the leading (nib,njb,nkb) corner of a level-1-strided accumulator into
-! a tightly packed contiguous slice (so it can be handed to smooth_residual_tri).
+! a tightly packed contiguous slice (so it can be handed to the smoother).
 subroutine mg_gather_corner(dst, src, ldi, ldj, ldk, nib, njb, nkb, np)
     use mg_plane_helpers
     implicit none
@@ -167,7 +167,7 @@ end subroutine mg_scale_corr
 
 ! Scheme-agnostic fine term (the multigrid-off increment):  tmp = scale*dt_vol*q.
 ! Grouping (scale*dt_vol)*q matches the fused fine term in
-! mg_prolong2x_fine_scatter, so an mg-off march is byte-identical to an mg-on
+! mg_fine_scatter, so an mg-off march is byte-identical to an mg-on
 ! march whose coarse correction is exactly zero (fmgrid == 0), up to that
 ! path's contraction of the added zero.
 subroutine fine_term(q, dt_vol, scale, tmp, ni, nj, nk, np)
@@ -295,27 +295,26 @@ end subroutine damp_state_update
 ! The sum is over the UNSCALED increment, as multall's is -- SUMCHG is
 ! accumulated in the combine loop at 7714, before the limiter runs at 7736.
 !
-! damp_shared picks the limiter's form. 0 clips each conserved variable by its
-! own factor (multall's form); nonzero clips all five increments of a cell by
-! one shared factor, 1/(1 + max_m |dU_m|/(dampin mean|dU_m|)), so the limiter
-! scales the update without turning it in conserved-variable space. Per
-! variable, a cell whose energy increment is a far larger outlier than its
-! momentum increment keeps its kinetic energy change and loses its total
+! All five increments of a cell are clipped by one shared factor,
+! 1/(1 + max_m |dU_m|/(dampin mean|dU_m|)), so the limiter scales the update
+! without turning it in conserved-variable space. Clipped per variable, as
+! multall does, a cell whose energy increment is a far larger outlier than its
+! momentum increment would keep its kinetic energy change and lose its total
 ! energy change, which cools it.
 !
-! The shared mode needs each cell's largest outlier before it can scale any of
+! That needs each cell's largest outlier before it can scale any of
 ! the cell's variables. Taking it variable by variable along a row of i, into
 ! the caller's drow, keeps every inner loop running along i so it vectorizes;
 ! a loop over the np variables inside the i loop does not.
-subroutine damp_increment(dU, rfac, dampin, damp_shared, scale, drow, &
+subroutine damp_increment(dU, rfac, dampin, scale, drow, &
         ni, nj, nk, np)
     implicit none
-    integer, intent(in) :: ni, nj, nk, np, damp_shared
+    integer, intent(in) :: ni, nj, nk, np
     real, intent(inout) :: dU(ni-1, nj-1, nk-1, np)
     real, intent(inout) :: rfac(np)
     real,    intent(in) :: dampin, scale
     real, intent(inout) :: drow(ni-1)
-    real    :: sum_abs(np), s, r, v, a
+    real    :: sum_abs(np), s, r, a
     integer :: i, j, k, ip
     ! Limiter off: no traversal at all, so fine_term's write is the last thing
     ! to touch dU and the scatter sees exactly what it saw before this routine
@@ -323,53 +322,35 @@ subroutine damp_increment(dU, rfac, dampin, damp_shared, scale, drow, &
     ! here is enough to perturb the increment by 1 ULP even when the arithmetic
     ! is the identity.
     if (dampin <= 0e0) return
-    if (damp_shared /= 0) then
-        do ip = 1, np
-            sum_abs(ip) = 0e0
-        end do
-        do k = 1, nk-1
-            do j = 1, nj-1
-                do i = 1, ni-1
-                    drow(i) = 0e0
-                end do
-                do ip = 1, np
-                    r = rfac(ip) / scale
-                    s = 0e0
-                    do i = 1, ni-1
-                        a = abs(dU(i,j,k,ip))
-                        s = s + a
-                        drow(i) = max(drow(i), a*r)
-                    end do
-                    sum_abs(ip) = sum_abs(ip) + s
-                end do
-                do i = 1, ni-1
-                    drow(i) = 1e0 / (1e0 + drow(i))
-                end do
-                do ip = 1, np
-                    do i = 1, ni-1
-                        dU(i,j,k,ip) = dU(i,j,k,ip) * drow(i)
-                    end do
-                end do
-            end do
-        end do
-    else
     do ip = 1, np
-        ! rfac is stored scale-invariant; recover this call's reciprocal mean.
-        r = rfac(ip) / scale
-        s = 0e0
-        do k = 1, nk-1
-            do j = 1, nj-1
+        sum_abs(ip) = 0e0
+    end do
+    do k = 1, nk-1
+        do j = 1, nj-1
+            do i = 1, ni-1
+                drow(i) = 0e0
+            end do
+            do ip = 1, np
+                ! rfac is stored scale-invariant; recover this call's reciprocal mean.
+                r = rfac(ip) / scale
+                s = 0e0
                 do i = 1, ni-1
-                    v = dU(i,j,k,ip)
-                    a = abs(v)
+                    a = abs(dU(i,j,k,ip))
                     s = s + a
-                    dU(i,j,k,ip) = v / (1e0 + a*r)
+                    drow(i) = max(drow(i), a*r)
+                end do
+                sum_abs(ip) = sum_abs(ip) + s
+            end do
+            do i = 1, ni-1
+                drow(i) = 1e0 / (1e0 + drow(i))
+            end do
+            do ip = 1, np
+                do i = 1, ni-1
+                    dU(i,j,k,ip) = dU(i,j,k,ip) * drow(i)
                 end do
             end do
         end do
-        sum_abs(ip) = s
     end do
-    end if
     call damp_state_update(rfac, sum_abs, dampin, scale, &
                            (ni-1)*(nj-1)*(nk-1), np)
 end subroutine damp_increment
@@ -401,9 +382,8 @@ end subroutine scree_form_q
 
 
 ! Roll the Denton history: store = residual, discarding the q it held. Called
-! only after the engine/fine-term has consumed q from store. Split out of
-! scree_roll_and_scatter so the fused scree tail, whose scatter happens inside
-! mg_prolong2x_fine_scatter, can roll without a second increment buffer.
+! only after the fine term has consumed q from store. Multigrid off only: with
+! it on, mg_fine_scatter rolls the history as it goes.
 subroutine scree_roll(residual, store, ni, nj, nk, np)
     implicit none
     integer, intent(in) :: ni, nj, nk, np
@@ -425,7 +405,7 @@ end subroutine scree_roll
 ! Roll the Denton history and frozen-pressure accumulate the full-volume
 ! increment onto cons. Tail of the multigrid-OFF scree wrapper, which still
 ! materialises the increment (as rk_plain does); the multigrid-on wrappers use
-! the fused mg_prolong2x_fine_scatter and scree_roll instead.
+! the fused mg_fine_scatter instead.
 subroutine scree_roll_and_scatter(cons, residual, store, tmp, ni, nj, nk, np)
     implicit none
     integer, intent(in) :: ni, nj, nk, np
@@ -531,7 +511,7 @@ subroutine mg_restrict_levels(q, hist, denton, dt_vol, vol, scale, fmgrid, &
     ! local is an alloca on every call, and GCC's opt report shows such tables
     ! costing a stack_save/alloca/stack_restore trio that also clobbers memory
     ! across the whole body. There is a compile-time bound available --
-    ! ember.block._MAX_MG_LEVELS, which ember.solver._validate_mg already
+    ! ember._multigrid.MAX_LEVELS, which ember.solver._validate_mg already
     ! enforces because Block.scratch is one arena sized for it -- so the table
     ! can simply be that long. Keep the two in step.
     integer, parameter :: MG_LEVELS_MAX = 3
@@ -698,7 +678,7 @@ end subroutine mg_restrict_levels
 ! unaltered. The whole of the piecewise-constant prolongation is this and the
 ! identical read in mg_fine_scatter.
 !
-! No bracket and no clamp, unlike mg_prolong2x_acc: (i+1)/2 is exact only
+! No bracket and no clamp: (i+1)/2 is exact only
 ! because ember.solver._validate_mg forces every cell dimension to be a multiple
 ! of 2**n_levels, so nfi == 2*nci in every direction. Relax that check and this
 ! reads past the end of src.
@@ -767,8 +747,7 @@ subroutine mg_collapse_levels(corr_all, n_levels, ni, nj, nk, np, n_corr)
 end subroutine mg_collapse_levels
 
 
-! Fused fine term + injected coarse correction + cell->node scatter: the
-! piecewise-constant counterpart of mg_prolong2x_fine_scatter, and the only
+! Fused fine term + injected coarse correction + cell->node scatter, the only
 ! place the fine grid is touched by the correction.
 !
 ! Under injection the correction is a CELL quantity, like the fine term, so
@@ -793,14 +772,14 @@ end subroutine mg_collapse_levels
 ! mg.c, which duplicates each coarse value across two lanes instead.
 subroutine mg_fine_scatter_tile(src, nci, ncj, nck, base, cons, &
         scale, dt_vol, q, hist, denton, ni, nj, nk, np, rbuf, rfac, dampin, &
-        damp_shared, c0, c1, splane)
+        c0, c1, splane)
     use mg_plane_helpers, only: ember_fine_assemble
     implicit none
     ! NOINLINE, for the OpenMP build: see mg_plane_helpers. Inlined into
     ! mg_fine_scatter's parallel region, emit_kint/emit_kbnd's i loops go
     ! back behind runtime overlap tests.
     !GCC$ ATTRIBUTES noinline :: mg_fine_scatter_tile
-    integer, intent(in) :: nci, ncj, nck, ni, nj, nk, np, damp_shared
+    integer, intent(in) :: nci, ncj, nck, ni, nj, nk, np
     ! OpenMP tile: cell planes c0..c1 (and the node planes they own). splane
     ! takes each owned plane's limiter sums, reduced by the caller in k order.
     integer, intent(in) :: c0, c1
@@ -818,7 +797,7 @@ subroutine mg_fine_scatter_tile(src, nci, ncj, nck, base, cons, &
     real :: hist(ni-1, nj-1, nk-1, np)
     integer, intent(in) :: denton
     real, intent(in)    :: base(ni, nj, nk, np)
-    ! As in mg_prolong2x_fine_scatter: RK passes a snapshot distinct from cons,
+    ! RK passes a snapshot distinct from cons,
     ! scree passes cons itself and the aliasing is benign (every node is read
     ! and written at its own index within one statement).
     real, intent(inout) :: cons(ni, nj, nk, np)
@@ -832,7 +811,7 @@ subroutine mg_fine_scatter_tile(src, nci, ncj, nck, base, cons, &
     ! neutrally.
     real, intent(inout) :: rfac(np)
     real,    intent(in) :: dampin
-    real    :: s, r, v, a
+    real    :: s, r, a
     integer :: i, j, ip, kc, kb, cur, prev, sw, gp, mode
 
     ! Plane c0-1 is rebuilt (not emitted, not summed) so this tile's first
@@ -844,7 +823,7 @@ subroutine mg_fine_scatter_tile(src, nci, ncj, nck, base, cons, &
     prev = 3 - cur
     do kc = max(1, c0-1), c1
         kb = (kc+1)/2
-        ! EXPERIMENT: the assembly plane in C (mg.c), which duplicates the
+        ! The assembly plane in C (mg.c), which duplicates the
         ! injected coarse values in registers instead of gathering them.
         mode = 0
         if (denton /= 0) then
@@ -872,7 +851,7 @@ subroutine mg_fine_scatter_tile(src, nci, ncj, nck, base, cons, &
         ! pre-limiter code. The cost when it IS on is a read and a write over
         ! two k-planes of rbuf, resident in cache, against the dt_vol and q
         ! streams the assembly already pulls from memory.
-        if (dampin > 0e0 .and. damp_shared /= 0) then
+        if (dampin > 0e0) then
             ! The per-cell factor for the whole plane, in slot np+1, so each
             ! pass runs over the plane variable by variable and vectorizes.
             gp = np + 1
@@ -904,22 +883,6 @@ subroutine mg_fine_scatter_tile(src, nci, ncj, nck, base, cons, &
                         rbuf(i,j,ip,cur) = rbuf(i,j,ip,cur) * rbuf(i,j,gp,cur)
                     end do
                 end do
-            end do
-        else if (dampin > 0e0) then
-            do ip = 1, np
-                ! rfac is stored scale-invariant; recover this call's reciprocal
-                ! mean. See the damp_increment block above.
-                r = rfac(ip) / scale
-                s = 0e0
-                do j = 1, nj-1
-                    do i = 1, ni-1
-                        v = rbuf(i,j,ip,cur)
-                        a = abs(v)
-                        s = s + a
-                        rbuf(i,j,ip,cur) = v / (1e0 + a*r)
-                    end do
-                end do
-                if (kc >= c0) splane(ip, kc) = s
             end do
         end if
         ! Both ends emit two node planes in one pass.
@@ -1018,10 +981,10 @@ end subroutine mg_fine_scatter_tile
 ! bitwise the serial result at any thread count, limiter on or off.
 subroutine mg_fine_scatter(src, nci, ncj, nck, base, cons, &
         scale, dt_vol, q, hist, denton, ni, nj, nk, np, rbuf, rfac, dampin, &
-        damp_shared, tpool, npool, ntp)
+        tpool, npool, ntp)
     use omp_pool
     implicit none
-    integer, intent(in) :: nci, ncj, nck, ni, nj, nk, np, damp_shared
+    integer, intent(in) :: nci, ncj, nck, ni, nj, nk, np
     real, intent(in)    :: src(nci, ncj, nck, np)
     real, intent(in)    :: scale
     real, intent(in)    :: dt_vol(ni-1, nj-1, nk-1)
@@ -1051,11 +1014,11 @@ subroutine mg_fine_scatter(src, nci, ncj, nck, base, cons, &
         if (tid == 0) then
             call mg_fine_scatter_tile(src, nci, ncj, nck, base, cons, &
                 scale, dt_vol, q, hist, denton, ni, nj, nk, np, rbuf, rfac, &
-                dampin, damp_shared, c0, c1, splane)
+                dampin, c0, c1, splane)
         else
             call mg_fine_scatter_tile(src, nci, ncj, nck, base, cons, &
                 scale, dt_vol, q, hist, denton, ni, nj, nk, np, tpool(1, tid), &
-                rfac, dampin, damp_shared, c0, c1, splane)
+                rfac, dampin, c0, c1, splane)
         end if
     end do
     !$omp end parallel do
@@ -1099,7 +1062,7 @@ end subroutine mg_fine_scatter
 
 ! scree, multigrid off: form q, fine term only, roll history and frozen-scatter.
 subroutine scree_plain(cons, residual, store, dt_vol, cfl, tmp, drow, rfac, &
-        dampin, damp_shared, ni, nj, nk, np)
+        dampin, ni, nj, nk, np)
     implicit none
     integer, intent(in) :: ni, nj, nk, np
     real,    intent(in) :: residual(ni-1, nj-1, nk-1, np)
@@ -1110,11 +1073,10 @@ subroutine scree_plain(cons, residual, store, dt_vol, cfl, tmp, drow, rfac, &
     real, intent(inout) :: tmp(ni-1, nj-1, nk-1, np)
     real, intent(inout) :: drow(ni-1)
     real, intent(inout) :: rfac(np)
-    integer, intent(in) :: damp_shared
 
     call scree_form_q(store, residual, ni, nj, nk, np)
     call fine_term(store, dt_vol, cfl, tmp, ni, nj, nk, np)
-    call damp_increment(tmp, rfac, dampin, damp_shared, cfl, drow, &
+    call damp_increment(tmp, rfac, dampin, cfl, drow, &
                         ni, nj, nk, np)
     call scree_roll_and_scatter(cons, residual, store, tmp, ni, nj, nk, np)
 end subroutine scree_plain
@@ -1122,7 +1084,7 @@ end subroutine scree_plain
 
 ! RK stage, multigrid off: fine term only (q = residual), scatter off snapshot.
 subroutine rk_plain(cons, snapshot, residual, dt_vol, alpha, cfl, tmp, &
-        drow, rfac, dampin, damp_shared, ni, nj, nk, np)
+        drow, rfac, dampin, ni, nj, nk, np)
     implicit none
     integer, intent(in) :: ni, nj, nk, np
     real,    intent(in) :: residual(ni-1, nj-1, nk-1, np)
@@ -1133,10 +1095,9 @@ subroutine rk_plain(cons, snapshot, residual, dt_vol, alpha, cfl, tmp, &
     real, intent(inout) :: tmp(ni-1, nj-1, nk-1, np)
     real, intent(inout) :: drow(ni-1)
     real, intent(inout) :: rfac(np)
-    integer, intent(in) :: damp_shared
 
     call fine_term(residual, dt_vol, alpha*cfl, tmp, ni, nj, nk, np)
-    call damp_increment(tmp, rfac, dampin, damp_shared, alpha*cfl, drow, &
+    call damp_increment(tmp, rfac, dampin, alpha*cfl, drow, &
                         ni, nj, nk, np)
     ! cons = snapshot + cell_to_node(tmp). Distinct in/out (snapshot vs cons).
     call cell_to_node_generic(tmp, snapshot, cons, ni, nj, nk, np)
@@ -1158,7 +1119,7 @@ end subroutine rk_plain
 ! scree, multigrid on, coarse-level IRS.
 subroutine scree_mg_irs(cons, residual, store, dt_vol, vol, cfl, &
         fmgrid, expon_mgrid, sf_irs, n_levels, rbuf, dtblk, rawbuf, sdt, sv, &
-        corr_all, triw, rfac, dampin, damp_shared, rde, qs1, use_rd, rf_lag, &
+        corr_all, triw, rfac, dampin, rde, qs1, use_rd, rf_lag, &
         ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri, tpool, npool, ntp)
     implicit none
     integer, intent(in) :: npool, ntp
@@ -1185,7 +1146,6 @@ subroutine scree_mg_irs(cons, residual, store, dt_vol, vol, cfl, &
     real, intent(inout) :: triw(n_tri)
     real, intent(inout) :: rfac(np)
     real,    intent(in) :: dampin
-    integer, intent(in) :: damp_shared
     external :: smooth_residual_tri_tiled
 
     call mg_restrict_levels(residual, store, 1, dt_vol, vol, cfl, fmgrid, &
@@ -1197,14 +1157,14 @@ subroutine scree_mg_irs(cons, residual, store, dt_vol, vol, cfl, &
     call mg_fine_scatter(corr_all(n_corr - nc1i*nc1j*nc1k*np + 1), &
                        nc1i, nc1j, nc1k, cons, cons, &
                        cfl, dt_vol, residual, store, 1, ni, nj, nk, np, rbuf, rfac, &
-                       dampin, damp_shared, tpool, npool, ntp)
+                       dampin, tpool, npool, ntp)
 end subroutine scree_mg_irs
 
 
 ! scree, multigrid on, no smoothing.
 subroutine scree_mg_noirs(cons, residual, store, dt_vol, vol, cfl, &
         fmgrid, expon_mgrid, sf_irs, n_levels, rbuf, dtblk, rawbuf, sdt, sv, &
-        corr_all, triw, rfac, dampin, damp_shared, rde, qs1, use_rd, rf_lag, &
+        corr_all, triw, rfac, dampin, rde, qs1, use_rd, rf_lag, &
         ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri, tpool, npool, ntp)
     implicit none
     integer, intent(in) :: npool, ntp
@@ -1231,7 +1191,6 @@ subroutine scree_mg_noirs(cons, residual, store, dt_vol, vol, cfl, &
     real, intent(inout) :: triw(n_tri)
     real, intent(inout) :: rfac(np)
     real,    intent(in) :: dampin
-    integer, intent(in) :: damp_shared
     external :: mg_smooth_noop
 
     call mg_restrict_levels(residual, store, 1, dt_vol, vol, cfl, fmgrid, &
@@ -1243,14 +1202,14 @@ subroutine scree_mg_noirs(cons, residual, store, dt_vol, vol, cfl, &
     call mg_fine_scatter(corr_all(n_corr - nc1i*nc1j*nc1k*np + 1), &
                        nc1i, nc1j, nc1k, cons, cons, &
                        cfl, dt_vol, residual, store, 1, ni, nj, nk, np, rbuf, rfac, &
-                       dampin, damp_shared, tpool, npool, ntp)
+                       dampin, tpool, npool, ntp)
 end subroutine scree_mg_noirs
 
 
 ! RK stage, multigrid on, coarse-level IRS. q = residual (passed directly).
 subroutine rk_mg_irs(cons, snapshot, residual, dt_vol, vol, &
         alpha, cfl, fmgrid, expon_mgrid, sf_irs, n_levels, rbuf, dtblk, &
-        rawbuf, sdt, sv, corr_all, triw, rfac, dampin, damp_shared, &
+        rawbuf, sdt, sv, corr_all, triw, rfac, dampin, &
         rde, qs1, use_rd, rf_lag, &
         ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri, tpool, npool, ntp)
     implicit none
@@ -1279,7 +1238,6 @@ subroutine rk_mg_irs(cons, snapshot, residual, dt_vol, vol, &
     real, intent(inout) :: triw(n_tri)
     real, intent(inout) :: rfac(np)
     real,    intent(in) :: dampin
-    integer, intent(in) :: damp_shared
     external :: smooth_residual_tri_tiled
 
     call mg_restrict_levels(residual, residual, 0, dt_vol, vol, alpha*cfl, fmgrid, &
@@ -1291,14 +1249,14 @@ subroutine rk_mg_irs(cons, snapshot, residual, dt_vol, vol, &
     call mg_fine_scatter(corr_all(n_corr - nc1i*nc1j*nc1k*np + 1), &
                        nc1i, nc1j, nc1k, snapshot, cons, &
                        alpha*cfl, dt_vol, residual, residual, 0, ni, nj, nk, np, rbuf, &
-                       rfac, dampin, damp_shared, tpool, npool, ntp)
+                       rfac, dampin, tpool, npool, ntp)
 end subroutine rk_mg_irs
 
 
 ! RK stage, multigrid on, no smoothing. q = residual (passed directly).
 subroutine rk_mg_noirs(cons, snapshot, residual, dt_vol, vol, &
         alpha, cfl, fmgrid, expon_mgrid, sf_irs, n_levels, rbuf, dtblk, &
-        rawbuf, sdt, sv, corr_all, triw, rfac, dampin, damp_shared, &
+        rawbuf, sdt, sv, corr_all, triw, rfac, dampin, &
         rde, qs1, use_rd, rf_lag, &
         ni, nj, nk, np, nc1i, nc1j, nc1k, n_corr, n_tri, tpool, npool, ntp)
     implicit none
@@ -1327,7 +1285,6 @@ subroutine rk_mg_noirs(cons, snapshot, residual, dt_vol, vol, &
     real, intent(inout) :: triw(n_tri)
     real, intent(inout) :: rfac(np)
     real,    intent(in) :: dampin
-    integer, intent(in) :: damp_shared
     external :: mg_smooth_noop
 
     call mg_restrict_levels(residual, residual, 0, dt_vol, vol, alpha*cfl, fmgrid, &
@@ -1339,5 +1296,5 @@ subroutine rk_mg_noirs(cons, snapshot, residual, dt_vol, vol, &
     call mg_fine_scatter(corr_all(n_corr - nc1i*nc1j*nc1k*np + 1), &
                        nc1i, nc1j, nc1k, snapshot, cons, &
                        alpha*cfl, dt_vol, residual, residual, 0, ni, nj, nk, np, rbuf, &
-                       rfac, dampin, damp_shared, tpool, npool, ntp)
+                       rfac, dampin, tpool, npool, ntp)
 end subroutine rk_mg_noirs

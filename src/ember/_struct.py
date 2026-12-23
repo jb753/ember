@@ -186,12 +186,12 @@ class StructuredData:
         # Initialize cache storage for cached properties
         self._store = {}
 
-        self.__post_init__()  # end method
+        self.__post_init__()
 
     def __post_init__(self):
         """Post-initialisation function to be called after all variables are set."""
         # Default no-op
-        pass  # end method
+        pass
 
     def __getitem__(self, key):
         """Index or slice the spatial axes, returning a view.
@@ -219,7 +219,7 @@ class StructuredData:
         key = key + (slice(None),)
         out = self.view()
         out._data = self._data[key]
-        return out  # end method
+        return out
 
     def __getstate__(self):
         state = self.__dict__.copy()
@@ -228,7 +228,7 @@ class StructuredData:
         # record frozen-ness explicitly for __setstate__ to reapply. Without
         # this a frozen instance would come back writeable.
         state["_frozen"] = self.frozen
-        return state  # end method
+        return state
 
     def __setstate__(self, state):
         state = dict(state)
@@ -238,7 +238,7 @@ class StructuredData:
         frozen = state.pop("_frozen", False)
         self.__dict__.update(state)
         if frozen:
-            self._data.flags.writeable = False  # end method
+            self._data.flags.writeable = False
 
     def _bare_copy(self):
         """Create a new instance sharing metadata/init dicts, bypassing __init__."""
@@ -248,7 +248,7 @@ class StructuredData:
         out._data = self._data
         out._data_inds = self._data_inds
         out._store = {}
-        return out  # end method
+        return out
 
     def _get_data_by_keys(self, keys, raise_uninit=True, writeable=False):
         """Extract data by variable name(s).
@@ -291,7 +291,7 @@ class StructuredData:
 
         if len(keys) == 1:
             return out[..., 0]
-        return out  # end method
+        return out
 
     def _get_metadata_by_key(self, key):
         """Extract metadata by variable name."""
@@ -300,7 +300,19 @@ class StructuredData:
         elif key in self._defaults:
             return self._defaults[key]
         else:
-            raise KeyError(f"Metadata key '{key}' not found.")  # end method
+            raise KeyError(f"Metadata key '{key}' not found.")
+
+    def _normalise_axis(self, axis):
+        """Check a spatial axis, and count it from the front if negative.
+
+        The variable axis of the backing array is not a spatial one, so it is
+        out of range here.
+        """
+        if not (-self.ndim <= axis < self.ndim):
+            raise ValueError(
+                f"Invalid axis {axis} for data with {self.ndim} dimensions."
+            )
+        return axis % self.ndim
 
     def _raise_if_frozen(self, what):
         """Raise a ValueError if this instance is frozen, naming `what`.
@@ -314,7 +326,7 @@ class StructuredData:
                 f"Cannot set {what} on a frozen {type(self).__name__}. "
                 f"freeze() returns a read-only value; take a copy() of it to "
                 f"get a writeable one."
-            )  # end method
+            )
 
     def _set_data_by_keys(self, keys, val, store_init=True):
         """Set data variables at once.
@@ -394,7 +406,7 @@ class StructuredData:
 
         for k in keys:
             if store_init:
-                self._versions[k] += 1  # end method
+                self._versions[k] += 1
 
     def _set_metadata_by_key(self, key, val):
         """Set metadata by variable name.
@@ -422,7 +434,7 @@ class StructuredData:
         self._metadata[key] = val
 
         # Increment version counter for this metadata key
-        self._versions[key] += 1  # end method
+        self._versions[key] += 1
 
     def _get_version(self, key):
         """Get the version number for data or metadata key(s).
@@ -440,25 +452,27 @@ class StructuredData:
         if isinstance(key, (tuple, list)):
             return tuple(self._versions[k] for k in key)
         else:
-            return self._versions[key]  # end method
+            return self._versions[key]
 
     def clear_cache(self):
         """Clear all cached property values.
 
         This forces all cached properties to recalculate on next access.
         """
-        import traceback  # noqa: PLC0415 - only needed on this debug path
+        # Walking the stack is slow, so only when the message will be seen
+        if logger.isEnabledFor(logging.DEBUG):
+            import traceback  # noqa: PLC0415 - only needed on this debug path
 
-        caller = traceback.extract_stack()[-2]
-        keys = list(self._store)
-        logger.debug(
-            "clear_cache: purging %d key(s) %s, called from %s:%d",
-            len(keys),
-            keys,
-            caller.filename,
-            caller.lineno,
-        )
-        self._store.clear()  # end method
+            caller = traceback.extract_stack()[-2]
+            keys = list(self._store)
+            logger.debug(
+                "clear_cache: purging %d key(s) %s, called from %s:%d",
+                len(keys),
+                keys,
+                caller.filename,
+                caller.lineno,
+            )
+        self._store.clear()
 
     def copy(self):
         """Take an independent copy of the data.
@@ -476,7 +490,7 @@ class StructuredData:
         out._data = self._data.copy(order="F").astype(f32, copy=False)
         out._metadata = self._metadata.copy()
         out._versions = self._versions.copy()
-        return out  # end method
+        return out
 
     def empty(self, shape=()):
         """Create a new uninitialised instance with the same metadata.
@@ -499,7 +513,7 @@ class StructuredData:
         out = self.__class__(shape=shape)
         out._metadata = self._metadata.copy()
         out._versions = self._versions.copy()
-        return out  # end method
+        return out
 
     def flip(self, axis):
         """Reverse indexing along the specified axis, not a copy.
@@ -519,15 +533,10 @@ class StructuredData:
             A new instance with reversed indexing along the given axis.
 
         """
-
-        if not (-self.ndim <= axis < self.ndim):
-            raise ValueError(
-                f"Invalid axis {axis} for data with {self.ndim} dimensions."
-            )
-        axis = axis % self.ndim  # handle negative indices
+        axis = self._normalise_axis(axis)
         out = self.view()
         out._data = np.flip(self._data, axis=axis)
-        return out  # end method
+        return out
 
     def freeze(self):
         """Return a read-only copy, whose data and metadata cannot be set.
@@ -552,7 +561,7 @@ class StructuredData:
         """
         out = self.copy()
         out._data.flags.writeable = False
-        return out  # end method
+        return out
 
     def mean(self, axis=0, keepdims=False):
         """Calculate mean along specified axis, creating a new object.
@@ -572,24 +581,11 @@ class StructuredData:
         properties. Which variables are present depends on the subclass.
 
         """
-        # Validate axis
-        if not (-self.ndim <= axis < self.ndim):
-            raise ValueError(
-                f"Invalid axis {axis} for data with {self.ndim} dimensions."
-            )
-
-        # Handle negative axis
-        axis = axis % self.ndim
-
-        # Forbid averaging over last axis (variable axis)
-        if axis == self.ndim:  # This would be the variable axis in _data
-            raise ValueError("Cannot average over variable axis (last axis).")
-
-        # Create new object and compute mean
+        axis = self._normalise_axis(axis)
         out = self.view()
         out._data = np.mean(self._data, axis=axis, keepdims=keepdims)
 
-        return out  # end method
+        return out
 
     def nanmean(self, axis=0):
         """Calculate nanmean along specified axis, ignoring NaN values.
@@ -609,26 +605,13 @@ class StructuredData:
         properties. Which variables are present depends on the subclass.
 
         """
-        # Validate axis
-        if not (-self.ndim <= axis < self.ndim):
-            raise ValueError(
-                f"Invalid axis {axis} for data with {self.ndim} dimensions."
-            )
-
-        # Handle negative axis
-        axis = axis % self.ndim
-
-        # Forbid averaging over last axis (variable axis)
-        if axis == self.ndim:  # This would be the variable axis in _data
-            raise ValueError("Cannot average over variable axis (last axis).")
-
-        # Create new object and compute nanmean
+        axis = self._normalise_axis(axis)
         out = self.view()
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", "Mean of empty slice", RuntimeWarning)
             out._data = np.nanmean(self._data, axis=axis)
 
-        return out  # end method
+        return out
 
     def reshape(self, shape):
         """Reshape the data axes to a different shape, keeping the total node count.
@@ -651,7 +634,7 @@ class StructuredData:
         """
         out = self.view()
         out._data = self._data.reshape(shape + (self.nvar,))
-        return out  # end method
+        return out
 
     def squeeze(self):
         """Remove singleton axes.
@@ -672,7 +655,7 @@ class StructuredData:
         if not axes:
             return out
         out._data = np.squeeze(self._data, axis=axes)
-        return out  # end method
+        return out
 
     def transpose(self, axes=None):
         """Reorder the data axes, defaulting to reversal.
@@ -719,7 +702,7 @@ class StructuredData:
         out = self.view()
         out._data = np.transpose(self._data, axes1)
 
-        return out  # end method
+        return out
 
     def view(self):
         """Create a new instance sharing the same data and metadata, not a copy.
@@ -736,7 +719,7 @@ class StructuredData:
             A new instance sharing all data and metadata with the original.
 
         """
-        return self._bare_copy()  # end method
+        return self._bare_copy()
 
     @property
     def flat(self):
@@ -777,7 +760,7 @@ class StructuredData:
 
         out = self.view()
         out._data = data
-        return out  # end method
+        return out
 
     @property
     def frozen(self):
@@ -788,77 +771,77 @@ class StructuredData:
         and so reports frozen with it, while :meth:`copy`, :meth:`empty` and the
         reductions allocate their own and report writeable.
         """
-        return not self._data.flags.writeable  # end property
+        return not self._data.flags.writeable
 
     @property
     def ndim(self):
         """Number of spatial dimensions."""
         # Exclude the last axis which indexes the variables
-        return len(self.shape)  # end property
+        return len(self.shape)
 
     @property
     def ni(self):
         """Number of points along first axis."""
         if self.ndim < 1:
             raise AttributeError("ni is only valid for 1D data (ndim >= 1)")
-        return self.shape[0]  # type: ignore  # end property
+        return self.shape[0]  # type: ignore
 
     @property
     def nj(self):
         """Number of points along second axis."""
         if self.ndim < 2:
             raise AttributeError("nj is only valid for 2D data (ndim >= 2)")
-        return self.shape[1]  # type: ignore  # end property
+        return self.shape[1]  # type: ignore
 
     @property
     def nk(self):
         """Number of points along third axis."""
         if self.ndim < 3:
             raise AttributeError("nk is only valid for 3D data (ndim >= 3)")
-        return self.shape[2]  # type: ignore  # end property
+        return self.shape[2]  # type: ignore
 
     @property
     def nvar(self):
         """Number of variables stored at each spatial point."""
-        return len(self._data_keys)  # end property
+        return len(self._data_keys)
 
     @property
     def shape(self):
         """Shape of the grid points."""
-        return self._data.shape[:-1]  # end property
+        return self._data.shape[:-1]
 
     @property
     def shape_cell(self):
         """Shape of cell-centred arrays `(ni-1, nj-1, nk-1)`."""
         if self.ndim < 3:
             raise AttributeError("shape_cell is only valid for 3D data (ndim == 3)")
-        return (self.shape[0] - 1, self.shape[1] - 1, self.shape[2] - 1)  # end property
+        return (self.shape[0] - 1, self.shape[1] - 1, self.shape[2] - 1)
 
     @property
     def shape_iface(self):
         """Shape of i-face arrays `(ni, nj-1, nk-1)`."""
         if self.ndim < 3:
             raise AttributeError("shape_iface is only valid for 3D data (ndim == 3)")
-        return (self.shape[0], self.shape[1] - 1, self.shape[2] - 1)  # end property
+        return (self.shape[0], self.shape[1] - 1, self.shape[2] - 1)
 
     @property
     def shape_jface(self):
         """Shape of j-face arrays `(ni-1, nj, nk-1)`."""
         if self.ndim < 3:
             raise AttributeError("shape_jface is only valid for 3D data (ndim == 3)")
-        return (self.shape[0] - 1, self.shape[1], self.shape[2] - 1)  # end property
+        return (self.shape[0] - 1, self.shape[1], self.shape[2] - 1)
 
     @property
     def shape_kface(self):
         """Shape of k-face arrays `(ni-1, nj-1, nk)`."""
         if self.ndim < 3:
             raise AttributeError("shape_kface is only valid for 3D data (ndim == 3)")
-        return (self.shape[0] - 1, self.shape[1] - 1, self.shape[2])  # end property
+        return (self.shape[0] - 1, self.shape[1] - 1, self.shape[2])
 
     @property
     def size(self):
         """Total number of spatial points."""
-        return int(np.prod(self.shape))  # end property
+        return int(np.prod(self.shape))
 
     #
     # numpy ndarray style functions

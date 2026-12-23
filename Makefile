@@ -33,8 +33,11 @@ compile :: venv
 docs ::
 	uv run sphinx-build -W -b html docs docs/_build/html
 
+# Every example at once, each on one thread: joblib would otherwise share the
+# cores out among its workers. To rerun examples that have not changed, add
+# O='-D sphinx_gallery_conf.run_stale_examples=True'
 docs-full ::
-	uv run sphinx-build -W -b html -D sphinx_gallery_conf.filename_pattern='.*\.py' docs docs/_build/html
+	OMP_NUM_THREADS=1 uv run sphinx-build -W -b html -j 10 -D sphinx_gallery_conf.filename_pattern='.*\.py' $(O) docs docs/_build/html
 
 docs-clean ::
 	rm -rf docs/_build

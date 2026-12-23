@@ -5,6 +5,34 @@ ember roughly follows `semantic versioning <https://semver.org/>`_ starting at
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.
 
+.. _v0.9.0:
+
+0.9.0 (2026-12-23)
+------------------
+
+* Make ``Fluid`` immutable, and compare and hash fluids by value
+* Store the coefficients of a ``RealFluid`` in single precision. Properties move
+  by about two single precision ulps
+* Add ``u_dtm``, the internal energy at the datum state, to both fluids and to
+  ``Fluid.change_datum``. The default of zero changes nothing
+* Change the default ``Solver.n_levels`` from 3 to 2
+* Add an optional ``n_step`` to ``Solver.soft``
+* ``set_iterative.set_ho_s_rhoVm_Vt_Beta`` no longer evaluates the sonic state on
+  the subsonic branch, so a ``RealFluid`` need only be fitted over the subsonic
+  range. That branch is 1.4 to 1.7 times faster for a perfect gas and 4 to 7
+  times for a real one
+* ``set_iterative.set_ho_s_rhoVm_Vt_Beta`` solves in double precision when any
+  input array is double, and raises the new ``set_iterative.ChokedError``, a
+  ``RuntimeError``, when the flow chokes
+* Make ``util.unwrap_meridional`` about 17 times faster
+* ``block_util.concatenate`` accepts blocks whose fluids are equal but separate
+  objects
+* Fix ``Block.masked`` letting setters of whole-block properties change the block
+  outside the mask. They now raise an ``AttributeError``
+* Add an example of a compressor cascade in supercritical carbon dioxide
+* Accept numpy from 2.3 up to but not including 3, and later releases of pykdtree
+  and PyYAML. The ``fit`` extra requires CoolProp 8 or later
+
 .. _v0.8.1:
 
 0.8.1 (2026-12-21)

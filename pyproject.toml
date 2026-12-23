@@ -18,16 +18,16 @@ classifiers = [
 # Follows SPEC 0's Python support window: https://scientific-python.org/specs/spec-0000/
 requires-python = ">=3.12"
 dependencies = [
-    "numpy~=2.5.0",
-    "pykdtree~=1.4.3",
-    "pyyaml~=6.0.3",
+    "numpy>=2.3,<3",
+    "pykdtree>=1.4.3",
+    "pyyaml>=6.0.3,<7",
 ]
 
 [project.optional-dependencies]
 # Fitting real-gas coefficients needs a source of reference property data.
 # Evaluating the fitted coefficients does not, so the solver never pulls this
 # in and ember.realgas_fit imports it lazily, inside the sampler alone.
-fit = ["CoolProp"]
+fit = ["CoolProp>=8.0.0"]
 
 [project.urls]
 Homepage = "https://ember-cfd.org"
@@ -117,15 +117,15 @@ docs = [
     "sphinx-autodoc-typehints>=3.2.0",
     "sphinxcontrib-bibtex",
     "sphinx-gallery",
+    "joblib",  # for sphinx-gallery to run examples in parallel
     "autodocsumm",
     "matplotlib",
+    "coolprop>=8.0.0",
 ]
 dev = [
     {"include-group" = "docs"},
     "pre-commit>=4.3.0",
     "pytest>=8.4.1",
-    'sphinx-autobuild',
-    'twine',
     'ninja',
     "pyqt5>=5.15.11",  # for debug plotting
     "line-profiler>=5.0.0",

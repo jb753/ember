@@ -272,7 +272,7 @@ class F2PyBuildExt(build_ext):
         fortran_sources = glob.glob(
             os.path.join(os.path.abspath(ext.sourcedir), "*.f90")
         )
-        # EXPERIMENT: C kernels alongside (residual_tile.c).
+        # C kernels alongside (residual_tile.c).
         c_sources = glob.glob(os.path.join(os.path.abspath(ext.sourcedir), "*.c"))
 
         # Benchmark-only kernels from bench/subroutines/ are excluded unless

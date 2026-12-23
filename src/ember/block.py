@@ -381,6 +381,7 @@ Miscellaneous:
    Block.j_cusp
    Block.scratch
    Block.store
+   Block.store_mgrid
    Block.tau_q_faces
 
 Nondimensional:
@@ -499,7 +500,7 @@ import ember.perturbation
 import ember.collections
 import numpy as np
 from ember.util import pol_to_pseudocart
-from ember import _buffers, util
+from ember import _buffers, _multigrid, util
 from ember._struct import cached_array, cached_object, derived_array, scratch_array
 from functools import wraps
 import ember.fortran
@@ -870,8 +871,15 @@ def _listlike_to_array(x):
     return np.asarray(x) if isinstance(x, (list, tuple)) else x
 
 
+# Setters of what a block holds once for all its nodes. A mask cannot confine
+# them, so the masked proxy refuses them.
+_WHOLE_BLOCK_SETTERS = frozenset(
+    ("set_fluid", "set_L_ref", "set_label", "set_Nb", "set_Omega", "set_rpm")
+)
+
+
 class _MaskedBlock:
-    """Proxy that confines any :class:`Block` setter to the masked nodes.
+    """Proxy that confines a :class:`Block` setter to the masked nodes.
 
     Returned by :meth:`Block.masked <ember.block.Block.masked>`. Forwarding a ``set_*`` call runs the
     underlying setter on the *whole* block, then restores every node outside the
@@ -879,7 +887,9 @@ class _MaskedBlock:
     Non-setter attribute access is forwarded to the wrapped block unchanged.
 
     Because the setter runs over the full field before the rollback, a single
-    snapshot/restore makes every setter work without per-setter special casing.
+    snapshot/restore makes every nodal setter work without special casing. The
+    setters in ``_WHOLE_BLOCK_SETTERS`` write metadata, which has no nodes to
+    restore, and are refused.
     The snapshot copies the wrapped block's backing array, so pre-slicing with
     basic indexing (``block[i].masked(mask)``) keeps the copy cost proportional
     to the slice rather than the whole block while still writing through to the
@@ -898,6 +908,11 @@ class _MaskedBlock:
         self._mask = mask
 
     def __getattr__(self, name):
+        if name in _WHOLE_BLOCK_SETTERS:
+            raise AttributeError(
+                f"{name} applies to a whole block and cannot be masked; "
+                "call it on the block itself."
+            )
         attr = getattr(self._block, name)
         if not (name.startswith("set_") and callable(attr)):
             return attr
@@ -916,12 +931,6 @@ class _MaskedBlock:
         return wrapper
 
 
-# The scratch arena is sized for at most this many multigrid levels. Solver
-# configuration is validated against it (ember.solver._validate_mg), so a run
-# cannot ask for a coarser hierarchy than the arena was built to hold.
-_MAX_MG_LEVELS = 3
-
-
 def _viscous_face_shapes(ni, nj, nk):
     """Shapes of the six boundary tau/q face buffers, in tau_q_faces order."""
     shp_i = (nj - 1, 9, nk - 1, 2)
@@ -930,7 +939,7 @@ def _viscous_face_shapes(ni, nj, nk):
     return (shp_i, shp_i, shp_j, shp_j, shp_k, shp_k)
 
 
-def _scratch_len(shape, n_levels=_MAX_MG_LEVELS):
+def _scratch_len(shape, n_levels=_multigrid.MAX_LEVELS):
     """Elements the shared scratch arena needs, sized by its worst phase.
 
     :attr:`Block.scratch <ember.block.Block.scratch>` backs every throwaway buffer in the step. Its
@@ -943,9 +952,9 @@ def _scratch_len(shape, n_levels=_MAX_MG_LEVELS):
       update_primitive the nodal kinetic energy the kinematic kernel writes
                        and `ho` absorbs two lines later
       update_timestep  the nodal acoustic speed set_timestep_sources reads
-      update_residual  set_residual's rolling planes and rows + the IRS work
-                       vector
-      scree / RK, MG   the seven multigrid coarse buffers + the caller's
+      update_residual  set_residual's rolling planes and rows + its i-solve's
+                       work; then, on their own, the IRS coefficients
+      scree / RK, MG   the six multigrid coarse buffers + the caller's
                        rolling two-plane increment, with a sixth slot per
                        plane for the shared limiter's factor (the prolongation
                        is injection, collapsed in place inside ``corr_all``)
@@ -957,14 +966,12 @@ def _scratch_len(shape, n_levels=_MAX_MG_LEVELS):
                        sensor factors (3 directions) plus the accumulated
                        delta -- sized for the adaptive case, the larger
 
-    Which phase binds depends on the shape: ``update_residual`` on an
-    elongated block, ``update_sources`` on a cube, where the borrowed nodal
-    transport trio is what puts it there. Sizes are computed, never written as
+    Which phase binds depends on the shape: the march without multigrid on a
+    large block, and ``update_sources``, whose surface buffers then weigh
+    more, on a small one. Sizes are computed, never written as
     literals, so a buffer added to a phase shows up here rather than silently
     overrunning its neighbour -- which tests/test_scratch_arena enforces.
     """
-    from ember.solver import _mg_coarse_shapes  # noqa: PLC0415 - circular import
-
     ni, nj, nk = shape
     # grid.py pads the j extent when the component stride would be a whole page
     # multiple, so the k-accumulate's streams never 4K-alias. Size for the pad.
@@ -974,15 +981,15 @@ def _scratch_len(shape, n_levels=_MAX_MG_LEVELS):
     faces = sum(int(np.prod(sh)) for sh in _viscous_face_shapes(ni, nj, nk))
     tq = (ni + 1) * (nj + 1) * 9 * 2
     transport = ni * nj * nk * 3
-    mg = sum(int(np.prod(sh)) for sh in _mg_coarse_shapes(ni, nj, nk, n_levels))
+    mg = sum(int(np.prod(sh)) for sh in _multigrid.coarse_shapes(ni, nj, nk, n_levels))
     return max(
         faces + tq + visc_pr + transport,  # update_sources
         ni * nj * nk,  # update_primitive
         ni * nj * nk,  # update_timestep
         ni * njp * 5 * 2
         + ni * 5 * 3
-        + ember.fortran.residual_irs_len(ni)
-        + ni * nj * nk * 5,  # update_residual
+        + ember.fortran.residual_irs_len(ni),  # update_residual, the walk
+        2 * ((ni - 1) + (nj - 1) + (nk - 1)),  # update_residual, IRS
         ni * nj * nk * 4,  # smooth
         mg + (ni - 1) * (nj - 1) * 6 * 2,  # scree/RK + multigrid
         (ni - 1) * (nj - 1) * (nk - 1) * 5 + (ni - 1),  # scree/RK, no multigrid
@@ -2544,7 +2551,10 @@ class Block(ember._struct.StructuredData):
         (including the velocity field preserved by thermodynamic setters) is
         untouched.
 
-        Any setter is supported. The proxy snapshots this block's backing array
+        Any setter of a nodal quantity is supported. Those of a property of the
+        whole block, :meth:`set_fluid`, :meth:`set_L_ref`, :meth:`set_label`,
+        :meth:`set_Nb`, :meth:`set_Omega` and :meth:`set_rpm`, raise an
+        ``AttributeError``. The proxy snapshots this block's backing array
         on each setter call, so to keep the copy cheap on a large block, narrow
         it first with a basic-index slice -- a slice is a view, so writes still
         propagate to the parent::
@@ -3713,6 +3723,27 @@ class Block(ember._struct.StructuredData):
             self.shape,
         )
         return util.zeros(self.shape + (5,))
+
+    @scratch_array
+    def store_mgrid(self, out):
+        """Persistent buffer of the lagged multigrid correction, flat.
+
+        Like :attr:`store` it carries meaning from step to step, and like
+        :attr:`scratch` the integrators carve what they need from it. The first
+        step of a march writes it before any reads it, so nothing passes from one
+        march to the next. Allocated only if :attr:`ember.solver.Solver.lag_mgrid`
+        is on.
+
+        Sized for the scree march, which keeps a nodal state and two arrays on the
+        first coarse level. The Runge--Kutta march keeps one such array and another
+        for each stage, so there is room for nine stages.
+
+        Returns
+        -------
+        Array, 1D
+        """
+        n_coarse = math.prod((n - 1) // 2 for n in self.shape)
+        return util.zeros(5 * (math.prod(self.shape) + 2 * n_coarse))
 
     @derived_array
     def t(self):
