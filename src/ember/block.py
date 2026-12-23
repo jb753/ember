@@ -499,7 +499,7 @@ import ember.perturbation
 import ember.collections
 import numpy as np
 from ember.util import pol_to_pseudocart
-from ember import _buffers, util
+from ember import _buffers, _multigrid, util
 from ember._struct import cached_array, cached_object, derived_array, scratch_array
 from functools import wraps
 import ember.fortran
@@ -930,12 +930,6 @@ class _MaskedBlock:
         return wrapper
 
 
-# The scratch arena is sized for at most this many multigrid levels. Solver
-# configuration is validated against it (ember.solver._validate_mg), so a run
-# cannot ask for a coarser hierarchy than the arena was built to hold.
-_MAX_MG_LEVELS = 3
-
-
 def _viscous_face_shapes(ni, nj, nk):
     """Shapes of the six boundary tau/q face buffers, in tau_q_faces order."""
     shp_i = (nj - 1, 9, nk - 1, 2)
@@ -944,7 +938,7 @@ def _viscous_face_shapes(ni, nj, nk):
     return (shp_i, shp_i, shp_j, shp_j, shp_k, shp_k)
 
 
-def _scratch_len(shape, n_levels=_MAX_MG_LEVELS):
+def _scratch_len(shape, n_levels=_multigrid.MAX_LEVELS):
     """Elements the shared scratch arena needs, sized by its worst phase.
 
     :attr:`Block.scratch <ember.block.Block.scratch>` backs every throwaway buffer in the step. Its
@@ -977,8 +971,6 @@ def _scratch_len(shape, n_levels=_MAX_MG_LEVELS):
     literals, so a buffer added to a phase shows up here rather than silently
     overrunning its neighbour -- which tests/test_scratch_arena enforces.
     """
-    from ember.solver import _mg_coarse_shapes  # noqa: PLC0415 - circular import
-
     ni, nj, nk = shape
     # grid.py pads the j extent when the component stride would be a whole page
     # multiple, so the k-accumulate's streams never 4K-alias. Size for the pad.
@@ -988,7 +980,7 @@ def _scratch_len(shape, n_levels=_MAX_MG_LEVELS):
     faces = sum(int(np.prod(sh)) for sh in _viscous_face_shapes(ni, nj, nk))
     tq = (ni + 1) * (nj + 1) * 9 * 2
     transport = ni * nj * nk * 3
-    mg = sum(int(np.prod(sh)) for sh in _mg_coarse_shapes(ni, nj, nk, n_levels))
+    mg = sum(int(np.prod(sh)) for sh in _multigrid.coarse_shapes(ni, nj, nk, n_levels))
     return max(
         faces + tq + visc_pr + transport,  # update_sources
         ni * nj * nk,  # update_primitive

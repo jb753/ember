@@ -324,7 +324,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, replace
 
 import ember
-from ember import _buffers, util
+from ember import _buffers, _multigrid, util
 from ember.convergence_history import ConvergenceHistory
 from ember.grid import DivergenceError
 
@@ -794,14 +794,14 @@ def _scree_step(
             rbuf, *mg_bufs = _buffers.carve_view(
                 block.scratch,
                 (ni - 1, nj - 1, 6, 2),
-                *_mg_coarse_shapes(ni, nj, nk, n_levels_block),
+                *_multigrid.coarse_shapes(ni, nj, nk, n_levels_block),
             )
             kernel = (
                 ember.fortran.scree_mg_irs
                 if sf_irs > 0.0
                 else ember.fortran.scree_mg_noirs
             )
-            mg_kw = dict(zip(_MG_COARSE_NAMES, mg_bufs))
+            mg_kw = dict(zip(_multigrid.COARSE_NAMES, mg_bufs))
             fmgrid = fac_mgrid
             if lag:
                 w, rde, qs1 = _lag_buffers(block)
@@ -940,56 +940,6 @@ def _lag_reset(grid):
         block._mg_lag_valid = False
 
 
-def _mg_coarse_scratch_sizes(ni, nj, nk, n_levels, np=5):
-    """Element counts for the multigrid kernels' flat packed scratch.
-
-    ``n_corr`` sizes ``corr_all``, which holds every coarse level's scaled
-    correction back-to-back (coarsest level first, where the collapse starts) --
-    the sum of per-level element counts. Each slot is compact and exactly the
-    size the coarse-residual smoother wants, so the restriction gathers straight
-    into it and scales it in place; there is no separate coarse-residual buffer.
-    ``triw`` is reused per level rather than packed, so it only needs the
-    largest (level-1) IRS Thomas-coefficient size. Both are carved once per call
-    from ``block.scratch``, never reallocated -- see
-    :func:`_advance_rk_stage_mg` and :func:`_scree_step`.
-    """
-    n_corr = 0
-    for lvl in range(1, n_levels + 1):
-        b = 2**lvl
-        n_corr += ((ni - 1) // b) * ((nj - 1) // b) * ((nk - 1) // b) * np
-    nc1i, nc1j, nc1k = (ni - 1) // 2, (nj - 1) // 2, (nk - 1) // 2
-    n_tri = 2 * (nc1i + nc1j + nc1k) if n_levels > 0 else 0
-    return n_corr, n_tri
-
-
-# The multigrid kernels' scratch arguments, in the order _mg_coarse_shapes
-# returns their shapes. Kept together so the two cannot drift apart.
-_MG_COARSE_NAMES = ("dtblk", "rawbuf", "sdt", "sv", "corr_all", "triw")
-
-
-def _mg_coarse_shapes(ni, nj, nk, n_levels):
-    """Shapes of the multigrid kernels' six coarse scratch buffers, in _MG_COARSE_NAMES order.
-
-    Separated from the carve so a CALLER can fold these into the single
-    ``_buffers.carve_view`` that also carves its own buffers. That matters because
-    the multigrid scratch and the caller's increment buffer are live at the same
-    time and come from the same arena (``Block.scratch``): carving them together
-    is what makes them provably disjoint rather than disjoint by convention. It
-    is also what the arena sizing is computed from, so the sizing and the carve
-    cannot disagree.
-    """
-    nc1i, nc1j, nc1k = (ni - 1) // 2, (nj - 1) // 2, (nk - 1) // 2
-    n_corr, n_tri = _mg_coarse_scratch_sizes(ni, nj, nk, n_levels)
-    return (
-        (nc1i, nc1j, nc1k),
-        (nc1i, nc1j, nc1k, 5),
-        (nc1i, nc1j, nc1k),
-        (nc1i, nc1j, nc1k),
-        (n_corr,),
-        (n_tri,),
-    )
-
-
 def _advance_rk_stage_mg(
     grid,
     alpha,
@@ -1053,12 +1003,12 @@ def _advance_rk_stage_mg(
             rbuf, *mg_bufs = _buffers.carve_view(
                 block.scratch,
                 (ni - 1, nj - 1, 6, 2),
-                *_mg_coarse_shapes(ni, nj, nk, n_levels_block),
+                *_multigrid.coarse_shapes(ni, nj, nk, n_levels_block),
             )
             kernel = (
                 ember.fortran.rk_mg_irs if sf_irs > 0.0 else ember.fortran.rk_mg_noirs
             )
-            mg_kw = dict(zip(_MG_COARSE_NAMES, mg_bufs))
+            mg_kw = dict(zip(_multigrid.COARSE_NAMES, mg_bufs))
             # lag_stage, the stage index, turns on the lagged total-change
             # correction (Solver.lag_mgrid) at the relaxation factor lag, whose
             # buffers _rk_step has set up.
@@ -1221,19 +1171,19 @@ def _validate_mg(grid, n_levels, strict=False):
     do not divide by ``2**n_levels`` or leave fewer than 4 cells on the coarsest
     grid. No-op when ``n_levels <= 0``.
 
-    Also caps ``n_levels`` at :data:`ember.block._MAX_MG_LEVELS`, because the
+    Also caps ``n_levels`` at ``_multigrid.MAX_LEVELS``, because the
     shared scratch arena is sized for that depth and a deeper hierarchy would
     carve past its end. Checked here rather than at allocation so a bad
     configuration is refused before marching.
     """
     if n_levels <= 0:
         return
-    if n_levels > ember.block._MAX_MG_LEVELS:
+    if n_levels > _multigrid.MAX_LEVELS:
         raise ValueError(
             f"multigrid n_levels={n_levels} exceeds the maximum "
-            f"{ember.block._MAX_MG_LEVELS}. Block.scratch is one arena sized for "
+            f"{_multigrid.MAX_LEVELS}. Block.scratch is one arena sized for "
             "that many levels (ember.block._scratch_len), so a deeper hierarchy "
-            "would carve past the end of it. Raise _MAX_MG_LEVELS if you need "
+            "would carve past the end of it. Raise MAX_LEVELS if you need "
             "one, and the arena grows to match."
         )
     b_coarse = 2**n_levels

@@ -21,6 +21,7 @@ Correctness contract:
 import numpy as np
 import pytest
 
+import ember._multigrid
 import ember._buffers
 import ember.grid  # noqa: F401  binds ember.fortran
 import ember.solver
@@ -87,7 +88,7 @@ def _run_mg(
     cons = np.asfortranarray(inp["cons"].copy())
     store = np.asfortranarray(inp["store"].copy())
     nc1i, nc1j, nc1k = (ni - 1) // 2, (nj - 1) // 2, (nk - 1) // 2
-    n_corr, n_tri = ember.solver._mg_coarse_scratch_sizes(ni, nj, nk, n_levels)
+    n_corr, n_tri = ember._multigrid.coarse_scratch_sizes(ni, nj, nk, n_levels)
     ember.fortran.scree_mg_noirs(
         cons=cons,
         residual=inp["residual"],

@@ -22,9 +22,8 @@ import numpy as np
 import pytest
 
 import ember.block
-import ember.solver
-from ember import _buffers
-from ember.block import _MAX_MG_LEVELS, _scratch_len
+from ember import _buffers, _multigrid
+from ember.block import _scratch_len
 from ember.cases import build_duct_grid
 
 # Shapes worth covering: the bench duct, a cube, and a block one cell deep in
@@ -41,7 +40,7 @@ def _phase_buffers(block):
     faces, tq, planes, rows, vel, transport = ember.block._carve_viscous(block)
 
     tmp_shape = (ni - 1, nj - 1, nk - 1, 5)
-    mg_shapes = ember.solver._mg_coarse_shapes(ni, nj, nk, _MAX_MG_LEVELS)
+    mg_shapes = _multigrid.coarse_shapes(ni, nj, nk, _multigrid.MAX_LEVELS)
     # Both marching schemes carve the same way with multigrid on -- a rolling
     # two-plane increment plus the coarse scratch, since both fuse the final
     # prolong with the cell->node scatter -- and with it off both materialise a

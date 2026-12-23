@@ -1070,6 +1070,30 @@ def _rings(ragged, ix, pitch, xr_nd):
     return np.concatenate(sheet, axis=0)
 
 
+def _order_chains(chains, ix, pitch):
+    """The (chain, Z, T) `chains` in order round the pitch, each a copy moved
+    by whole pitches to start within the first."""
+    order = []
+    for chain, Z, T in chains:
+        n = np.floor(T[0, 0])
+        chain = chain.copy()
+        chain[..., ix[2]] -= F32(n * pitch)
+        order.append((chain, Z, T - n))
+    order.sort(key=lambda c: c[2][0, 0])
+    return order
+
+
+def _gap_sides(order, q, ix, pitch):
+    """The sides of the gap after chain `q` of `order`: its own last column,
+    and the first of the next, a pitch on where that is the first chain again."""
+    chain, Z, T = order[q]
+    nxt = order[(q + 1) % len(order)]
+    shift = 1.0 if q + 1 == len(order) else 0.0
+    L = _side(chain, Z, T, -1)
+    R = _side(nxt[0], nxt[1], nxt[2], 0, shift, pitch, ix)
+    return L, R
+
+
 def traverse(grid, xr_cut, factor=1, untwist=0, cache=None):
     """One structured sheet of the cut through `grid`, as a 2D Block.
 
@@ -1135,14 +1159,7 @@ def traverse(grid, xr_cut, factor=1, untwist=0, cache=None):
         T = hole[..., ix[2]].astype(float) / pitch
         return _finish(tmpl, _roll_to_start(sheet, T, ix, pitch), ix, pitch, untwist)
 
-    # Chains in order round the pitch, each starting within the first pitch
-    order = []
-    for chain, Z, T in chains:
-        n = np.floor(T[0, 0])
-        chain = chain.copy()
-        chain[..., ix[2]] -= F32(n * pitch)
-        order.append((chain, Z, T - n))
-    order.sort(key=lambda c: c[2][0, 0])
+    order = _order_chains(chains, ix, pitch)
     if len({c[0].shape[0] for c in order}) > 1:
         raise ValueError(
             "The cut's pieces have different numbers of spanwise nodes: "
@@ -1150,12 +1167,9 @@ def traverse(grid, xr_cut, factor=1, untwist=0, cache=None):
         )
 
     pieces = []
-    for q, (chain, Z, T) in enumerate(order):
+    for q, (chain, _, _) in enumerate(order):
         pieces.append(chain)
-        nxt = order[(q + 1) % len(order)]
-        shift = 1.0 if q + 1 == len(order) else 0.0
-        L = _side(chain, Z, T, -1)
-        R = _side(nxt[0], nxt[1], nxt[2], 0, shift, pitch, ix)
+        L, R = _gap_sides(order, q, ix, pitch)
         if _side_match(L["d"], R["d"], ix, pitch, tol) is not None:
             continue
         if tri is None:
@@ -1433,21 +1447,12 @@ def _row_multiblock(grid, xr_cut, factor=1, untwist=0):
 
     n_main = max(c[0].shape[0] for c in chains)
     extra = [c[0] for c in chains if c[0].shape[0] != n_main]
-    order = []
-    for chain, Z, T in (c for c in chains if c[0].shape[0] == n_main):
-        n = np.floor(T[0, 0])
-        chain = chain.copy()
-        chain[..., ix[2]] -= F32(n * pitch)
-        order.append((chain, Z, T - n))
-    order.sort(key=lambda c: c[2][0, 0])
+    order = _order_chains([c for c in chains if c[0].shape[0] == n_main], ix, pitch)
 
     # What lies across the gap after each chain
     gaps = []
-    for q, (chain, Z, T) in enumerate(order):
-        nxt = order[(q + 1) % len(order)]
-        shift = 1.0 if q + 1 == len(order) else 0.0
-        L = _side(chain, Z, T, -1)
-        R = _side(nxt[0], nxt[1], nxt[2], 0, shift, pitch, ix)
+    for q in range(len(order)):
+        L, R = _gap_sides(order, q, ix, pitch)
         if _side_match(L["d"], R["d"], ix, pitch, tol) is not None:
             gaps.append(None)
         elif _across(L["d"], R["d"], extra, sc, ix, pitch, tol):

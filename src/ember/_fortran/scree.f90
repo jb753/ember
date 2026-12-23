@@ -512,7 +512,7 @@ subroutine mg_restrict_levels(q, hist, denton, dt_vol, vol, scale, fmgrid, &
     ! local is an alloca on every call, and GCC's opt report shows such tables
     ! costing a stack_save/alloca/stack_restore trio that also clobbers memory
     ! across the whole body. There is a compile-time bound available --
-    ! ember.block._MAX_MG_LEVELS, which ember.solver._validate_mg already
+    ! ember._multigrid.MAX_LEVELS, which ember.solver._validate_mg already
     ! enforces because Block.scratch is one arena sized for it -- so the table
     ! can simply be that long. Keep the two in step.
     integer, parameter :: MG_LEVELS_MAX = 3

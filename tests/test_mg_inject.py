@@ -26,6 +26,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+import ember._multigrid
 import ember.block
 import ember.grid  # noqa: F401  binds ember.fortran
 import ember.solver
@@ -252,7 +253,7 @@ def _dense_restriction(nc, np_):
         def Z(*shape):
             return np.asfortranarray(np.zeros(shape, dtype=np.float32))
 
-        n_corr, n_tri = ember.solver._mg_coarse_scratch_sizes(ni, nj, nk, 1, np=np_)
+        n_corr, n_tri = ember._multigrid.coarse_scratch_sizes(ni, nj, nk, 1, np=np_)
         corr_all = Z(n_corr)
         ember.fortran.rk_mg_noirs(
             cons=Z(ni, nj, nk, np_),
@@ -504,13 +505,13 @@ def test_golden_coarse_increment():
 
 
 def test_the_buffer_list_matches_the_shapes():
-    """_MG_COARSE_NAMES and _mg_coarse_shapes must not drift apart.
+    """COARSE_NAMES and coarse_shapes must not drift apart.
 
     They are zipped together at the carve, so a name added to one and not the
     other silently mislabels every buffer after it.
     """
-    names = ember.solver._MG_COARSE_NAMES
-    shapes = ember.solver._mg_coarse_shapes(*SHAPE, N_LEVELS)
+    names = ember._multigrid.COARSE_NAMES
+    shapes = ember._multigrid.coarse_shapes(*SHAPE, N_LEVELS)
     assert len(names) == len(shapes) == 6
     assert set(names) == {
         "dtblk",
@@ -527,7 +528,7 @@ def test_the_multigrid_carve_fits_the_arena():
     ni, nj, nk = SHAPE
     block = _make_block(SHAPE)
     need = (ni - 1) * (nj - 1) * NP * 2 + sum(
-        int(np.prod(s)) for s in ember.solver._mg_coarse_shapes(ni, nj, nk, N_LEVELS)
+        int(np.prod(s)) for s in ember._multigrid.coarse_shapes(ni, nj, nk, N_LEVELS)
     )
     assert need <= block.scratch.size
 

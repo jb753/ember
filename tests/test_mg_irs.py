@@ -14,6 +14,7 @@ Correctness contract:
 import numpy as np
 import pytest
 
+import ember._multigrid
 import ember._buffers
 import ember.grid  # noqa: F401  binds ember.fortran
 import ember
@@ -67,7 +68,7 @@ def _run(
         kernel = ember.fortran.rk_mg_irs
     cons = np.asfortranarray(snapshot.copy())
     nc1i, nc1j, nc1k = (ni - 1) // 2, (nj - 1) // 2, (nk - 1) // 2
-    n_corr, n_tri = ember.solver._mg_coarse_scratch_sizes(ni, nj, nk, n_levels)
+    n_corr, n_tri = ember._multigrid.coarse_scratch_sizes(ni, nj, nk, n_levels)
 
     def Z(*shape):
         return np.asfortranarray(np.zeros(shape, dtype=np.float32))
