@@ -698,6 +698,20 @@ cycles, inlet and outlet pull. It belongs with the differences at the trailing e
   not to the tolerances in the table within 60.
 - One build of the blocks for the whole run worked at 0.008, but with the viscous force held as well it diverged at 0.0027.
 
+### Setting up
+
+At 1M nodes, serial, from the structured grid to the first step: 69 s before and 13 s after, with every list the same.
+
+| Seconds | Before | After |
+|---|---|---|
+| Faces, areas and volumes from the cells | 24 | 4 |
+| The march and its multigrid levels | 24 | 8 |
+| Viscous terms | 21 | 1 |
+
+What belongs to any unstructured mesh is in `src/ember/_mesh/unstructured_setup.f90`, built apart from the solver so as not to change
+how that compiles. What is only for the trial is in `bench/implicit_trial/setup.c`. Of the 8 s left in the march, 2 are the check
+that the smoothing is stable, which runs the filter 30 times.
+
 ## What it would take to match the structured solver
 
 **Overtaken by the multigrid above.** Kept for the costs of a single pass.
@@ -763,7 +777,7 @@ In order. Each is a point at which to stop if it fails.
    - A numpy reference, and tests: blocks against differences of the residual, no growing modes, converged flow
      independent of CFL and cycles, any number of threads
    - Take the pressure derivative from the fluid, for real gases
-6. **Set-up time.** In the scripts it is a minute or more at 1M, longer than the march.
+6. **Set-up time.** Done: see "Setting up".
 7. **Hexes.** The blocks need links between pairs of nodes, which hexes do not have. An approximate
    set on the implicit side only would leave the answer nearly alone.
 

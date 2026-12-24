@@ -1,6 +1,6 @@
 """A multi-block passage as tetrahedra: nodes on joins and periodic faces merged, each hexahedron split from its node of least index, so that faces match whichever way the blocks run."""
 import numpy as np, ember.grid, ember.block, ember.fluid
-from ember.unstructured import UnstructuredBlock,_nodes_like,_mean_last
+from ember.unstructured import UnstructuredBlock,_nodes_like
 from ember.unstructured_solver import Inlet,Outlet
 Q=np.array([(0,1,3,2),(4,5,7,6),(0,1,5,4),(2,3,7,6),(0,2,6,4),(1,3,7,5)]) # faces of a cell, corner i+2j+4k, in order round
 class Passage(UnstructuredBlock):

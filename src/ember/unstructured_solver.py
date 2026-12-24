@@ -46,7 +46,7 @@ from dataclasses import dataclass, replace
 import numpy as np
 
 import ember.fortran
-from ember import _buffers
+from ember import _buffers, _meshfort
 from ember.convergence_history import ConvergenceHistory
 from ember.grid import ConvergenceStep, DivergenceError
 from ember.solver import BaseSolver
@@ -228,21 +228,10 @@ def _smoothing_neighbours(block):
         n_patch[i_node] += 1
 
     row_start, col = block.i_node_node
-    row = np.repeat(np.arange(block.n_node, dtype=np.int32), np.diff(row_start))
-    counts = (on[row] & ~on[col]) == 0  # Counts for this node
-    counted_by = (on[col] & ~on[row]) == 0  # Counts this node
-    # Those that only count, then both ways, then only counted by
-    group = np.where(counts, np.where(counted_by, 1, 0), 2)
-    keep = counts | counted_by
-    row, col, group = row[keep], col[keep], group[keep]
-    order = np.argsort(row.astype(np.int64) * 3 + group, kind="stable")
-
-    start = np.zeros((block.n_node, 4), dtype=np.int32)
-    for g in range(3):
-        start[:, g + 1] = np.bincount(row[group == g], minlength=block.n_node)
-    start[1:, 0] = np.cumsum(start.sum(axis=1))[:-1]
-    np.cumsum(start, axis=1, out=start)
-    return start, col[order], np.maximum(3 - n_patch, 0).astype(np.int32)
+    start = np.empty((block.n_node, 4), dtype=np.int32)
+    out = np.empty(col.size, dtype=np.int32)
+    _meshfort.us_smooth_rows(row_start, col, on.view(np.int64), start.T, out)
+    return start, out[: start[-1, -1]], np.maximum(3 - n_patch, 0).astype(np.int32)
 
 
 def _alloc(*shape):
@@ -363,25 +352,11 @@ class _TetKernels:
     @staticmethod
     def _metric(block, i_node, i_other, S):
         """What ``us_timestep_tet`` needs of the areas of the edges at each node."""
-        # An edge counts at both ends, and a corner of a boundary face, of 4/3 of
-        # its area, at one
         faces = np.flatnonzero(block.i_face_cell[:, 1] < 0)
-        ends = np.concatenate([i_node, i_other, block.i_face[faces].T.ravel()])
-        S_end = np.concatenate(
-            [S[:3], S[:3], np.tile(4.0 / 3.0 * block.dA_nd[faces].T, 3)], axis=1
-        )
-        size = np.maximum(np.linalg.norm(S_end, axis=0), np.finfo(np.float32).tiny)
-        T = np.empty((block.n_node, 3, 3))
-        for i in range(3):
-            for j in range(3):
-                T[:, i, j] = np.bincount(
-                    ends, S_end[i] * S_end[j] / size, minlength=block.n_node
-                )
-        T *= np.trace(T, axis1=1, axis2=2)[:, None, None]
         metric = _alloc(8, block.n_node)
-        metric[:3] = np.einsum("nii->in", T)
-        metric[3:6] = 2.0 * np.stack([T[:, 0, 1], T[:, 0, 2], T[:, 1, 2]])
-        metric[6] = np.sqrt(np.linalg.eigvalsh(T)[:, 2])
+        _meshfort.us_edge_metric(
+            i_node, i_other, S, block.i_face[faces].T, block.dA_nd[faces].T, metric
+        )
         return metric
 
     @staticmethod
@@ -407,25 +382,29 @@ class _Groups:
             corner = block.i_cell_node.T
             a, b = np.triu_indices(corner.shape[0], 1)
             graph = self._graph(corner[a].ravel(), corner[b].ravel(), n)
-        parents, size = [], []
+        parents, members, count, size = [], [], [], []
         while len(parents) < conf.n_levels and n > 1:
             i_group = np.empty(n, dtype=np.int32)
             n_group = ember.fortran.us_group(*graph, i_group)
             if n_group == n:
                 break
-            row = np.repeat(np.arange(n, dtype=np.int32), np.diff(graph[0]))
-            above = graph[1] > row
-            graph = self._graph(i_group[row[above]], i_group[graph[1][above]], n_group)
+            first, member = _rows(i_group, np.arange(n, dtype=np.int32), n_group)
+            start = np.empty(n_group + 1, dtype=np.int32)
+            i_other = np.empty(graph[1].size, dtype=np.int32)
+            mark = np.empty(n_group, dtype=np.int32)
+            _meshfort.us_group_rows(
+                *graph, i_group, first, member, mark, start, i_other
+            )
+            graph = start, i_other[: start[-1]]
             size.append(np.bincount(i_group, size[-1] if size else None))
             parents.append(i_group)
+            members.append(member)
+            count.append(np.diff(first))
             n = n_group
         level = np.cumsum([0] + [s.size for s in size]).astype(np.int32)
 
         # The members of all the groups in one list, groups of nodes first
-        members = [np.argsort(p, kind="stable") for p in parents]
-        count = [np.bincount(p) for p in parents]
-        for place, member in zip(level, members[1:]):
-            member += place
+        members[1:] = [m + place for place, m in zip(level, members[1:])]
         # A smooth residual gains the same from every level
         gain = [
             conf.fac_mgrid * 0.5**lev * s ** (1.0 / 3.0) for lev, s in enumerate(size)

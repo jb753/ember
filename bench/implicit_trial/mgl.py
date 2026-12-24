@@ -1,13 +1,11 @@
 import sys,os,time,types; S=os.path.dirname(os.path.abspath(__file__)); sys.argv=[sys.argv[0],"none"]+sys.argv[1:]
 import ctypes as C, numpy as np
 src=open(S+"/dres.py").read().split('if sys.argv[1]=="shift"')[0]; exec(src); from run_unstructured_duct import *; import ember.fortran
-lib=C.CDLL(S+"/mgl.so"); p=lambda x:x.ctypes.data_as(C.c_void_p); f=C.c_float; MODE="before"
+lib=C.CDLL(S+"/mgl.so"); ul=C.CDLL(os.path.dirname(os.path.abspath(__file__))+"/setup.so"); ln=C.c_long; ul.collapse.restype=ln; p=lambda x:x.ctypes.data_as(C.c_void_p); f=C.c_float; MODE="before"
 class I(D):
     def setup(s,cfl,w,ns,al):
         s.icfl,s.w,s.ns,s.al=cfl,w,ns,al; b=s.block; n=s.r.size; A=s.kernels.residual_args; st,nb=b.i_node_node; s.st=np.ascontiguousarray(st,"i4"); s.nb=np.ascontiguousarray(nb,"i4")
-        row=np.repeat(np.arange(n),np.diff(st)); i=np.repeat(np.arange(n),np.diff(A["start"])); j=A["i_other"]; E=np.asarray(A["s"]).T
-        key=row.astype("i8")*n+nb; s.Sf=np.zeros((nb.size,4),"f4"); s.Sf[np.searchsorted(key,i.astype("i8")*n+j)]=E; s.Sf[np.searchsorted(key,j.astype("i8")*n+i)]=-E
-        rm=.5*(s.r[row]+s.r[nb]); s.len=np.sqrt(s.Sf[:,0]**2+s.Sf[:,1]**2+(s.Sf[:,2]/rm)**2).astype("f4"); s.l=np.zeros(nb.size,"f4")
+        s.rev=np.empty(nb.size,"i4"); ul.reverse(ln(n),p(s.st),p(s.nb),p(np.empty(n,"i4")),p(s.rev)); s.Sf=np.empty((nb.size,4),"f4"); s.len=np.empty(nb.size,"f4"); ul.bothways(ln(n),p(s.st),p(s.nb),p(s.rev),p(A["s"]),p(s.r),p(s.Sf),p(s.len)); s.l=np.zeros(nb.size,"f4")
         c=A["i_corner"][0]; Sc=A["s_corner"]; s.cl=np.bincount(c,np.sqrt(Sc[0]**2+Sc[1]**2+(Sc[2]/s.r[c])**2),n)
         s.iw=np.full(n,-1,"i4"); s.iw[s.i_wall_node]=np.arange(s.i_wall_node.size); s.hide=np.zeros(n,"i4"); s.hide[s.i_set]=1
         s.dU,s.see,s.dq,s.low=(_alloc(8,n) for _ in range(4)); s.one=np.ones(n,"f4"); s.ts=0.; s.gm1=float(np.mean(s.fluid.get_gamma(s.rho,s.u)))-1
@@ -39,19 +37,20 @@ class J(I):
         while 1:
             a=dict(st=st,nb=nb,M=np.zeros(25*nb.size+8,"f4"),D=np.zeros(25*n+8,"f4"),Di=np.zeros(25*n+8,"f4"),x=_alloc(8,n),b=_alloc(8,n),r=_alloc(8,n)); s.sizes.append((n,nb.size)); done=kind is None or n<nmin
             if not done:
-                row=np.repeat(np.arange(n),np.diff(st))
                 if kind=="pair":
-                    g=np.arange(n); S1,N1,W1,m,sk=st,nb,w,n,skip
+                    row=np.repeat(np.arange(n),np.diff(st)); g=np.arange(n); S1,N1,W1,m,sk=st,nb,w,n,skip
                     for _ in range(npair):
                         h=np.empty(m,"i4"); m2=lib.pairup(m,p(S1),p(N1),p(W1),f(th),None if sk is None else p(sk),p(h)); sk=None; g=np.where(g>=0,h[g],-1); G,B=g[row],g[nb]; ok=(G>=0)&(B>=0); S1,N1,W1=graph(G[ok],B[ok],w[ok],m2); m=m2
                 else:
-                    k=np.ones(nb.size,bool) if skip is None else (skip[row]==0)&(skip[nb]==0); S1,N1,_=graph(row[k],nb[k],w[k],n); h=np.empty(n,"i4"); ember.fortran.us_group(S1,N1,h)
+                    S1,N1=st,nb
+                    if skip is not None: k=(np.repeat(skip,np.diff(st))==0)&(skip[nb]==0); S1,N1=np.r_[0,np.cumsum(k)].astype("i4")[st],nb[k]
+                    h=np.empty(n,"i4"); ember.fortran.us_group(S1,N1,h)
                     if skip is not None: h=np.where(skip>0,-1,h)
-                    u=np.unique(h[h>=0]); g=np.where(h>=0,np.searchsorted(u,h),-1); m=u.size; G,B=g[row],g[nb]; ok=(G>=0)&(B>=0); S1,N1,W1=graph(G[ok],B[ok],w[ok],m)
+                    used=np.zeros(n+1,"i4"); used[h]=1; used[-1]=0; g=np.where(h>=0,(np.cumsum(used)-1)[h],-1); m=int(used.sum())
                 if m>.8*n: done=True
                 else:
-                    g=g.astype("i4"); G,B=g[row],g[nb]; ok=(G>=0)&(B>=0); em=np.full(nb.size,DROP,"i4"); inn=ok&(G==B); em[inn]=-1-G[inn]; ex=ok&(G!=B)
-                    key=np.repeat(np.arange(m,dtype="i8"),np.diff(S1))*m+N1; em[ex]=np.searchsorted(key,G[ex].astype("i8")*m+B[ex]); a.update(g=g,em=em)
+                    g=np.ascontiguousarray(g,"i4"); em=np.empty(nb.size,"i4"); S1=np.empty(m+1,"i4"); N1=np.empty(nb.size,"i4"); W1=np.empty(nb.size,"f4")
+                    e=ul.collapse(ln(n),p(st),p(nb),p(w),p(g),ln(m),DROP,p(np.empty(m+1,"i4")),p(np.empty(n,"i4")),p(np.empty(m,"i4")),p(S1),p(N1),p(W1),p(em)); N1=N1[:e].copy(); W1=W1[:e].copy(); a.update(g=g,em=em)
             s.keep.append(a); s.L.append(Lev(n,*[C.c_void_p(a[k].ctypes.data) if k in a else None for k in "st nb M D Di g x b r em".split()]))
             if done: break
             st,nb,w,n,skip=S1,N1,W1,m,None

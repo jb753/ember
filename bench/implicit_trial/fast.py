@@ -6,9 +6,7 @@ def al1(n,t="f4"):
 class K(J):
     """J with the fine level by `fast.c`."""
     def setfast(s):
-        n=s.r.size; st,nb=s.st,s.nb; L0=s.keep[0]; row=np.repeat(np.arange(n),np.diff(st)); key=row.astype("i8")*n+nb; rev=np.searchsorted(key,nb.astype("i8")*n+row).astype("i4")
-        low=nb<row; order=np.r_[np.flatnonzero(low),np.flatnonzero(~low)]; place=np.empty(nb.size,"i4"); place[order]=np.arange(nb.size); nl=int(low.sum())
-        s1=np.r_[0,np.cumsum(np.bincount(row[low],minlength=n))].astype("i4"); mid=(nl+np.r_[0,np.cumsum(np.bincount(row[~low],minlength=n))]).astype("i4")
+        n=s.r.size; st,nb=s.st,s.nb; L0=s.keep[0]; rev=s.rev; s1,mid=(np.empty(n+1,"i4") for _ in "ab"); order,place=(np.empty(nb.size,"i4") for _ in "ab"); ul.halves(ln(n),p(st),p(nb),p(s1),p(mid),p(order),p(place))
         E=al1(8*nb.size); E.reshape(-1,8)[:,1:4]=s.Sf[order,:3]; s.order=order
         s.fk=dict(st=s1,mid=mid,nb=nb[order],rev=place[rev[order]],g=L0["g"],emT=L0["em"][rev][order],iw=s.iw,hide=s.hide,proj=s.proj,E=E,Di=al1(40*n),X=al1(8*n),p=al1(8*n),x=al1(8*n)); s.fb=al1(8*n)
         s.Fi=Fine(n,*[C.c_void_p(s.fk[k].ctypes.data) if k in s.fk else None for k in "st mid nb rev g emT iw hide proj E Di X p x b".split()])

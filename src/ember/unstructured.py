@@ -38,12 +38,9 @@ from types import MappingProxyType
 import numpy as np
 
 import ember.block
+from ember import _meshfort
 
 __all__ = ["UnstructuredBlock"]
-
-# Faces or cells whose geometry is worked out at once, to bound the size of the
-# double precision temporaries
-_GEOM_CHUNK = 1 << 18
 
 # Corners of a hexahedral cell taken by each of the six tetrahedra it splits
 # into, as (i, j, k) offsets. All six share the diagonal from (0, 0, 0) to
@@ -94,12 +91,6 @@ _CELL_FACES = {
 _N_CELL_FACE = {3: 4, 4: 6}
 
 
-def _mean_last(x):
-    """Mean over a short last axis, which numpy is slow to reduce over."""
-    n = x.shape[-1]
-    return sum(x[..., i] for i in range(n)) / n
-
-
 def _face_key(i_face, n_node):
     """One integer per face, the same whatever the order of its nodes. The least
     three are enough, as two faces of a mesh share two nodes at most."""
@@ -114,10 +105,10 @@ def _face_key(i_face, n_node):
 def _rows(row, col, n_row):
     """Compressed rows of the pairs `(row, col)`: where each row starts in the
     list of columns, and the list, ascending within a row if `col` was."""
-    order = np.argsort(row, kind="stable")
-    start = np.zeros(n_row + 1, dtype=np.int32)
-    np.cumsum(np.bincount(row, minlength=n_row), out=start[1:])
-    return _locked(start), _locked(col[order].astype(np.int32))
+    start = np.empty(n_row + 1, dtype=np.int32)
+    out = np.empty(col.size, dtype=np.int32)
+    _meshfort.us_rows(row, col, start, out)
+    return _locked(start), _locked(out)
 
 
 def _nodes_like(block, n_node):
@@ -230,11 +221,9 @@ class UnstructuredBlock:
 
     def _dA_nd(self):
         """Area vectors of every face, in single precision."""
-        xrt = self._nodes._xrt_nd
+        xrt = np.ascontiguousarray(self._nodes._xrt_nd)
         dA = np.empty((self.n_face, 3), dtype=np.float32)
-        for i in range(0, self.n_face, _GEOM_CHUNK):
-            faces = slice(i, i + _GEOM_CHUNK)
-            dA[faces] = ember.block._get_da_poly(xrt[self._i_face[faces]])
+        _meshfort.us_face_area(xrt.T, self._i_face.T, dA.T)
         return dA
 
     def _init_cells(self, i_face_cell, patch):
@@ -266,18 +255,13 @@ class UnstructuredBlock:
                 f"Every cell must have exactly {n_side} faces, those being of "
                 f"{n_corner} nodes."
             )
-        corners = np.sort(
-            self._i_face[np.abs(self.i_cell_face) - 1].reshape(-1, n_side * n_corner),
-            axis=1,
-        )
-        i_cell_node = corners[:, ::3]
-        if (corners != np.repeat(i_cell_node, 3, axis=1)).any() or (
-            np.diff(i_cell_node, axis=1) == 0
-        ).any():
+        n_shared = {3: 4, 4: 8}[n_corner]
+        i_cell_node = np.empty((self.n_cell, n_shared), dtype=np.int32)
+        if _meshfort.us_cell_nodes(self._i_face.T, self.i_cell_face.T, i_cell_node.T):
             raise ValueError(
                 "The faces of every cell must form a tetrahedron or a hexahedron."
             )
-        self._i_cell_node = _locked(i_cell_node.copy())
+        self._i_cell_node = _locked(i_cell_node)
 
         unused = np.bincount(self._i_face.ravel(), minlength=self.n_node) == 0
         if unused.any():
@@ -312,22 +296,14 @@ class UnstructuredBlock:
 
     def _orient(self):
         """Reorder the nodes of any face whose area points into its first cell."""
-        i_face = self._i_face
-        first = self._i_face_cell[:, 0]
-        flip = np.zeros(self.n_face, dtype=bool)
-        xrt_nd = self._nodes._xrt_nd
-        for i in range(0, self.n_face, _GEOM_CHUNK):
-            xrt = xrt_nd[i_face[i : i + _GEOM_CHUNK]].astype(np.float64)
-            cell = xrt_nd[self.i_cell_node[first[i : i + _GEOM_CHUNK]]]
-            centre = _mean_last(xrt.swapaxes(1, 2))
-            out = centre - _mean_last(cell.astype(np.float64).swapaxes(1, 2))
-            out[:, 2] *= centre[:, 1]
-            dA = ember.block._get_da_poly(xrt)
-            flip[i : i + _GEOM_CHUNK] = np.einsum("fx,fx->f", dA, out) < 0.0
-        if flip.any():
-            i_face = i_face.copy()
-            i_face[flip] = i_face[flip][:, ::-1]
-            self._i_face = _locked(i_face)
+        i_face = self._i_face.copy()
+        _meshfort.us_orient(
+            np.ascontiguousarray(self._nodes._xrt_nd).T,
+            self._i_cell_node.T,
+            self._i_face_cell.T,
+            i_face.T,
+        )
+        self._i_face = _locked(i_face)
 
     def _vol_nd(self):
         """Volume of every cell by the divergence theorem, in single precision.
@@ -337,24 +313,8 @@ class UnstructuredBlock:
         again in double precision, as the volume is a small difference of them.
         """
         vol = np.empty(self.n_cell, dtype=np.float32)
-        xrt_nd = self._nodes._xrt_nd
-        for i in range(0, self.n_cell, _GEOM_CHUNK):
-            cells = slice(i, i + _GEOM_CHUNK)
-            i_cell_face = self.i_cell_face[cells]
-            i_face = self._i_face[np.abs(i_cell_face) - 1]
-            xrt = xrt_nd[i_face].astype(np.float64)
-            n_side, n_corner = i_face.shape[1:]
-            dA = ember.block._get_da_poly(xrt.reshape(-1, n_corner, 3))
-            dA = dA.reshape(-1, n_side, 3)
-            # Every node of a cell is on three of its faces
-            t_cell = _mean_last(xrt[..., 2]).mean(axis=1)[:, None, None]
-            flow = (
-                _mean_last(xrt[..., 0]) * dA[..., 0]
-                + 0.5 * _mean_last(xrt[..., 1]) * dA[..., 1]
-                + _mean_last(xrt[..., 1] * (xrt[..., 2] - t_cell)) * dA[..., 2]
-            )
-            # A positive face index is a flow into the cell
-            vol[cells] = np.sum(flow * -np.sign(i_cell_face), axis=1) / 3.0
+        xrt = np.ascontiguousarray(self._nodes._xrt_nd)
+        _meshfort.us_cell_volume(xrt.T, self._i_face.T, self.i_cell_face.T, vol)
         return vol
 
     def _to_faces(self, nodal):
@@ -420,48 +380,48 @@ class UnstructuredBlock:
         i_cell = cls(nodes, np.empty((0, 3), dtype=int))._check_nodes_of(
             "Cells", i_cell, tuple(_CELL_FACES)
         )
-        corners = np.array(_CELL_FACES[i_cell.shape[1]])
+        corners = np.array(_CELL_FACES[i_cell.shape[1]], dtype=np.int32)
         n_side, n_corner = corners.shape
         n_node = nodes.shape[0]
-        i_face = i_cell[:, corners].reshape(-1, n_corner)
+        n_copy = n_side * i_cell.shape[0]
 
         # Bring together the copies of each face, one from each cell on it
+        start = np.empty(n_node + 1, dtype=np.int32)
+        order = np.empty(n_copy, dtype=np.int32)
+        key = np.empty((n_copy, 2), dtype=np.int32)
+        (n_outer, n_inner, n_bad), bad = _meshfort.us_sort_faces(
+            i_cell.T, corners.T, start, np.empty(n_node, dtype=np.int32), order, key.T
+        )
+        if n_bad:
+            bad = i_cell[bad // n_side, corners[bad % n_side]]
+            raise ValueError(
+                f"{n_bad} faces are shared by more than two cells, the "
+                f"first having nodes {bad.tolist()}."
+            )
+        i_face = np.empty((n_inner + n_outer, n_corner), dtype=np.int32)
+        i_face_cell = np.empty((n_inner + n_outer, 2), dtype=np.int32)
+        _meshfort.us_match_faces(
+            i_cell.T, corners.T, start, order, key.T, n_inner, i_face.T, i_face_cell.T
+        )
+
+        # Find each patch face among the faces on the boundary
         n_patch = [np.shape(faces)[0] for faces in patches.values()]
         i_patch = [
             np.asarray(faces, dtype=i_face.dtype).reshape(-1, n_corner)
             for faces in patches.values()
         ]
-        key = _face_key(np.concatenate([i_face, *i_patch]), n_node)
-        key, key_patch = key[: i_face.shape[0]], key[i_face.shape[0] :]
-        order = np.argsort(key, kind="stable")
-        key = key[order]
-        start = np.flatnonzero(np.diff(key, prepend=-1))
-        count = np.diff(start, append=key.size)
-        if (count > 2).any():
-            bad = i_face[order[start[np.argmax(count > 2)]]]
-            raise ValueError(
-                f"{np.sum(count > 2)} faces are shared by more than two cells, the "
-                f"first having nodes {bad.tolist()}."
-            )
-
-        interior, boundary = start[count == 2], start[count == 1]
-        first = order[np.concatenate([interior, boundary])]
-        i_face_cell = np.full((first.size, 2), -1, dtype=np.int32)
-        i_face_cell[:, 0] = first // n_side
-        i_face_cell[: interior.size, 1] = order[interior + 1] // n_side
-
-        # Find each patch face among the faces on the boundary
-        found = np.searchsorted(key[boundary], key_patch)
-        found = np.minimum(found, boundary.size - 1)
-        missing = key[boundary][found] != key_patch
+        key = _face_key(np.concatenate([i_face[n_inner:], *i_patch]), n_node)
+        key, key_patch = key[:n_outer], key[n_outer:]
+        found = np.minimum(np.searchsorted(key, key_patch), n_outer - 1)
+        missing = key[found] != key_patch
         if missing.any():
             raise ValueError(
                 f"{missing.sum()} faces in patches are not faces on the boundary, the "
                 "first having nodes "
                 f"{np.concatenate(i_patch)[np.argmax(missing)].tolist()}."
             )
-        split = np.split(found + interior.size, np.cumsum(n_patch)[:-1])
-        return cls(nodes, i_face[first], i_face_cell, dict(zip(patches, split)))
+        split = np.split(found + n_inner, np.cumsum(n_patch)[:-1])
+        return cls(nodes, i_face, i_face_cell, dict(zip(patches, split)))
 
     @classmethod
     def from_structured(cls, block, split=True):
@@ -601,13 +561,16 @@ class UnstructuredBlock:
         self._check_volume()
 
         def find():
-            n = self._n_interior
-            cell = np.concatenate([self._i_face_cell[:, 0], self._i_face_cell[:n, 1]])
-            face = np.concatenate(
-                [-np.arange(1, self.n_face + 1), np.arange(1, n + 1)]
-            ).astype(np.int32)
             n_side = _N_CELL_FACE[self._i_face.shape[1]]
-            return _locked(face[np.argsort(cell, kind="stable")].reshape(-1, n_side))
+            n_cell = (self.n_face + self._n_interior) // n_side
+            i_cell_face = np.empty((n_cell, n_side), dtype=np.int32)
+            _meshfort.us_cell_faces(
+                self._i_face_cell.T,
+                self._n_interior,
+                i_cell_face.T,
+                np.empty(n_cell, dtype=np.int32),
+            )
+            return _locked(i_cell_face)
 
         return self._cached("i_cell_face", find)
 
@@ -650,13 +613,15 @@ class UnstructuredBlock:
         def find():
             n = self.n_node
             # The edges are the sides of the faces
-            a = self._i_face.ravel(order="F")
-            b = np.roll(self._i_face, -1, axis=1).ravel(order="F")
-            edge = np.sort(np.minimum(a, b).astype(np.int64) * n + np.maximum(a, b))
-            edge = edge[np.diff(edge, prepend=-1) != 0]
-            a, b = edge // n, edge % n
-            # Lower neighbours first, so that each row ascends
-            return _rows(np.concatenate([b, a]), np.concatenate([a, b]), n)
+            upper = np.empty(self._i_face.size, dtype=np.int32)
+            start_upper = np.empty(n + 1, dtype=np.int32)
+            fill = np.empty(n, dtype=np.int32)
+            _meshfort.us_edges(self._i_face.T, start_upper, fill, upper)
+            upper = upper[: start_upper[-1]]
+            start = np.empty(n + 1, dtype=np.int32)
+            i_other = np.empty(2 * upper.size, dtype=np.int32)
+            _meshfort.us_both_ways(start_upper, upper, start, fill, i_other)
+            return _locked(start), _locked(i_other)
 
         return self._cached("i_node_node", find)
 

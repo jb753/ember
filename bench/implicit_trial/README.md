@@ -25,6 +25,7 @@ From the root of the repository:
 gcc -Ofast -march=haswell -fopenmp-simd -shared -fPIC -o bench/implicit_trial/mgl.so bench/implicit_trial/mgl.c -lm
 gcc -Ofast -march=haswell -fopenmp-simd -shared -fPIC -o bench/implicit_trial/fast.so bench/implicit_trial/fast.c bench/implicit_trial/mgl.c -lm
 gcc -Ofast -march=haswell -fopenmp-simd -shared -fPIC -o bench/implicit_trial/viscous.so bench/implicit_trial/visc.c -lm
+gcc -O3 -march=haswell -shared -fPIC -o bench/implicit_trial/setup.so bench/implicit_trial/setup.c -lm
 export OMP_NUM_THREADS=1
 uv run python bench/implicit_trial/check_visc.py
 uv run python bench/implicit_trial/duct_visc.py 17 40 "n=200,sf4=.0027,sf2=.00054" "solver='struct',n=3000,sf4=.008,sf2=.0016"
