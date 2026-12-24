@@ -1,0 +1,12 @@
+"""Viscous forces on tetrahedra and in the structured solver, on one frozen boundary layer in the duct."""
+import sys,os; B=os.path.dirname(os.path.abspath(__file__)); sys.path[:0]=[B,"tools","tests"]; import numpy as np, logging; logging.disable(50)
+from ember.cases import build_duct_grid,er_for_duct_yplus; from run_unstructured_duct import unstructured_duct; from ember.unstructured_solver import _March,UnstructuredSolver; from visc import Visc; import ember.block_util
+for yp,nj in ((40,17),(40,33),(80,33)):
+    kw=dict(ncell=40000,nj=nj,nk=nj); g=build_duct_grid(ER=er_for_duct_yplus(yp,**kw),perturb_vx=0.,**kw); b=g[0]; d=np.asarray(b.wdist); u0=float(np.asarray(b.Vx).mean()); T=np.asarray(b.T).copy(); b.set_Vx((u0*np.minimum(d/.02,1.)**(1/7)).astype("f4")); b.set_Vr(0.); b.set_Vt(0.); b.set_P_T(9.5e4,(290+10*d/d.max()).astype("f4"))
+    g.update_sources(False,"fit"); Fs=np.asarray(b.F_body_nd).astype("f8"); u=unstructured_duct(g,True); m=_March(u,UnstructuredSolver(cfl=1.)); m.cons[:]=u.nodes.conserved_nd.T; m.update_pressure(); v=Visc(m,d.reshape(-1,order="F") if u.nodes.r.shape==(d.size,) and np.allclose(np.asarray(u.nodes.r),np.asarray(b.r).reshape(-1,order="F")) else d.ravel(),["j0","j1","k0","k1"]); assert np.allclose(np.asarray(u.nodes.x)[v.wn[:,3]].size,v.wn.shape[0])
+    F=v.force().astype("f8"); vol=np.asarray(b.vol_nd if hasattr(b,"vol_nd") else b.vol,"f8"); hs=np.zeros(b.shape+(5,)); vn=np.zeros(b.shape)
+    for i in (0,1):
+        for j in (0,1):
+            for k in (0,1): q=np.s_[i:i-1 or None,j:j-1 or None,k:k-1 or None]; hs[q]+=Fs; vn[q]+=vol
+    order="F" if np.allclose(np.asarray(u.nodes.r),np.asarray(b.r).reshape(-1,order="F")) else "C"; Ft=F[1].reshape(b.shape,order=order); Vn=np.bincount(v.cn.ravel(),np.repeat(v.V,4)).reshape(b.shape,order=order); i,k=b.ni//2,nj//2
+    scale=vol.sum()/v.V.sum(); print("y+",yp,"nj",nj,"| y+ tets %.1f %.1f %.1f"%tuple(np.percentile(v.yp,[5,50,95])),"| drag: tets %.5e structured %.5e ratio %.4f"%(F[1].sum()/4,Fs[...,1].sum(),F[1].sum()/4/Fs[...,1].sum()),"| volume ratio %.4f"%scale,"| faces' own %.5e"%-(v.T*v.A[:,0]).sum()); print("   force per volume by node off the wall, tets",*["%+.3f"%x for x in (Ft/Vn)[i,:7,k]],"\n   structured",*["%+.3f"%x for x in (hs[...,1]/vn)[i,:7,k]],"\n   energy tets",*["%+.3f"%x for x in (F[4].reshape(b.shape,order=order)/Vn)[i,:7,k]],"\n   structured",*["%+.3f"%x for x in (hs[...,4]/vn)[i,:7,k]],flush=True)

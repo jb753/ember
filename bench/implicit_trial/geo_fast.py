@@ -3,7 +3,7 @@ base=dict(shape=(49,17,17),om=0.,cfl=1000.,n=150,sig=.1,builds=5,duct=dict(bump=
 for spec in sys.argv[2:]:
     kw=dict(base); kw.update(eval("dict(%s)"%spec)); key=(kw["shape"],str(kw["duct"]),kw["om"])
     if key!=last: b=make_duct(kw["shape"],split=True,**kw["duct"]); b.nodes.set_Omega(kw["om"]); head=(PO-P_OUT)/b.nodes.fluid.P_ref; last=key; ref=None
-    m=mk(K1,b,kw["cfl"]); m.builds=kw["builds"]; nr.fit(m,kw["sig"]); H=[]
+    m=mk(K1,b,kw["cfl"]); m.builds=kw["builds"]; m.w=kw.get("w",1.); m.ef=kw.get("ef",.05); nr.fit(m,kw["sig"]); H=[]
     for i in range(kw["n"]):
         m.advance()
         if not m.P.min()>0: break

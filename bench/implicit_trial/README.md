@@ -8,6 +8,11 @@ but for their paths. Dense, not linted, and to be replaced by kernels in the sol
 | `mgl.c` | Assembly of the 5x5 blocks, their sums over groups, sweeps, V-cycle, pairing of nodes; and the earlier single passes |
 | `fast.c`, `fast.py` | The tuned step: the fine level without stored blocks. Needs `mgl.c` for the coarse levels |
 | `step.py`, `geo_fast.py` | Drivers of the tuned step, on the straight duct and on those that contract |
+| `passage.py` | A multi-block periodic passage as tetrahedra. Writes `oh.pkl` from a turbigen run; needs scipy: `uv run --with scipy python bench/implicit_trial/passage.py bench/implicit_trial/oh.pkl` |
+| `oh.py`, `hold.py` | The compressor passage, and the same with the flow at one edge of the blade held. `hold.py` needs `oh.py "n=900,ev=10,builds=20,w=.7,save='w.7'"` first |
+| `visc.c`, `visc.py` | Viscous terms: linear elements, mixing length, wall function |
+| `check_visc.py`, `check_wall.py` | The viscous residual against exact cases, and against the structured solver on a frozen flow |
+| `duct_visc.py`, `ohv.py` | The viscous duct, and the viscous compressor passage. For the second, `passage.py <pickle> <grid.emb>` converts a mesh written by `Grid.write_emb` |
 | `check_fast.py` | Tuned kernels against the plain ones |
 | `mgl.py` | The implicit march, and a driver on the straight duct |
 | `geo.py` | Implicit against explicit on ducts that contract and swirl |
@@ -19,7 +24,10 @@ From the root of the repository:
 ```bash
 gcc -Ofast -march=haswell -fopenmp-simd -shared -fPIC -o bench/implicit_trial/mgl.so bench/implicit_trial/mgl.c -lm
 gcc -Ofast -march=haswell -fopenmp-simd -shared -fPIC -o bench/implicit_trial/fast.so bench/implicit_trial/fast.c bench/implicit_trial/mgl.c -lm
+gcc -Ofast -march=haswell -fopenmp-simd -shared -fPIC -o bench/implicit_trial/viscous.so bench/implicit_trial/visc.c -lm
 export OMP_NUM_THREADS=1
+uv run python bench/implicit_trial/check_visc.py
+uv run python bench/implicit_trial/duct_visc.py 17 40 "n=200,sf4=.0027,sf2=.00054" "solver='struct',n=3000,sf4=.008,sf2=.0016"
 uv run python bench/implicit_trial/check_fast.py
 uv run python bench/implicit_trial/step.py "cls='K2',nc=1000000,n=16,sig=.3,builds=(0,)"
 uv run python bench/implicit_trial/mgl.py "nc=1,kind='ember',n=40"
@@ -27,6 +35,7 @@ GRID="dict(ncell=1000000)" uv run python bench/implicit_trial/mgl.py "nc=1,kind=
 uv run python bench/implicit_trial/geo.py "duct=dict(bump=.15,swirl=.3),om=.3,n=150"
 ```
 
+- Best settings for viscous flow: `gam=2,gam1=1,vevery=3,vstart=5,builds=(0,5)+tuple(range(20,2000,20))` with `duct_visc.py` or `ohv.py`.
 - `kind` is `'ember'` for the groups of the package, `'pair'` for strongest links, `None` for
   `nc` plain passes. `ex=1` runs the explicit solver.
 - `SHUF=1` puts the nodes in random order. `GRID` is passed to `build_duct_grid`.

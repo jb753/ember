@@ -20,7 +20,7 @@ static void invert(int m,F A[5][5][NB],F B[5][5][NB]){ /* Gauss-Jordan on eight 
     for(int k=c+1;k<5;k++)for(int q=0;q<NB;q++)A[c][k][q]*=v[q]; for(int k=0;k<=c;k++)for(int q=0;q<NB;q++)B[c][k][q]*=v[q];
     for(int i=0;i<5;i++)if(i!=c){F g[NB];for(int q=0;q<NB;q++)g[q]=A[i][c][q];
       for(int k=c+1;k<5;k++)for(int q=0;q<NB;q++)A[i][k][q]-=g[q]*A[c][k][q]; for(int k=0;k<=c;k++)for(int q=0;q<NB;q++)B[i][k][q]-=g[q]*B[c][k][q];}}}
-void build(Fine*L,Lev*C,const F*restrict q,const F*restrict rho,const F*restrict a,const F*restrict r,F Om,F gm1,const F*restrict u0,const F*restrict dt,F cfl,F w,F ef){
+void build(Fine*L,Lev*C,const F*restrict q,const F*restrict rho,const F*restrict a,const F*restrict r,F Om,F gm1,const F*restrict u0,const F*restrict dt,F cfl,F w,F ef,const F*kv,const F*wd){ /* kv: strength of the viscous link on each edge, in the order of E; wd: wall drag over speed; or 0 */
   memset(C->D,0,100L*C->n);memset(C->M,0,100L*C->st[C->n]);
   F A[5][5][NB],B[5][5][NB];
   for(int j0=0;j0<L->n;j0+=NB){ int m=L->n-j0<NB?L->n-j0:NB; if(m<NB)for(int i=0;i<5;i++)for(int c=0;c<5;c++)for(int z=m;z<NB;z++)A[i][c][z]=i==c;
@@ -34,11 +34,11 @@ void build(Fine*L,Lev*C,const F*restrict q,const F*restrict rho,const F*restrict
       for(int k=0;k<ne;k++){ F ar2=sx[k]*sx[k]+sr[k]*sr[k]+sR[k]*sR[k]*ir2+1e-30f,ar=sqrtf(ar2),iar=1/ar,u=Vx*sx[k]+Vr*sr[k]+W*sR[k],vS=u-Om*sR[k],v=vS*iar,av=fabsf(v);
         F l1=fmaxf(av,ef*(av+aj)),l2=fabsf(v+aj),l3=fabsf(v-aj),sm=.5f*(l2+l3)-l1,df=.5f*(l2-l3)*w*ia,G2=w*sm*iar,G1=w*sm*ar*ia*ia,al1=w*ar*l1;
         s1+=al1;sg+=G1;fx+=df*sx[k];fr+=df*sr[k];fR+=df*sR[k];xx+=G2*sx[k]*sx[k];xr+=G2*sx[k]*sr[k];xR+=G2*sx[k]*sR[k];rr+=G2*sr[k]*sr[k];rR+=G2*sr[k]*sR[k];RR+=G2*sR[k]*sR[k];
-        un[k]=u;al[k]=al1-vS;e[k]=1-df;g1[k]=G1;g2[k]=G2;} /* of the edge the other way, where S and the flux change sign */
+        F vi=kv?kv[at[k]]/rho[j]:0;s1+=vi;un[k]=u;al[k]=al1-vS+vi;e[k]=1-df;g1[k]=G1;g2[k]=G2;} /* of the edge the other way, where S and the flux change sign */
       /* diagonal: s1 I + X (f.G + sg p) + H (f p + T G), G = rows of u by area, H = columns of Y */
       F G[3][5]={{-Vx,1,0,0,0},{-Vr,0,1,0,0},{-W,0,0,ir2,0}},H[5][3]={{0,0,0},{1,0,0},{0,1,0},{0,0,1},{Vx,Vr,W}},f[3]={fx,fr,fR},T[3][3]={{xx,xr,xR},{xr,rr,rR},{xR,rR,RR}},Xs[5]={1,Vx,Vr,rVt,ho},R1[5],R3[3][5],D[5][5];
       for(int c=0;c<5;c++){R1[c]=sg*p[c]+f[0]*G[0][c]+f[1]*G[1][c]+f[2]*G[2][c];for(int h=0;h<3;h++)R3[h][c]=f[h]*p[c]+T[h][0]*G[0][c]+T[h][1]*G[1][c]+T[h][2]*G[2][c];}
-      for(int i=0;i<5;i++)for(int c=0;c<5;c++)D[i][c]=Xs[i]*R1[c]+H[i][0]*R3[0][c]+H[i][1]*R3[1][c]+H[i][2]*R3[2][c]; for(int c=0;c<5;c++)D[c][c]+=s1+1/(cfl*dt[j]);
+      for(int i=0;i<5;i++)for(int c=0;c<5;c++)D[i][c]=Xs[i]*R1[c]+H[i][0]*R3[0][c]+H[i][1]*R3[1][c]+H[i][2]*R3[2][c]; for(int c=0;c<5;c++)D[c][c]+=s1+1/(cfl*dt[j]); if(wd)for(int c=1;c<4;c++)D[c][c]+=wd[j]/rho[j];
       const F*pj=L->iw[j]>=0?L->proj+9*L->iw[j]:0;
       if(pj){ for(int i=0;i<5;i++)PiT(pj,r[j],Om,D[i]); for(int c=0;c<5;c++){F t[5];for(int i=0;i<5;i++)t[i]=D[i][c];Pi(pj,r[j],Om,t);for(int i=0;i<5;i++)D[i][c]=t[i];}
         F s=.1f*D[0][0];for(int c=0;c<5;c++){F t[5]={0};t[c]=1;Pi(pj,r[j],Om,t);for(int i=0;i<5;i++)D[i][c]+=s*((i==c)-t[i]);} }
@@ -87,12 +87,13 @@ static inline __attribute__((always_inline)) V8 gather(const Fine*L,long k0,long
 static inline void solve(const Fine*L,int i,V8 t){F v[8] __attribute__((aligned(32)));_mm256_store_ps(v,t);const F*D=L->Di+40L*i;static const int at[5]={1,2,3,0,5};
   V8 o=_mm256_mul_ps(_mm256_load_ps(D),_mm256_broadcast_ss(v+at[0]));V8 o2=_mm256_mul_ps(_mm256_load_ps(D+8),_mm256_broadcast_ss(v+at[1]));o=_mm256_fmadd_ps(_mm256_load_ps(D+16),_mm256_broadcast_ss(v+at[2]),o);o2=_mm256_fmadd_ps(_mm256_load_ps(D+24),_mm256_broadcast_ss(v+at[3]),o2);o=_mm256_fmadd_ps(_mm256_load_ps(D+32),_mm256_broadcast_ss(v+at[4]),o);
   _mm256_store_ps(L->x+8L*i,_mm256_add_ps(o,o2));}
+int GAM=1,GAM1=0; /* 2 for a W-cycle; GAM1 visits of the first coarse level if not 0 */
 void vcycle(Fine*L,Lev*C,int nl,const F*r,F Om,int first){ /* L->b in lanes as L->x */
   int n=L->n;const int*st=L->st,*mid=L->mid;
   if(first)for(int i=0;i<n;i++)solve(L,i,_mm256_add_ps(_mm256_load_ps(L->b+8L*i),gather(L,st[i],st[i+1],0,0,0)));
   memset(C->b,0,32L*C->n);
   for(int i=0;i<n;i++){int I=L->g[i];if(I<0)continue;F t[8] __attribute__((aligned(32)));_mm256_store_ps(t,gather(L,mid[i],mid[i+1],0,0,0));F o[5]={t[1],t[2],t[3],t[0],t[5]};if(L->iw[i]>=0)Pi(L->proj+9*L->iw[i],r[i],Om,o);F*B=C->b+8L*I;for(int m=0;m<5;m++)B[m]+=o[m];}
-  cycle(C,nl-1,1,1.f,1,1);
+  for(int k=0;k<(GAM1?GAM1:GAM);k++)cycle(C,nl-1,GAM,1.f,1,k==0);
   for(int i=0;i<n;i++){int I=L->g[i];if(I<0)continue;F o[5];memcpy(o,C->x+8L*I,20);if(L->iw[i]>=0)Pi(L->proj+9*L->iw[i],r[i],Om,o);const F*p=L->p+8L*i;F*x=L->x+8L*i;x[1]+=o[0];x[2]+=o[1];x[3]+=o[2];x[0]+=o[3];x[4]+=o[3]*p[5];x[5]+=o[4];x[6]+=p[0]*o[0]+p[1]*o[1]+p[2]*o[2]+p[3]*o[3]+p[4]*o[4];}
   for(int i=n-1;i>=0;i--)solve(L,i,_mm256_add_ps(_mm256_load_ps(L->b+8L*i),gather(L,mid[i],mid[i+1],st[i],st[i+1],REV))); }
 void run(Fine*L,Lev*C,int nl,const F*restrict R,const F*r,F Om,F*restrict b,F*restrict dU){ L->b=b; const __m256i in=_mm256_setr_epi32(3,0,1,2,5,4,6,7),out=_mm256_setr_epi32(1,2,3,0,5,7,7,7);

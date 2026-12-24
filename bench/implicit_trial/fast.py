@@ -14,8 +14,9 @@ class K(J):
         s.Fi=Fine(n,*[C.c_void_p(s.fk[k].ctypes.data) if k in s.fk else None for k in "st mid nb rev g emT iw hide proj E Di X p x b".split()])
         s.La1=C.byref(s.La,C.sizeof(Lev)); assert s.proj.dtype==np.float32 and s.proj.flags.f_contiguous and s.proj.shape[:2]==(3,3)
     def fbuild(s,u0):
-        lib.build(C.byref(s.Fi),s.La1,p(s.q),p(s.rho),p(s.a),p(s.r),f(s.Omega),f(s.gm1),p(u0),p(s.dt_node),f(s.icfl),f(s.w),f(s.ef))
+        lib.build(C.byref(s.Fi),s.La1,p(s.q),p(s.rho),p(s.a),p(s.r),f(s.Omega),f(s.gm1),p(u0),p(s.dt_node),f(s.icfl),f(s.w),f(s.ef),*s.viscous())
         for l in range(1,len(s.L)-1): lib.galerkin(C.byref(s.La,l*C.sizeof(Lev)),C.byref(s.La,(l+1)*C.sizeof(Lev)))
+    def viscous(s): return None,None
     def frun(s,R,out): lib.run(C.byref(s.Fi),s.La1,len(s.L),p(R),p(s.r),f(s.Omega),p(s.fb),p(out))
 def mk(cls,g,cfl=1000.,kind="ember",sig=.1,every=5):
     m=cls(g,UnstructuredSolver(cfl=1.,sf_resid=0.,n_levels=0)); m.ef=.05; m.cf=0.; m.ts=0.; m.every=every; m.report=(); m.setup(cfl,1.,1,(1.,)); m.setmg(kind,1,1,1.,1,3,.25,60,0)
@@ -43,3 +44,56 @@ class K2(K1):
         s.update_residual(); s.tick("resid")
         lib.step(C.byref(s.Fi),s.La1,len(s.L),p(s.resid),p(s.delta),p(s.dt_node),f(1/s.conf.cfl),p(s.r),f(s.Omega),p(s.fb),p(s.state),f(s.conf.dampin)); s.tick("solve"); s.i_step+=1
         s.update_bconds(); s.apply_bconds(); s.tick("bconds"); s.fresh(); s.tick("filter")
+class K3(K2):
+    """K2 with Anderson acceleration over the last `nh` steps, from step `i0`. The history is dropped if a step moves the flow over twice as far as the least so far in it."""
+    nh=5; i0=25; cap=1e9; ndrop=0
+    def fresh(s):
+        if s.i_step>s.i0 and s.nh: s.mix()
+        super().fresh()
+    def mix(s):
+        if not hasattr(s,"AW"): s.AW=np.ones((5,1),"f4")*np.ones(s.r.size,"f4"); s.AW[3]/=s.r; s.hX=[]; s.hF=[]; s.gam=[]; s.fn=[]
+        U=s.state[:5]; X=s.state0[:5]; Fv=(U-X)*s.AW; Fv[:,s.i_set]=0; nf=float(np.sqrt(np.vdot(Fv,Fv)/s.r.size)); s.fn.append(nf); G=U.copy(order="F")
+        if getattr(s,"lastF",None) is not None:
+            s.hX.append(G-s.lastG); s.hF.append(Fv-s.lastF); s.hX=s.hX[-s.nh:]; s.hF=s.hF[-s.nh:]
+        s.lastF,s.lastG=Fv,G
+        if s.hF and nf>2*min(s.fn[-s.nh-1:]): s.hX=[]; s.hF=[]; s.ndrop+=1; return
+        if s.hF:
+            A=np.array([[np.vdot(a,b) for b in s.hF] for a in s.hF],"f8"); b=np.array([np.vdot(a,Fv) for a in s.hF],"f8"); d=np.sqrt(np.diag(A)); A/=d[:,None]*d; g=np.linalg.solve(A+1e-6*np.eye(len(d)),b/d)/d; s.gam.append(g)
+            if abs(g).sum()>s.cap: g*=s.cap/abs(g).sum()
+            for q,dx in zip(g,s.hX): U-=np.float32(q)*dx
+            s.apply_bconds_wall()
+    def apply_bconds_wall(s):
+        if s.i_wall_node.size: ember.fortran.us_wall(s.state,s.r,s.Omega,s.i_wall_node,s.proj)
+class K4(K2):
+    """K2 with the flow at nodes `hold` kept at `kept`."""
+    hold=None
+    def fresh(s):
+        if s.hold is not None: s.state[:,s.hold]=s.kept
+        super().fresh()
+from visc import Visc
+class V:
+    """Viscous terms for a march, held for the step; `set_visc` first"""
+    vis=None; blocks=True; slope=2.; vevery=1; vstart=10
+    def set_visc(s,*a): s.vis=Visc(s,*a); s.vis.setlinks(*s.block.i_node_node); s.tv=0.; s.nv=0
+    def fresh(s):
+        super().fresh(); t=time.perf_counter(); s.nv+=1
+        if s.i_step<s.vstart or s.i_step%s.vevery==0: s.vis.force()
+        s.tv+=time.perf_counter()-t
+    def update_residual(s):
+        super().update_residual()
+        if s.vis: s.resid+=s.vis.F.T
+class VK(V,K2):
+    """Implicit; with `blocks` the viscous links and wall drag are in the matrix"""
+    def viscous(s):
+        if not s.blocks: return None,None
+        s.kv=np.ascontiguousarray(s.vis.links(s.slope)[s.order]); s.wd=s.slope*s.vis.wd; return p(s.kv),p(s.wd)
+class VD(V,D):
+    """Explicit; the step is held to the limit of diffusion too"""
+    def update_timestep(s):
+        super().update_timestep()
+        if s.vis: st=s.block.i_node_node[0]; k=np.add.reduceat(s.vis.links(),st[:-1])/s.rho; s.nlim=(2*k*s.dt_node>1).mean(); s.dt_node/=np.maximum(1,2*k*s.dt_node)
+class VJ(V,J):
+    """Implicit on stored blocks throughout, for trials of the cycle. No viscous links"""
+class VA(VK,K3):
+    """VK with Anderson acceleration"""
+def cycle_kind(gam,gam1=0): C.c_int.in_dll(lib,"GAM").value=gam; C.c_int.in_dll(lib,"GAM1").value=gam1

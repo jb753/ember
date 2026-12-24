@@ -17,7 +17,16 @@ multigrid, described in `unstructured_tets.md`.
 - Grouping nodes along their strongest links was no better than the groups the
   solver already has, even with wall cells 156 times thinner than the core ones.
 - **Still open:** it has no threads, and stores about 1.1 GB per million nodes.
-- **Not tried:** blades, shocks, viscous flow, hexes.
+- **On a compressor passage** it runs from a crude guess, but takes hundreds of steps to settle, because
+  nothing in inviscid flow fixes where it leaves the round trailing edge.
+- **Everything up to there is inviscid,** on both sides of each comparison.
+- **Viscous terms now work in the scripts.** On a duct, loss agrees with the structured solver to between 0.1 and 1.3 per
+  cent. On the compressor the implicit step runs at a CFL of 1000, but the exit angle is 0.6 degrees from the structured one at
+  low smoothing. See "Viscous terms: results".
+- **Tuned, the 1M viscous duct brings loss within 1 per cent in 48 steps and 30 us per node,** against 1150 and 430 for the
+  structured solver, serial: 14 times less. On the compressor it is about 10 times less, to looser
+  tolerances. See "Viscous terms: speed".
+- **Not tried:** shocks, hexes.
 
 The sections on a single pass are kept, as they show why the solve matters. See
 "Multigrid on the linear equations" for what works.
@@ -394,8 +403,300 @@ Contracting duct with swirl, rotation and an uneven mesh, 49x17x17, steps until 
 | 0.3 | every 5 | 1e4 | 19 | 81 |
 | 0.3 | every 5 | 100 | 35 | 72 |
 
-The slow last part is not from the solve, the CFL or the age of the blocks. The likely cause is the
-first-order implicit side against the second-order residual.
+The slow last part is not from the solve, the CFL or the age of the blocks. Less damping on the implicit side
+helps some: see the next section.
+
+## A compressor passage
+
+The mesh here is from the first design iteration of a trial run of turbigen's example, one that diverged with a stronger
+multigrid. Only its mesh and outlet pressure were used. The viscous runs below are on the settled design.
+
+turbigen's `compressor_cascade` example: an O block round the blade and H blocks, 230 724 nodes, inlet Mach number
+0.5 at 51.6 degrees, slip hub and casing, y+ mesh with a round trailing edge. Run inviscid from a guess linear in
+x. As tets it has 220 099 nodes and 1.22M cells, periodic and block joins merged.
+
+- **Implicit runs from the crude guess at a CFL of 1000.** Explicit tets diverged at step 189
+  at the trailing edge with a CFL of 2.5 and `fac_mgrid` 0.25. At 2 and 0.15 they ran, but the
+  mass flows in and out still differed by up to 1 per cent after 600 steps.
+- **The settling test used on the ducts misleads here.** Mass in and out agree to 0.1 per cent by about 60
+  steps, but the level creeps from 190 to 207 kg/s over the next 900 and the exit angle from 34.9 to 30.9 degrees.
+
+### What the slow error is
+
+Not short waves everywhere, as had been guessed. It is a smooth change of blade loading, two thirds of it in
+the pressure upstream, with its largest values at the trailing edge. Nothing in
+inviscid flow says where it should leave a round edge, and what does so here, numerical dissipation, acts slowly.
+
+Tested by holding the flow within 1.5 mm of one edge of the blade at its final values, 0.05 per cent of the volume, and
+starting the rest from the guess:
+
+| Held | Pressure error after 40 | 60 | 100 | 150 steps |
+|---|---|---|---|---|
+| Nothing | 15.6% | 12.6% | 8.8% | 6.2% |
+| Leading edge | 14.9% | 12.3% | 6.0% | 1.7% |
+| Trailing edge | 5.1% | 2.7% | 0.7% | 0.3% |
+
+rms over inlet dynamic head. So the solver is fast for all but the trailing edge. A viscous flow separates there at a
+place that is set, and a sharp edge has no such freedom, so neither should have this
+tail. An inviscid run on a round trailing edge is not a fair test of a solver, and this one is kept only for
+what it showed about the cause. With viscous terms most of the tail goes: see below.
+
+### Less damping on the implicit side, and Anderson acceleration
+
+Steps until the mass flow stays within a fraction of its estimated end, 207.0:
+
+| | 5% | 2% | 1% | 0.5% |
+|---|---|---|---|---|
+| `w` 1 | 100 | 330 | 610 | not in 890 |
+| `w` 0.7 | 70 | 200 | 320 | 460 |
+| `w` 0.7, Anderson over 5 steps from 25 | 70 | 120 | 170 | 210 |
+
+- `w` of 0.5 and below diverges on the first step here. On the contracting duct 0.8 takes 68 steps to 0.1 per
+  cent and 0.7 takes 58, against 78 at 1, but 0.6 diverges. So 0.8 is about as low as is safe.
+- Anderson costs 2.3 times as much a step in numpy, with inner products and history that kernels would do for far less.
+
+## Plan for the viscous terms
+
+Steps 1 to 5 have been done: see the results after this. The aim is the model the structured solver has, on tets, in the trial scripts, so that the two can be
+compared on a viscous duct and on the compressor passage. It also settles whether the slow
+tail there goes once the flow separates from the trailing edge.
+
+### The model, as in the structured solver
+
+- Mixing length, `mu_t = rho (0.41 d)^2 |vorticity|`, with `d` the wall distance and no damping near the wall,
+  capped at 3000 times the laminar viscosity. Turbulent Prandtl number 1.
+- Wall function at no-slip walls, from the Reynolds number on the height of the wall cell. Velocity at the wall
+  nodes is left free to slip. Walls are adiabatic.
+- Valid for y+ of about 30 to 100. The compressor mesh is at roughly 40 to 60, taking 200 m/s and a
+  friction coefficient of 0.004.
+
+Copy it as it is, quirks included, or the comparison means nothing. One to know of: its normal stresses are
+`mu dVx/dx` and so on, without the factor of 2 or the divergence term. That is harmless in thin
+layers. Whether to correct it is a question for both solvers, later.
+
+### On tets
+
+**Gradient.** Constant in a cell. With `S_a` the outward area of the face opposite node `a`, less the mean of the
+four, and `V` the volume,
+
+    grad(f) = -sum_a S_a f_a / (3 V)
+
+The mean is taken off because radial areas do not sum to zero in polar coordinates. Without it a uniform
+field would have a gradient, and the forces below would not cancel.
+Then strain, vorticity, `mu_t`, stress `tau` and heat flux `q`, all once per cell.
+
+**Force on the nodes.** Each cell gives node `a` of its four
+
+    R_a += 4 (tau . S_a) / 3          energy: 4 ((V . tau - q) . S_a) / 3
+
+- This is the standard linear finite element form. The 4 matches the inviscid residual, which is a sum over
+  whole cells and so 4 times the usual one. The four parts cancel, so it conserves. The
+  radial equation also has a hoop stress, which the structured solver leaves out
+- Copying the structured solver instead, with stresses averaged on faces and each cell's residual shared equally,
+  would reach neighbours of neighbours and could miss node-to-node ripples
+- `V` here is the absolute velocity, for the work, and angular momentum takes the mean radius of the cell
+
+**Walls.** Every wall face has one cell, with one node off the wall.
+
+- Height `3 V / |S|`, which is the true distance to that node and the same length as `vol/|dA|` in a hex.
+  Velocity from that node. Then the same friction law
+- Each of the three wall nodes takes `4/3` of the face's drag, as for pressure
+- No heat flux, and no work unless the wall turns. Slip walls need no code at all
+
+**Wall distance.** Take the one the structured grid already has, and carry it through the
+converter, so that both solvers use the same. Periodic neighbours are then already dealt with.
+
+### On the implicit side
+
+- **Is it needed?** On the compressor's wall cells `mu_t / rho` over the cell height is about 0.011 of the
+  speed of sound (same estimate). So explicit steps are not limited by it there, but at a CFL of 1000 the viscous change in a step
+  would be about 10 times too large if nothing held it back. The floor on the shear speed, 0.05, is about 5
+  times larger than that and may do so at the wall. Further out and in the wake `mu_t` is larger and it may not.
+- **First try without,** as it costs nothing.
+- **Then a number per edge,** `k_ab = -4 (mu + mu_t) S_a . S_b / (9 V rho)` summed over the cells at the edge, added to `al` in the
+  tuned kernel and to the diagonal. No more storage per edge and hardly any time. It wrongly
+  spreads density too, but only on the implicit side, so the converged answer is unchanged.
+- Clip `k_ab` at zero there. On the compressor 30 per cent of edges have it negative, though they add up to only
+  3 per cent of the positive ones.
+- Put the wall drag, `rho V cf / 2` times area, on the diagonal of wall nodes.
+- `mu_t` is frozen in the blocks. They are now kept 20 steps or more, which may be too long.
+
+### Steps
+
+Each has a test, and is a point at which to stop.
+
+| | Do | Passes if |
+|---|---|---|
+| 1 | Viscous residual in C, `visc.c`, beside a plain numpy version | Linear fields give exact gradients. Uniform flow gives zero. Parts cancel. The shear and conduction cases of `tests/test_viscous_stress_scale.py` come within 1% |
+| 2 | Wall function and wall distance | Same drag as the structured solver on one frozen flow, to a few per cent |
+| 3 | Viscous duct, explicit tets against structured at the same nodes, `inviscid=False` | Loss and velocity profile approach each other on refinement |
+| 4 | Implicit on that duct, without viscous blocks, then with | Same answer as explicit. Steps to 1% and 0.1% no more than twice the inviscid ones |
+| 5 | Compressor passage, implicit against structured, both viscous | Loss and exit angle agree within a set margin, and the slow tail has gone |
+| 6 | Tune, then the 1M viscous duct, serial, each solver at its best | A figure for work to settle that can be quoted |
+
+For step 5 set the margin first, from how much the structured result itself changes with the mesh. The case is
+designed around a loss coefficient of 0.0030. The structured solver has to be run again, as the settled run keeps no
+mesh. Hub and casing stay slip walls, as in the example.
+
+Judge settling by mass flow level, loss and exit angle, not by mass in against mass out, which misled on the
+inviscid passage.
+
+### What could go wrong
+
+- **Dissipation swamps the shear.** The likeliest, and it would show as too much loss. The filter smooths
+  as hard across a thin layer as along it. Halve `sf4` in step 3 and see if loss moves. If it does,
+  scale it by direction, or put it in the residual as an edge flux with a speed per wave.
+- **Ripples in the wall layer.** The cells of one split hex have mean wall distances of a quarter,
+  a half and three quarters of the layer, so `mu_t` there differs by 9 times from one to the next. If it shows, average
+  `d` or `mu_t` over the nodes first.
+- **The linear solve slows down.** Wall cells on the blade are about 40 times longer than high. Grouping by strongest
+  links did not help the inviscid flow, but viscous links across the layer are stronger. Try it again.
+- **Cost.** There are 5.6 cells per node, and this brings back a loop over cells, which the inviscid scheme
+  avoids. The implicit march does it once a step, RK4 with the stresses held for the step also once. If it costs
+  too much, hold `mu_t` a few steps, or keep only the edge part, `k_ab (V_b - V_a)`, in the edge loop.
+- **It separates and never settles.** Then compare averages, and run the structured solver the same way.
+
+If the tail is still there after step 5, the choices are the same blade with a sharp trailing edge, to tell the
+solver from the flow, and Anderson acceleration.
+
+## Viscous terms: results
+
+`visc.c` and `visc.py`, held for the step, on both marches. All steps below are at a CFL of 1000 unless said.
+
+### Checks
+
+- **Residual.** Gradients of linear fields are exact to round-off, uniform flow gives nothing, forces cancel, and C agrees with
+  numpy to 4e-6. The shear and conduction cases match on a regular mesh. On a jittered one they do not match node by node, as
+  finite elements need not, but weighted by a smooth function the error is 5, 0.8 and 0.08 per cent on refinement.
+- **Wall function.** On one frozen boundary layer, drag within 0.1 per cent of the structured solver. Forces further than three
+  nodes off the wall are the same to the digits printed.
+
+### Smoothing has to be scaled for tets
+
+At equal `sf2` and `sf4` tets lost up to 36 per cent more. Nearly all of it was `sf2`.
+
+- Of the 14 neighbours of a node in split hexes 8 are off the wall-parallel plane, against 2 of 6 in hexes. So
+  the second difference across a layer is 12/7 times as strong, and the fourth is the square of that
+- `sf4 = 0.0027` on tets is then like 0.008 on hexes. Keep `sf2` at 20 per cent of `sf4` on both
+
+| Cells across the duct | Loss, tets, 0.0027 and 0.00054 | Loss, structured, 0.008 and 0.0016 |
+|---|---|---|
+| 16 | 0.0548 | 0.0541 |
+| 32 | 0.0554 | 0.0549 |
+| 64 | 0.0548 | 0.0547 |
+
+y+ of 40 throughout, all four walls with no slip. Explicit tets give 0.0549 on the first mesh.
+
+### The implicit side
+
+- **`w` has to be 1.** At 0.8, which was safe for inviscid flow, a mode grew slowly and spoilt the loss after 60 to 100 steps.
+- **Viscous links in the matrix are not needed** with `w` at 1. Leaving them out gave the same answers, in
+  no more steps. The floor on the shear speed seems to be enough. But they are needed if the viscous force is held for
+  more than a step: see the next section.
+- If they are put in, use twice `mu_t`. The stress goes as the square of the shear, so that is its slope, and long steps
+  with `mu_t` itself overshoot.
+- Steps to bring duct loss within 1 and 0.1 per cent, 64 cells: 23 and 83, against 1400 and 2100 for the structured solver.
+
+### Compressor passage
+
+The settled design, rebuilt from turbigen's configuration: 235 280 nodes, 1.25M tets, both solvers from
+turbigen's own first guess.
+
+| | Flow, kg/s | Exit angle | Loss, `T ds/U^2` |
+|---|---|---|---|
+| Structured, its defaults | 169.70 | 37.57 | 0.00426 |
+| Structured, constant 0.008 and 0.0016 | 169.09 | 37.77 | 0.00452 |
+| Structured, constant 0.0027 and 0.00054 | 169.37 | 37.71 | 0.00427 |
+| Tets, 0.0027 and 0.00054 | 170.70 | 37.13 | 0.00465 |
+| The same, explicit, 2500 steps | 170.98 | 37.02 | 0.00463 |
+| Tets, 0.008 and 0.0016 | 169.46 | 37.57 | 0.00499 |
+
+- **The test for step 5 is only partly passed.** The structured solver itself moves by 0.4 per cent in flow, 0.2 degrees and 6 per
+  cent in loss with its smoothing. At the smoothing that matched on the duct, tets are outside that: 0.6 per cent
+  more flow, 0.4 degrees less exit angle and 3 per cent more loss than the nearest of the structured runs.
+- **It is not the implicit step.** Explicit tets go to nearly the same answer, and implicit was still creeping towards it. So it
+  comes from the scheme on tets, or its viscous terms.
+- **The difference is at the trailing edge.** After 100 steps blade pressure agreed to 0.23 per cent of inlet
+  head over the middle, but was 2 per cent out at the nose and 5 at the tail. The exit angle follows where the flow leaves the round edge.
+- **Most of the slow tail is gone, not all.** From step 40 the exit angle moves 0.7 degrees and the flow 0.8 per cent, and by step 500 it has nearly
+  stopped. Inviscid on the same mesh the flow was still climbing at step 400, 7 per cent up on step 34. At the higher smoothing it settles by step 135.
+
+Serial work until flow stays within 0.1 per cent, angle within 0.1 degrees and loss within 1 per cent of their ends:
+
+| | Steps | us per node per step | us per node |
+|---|---|---|---|
+| Structured, defaults | 1200 | 0.57 | 690 |
+| Structured, constant 0.008 and 0.0016 | 1000 | 0.57 | 570 |
+| Tets, 0.0027 and 0.00054 | 310 | 1.6 | 490 |
+| The same, explicit | 1670 | 1.5 | 2500 |
+| Tets, 0.008 and 0.0016 | 135 | 1.6 | 210 |
+
+- So 1.4 to 2.7 times less work, not the 9.5 of the inviscid duct. Structured steps were read every 50.
+- In the structured solver it is loss that is slow. By flow and angle alone it settles in 350 steps, 200 us per node, and the implicit
+  step gains little or nothing.
+- Half of the implicit step, 0.75 us per node, is the viscous pass, which has not been tuned at all. Blocks were rebuilt every 5 steps; every 20 saves another 0.3.
+
+## Viscous terms: speed
+
+The differences in results are accepted for now, and will be looked into later. This is about time only.
+
+### A step
+
+| us per node per step, serial, compressor | Before | After |
+|---|---|---|
+| Viscous pass | 0.75 | 0.14, or about 0.05 held for 3 steps |
+| Linear solve | 0.30 | 0.30 to 0.33 |
+| Filter, residual, the rest | 0.14 | 0.14 |
+| Rebuilding blocks | 0.3 every 5 steps | 0.07 every 20 |
+| Whole step | 1.3 to 1.6 | 0.63 |
+
+- The viscous kernel now takes eight cells at a time in vector code, with cells sorted by node. It was 5 times slower as the compiler
+  left it. Same answers.
+- **Holding the viscous force** for 2, 3 or 5 steps is stable at a CFL of 1000, but only with the viscous links in the matrix. Without
+  them it diverged by step 30. It is refreshed every step for the first 5. The structured scree march does the same every 5 steps.
+
+### Multigrid
+
+What one cycle leaves of the linear residual on the compressor, once settled into a rate:
+
+| | Rate per cycle | Work | Rate per unit of work |
+|---|---|---|---|
+| V-cycle | 0.75 | 1.15 | 0.78 |
+| W-cycle | 0.6 | 1.34 | 0.68 |
+| Two sweeps each way | 0.58 | 1.91 | 0.75 |
+| Groups by strongest links, of 8 | 0.79 | 1.14 | 0.80 |
+| The same, of 4, W-cycle | 0.55 | 2.05 | 0.75 |
+
+- **A W-cycle is best,** and visiting the first coarse level only once (`gam=2, gam1=1`) does as well in the march for no more time than a V-cycle.
+- It gets flow and loss close in 10 to 15 steps, where a V-cycle takes 20 to 50.
+- Solving the equations better still, with 2 cycles, did not help. Nor did Anderson acceleration, unlike in inviscid flow.
+
+### The slow remainder
+
+After about 100 steps two thirds or more of the change left is in 1 per cent of the nodes: on the blade wall near the trailing
+edge, creeping upstream by about a cell in 100 steps. It is worth 0.1 to 0.3 per cent in flow and 0.1 to 0.3 degrees
+at `sf4 = 0.008`, but 0.8 per cent and 0.65 degrees at 0.0027. No setting of the solver removed it: CFL, `ef`,
+cycles, inlet and outlet pull. It belongs with the differences at the trailing edge.
+
+### Result
+
+`gam=2, gam1=1, vevery=3, vstart=5, builds=(0, 5, 20, 40, ...)`, `w=1`, `ef=0.05`, CFL 1000. Serial, setting up not counted.
+
+| 1M viscous duct | us per node per step | Steps, loss to 1% | us per node | Steps, loss to 0.1% | us per node |
+|---|---|---|---|---|---|
+| Structured, 0.008 and 0.0016 | 0.37 | 1150 | 430 | 2050 | 760 |
+| Implicit tets, 0.0027 and 0.00054 | 0.63 | 48 | 30 | 103 | 65 |
+
+| Compressor, 0.008 and 0.0016 on both | us per node per step | Steps to flow 0.3%, angle 0.3 degrees, loss 3% | us per node |
+|---|---|---|---|
+| Structured | 0.57 | 330 | 190 |
+| Implicit tets | 0.63 | 31 | 20 |
+
+- **On the compressor this holds for those tolerances only.** By step 60 flow and angle are just inside them, because of the slow
+  remainder. To 0.1 per cent, 0.1 degrees and 1 per cent it had not settled in 60 steps.
+- At 0.0027, the smoothing that matches on the duct, it is within 1 per cent in flow in 3 steps and 5 per cent in loss in 11, but
+  not to the tolerances in the table within 60.
+- One build of the blocks for the whole run worked at 0.008, but with the viscous force held as well it diverged at 0.0027.
 
 ## What it would take to match the structured solver
 
@@ -443,9 +744,8 @@ is not enough at 1M.
 
 In order. Each is a point at which to stop if it fails.
 
-1. **A case that matters, still in the script.** A blade passage, then one with a shock. Judge by
-   pressure and loss as well as steps. A straight inviscid duct is close to uniform when
-   converged, so it flatters any method.
+1. **The trailing edge of the compressor.** Run both solvers on a finer mesh to see if they agree there. If not, compare wall
+   stress and `mu_t` round it. The slow remainder is there too. Then a case with a shock.
 2. **Settle the inlet and outlet.** Use the plain residual there for the outgoing wave and see
    if the converged flows then agree. Non-reflecting ends are worth having in the explicit
    solver too.
@@ -463,10 +763,8 @@ In order. Each is a point at which to stop if it fails.
    - A numpy reference, and tests: blocks against differences of the residual, no growing modes, converged flow
      independent of CFL and cycles, any number of threads
    - Take the pressure derivative from the fluid, for real gases
-6. **Speed up the slow last part** on flows that are not uniform, as most steps go there.
-7. **Viscous terms.** Thin cells are thinnest there and explicit steps smallest, so the gain should
-   be largest. Look at the grouping again then.
-8. **Hexes.** The blocks need links between pairs of nodes, which hexes do not have. An approximate
+6. **Set-up time.** In the scripts it is a minute or more at 1M, longer than the march.
+7. **Hexes.** The blocks need links between pairs of nodes, which hexes do not have. An approximate
    set on the implicit side only would leave the answer nearly alone.
 
 ### The structured solver
@@ -474,7 +772,7 @@ In order. Each is a point at which to stop if it fails.
 Nothing rules it out there, but it needs residuals gathered at nodes, one time step per
 node, dissipation in the residual, and the linear solver above in place of the present multigrid. That
 means rewriting the fused kernels, and small changes to production answers. At 27 against 59 us per node
-there may be something in it. Decide after steps 1 and 7.
+there may be something in it. Decide after step 1.
 
 ## Where the trial code is
 
