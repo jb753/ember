@@ -49,8 +49,8 @@ interface, while the heavy computations run through compiled Fortran for speed.
    api/patch
    api/average
    api/cut
-   api/tet_solver
    api/unstructured
+   api/unstructured_solver
    api/solver
    api/convergence_history
    api/perturbation

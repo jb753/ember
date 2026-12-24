@@ -271,7 +271,7 @@ def test_get_dA_tri_basic_functionality():
     # Expected area = 0.5 * base * height = 0.5 * 1 * 1 = 0.5
     xrt_right = np.array([[[0.0, 1.0, 0.0], [1.0, 1.0, 0.0], [0.0, 2.0, 0.0]]])
 
-    dA_right = ember.block._get_da_tri(xrt_right)
+    dA_right = ember.block._get_da_poly(xrt_right)
     area_mag_right = util.vecnorm(dA_right)
 
     assert dA_right.shape == (1, 3), f"Wrong output shape: {dA_right.shape}"
@@ -284,7 +284,7 @@ def test_get_dA_tri_basic_functionality():
     h = np.sqrt(3)
     xrt_equi = np.array([[[0.0, 1.0, 0.0], [2.0, 1.0, 0.0], [1.0, 1.0 + h, 0.0]]])
 
-    dA_equi = ember.block._get_da_tri(xrt_equi)
+    dA_equi = ember.block._get_da_poly(xrt_equi)
     area_mag_equi = util.vecnorm(dA_equi)
     expected_area_equi = np.sqrt(3)
 
@@ -300,7 +300,7 @@ def test_get_dA_tri_basic_functionality():
         ]
     )  # Equilateral
 
-    dA_multi = ember.block._get_da_tri(xrt_multi)
+    dA_multi = ember.block._get_da_poly(xrt_multi)
     area_mag_multi = util.vecnorm(dA_multi)
 
     assert dA_multi.shape == (2, 3), f"Wrong multi-triangle shape: {dA_multi.shape}"
@@ -322,12 +322,12 @@ def test_get_dA_tri_input_validation():
     valid_input = np.random.rand(5, 3, 3)  # 5 triangles, 3 vertices, 3 coordinates
     valid_input[..., 1] = np.abs(valid_input[..., 1]) + 0.1  # Ensure positive r
 
-    result = ember.block._get_da_tri(valid_input)
+    result = ember.block._get_da_poly(valid_input)
     assert result.shape == (5, 3), f"Wrong output shape for valid input: {result.shape}"
 
     # Test single triangle
     single_triangle = np.array([[[0.0, 1.0, 0.0], [1.0, 1.0, 0.0], [0.0, 2.0, 0.0]]])
-    result_single = ember.block._get_da_tri(single_triangle)
+    result_single = ember.block._get_da_poly(single_triangle)
     assert result_single.shape == (1, 3), (
         f"Wrong shape for single triangle: {result_single.shape}"
     )
@@ -335,7 +335,7 @@ def test_get_dA_tri_input_validation():
     # Test large batch
     large_batch = np.random.rand(100, 3, 3)
     large_batch[..., 1] = np.abs(large_batch[..., 1]) + 0.1  # Positive r
-    result_large = ember.block._get_da_tri(large_batch)
+    result_large = ember.block._get_da_poly(large_batch)
     assert result_large.shape == (100, 3), (
         f"Wrong shape for large batch: {result_large.shape}"
     )
@@ -381,7 +381,7 @@ def test_get_dA_tri_integration():
     tri_coords = tri_block.nodes._data[..., :3][tri_block.i_face]
 
     # Calculate triangle areas
-    dA_tri = ember.block._get_da_tri(tri_coords)
+    dA_tri = ember.block._get_da_poly(tri_coords)
 
     # Verify output shape and properties
     ntri = tri_block.n_face
@@ -404,7 +404,7 @@ def test_get_dA_tri_integration():
         [[[0.0, 1.0, 0.0], [0.5, 1.0, 0.0], [1.0, 1.0, 0.0]]]
     )  # All same r, same theta
 
-    dA_degenerate = ember.block._get_da_tri(degenerate_tri)
+    dA_degenerate = ember.block._get_da_poly(degenerate_tri)
     area_mag_degenerate = util.vecnorm(dA_degenerate)
     assert area_mag_degenerate[0] < 1e-10, (
         f"Degenerate triangle should have zero area: {area_mag_degenerate[0]}"

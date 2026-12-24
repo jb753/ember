@@ -663,27 +663,26 @@ def _handle_output(result, out=None):
     return result
 
 
-def _get_da_tri(xrt, out=None):
-    r"""Area vectors of triangular faces, backing :attr:`UnstructuredBlock.dA <ember.unstructured.UnstructuredBlock.dA>`.
+def _get_da_poly(xrt):
+    r"""Area vectors of separate faces, backing :attr:`UnstructuredBlock.dA <ember.unstructured.UnstructuredBlock.dA>`.
 
-    For a triangle with vertices :math:`A, B, C` in pseudo-Cartesian space
-    :math:`(x, r, r\theta)`:
+    For a face with vertices :math:`A, B, C` or :math:`A, B, C, D` in pseudo-Cartesian
+    space :math:`(x, r, r\theta)`, with :math:`D = A` in a triangle:
 
     .. math::
 
-        \delta\!\mathbf{A} = \tfrac{1}{2}\,\overrightarrow{AC} \times \overrightarrow{AB}
+        \delta\!\mathbf{A} = \tfrac{1}{2}\,\overrightarrow{BD} \times \overrightarrow{AC}
 
-    with :math:`\theta` measured from the mean angle of the three vertices, as
-    for the quadrilateral faces of a structured block, so that turning a face
-    about the axis leaves its area vector alone. Worked out in double precision
-    and returned in the precision of `xrt`.
+    with :math:`\theta` measured from the mean angle of the vertices, as for the
+    faces of a structured block, so that turning a face about the axis leaves its
+    area vector alone. Worked out in double precision and returned in the precision
+    of `xrt`.
 
     Parameters
     ----------
-    xrt : Array, shape (n_face, 3, 3)
-        Polar coordinates :math:`(x, r, \theta)` at the three vertices of each triangle.
-    out : Array, optional
-        Output array to store results. Must have shape (n_face, 3).
+    xrt : Array, shape (n_face, 3 or 4, 3)
+        Polar coordinates :math:`(x, r, \theta)` at the vertices of each face, in
+        order round it.
 
     Returns
     -------
@@ -692,14 +691,13 @@ def _get_da_tri(xrt, out=None):
     """
     xrrt = np.array(xrt, dtype=np.float64)
     # The mean written out, as numpy is slow to reduce over so short an axis
+    n = xrrt.shape[1]
     t = xrrt[..., 2]
-    t -= ((t[:, 0] + t[:, 1] + t[:, 2]) / 3.0)[:, None]
+    t -= (sum(t[:, i] for i in range(n)) / n)[:, None]
     pol_to_pseudocart(xrrt, inplace=True)
-    qAB = xrrt[:, 1, :] - xrrt[:, 0, :]
-    qAC = xrrt[:, 2, :] - xrrt[:, 0, :]
-    # Swap order to match structured area orientation
-    dA = 0.5 * np.cross(qAC, qAB, axis=-1)
-    return _handle_output(dA.astype(xrt.dtype, copy=False), out)
+    AC = xrrt[:, 2] - xrrt[:, 0]
+    BD = xrrt[:, 3 % n] - xrrt[:, 1]
+    return (0.5 * np.cross(BD, AC)).astype(xrt.dtype, copy=False)
 
 
 def _get_da(xrt, axis, out=None):

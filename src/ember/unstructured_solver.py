@@ -1,16 +1,16 @@
-r"""Inviscid solver for a volume of tetrahedra.
+r"""Inviscid solver for a volume of tetrahedra or hexahedra.
 
-:class:`TetSolver` marches an :class:`~ember.unstructured.UnstructuredBlock` that
-has cells to a steady solution, as :class:`~ember.solver.Solver` does a structured
-:class:`~ember.grid.Grid`: the flow is stored at the nodes and the residual at the
-cells, with a separate smoothing filter after every step.
+:class:`UnstructuredSolver` marches an :class:`~ember.unstructured.UnstructuredBlock`
+that has cells to a steady solution, as :class:`~ember.solver.Solver` does a
+structured :class:`~ember.grid.Grid`: the flow is stored at the nodes and the
+residual at the cells, with a separate smoothing filter after every step.
 
 Each boundary patch of the mesh is an :class:`Inlet`, an :class:`Outlet`, or else a
 slip wall::
 
     block.bconds["inlet"] = Inlet(Po=1e5, To=300.0)
     block.bconds["outlet"] = Outlet(P=9e4)
-    hist = TetSolver(n_step=2000).run(block)
+    hist = UnstructuredSolver(n_step=2000).run(block)
 
 Two things differ from the structured scheme, because a tetrahedral mesh has five
 or six cells to a node and not one. The residuals of the cells round a node can only
@@ -19,6 +19,10 @@ their mean, which makes the converged flow conserve whatever the time step. And
 faces that touch a wall node tilt to the wall, so the velocity normal to the wall is
 removed at the nodes as well as masked out of the flow through the wall's faces.
 
+Hexahedra take the fluxes of the structured solver, averaged over the four nodes of
+each face. On tetrahedra the residuals of the cells round a node add up to a flux
+along each edge that meets there, and no more, which is less than half the work.
+
 This is a prototype. It has no viscous terms, residual smoothing, multigrid, shock
 sensor or periodicity, and its inlet and outlet reflect waves.
 
@@ -26,7 +30,7 @@ sensor or periodicity, and its inlet and outlet reflect waves.
 
    Inlet
    Outlet
-   TetSolver
+   UnstructuredSolver
 """
 
 import logging
@@ -35,7 +39,6 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
-import ember.average
 import ember.fortran
 from ember import _buffers
 from ember.convergence_history import ConvergenceHistory
@@ -43,7 +46,7 @@ from ember.grid import ConvergenceStep, DivergenceError
 from ember.solver import BaseSolver
 from ember.unstructured import UnstructuredBlock
 
-__all__ = ["Inlet", "Outlet", "TetSolver"]
+__all__ = ["Inlet", "Outlet", "UnstructuredSolver"]
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +57,9 @@ _P_PO_MAX = 0.9999
 # Least cosine of the angle between a wall face and the mean of its patch round a
 # node. Any less and the patch turns a corner, where one normal is not enough.
 _COS_CORNER = 0.8
+
+# Fewest nodes to a thread worth cutting the mesh into parts for
+_N_NODE_PART = 8192
 
 # Least sine of the angle between two wall patches that count as two walls
 _SIN_WALL = 0.1
@@ -202,7 +208,7 @@ def _wall_projection(block, labels):
 def _smoothing_neighbours(block):
     """Neighbours of each node in the filter, and directions it is free to move in.
 
-    Returns ``(start, i_node, n_free)`` as ``tet_smooth`` takes them. A
+    Returns ``(start, i_node, n_free)`` as ``us_smooth`` takes them. A
     neighbour counts if it is on every boundary patch the node is on, so that the
     filter acts along boundaries and not across them.
     """
@@ -233,17 +239,131 @@ def _smoothing_neighbours(block):
     return start, col[order], np.maximum(3 - n_patch, 0).astype(np.int32)
 
 
+def _alloc(*shape):
+    """Zeros in Fortran order, on a cache line as the kernels like it."""
+    size = int(np.prod(shape))
+    buf = np.zeros(size + 16, dtype=np.float32)
+    start = -buf.ctypes.data % 64 // buf.itemsize
+    return buf[start : start + size].reshape(shape, order="F")
+
+
+class _HexResidual:
+    """What ``us_residual_hex`` needs of a mesh of hexahedra, by argument."""
+
+    def __init__(self, block, S, i_wall, start_cell, i_node_cell):
+        self.kernel = ember.fortran.us_residual_hex
+        self.args = {
+            "i_face": block.i_face.T,
+            "s": S,
+            # f2py takes no empty array
+            "i_wall": i_wall if i_wall.size else np.zeros(1, dtype=np.int32),
+            "n_wall": i_wall.size,
+            "i_cell_face": block.i_cell_face.T,
+            "start": start_cell,
+            "i_cell": i_node_cell,
+            "flow": _alloc(8, block.n_face),
+            "resid_cell": _alloc(8, block.n_cell),
+        }
+
+
+class _TetResidual:
+    """What ``us_residual_tet`` needs of a mesh of tetrahedra, by argument."""
+
+    def __init__(self, block, i_wall):
+        self.kernel = ember.fortran.us_residual_tet
+        n_node = block.n_node
+        r = np.asarray(block.nodes.r_nd)
+        Omega = np.float32(block.nodes.Omega_nd)
+
+        # Edges from each node to those above it
+        start, i_other = block.i_node_node
+        i_node = np.repeat(np.arange(n_node, dtype=np.int32), np.diff(start))
+        above = i_other > i_node
+        i_node, i_other = i_node[above], i_other[above]
+        S = _alloc(4, i_node.size)
+        ember.fortran.us_edge_area(
+            i_cell_node=block.i_cell_node.T,
+            i_cell_face=block.i_cell_face.T,
+            i_face=block.i_face.T,
+            da=block.dA_nd.T,
+            start=self._rows(i_node, n_node),
+            i_other=i_other,
+            s=S,
+        )
+        S[2] *= 0.5 * (r[i_node] + r[i_other])
+        S[3] = Omega * S[2]
+
+        # One part to a thread, and the edges between parts once for each end
+        n_part = int(ember.fortran.omp_pool.pool_nthreads())
+        if n_node < _N_NODE_PART * n_part:
+            n_part = 1
+        part = np.linspace(0, n_node, n_part + 1).astype(np.int32)
+        part_of = np.repeat(np.arange(n_part, dtype=np.int32), np.diff(part))
+        cut = part_of[i_node] != part_of[i_other]
+        if cut.any():
+            i_cut = np.stack((i_node[cut], i_other[cut]))
+            i_cut = np.concatenate((i_cut, i_cut[::-1]), axis=1)
+            S_cut = np.concatenate((S[:, cut], -S[:, cut]), axis=1)
+            i_node, i_other = i_node[~cut], i_other[~cut]
+            S_in = _alloc(4, i_node.size)
+            S_in[:] = S[:, ~cut]
+            S = S_in
+        else:
+            # One that no part has, as f2py takes no empty array
+            i_cut, S_cut = np.zeros((2, 1), dtype=np.int32), np.zeros((4, 1))
+        order = np.argsort(part_of[i_cut[0]], kind="stable")
+
+        # Each node of each boundary face, with the other two after it
+        faces = np.flatnonzero(block.i_face_cell[:, 1] < 0)
+        turns = ([0, 1, 2], [1, 2, 0], [2, 0, 1])
+        i_corner = np.concatenate([block.i_face[faces][:, t] for t in turns]).T
+        S_corner = np.empty((4, i_corner.shape[1]), dtype=np.float32)
+        S_corner[:3] = np.tile(block.dA_nd[faces].T, 3)
+        r_corner = r[i_corner]
+        S_corner[2] *= 0.75 * r_corner[0] + 0.125 * (r_corner[1] + r_corner[2])
+        S_corner[3] = Omega * S_corner[2]
+        is_open = np.tile(~np.isin(faces, i_wall), 3).astype(np.float32)
+        order_corner = np.argsort(i_corner[0], kind="stable")
+
+        self.args = {
+            "start": self._rows(i_node, n_node),
+            "i_other": i_other,
+            "s": S,
+            "i_cut": np.asfortranarray(i_cut[:, order]),
+            "s_cut": np.asfortranarray(S_cut[:, order], dtype=np.float32),
+            "i_corner": np.asfortranarray(i_corner[:, order_corner]),
+            "s_corner": np.asfortranarray(S_corner[:, order_corner]),
+            "is_open": is_open[order_corner],
+            "part": part,
+            "part_cut": self._rows(part_of[i_cut[0]] if cut.any() else [], n_part),
+            "part_corner": self._rows(part_of[i_corner[0]], n_part),
+        }
+
+    @staticmethod
+    def _rows(row, n_row):
+        """Where each row starts in a list sorted by row."""
+        start = np.zeros(n_row + 1, dtype=np.int32)
+        np.cumsum(
+            np.bincount(np.asarray(row, dtype=int), minlength=n_row), out=start[1:]
+        )
+        return start
+
+
 class _March:
     """Everything one march owns: the mesh as the kernels want it, the state, and
     their scratch, all allocated here and never during a step.
 
     The conserved variables are marched in :attr:`cons`, components first, and
-    copied back to the nodes of the block by :meth:`write_back`.
+    copied back to the nodes of the block by :meth:`write_back`. They are the
+    first five components of :attr:`state`, which the kernels take, and whose other
+    three are zero.
     """
 
     def __init__(self, block, conf):
         if not isinstance(block, UnstructuredBlock) or not block.n_cell:
-            raise TypeError("TetSolver needs an UnstructuredBlock that has cells.")
+            raise TypeError(
+                "UnstructuredSolver needs an UnstructuredBlock that has cells."
+            )
         unknown = set(block.bconds) - set(block.patch)
         if unknown:
             raise ValueError(f"Boundary conditions on no patch: {sorted(unknown)}.")
@@ -256,16 +376,17 @@ class _March:
 
         # The transpose of an array in C order is the same memory in the order
         # of the kernels, components first
-        self.i_face = block.i_face.T
         self.i_cell_face = block.i_cell_face.T
         self.i_cell_node = block.i_cell_node.T
         self.start_cell, self.i_node_cell = block.i_node_cell
         start, self.i_neighbour, self.n_free = _smoothing_neighbours(block)
         self.start_neighbour = start.T
-        self.vol = block.vol_nd
-        self.dA = np.empty((4, n_face), dtype=np.float32, order="F")
-        self.dA[:3] = block.dA_nd.T
-        np.sqrt(np.einsum("xf,xf->f", self.dA[:3], self.dA[:3]), out=self.dA[3])
+        dA = block.dA_nd
+        self.S = _alloc(4, n_face)
+        self.S[:3] = dA.T
+        self.S[2] *= block._to_faces(self.r)
+        self.S[3] = self.Omega * self.S[2]
+        self.area = np.sqrt(np.einsum("fx,fx->f", dA, dA))
 
         # Boundary conditions
         kinds = {Inlet: _InletNodes, Outlet: _OutletNodes}
@@ -287,26 +408,40 @@ class _March:
         self.i_wall_node, proj = _wall_projection(block, walls)
         self.proj = proj.astype(np.float32).T.copy(order="F")
 
-        def alloc(*shape):
-            return np.zeros(shape, dtype=np.float32, order="F")
-
-        self.cons, self.cons0 = alloc(5, n_node), alloc(5, n_node)
-        self.rbar = alloc(5, n_node)
+        self.state, self.state0 = _alloc(8, n_node), _alloc(8, n_node)
+        self.cons, self.cons0 = self.state[:5], self.state0[:5]
+        self.resid = _alloc(8, n_node)
         # The scree scheme keeps the last residual; Runge-Kutta reads none
-        self.rprev = self.rbar if conf.n_stage else alloc(5, n_node)
+        self.rprev = self.resid if conf.n_stage else _alloc(8, n_node)
         self.lag = 0.0
-        self.rho, self.u, self.P = alloc(n_node), alloc(n_node), alloc(n_node)
-        self.a, self.dt_node = alloc(n_node), alloc(n_node)
-        # Two nodal vectors for the filter. The equation of state and the face
-        # flows borrow them.
-        self.work = alloc(9 * n_node + 5 * n_node)
-        self.flow, self.resid = alloc(5, n_face), alloc(5, n_cell)
-        self.source, self.dt_cell = alloc(n_cell), alloc(n_cell)
-        self.rfac = np.zeros(5, dtype=np.float32)
-        self.cons_avg = alloc(5, n_node) if conf.n_step_avg > 1 else None
+        self.rho, self.u, self.P = _alloc(n_node), _alloc(n_node), _alloc(n_node)
+        self.a, self.dt_node, self.dt_cell = (
+            _alloc(n_node),
+            _alloc(n_node),
+            _alloc(n_cell),
+        )
+        # The filter borrows q, which is made again after it, and another like it
+        # that the equation of state borrows too
+        self.q, self.work = _alloc(8, n_node), _alloc(8, n_node)
+        self.rfac = np.zeros(8, dtype=np.float32)
+        self.state_avg = _alloc(8, n_node) if conf.n_step_avg > 1 else None
+        self.i_step = 0
+
+        if block.i_face.shape[1] == 3:
+            self.residual = _TetResidual(block, self.i_wall)
+        else:
+            self.residual = _HexResidual(
+                block, self.S, self.i_wall, self.start_cell, self.i_node_cell
+            )
+        # The polar source is what balances a uniform pressure
+        self.source, self.K = _alloc(n_node), _alloc(n_node)
+        self.q[7] = 1.0
+        self.update_residual()
+        self.K[:] = -self.resid[2]
 
         self._check_smoothing()
         self.cons[:] = nodes.conserved_nd.T
+        self.P_offset = np.float32(0.0)
         self.update_pressure()
         self.P_offset = self.P.mean()
         self.update_bconds()
@@ -321,8 +456,8 @@ class _March:
         term is at most twice the directions a node is free to move in.
         """
         conf = self.conf
-        x = np.random.default_rng(0).standard_normal(self.cons.shape, dtype=np.float32)
-        x, last = np.asfortranarray(x), np.empty_like(self.cons)
+        x, last = _alloc(*self.state.shape), _alloc(*self.state.shape)
+        x[:] = np.random.default_rng(0).standard_normal(x.shape, dtype=np.float32)
         for _ in range(n_iter):
             x /= np.sqrt(np.mean(x**2))
             last[:] = x
@@ -338,16 +473,15 @@ class _March:
             )
 
     def _filter(self, x, sf2, sf4):
-        g, filt = _buffers.carve_view(self.work, x.shape, x.shape)
-        ember.fortran.tet_smooth(
-            cons=x,
+        ember.fortran.us_smooth(
+            x=x,
             start=self.start_neighbour,
             i_node=self.i_neighbour,
             n_free=self.n_free,
             sf2=sf2,
             sf4=sf4,
-            g=g,
-            filt=filt,
+            g=self.q,
+            filt=self.work,
         )
 
     def get_convergence(self):
@@ -355,25 +489,18 @@ class _March:
         the inlet and outlet."""
         change = np.abs(self.cons - self.cons0).mean(axis=1, dtype=np.float64)
         change[3] /= self.block.nodes.r_mid_nd
-        self.write_back()
-        nodes = self.block.nodes
-        mdot_ref = self.fluid.rhoV_ref * nodes.L_ref**2
+        # As ember.average would, but that a patch may have no net flow
+        s_node = self.fluid.get_s(self.rho, self.u)
         stations = []
         for kind, sign in ((Inlet, -1.0), (Outlet, 1.0)):
-            mdot = ho = s = 0.0
-            for label in self.labels[kind]:
-                cut = self.block.boundary(label)
-                m = sign * ember.average.flow_mass(cut) * nodes.Nb
-                mdot += m
-                ho += m * ember.average.mass_average(cut.nodes.ho, cut)
-                s += m * ember.average.mass_average(cut.nodes.s, cut)
-            stations.append(
-                (
-                    mdot / mdot_ref,
-                    ho / mdot / self.fluid.u_ref,
-                    s / mdot / self.fluid.Rgas_ref,
-                )
-            )
+            faces = np.concatenate([self.block.patch[i] for i in self.labels[kind]])
+            i_node = self.block.i_face[faces]
+            rhoV = self.q[4:7][:, i_node].mean(axis=2, dtype=np.float64)
+            flow = sign * np.einsum("xf,xf->f", rhoV, self.S[:3, faces])
+            mdot = flow.sum()
+            ho = flow @ self.q[3][i_node].mean(axis=1) / mdot
+            s = flow @ s_node[i_node].mean(axis=1) / mdot
+            stations.append((mdot * self.block.nodes.Nb, ho, s))
         mdot, ho, s = np.array(stations).T
         return ConvergenceStep(residual=change, mdot=mdot, ho=ho, s=s)
 
@@ -381,13 +508,15 @@ class _March:
         """Take one step, from a flow that meets the boundary conditions, whose
         pressure is current, to another."""
         conf = self.conf
-        _buffers.par_copy(self.cons0, self.cons)
-        self.update_timestep()
+        _buffers.par_copy(self.state0, self.state)
+        if self.i_step % conf.n_step_dt == 0:
+            self.update_timestep()
+        self.i_step += 1
         self.update_residual()
         if conf.n_stage == 0:
             # The first step has no last residual, and so takes no lag
             self.march(conf.cfl, lag=self.lag)
-            _buffers.par_copy(self.rprev, self.rbar)
+            _buffers.par_copy(self.rprev, self.resid)
             self.lag = 1.0
         else:
             for i_stage in range(conf.n_stage):
@@ -396,7 +525,7 @@ class _March:
                     self.update_pressure()
                     self.update_residual()
                 self.march(conf.cfl / (conf.n_stage - i_stage), lag=0.0)
-        self._filter(self.cons, conf.sf2 * conf.cfl, conf.sf4 * conf.cfl)
+        self._filter(self.state, conf.sf2 * conf.cfl, conf.sf4 * conf.cfl)
         self.update_bconds()
         self.apply_bconds()
         self.update_pressure()
@@ -404,7 +533,10 @@ class _March:
     def apply_bconds(self):
         """Impose the boundary conditions: walls, then inlets and outlets, which
         have the last word where they meet."""
-        ember.fortran.tet_wall(self.cons, self.r, self.i_wall_node, self.proj)
+        if self.i_wall_node.size:
+            ember.fortran.us_wall(
+                self.state, self.r, self.Omega, self.i_wall_node, self.proj
+            )
         for bcond in self.bconds:
             bcond.apply(self.cons)
 
@@ -423,10 +555,10 @@ class _March:
             )
 
     def march(self, scale, lag):
-        ember.fortran.tet_march(
-            cons=self.cons,
-            cons0=self.cons0,
-            rbar=self.rbar,
+        ember.fortran.us_march(
+            cons=self.state,
+            cons0=self.state0,
+            resid=self.resid,
             rprev=self.rprev,
             dt_node=self.dt_node,
             scale=scale,
@@ -441,65 +573,60 @@ class _March:
             bcond.update(self.cons)
 
     def update_pressure(self):
-        """Pressure, density and internal energy at the nodes from the flow."""
-        ember.fortran.tet_primitive(self.cons, self.r, self.rho, self.u)
+        """Pressure at the nodes from the flow, and what else follows from it."""
+        ember.fortran.us_primitive(self.state, self.r, self.rho, self.u)
         # The fluid gives the enthalpy and temperature with the pressure
         n = self.r.size
         h, T = _buffers.carve_view(self.work, (n,), (n,))
         self.fluid.get_P_h_T(self.rho, self.u, self.P, h, T)
-
-    def update_residual(self):
-        """Residual of the cells, and its mean round each node."""
-        ember.fortran.tet_residual(
-            cons=self.cons,
+        ember.fortran.us_pack(
+            cons=self.state,
             r=self.r,
             p=self.P,
+            k=self.K,
             p_offset=self.P_offset,
             omega=self.Omega,
-            i_face=self.i_face,
-            da=self.dA,
-            i_wall=self.i_wall,
-            i_cell_face=self.i_cell_face,
+            q=self.q,
             source=self.source,
-            q=_buffers.carve_view(self.work, (9, self.r.size)),
-            flow=self.flow,
-            resid=self.resid,
         )
-        ember.fortran.tet_node_mean(
-            self.resid, self.start_cell, self.i_node_cell, self.rbar
+
+    def update_residual(self):
+        """Residual at the nodes, summed over the cells round each."""
+        self.residual.kernel(
+            q=self.q,
+            source=self.source,
+            resid=self.resid,
+            **self.residual.args,
         )
 
     def update_timestep(self):
-        """Time step at the nodes, and the polar source, held between stages."""
+        """Time step at the nodes, over the number of cells round each."""
         self.fluid.get_a(self.rho, self.u, out=self.a)
-        ember.fortran.tet_timestep(
-            cons=self.cons,
+        ember.fortran.us_timestep(
+            q=self.q,
             r=self.r,
-            p=self.P,
             a=self.a,
-            p_offset=self.P_offset,
             omega=self.Omega,
-            vol=self.vol,
-            da=self.dA,
+            s=self.S,
+            area=self.area,
             i_cell_node=self.i_cell_node,
             i_cell_face=self.i_cell_face,
             start=self.start_cell,
             i_cell=self.i_node_cell,
             dt_cell=self.dt_cell,
             dt_node=self.dt_node,
-            source=self.source,
         )
 
-    def write_back(self, cons=None):
+    def write_back(self, state=None):
         """Copy the flow to the nodes of the block."""
         nodes = self.block.nodes
-        nodes.conserved_nd[:] = (self.cons if cons is None else cons).T
+        nodes.conserved_nd[:] = (self.state if state is None else state)[:5].T
         nodes.update_cached_conserved()
 
 
 @dataclass(frozen=True)
-class TetSolver(BaseSolver):
-    """Settings of a march on tetrahedra, with the names they have in
+class UnstructuredSolver(BaseSolver):
+    """Settings of a march on an unstructured mesh, with the names they have in
     :class:`~ember.solver.Solver`."""
 
     n_step: int = 5000
@@ -510,6 +637,9 @@ class TetSolver(BaseSolver):
 
     n_step_avg: int = 1
     """Average the flow over this many steps at the end."""
+
+    n_step_dt: int = 5
+    """Steps between updates of the time step, which is held in between."""
 
     n_stage: int = 4
     """Runge-Kutta stages per step, or 0 for the scree scheme."""
@@ -529,6 +659,8 @@ class TetSolver(BaseSolver):
     """Limit on the change at a node over the mean change; 0 for none."""
 
     def __post_init__(self):
+        if self.n_step_dt < 1:
+            raise ValueError(f"n_step_dt must be >= 1, got {self.n_step_dt}.")
         if self.n_stage < 0:
             raise ValueError(f"n_stage must be >= 0, got {self.n_stage}.")
         if not 0 <= self.n_step_avg <= self.n_step:
@@ -538,7 +670,7 @@ class TetSolver(BaseSolver):
             )
 
     def run(self, grid, workdir=None):
-        """March a volume of tetrahedra in place.
+        """March a volume of tetrahedra or hexahedra in place.
 
         Parameters
         ----------
@@ -578,9 +710,9 @@ class TetSolver(BaseSolver):
             if i_step % self.n_step_log == 0:
                 hist.record_convergence(i_step, march.get_convergence())
                 logger.info("%s", hist.format_message(n_step=self.n_step))
-            if march.cons_avg is not None and i_step >= self.n_step - self.n_step_avg:
-                march.cons_avg += march.cons / np.float32(self.n_step_avg)
-        average = march.cons_avg if not hist.diverged else None
+            if march.state_avg is not None and i_step >= self.n_step - self.n_step_avg:
+                march.state_avg += march.state / np.float32(self.n_step_avg)
+        average = march.state_avg if not hist.diverged else None
         march.write_back(average)
         return hist.trim()
 

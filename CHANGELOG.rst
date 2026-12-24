@@ -8,9 +8,11 @@ public API without a deprecation period.
 Unreleased
 ----------
 
-* Add ``ember.tet_solver``, a prototype inviscid solver on tetrahedra, and volumes of
-  tetrahedra to ``UnstructuredBlock``: ``from_tets``, ``from_structured`` of a 3D
-  block, and ``boundary``
+* Add ``ember.unstructured_solver``, a prototype inviscid solver on tetrahedra or
+  hexahedra
+* ``UnstructuredBlock`` can hold a volume of tetrahedra or hexahedra, from
+  ``from_cells`` or ``from_structured`` of a 3D block, and surfaces of
+  quadrilaterals, from ``from_structured`` with ``split=False``
 * Area vectors of an ``UnstructuredBlock`` measure theta from the centre of each
   face, as those of a structured block do, and not from the origin of theta. Their
   radial component changes on any face with area in the theta direction, and with it

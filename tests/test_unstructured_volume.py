@@ -14,6 +14,8 @@ Test cases:
 - test_geometry_follows_nodes: changed coordinates change the areas and volumes
 - test_copy_and_pickle: cells and patches survive, and a copy owns its nodes
 - test_bad_mesh: each fault in a mesh raises an error that names it
+- test_hexahedra_match_structured: volumes, areas, neighbours and averages
+- test_quads_match_triangles: averages through a surface of either
 - test_tri_area_theta_invariant: turning a surface leaves its areas alone
 """
 
@@ -35,6 +37,11 @@ def duct():
 @pytest.fixture
 def tets(duct):
     return UnstructuredBlock.from_structured(duct)
+
+
+@pytest.fixture
+def hexes(duct):
+    return UnstructuredBlock.from_structured(duct, split=False)
 
 
 def _dA_out(tets):
@@ -108,7 +115,7 @@ def test_input_order_does_not_matter(tets):
         label: rng.permuted(tets.i_face[faces], axis=1)
         for label, faces in tets.patch.items()
     }
-    other = UnstructuredBlock.from_tets(tets.nodes, i_tet, patches)
+    other = UnstructuredBlock.from_cells(tets.nodes, i_tet, patches)
     np.testing.assert_allclose(other.vol_nd, tets.vol_nd, rtol=1e-5)
     for label in patches:
         np.testing.assert_allclose(
@@ -162,7 +169,7 @@ def test_bad_mesh(tets):
     tris = {k: tets.i_face[v] for k, v in tets.patch.items()}
 
     def build(i_tet=i_tet, **change):
-        return UnstructuredBlock.from_tets(nodes, i_tet, {**tris, **change})
+        return UnstructuredBlock.from_cells(nodes, i_tet, {**tris, **change})
 
     build()
     with pytest.raises(ValueError, match="more than two cells"):
@@ -189,22 +196,62 @@ def test_bad_mesh(tets):
     more._data[:-1] = nodes._data
     more._data[-1] = nodes._data[-1]
     with pytest.raises(ValueError, match="belong to no cell"):
-        UnstructuredBlock.from_tets(more, i_tet, tris)
+        UnstructuredBlock.from_cells(more, i_tet, tris)
     squashed = nodes.copy()
     squashed.set_x(np.zeros(nodes.shape))
     with pytest.raises(ValueError, match="no volume"):
-        UnstructuredBlock.from_tets(squashed, i_tet, tris)
+        UnstructuredBlock.from_cells(squashed, i_tet, tris)
 
     # Faults that only the faces themselves can have
     args = (nodes, tets.i_face, tets.i_face_cell)
     with pytest.raises(ValueError, match="before the boundary"):
         UnstructuredBlock(nodes, tets.i_face[::-1], tets.i_face_cell[::-1])
-    with pytest.raises(ValueError, match="four faces"):
+    with pytest.raises(ValueError, match="exactly 4 faces"):
         UnstructuredBlock(nodes, tets.i_face[:-1], tets.i_face_cell[:-1])
     with pytest.raises(ValueError, match="not on the boundary"):
         UnstructuredBlock(*args, {"a": [0]})
     with pytest.raises(ValueError, match="Only a volume"):
         UnstructuredBlock(nodes, tets.i_face, patch={"a": [0]})
+
+
+def test_hexahedra_match_structured(duct, hexes):
+    assert (hexes.n_cell, hexes.i_face.shape[1]) == (24 * 8 * 8, 4)
+    np.testing.assert_allclose(hexes.vol_nd, duct.vol_nd.ravel(order="F"), rtol=1e-5)
+    av = ember.average
+    for label, side in (("i1", duct[-1]), ("j1", duct[:, -1]), ("k1", duct[:, :, -1])):
+        cut = hexes.boundary(label)
+        area, want = av.total_area(cut), av.total_area(side)
+        np.testing.assert_allclose(np.abs(area), np.abs(want), rtol=1e-5, atol=1e-8)
+    outlet = hexes.boundary("i1")
+    np.testing.assert_allclose(av.flow_mass(outlet), av.flow_mass(duct[-1]), rtol=1e-5)
+
+    # Edges, and not the diagonals of faces
+    start, i_node = hexes.i_node_node
+    node = 12 + 25 * (4 + 9 * 4)
+    near = [node + step for step in (-225, -25, -1, 1, 25, 225)]
+    np.testing.assert_array_equal(i_node[start[node] : start[node + 1]], near)
+
+    # The nodes of a cell in another place round it
+    corners = duct.size
+    i_cell = np.arange(corners).reshape(duct.shape, order="F")
+    ring = ((1, 0), (1, 1), (0, 1), (0, 0))
+    i_cell = np.stack(
+        [i_cell[a : a + 24, b : b + 8, c : c + 8] for c in (1, 0) for a, b in ring], -1
+    ).reshape(-1, 8)
+    patches = {k: hexes.i_face[v] for k, v in hexes.patch.items()}
+    other = UnstructuredBlock.from_cells(hexes.nodes, i_cell, patches)
+    np.testing.assert_allclose(other.vol_nd.sum(), hexes.vol_nd.sum(), rtol=1e-6)
+
+
+def test_quads_match_triangles(duct):
+    cut = duct[10]
+    quads = UnstructuredBlock.from_structured(cut, split=False)
+    tris = UnstructuredBlock.from_structured(cut)
+    assert 2 * quads.n_face == tris.n_face
+    av = ember.average
+    np.testing.assert_allclose(quads.dA, av._get_dA(cut).reshape(-1, 3), rtol=1e-5)
+    for func in (av.flow_mass, av.total_area):
+        np.testing.assert_allclose(func(quads), func(tris), rtol=1e-3, atol=1e-7)
 
 
 def test_tri_area_theta_invariant(duct):

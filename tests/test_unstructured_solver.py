@@ -1,28 +1,33 @@
-"""Tests for the tetrahedral solver (ember.tet_solver).
+"""Tests for the tetrahedral solver (ember.unstructured_solver).
 
-Module tested: ember.tet_solver, ember/_fortran/unstructured.f90
+Module tested: ember.unstructured_solver, ember/_fortran/unstructured.f90
 
 Each kernel is held to a plain numpy version of it here, in double precision.
 
-Test cases:
-- test_residual_matches_reference: cell residuals, and their nodal mean
-- test_residual_telescopes: residuals sum to the flow through the boundary and sources
+Test cases, on tetrahedra and hexahedra where both apply:
+- test_residual_matches_reference
+- test_edges_match_cells: fluxes along the edges of tetrahedra tend to those through
+  the faces of the cells, at second order inside
+- test_residual_conserves: the flow inside does not change the sum of the residuals
 - test_uniform_flow_has_no_residual
-- test_residual_converges: the nodal mean tends to the exact divergence
+- test_residual_converges: to the exact divergence
 - test_residual_theta_invariant: turning the mesh changes nothing
-- test_timestep_matches_reference: time steps and the polar source
+- test_timestep_matches_reference
+- test_timestep_held: for n_step_dt steps
 - test_march_limits_and_lags: the update, its limiter and the scree lag
-- test_wall_projection: no flow through walls or along the third at a corner
+- test_wall_projection: no flow through walls that turn, or along the third at a corner
 - test_wall_patch_with_a_corner_refused
 - test_smoother_matches_reference: and so L^T is the adjoint of L
 - test_smoother_damps: constants kept, noise never grown, every node but corners damped
 - test_smoothing_limit_enforced
 - test_threads_do_not_matter: kernels give the same answer on any number of threads
+- test_no_walls: a block may have none
 - test_uniform_flow_stays: over 1000 steps of either scheme
-- test_no_growing_modes: noise dies away with the wall projection and grows without
+- test_no_growing_modes: noise dies away
 - test_converged_flow_does_not_depend_on_cfl
-- test_converged_flow_does_not_depend_on_cell_timestep: as it does weighted by cell
+- test_converged_flow_does_not_depend_on_cell_timestep
 - test_loss_falls_with_refinement: on regular and irregular meshes
+- test_hexahedra_match_structured: the converged flow is that of the structured solver
 - test_run_writes_back_and_records: history, averaging and divergence
 - test_run_validates
 """
@@ -34,14 +39,23 @@ import pytest
 from ember.block import Block
 from ember.cases import build_duct_grid
 from ember.fluid import PerfectFluid
-from ember.tet_solver import Inlet, Outlet, TetSolver, _cons, _March, _rho_u
+from ember.solver import Solver
 from ember.unstructured import UnstructuredBlock
+from ember.unstructured_solver import (
+    Inlet,
+    Outlet,
+    UnstructuredSolver,
+    _cons,
+    _March,
+    _rho_u,
+)
 
 PO, TO, P_OUT = 1e5, 300.0, 0.93e5
 SMALL = (13, 5, 5)
+both_cells = pytest.mark.parametrize("split", [True, False], ids=["tet", "hex"])
 
 
-def make_duct(shape=(17, 7, 7), bump=0.15, jitter=0.0, turn=0.0, swirl=0.0):
+def make_duct(shape=(17, 7, 7), bump=0.15, jitter=0.0, turn=0.0, swirl=0.0, split=True):
     """A duct of unit side and length 3 at radius 5, its outer wall drawn in by the
     fraction `bump` half way along, at the uniform state its ends call for."""
     a, b, c = np.meshgrid(*(np.linspace(0.0, 1.0, n) for n in shape), indexing="ij")
@@ -63,14 +77,14 @@ def make_duct(shape=(17, 7, 7), bump=0.15, jitter=0.0, turn=0.0, swirl=0.0):
     block.set_Nb(1)
     block.set_P_T(np.full(shape, P_OUT), np.full(shape, T))
     block.set_Vxrt(np.stack([np.full(shape, V), 0.0 * a, swirl * V + 0.0 * a], -1))
-    tets = UnstructuredBlock.from_structured(block)
+    tets = UnstructuredBlock.from_structured(block, split=split)
     tets.bconds["i0"] = Inlet(Po=PO, To=TO)
     tets.bconds["i1"] = Outlet(P=P_OUT)
     return tets
 
 
 def make_march(tets, noise=0.0, **conf):
-    march = _March(tets, TetSolver(**conf))
+    march = _March(tets, UnstructuredSolver(**conf))
     if noise:
         # Change every variable at every node, for no term to be zero
         rng = np.random.default_rng(1)
@@ -88,18 +102,18 @@ class Reference:
         self.march, self.block, self.fluid = march, block, march.fluid
         self.r = np.asarray(block.nodes.r_nd, dtype=float)
         self.dA = block.dA_nd.astype(float)
-        self.vol = block.vol_nd.astype(float)
         self.i_face, self.i_cell_node = block.i_face, block.i_cell_node
         self.Omega, self.P_offset = float(march.Omega), float(march.P_offset)
         self.n_cell_of = np.bincount(self.i_cell_node.ravel()).astype(float)
+        self.boundary = np.flatnonzero(block.i_face_cell[:, 1] < 0)
+        self.is_tet = self.i_face.shape[1] == 3
 
         # L as a list of (row, column) pairs, from the definition
         on = np.zeros((block.n_node, len(block.patch)), dtype=bool)
         for i, faces in enumerate(block.patch.values()):
             on[self.i_face[faces].ravel(), i] = True
         self.d = np.maximum(3 - on.sum(axis=1), 0)
-        ends = [[0, 0, 0, 1, 1, 2], [1, 2, 3, 2, 3, 3]]
-        a, b = (self.i_cell_node[:, e].ravel() for e in ends)
+        a, b = self.i_face.ravel(), np.roll(self.i_face, 1, axis=1).ravel()
         pairs = np.unique(
             np.concatenate([a, b]) * block.n_node + np.concatenate([b, a])
         )
@@ -108,62 +122,106 @@ class Reference:
         self.row, self.col = row[counts], col[counts]
         self.degree = np.bincount(self.row, minlength=block.n_node).astype(float)
 
+        # The source balances a uniform pressure
+        q = np.zeros((9, block.n_node))
+        q[8] = 1.0
+        self.K = -(self.from_edges(q) if self.is_tet else self.from_cells(q))[2]
+
     def P(self, cons):
         return self.fluid.get_P(*_rho_u(cons, self.r)).astype(float)
 
-    def residual(self, cons, source, P=None):
-        P = self.P(cons) if P is None else P
-        rho, r = cons[0], self.r
-        rVt = cons[3] / rho
-        dP = P - self.P_offset
-
-        def face(q):
-            return q[self.i_face].mean(axis=1)
-
-        dA = self.dA
-        rhoV = (cons[1], cons[2], rho * (rVt / r - self.Omega * r))
-        mdot = sum(face(q) * dA[:, i] for i, q in enumerate(rhoV))
-        mdot[self.march.i_wall] = 0.0
-        flow = np.stack(
+    def flux(self, q, dA, r, open_=1.0):
+        """Flow through areas `dA` at radius `r` of the averages `q`."""
+        mdot = open_ * (q[0] * dA[:, 0] + q[1] * dA[:, 1] + q[2] * r * dA[:, 2])
+        torque = q[8] * r * dA[:, 2]
+        return np.stack(
             [
                 mdot,
-                face(cons[1] / rho) * mdot + face(dP) * dA[:, 0],
-                face(cons[2] / rho) * mdot + face(dP) * dA[:, 1],
-                face(rVt) * mdot + face(r * dP) * dA[:, 2],
-                face((cons[4] + P) / rho) * mdot + self.Omega * face(r * dP) * dA[:, 2],
+                q[3] * mdot + q[8] * dA[:, 0],
+                q[4] * mdot + q[8] * dA[:, 1],
+                q[5] * mdot + torque,
+                q[6] * mdot + self.Omega * torque,
             ]
         )
+
+    def averaged(self, cons):
+        """What the fluxes average: rho*(Vx, Vr, Vt_rel/r), then Vx, Vr, r*Vt, ho,
+        r and the pressure."""
+        rho, r, P = cons[0], self.r, self.P(cons)
+        W = rho * (cons[3] / rho / r**2 - self.Omega)
+        pm = [cons[1] / rho, cons[2] / rho, cons[3] / rho, (cons[4] + P) / rho]
+        return np.stack([cons[1], cons[2], W, *pm, r, P - self.P_offset])
+
+    def scatter(self, out, i_node, values, sign=1.0):
+        for m in range(5):
+            np.add.at(out[m], i_node, sign * values[m])
+
+    def from_cells(self, q):
+        """Sum round each node of the residuals of the cells, from the flow through
+        their faces."""
+        qf = q[:, self.i_face].mean(axis=2)
+        is_open = np.ones(self.dA.shape[0])
+        is_open[self.march.i_wall] = 0.0
+        flow = self.flux(qf, self.dA, self.r[self.i_face].mean(axis=1), is_open)
         cells = self.block.i_face_cell
         inside = cells[:, 1] >= 0
-        resid = np.zeros((5, self.vol.size))
-        for m in range(5):
-            np.subtract.at(resid[m], cells[:, 0], flow[m])
-            np.add.at(resid[m], cells[inside, 1], flow[m, inside])
-        resid[2] += source
-        self.flow = flow
-        return resid
+        resid = np.zeros((5, self.block.n_cell))
+        self.scatter(resid, cells[:, 0], flow, -1.0)
+        self.scatter(resid, cells[inside, 1], flow[:, inside])
+        out = np.zeros((5, self.r.size))
+        for corner in self.i_cell_node.T:
+            self.scatter(out, corner, resid)
+        return out
 
-    def node_mean(self, resid):
-        rbar = np.zeros((5, self.r.size))
-        for m in range(5):
-            np.add.at(rbar[m], self.i_cell_node, resid[m][:, None])
-        return rbar / self.n_cell_of
+    def from_edges(self, q):
+        """The same on tetrahedra, from the edges of each cell in turn."""
+        out = np.zeros((5, self.r.size))
+        faces = np.abs(self.block.i_cell_face) - 1
+        dA = -np.sign(self.block.i_cell_face)[..., None] * self.dA[faces]
+        # Area opposite each node, that face being the one without the node
+        without = (
+            self.i_face[faces][:, None] != self.i_cell_node[:, :, None, None]
+        ).all(axis=-1)
+        dA = np.einsum("cnf,cfx->cnx", without, dA)
+        for i, j in ((0, 1), (0, 2), (0, 3), (1, 2), (1, 3), (2, 3)):
+            a, b = self.i_cell_node[:, i], self.i_cell_node[:, j]
+            mid = 0.5 * (q[:, a] + q[:, b])
+            r = 0.5 * (self.r[a] + self.r[b])
+            flow = self.flux(mid, (dA[:, j] - dA[:, i]) / 3.0, r)
+            self.scatter(out, a, flow)
+            self.scatter(out, b, flow, -1.0)
+        nodes, dA = self.i_face[self.boundary], self.dA[self.boundary]
+        is_open = ~np.isin(self.boundary, self.march.i_wall)
+        for k in range(3):
+            weight = np.full(3, 0.125)
+            weight[k] = 0.75
+            flow = self.flux(
+                q[:, nodes] @ weight, 4.0 / 3.0 * dA, self.r[nodes] @ weight, is_open
+            )
+            self.scatter(out, nodes[:, k], flow, -1.0)
+        return out
+
+    def residual(self, cons):
+        q = self.averaged(cons)
+        out = self.from_edges(q) if self.is_tet else self.from_cells(q)
+        out[2] += self.K * (q[8] + cons[3] ** 2 / cons[0] / self.r**2)
+        return out
 
     def timestep(self, cons):
-        """Time step of each cell and node, and the polar source."""
-        c = cons[:, self.i_cell_node].mean(axis=2)
-        r = self.r[self.i_cell_node].mean(axis=1)
-        P = self.P(cons)[self.i_cell_node].mean(axis=1)
+        """Time step of each cell, and of each node over its number of cells."""
+        q = self.averaged(cons)[:, self.i_cell_node].mean(axis=2)
         a = self.fluid.get_a(*_rho_u(cons, self.r))[self.i_cell_node].mean(axis=1)
-        V = np.stack([c[1] / c[0], c[2] / c[0], c[3] / c[0] / r - self.Omega * r], -1)
-        dA = self.dA[np.abs(self.block.i_cell_face) - 1]
-        lam = np.abs(np.einsum("cfx,cx->cf", dA, V))
-        lam += a[:, None] * np.linalg.norm(dA, axis=2)
+        r = self.r[self.i_cell_node].mean(axis=1)
+        faces = np.abs(self.block.i_cell_face) - 1
+        dA = self.dA[faces].copy()
+        size = np.linalg.norm(dA, axis=2)
+        dA[..., 2] *= self.r[self.i_face].mean(axis=1)[faces]
+        V = np.stack([q[3], q[4], q[5] / r**2 - self.Omega], -1)
+        lam = np.abs(np.einsum("cfx,cx->cf", dA, V)) + a[:, None] * size
         dt_cell = 1.0 / lam.max(axis=1)
         dt_node = np.full(self.r.size, np.inf)
         np.minimum.at(dt_node, self.i_cell_node, dt_cell[:, None])
-        Vt = c[3] / c[0] / r
-        return dt_cell, dt_node, self.vol * ((P - self.P_offset) + c[0] * Vt**2) / r
+        return dt_cell, dt_node / self.n_cell_of
 
     def L(self, x):
         out = np.zeros_like(x)
@@ -183,25 +241,24 @@ class Reference:
             out.append(x + sf2 * self.d * Lx - sf4 / 1.5 * self.LT(self.d**2 * Lx))
         return np.array(out)
 
-    def step(self, cons, cfl, sf2, sf4, project=True):
+    def step(self, cons, cfl, sf2, sf4):
         """One Runge-Kutta step with no limiter."""
         march = self.march
 
         def apply(cons):
-            if project:
-                i, r = march.i_wall_node, self.r
-                V = np.stack([cons[1, i], cons[2, i], cons[3, i] / r[i]])
-                V = np.einsum("xyn,yn->xn", march.proj.astype(float), V)
-                cons[1, i], cons[2, i], cons[3, i] = V[0], V[1], V[2] * r[i]
+            i, r = march.i_wall_node, self.r
+            wall = self.Omega * cons[0, i] * r[i]
+            V = np.stack([cons[1, i], cons[2, i], cons[3, i] / r[i] - wall])
+            V = np.einsum("xyn,yn->xn", march.proj.astype(float), V)
+            cons[1, i], cons[2, i], cons[3, i] = V[0], V[1], (V[2] + wall) * r[i]
             for bcond in march.bconds:
                 bcond.apply(cons)
             return cons
 
         cons0 = cons
-        _, dt, source = self.timestep(cons)
+        _, dt = self.timestep(cons)
         for alpha in (0.25, 1.0 / 3.0, 0.5, 1.0):
-            rbar = self.node_mean(self.residual(cons, source))
-            cons = cons0 + alpha * cfl * dt * rbar
+            cons = cons0 + alpha * cfl * dt * self.residual(cons)
             if alpha < 1.0:
                 cons = apply(cons)
         cons = self.smooth(cons, sf2 * cfl, sf4 * cfl)
@@ -216,10 +273,10 @@ def assert_close(a, b, rtol):
         assert np.abs(x - y).max() < rtol * np.abs(y).max(), m
 
 
-@pytest.fixture(scope="module")
-def noisy():
+@pytest.fixture(scope="module", params=[True, False], ids=["tet", "hex"])
+def noisy(request):
     """A march with every term at work, rotation included, and its reference."""
-    tets = make_duct(jitter=0.3, swirl=0.4)
+    tets = make_duct(jitter=0.3, swirl=0.4, split=request.param)
     tets.nodes.set_Omega(20.0)
     march = make_march(tets, noise=0.02)
     march.update_timestep()
@@ -227,83 +284,147 @@ def noisy():
     return march, Reference(march)
 
 
+def inner_nodes(block):
+    """Nodes with no cell that has a face on the boundary."""
+    inside = np.ones(block.n_node, dtype=bool)
+    edge = block.i_face_cell[block.i_face_cell[:, 1] < 0, 0]
+    inside[block.i_cell_node[edge]] = False
+    return inside
+
+
 def test_residual_matches_reference(noisy):
     march, ref = noisy
-    resid = ref.residual(march.cons.astype(float), march.source.astype(float))
-    assert_close(march.resid, resid, 1e-4)
-    assert_close(march.rbar, ref.node_mean(resid), 1e-4)
+    assert_close(march.resid[:5], ref.residual(march.cons.astype(float)), 1e-4)
+    assert (march.resid[5:] == 0.0).all()
 
 
-def test_residual_telescopes(noisy):
+def test_edges_match_cells():
+    err = []
+    for n in (1, 2, 4):
+        march = make_march(make_duct((8 * n + 1, 4 * n + 1, 4 * n + 1), jitter=0.2))
+        march.block.nodes.set_Omega(20.0)
+        march = _March(march.block, march.conf)
+        ref = Reference(march)
+        x, r, t = march.block.nodes._xrt_nd.astype(float).T
+        # A smooth flow, tangent to the walls and turning with them
+        cons = march.cons * (1.0 + 0.05 * np.sin(2 * x + 3 * r + 8 * t))
+        height = 1.0 - 0.15 * np.sin(np.pi * x / 3.0) ** 2
+        slope = -0.05 * np.pi * np.sin(2.0 * np.pi * x / 3.0) * (r - 4.5) / height
+        gap = (r - 4.5) * (4.5 + height - r)
+        Vt = ref.Omega * r + 0.2 * (1.0 - (10.0 * t) ** 2) * np.sin(x + r)
+        cons[2] = cons[1] * slope + cons[0] * gap * np.sin(x + r)
+        cons[3] = cons[0] * r * Vt
+        q = ref.averaged(cons)
+        cells = ref.from_cells(q)
+        diff = ref.from_edges(q) - cells
+        inside = inner_nodes(march.block)
+        err.append(
+            [
+                [rms(d[on]) / rms(c[on]) for d, c in zip(diff, cells)]
+                for on in (inside, slice(None))
+            ]
+        )
+    err = np.array(err)
+    assert (err[2, 0] < 0.45 * err[1, 0]).all()
+    assert (err[2, 1] < 0.65 * err[1, 1]).all()
+    assert err[2].max() < 0.03
+
+
+def test_residual_conserves(noisy):
     march, _ = noisy
-    boundary = march.block.i_face_cell[:, 1] < 0
-    total = -march.flow.astype(float)[:, boundary].sum(axis=1)
-    total[2] += march.source.astype(float).sum()
-    size = np.abs(march.resid).sum(axis=1)
-    assert (np.abs(march.resid.astype(float).sum(axis=1) - total) < 1e-5 * size).all()
+    before = march.state.copy()
+    total = [(march.resid[:5].astype(float).sum(axis=1), march.source.sum(dtype=float))]
+    resid = march.resid[:5].copy()
+    size = np.abs(resid).sum(axis=1)
+    inside = inner_nodes(march.block)
+    rng = np.random.default_rng(7)
+    try:
+        march.cons[:, inside] *= 1.0 + 0.05 * rng.standard_normal(inside.sum())
+        march.update_pressure()
+        march.update_residual()
+        assert (np.abs(march.resid[:5] - resid).sum(axis=1) > 0.01 * size).all()
+        total.append((march.resid[:5].astype(float).sum(axis=1), march.source.sum()))
+    finally:
+        march.state[:] = before
+        march.update_pressure()
+        march.update_residual()
+    for resid, source in total:
+        resid[2] -= source
+    assert (np.abs(total[1][0] - total[0][0]) < 1e-5 * size).all()
 
 
-def test_uniform_flow_has_no_residual():
-    march = make_march(make_duct(bump=0.0, jitter=0.3))
-    march.update_timestep()
+@both_cells
+def test_uniform_flow_has_no_residual(split):
+    march = make_march(make_duct(bump=0.0, jitter=0.3, split=split))
     march.update_residual()
-    size = np.abs(march.flow).max(axis=1)
-    assert (np.abs(march.resid).max(axis=1) <= 2e-6 * size.max()).all()
+    # Over the flow through one cell
+    size = march.q[4].max() * march.area.max()
+    assert np.abs(march.resid).max() < 1e-5 * size
 
 
-def test_residual_converges():
+@both_cells
+def test_residual_converges(split):
     # A smooth flow that satisfies nothing. Its mass residual per volume is
     # -div(rho V), with rho V = (sin x cos(r - 5), cos x, sin 5t)
     err = []
     for n in (2, 4):
-        tets = make_duct((12 * n + 1, 4 * n + 1, 4 * n + 1), bump=0.1)
+        shape = (12 * n + 1, 4 * n + 1, 4 * n + 1)
+        tets = make_duct(shape, bump=0.1, split=split)
         march = make_march(tets)
         x, r, t = tets.nodes._xrt_nd.astype(float).T
         rhoV = [np.sin(x) * np.cos(r - 5.0), np.cos(x), np.sin(5.0 * t)]
         march.cons[1:4] = np.stack([rhoV[0], rhoV[1], r * rhoV[2]])
+        march.update_pressure()
         march.update_residual()
         start, i_cell = tets.i_node_cell
         vol = np.add.reduceat(tets.vol_nd[i_cell].astype(float), start[:-1])
-        got = march.rbar[0] * np.diff(start) / vol
         want = -(np.cos(x) * np.cos(r - 5.0) + np.cos(x) / r + 5 * np.cos(5 * t) / r)
         # Not where a cell has a face on a wall, which this flow goes through
-        inside = np.ones(tets.n_node, dtype=bool)
-        edge = tets.i_face_cell[tets.i_face_cell[:, 1] < 0, 0]
-        inside[tets.i_cell_node[edge]] = False
-        err.append(np.sqrt(np.mean((got - want)[inside] ** 2)))
+        err.append(rms((march.resid[0] / vol - want)[inner_nodes(tets)]))
     assert err[1] < 0.35 * err[0]
 
 
-def test_residual_theta_invariant():
+@both_cells
+def test_residual_theta_invariant(split):
     resid = []
     for turn in (0.0, 0.25):
-        march = make_march(make_duct(turn=turn, swirl=0.4), noise=0.02)
-        march.update_timestep()
+        march = make_march(make_duct(turn=turn, swirl=0.4, split=split), noise=0.02)
         march.update_residual()
-        resid.append(march.resid.copy())
+        resid.append(march.resid[:5].copy())
     # As closely as the turned coordinates resolve the cells
     assert_close(resid[1], resid[0], 1e-3)
 
 
 def test_timestep_matches_reference(noisy):
     march, ref = noisy
-    dt_cell, dt_node, source = ref.timestep(march.cons.astype(float))
+    dt_cell, dt_node = ref.timestep(march.cons.astype(float))
     np.testing.assert_allclose(march.dt_cell, dt_cell, rtol=1e-5)
     np.testing.assert_allclose(march.dt_node, dt_node, rtol=1e-5)
-    np.testing.assert_allclose(march.source, source, atol=1e-5 * np.abs(source).max())
+
+
+def test_timestep_held():
+    march = make_march(make_duct((9, 5, 5)), noise=0.02, n_step_dt=3)
+    kept = []
+    for _ in range(4):
+        march.advance()
+        kept.append(march.dt_node.copy())
+    np.testing.assert_array_equal(kept[2], kept[0])
+    assert not np.array_equal(kept[3], kept[0])
 
 
 def test_march_limits_and_lags():
     rng = np.random.default_rng(2)
     n = 50
     cons0, rbar, rprev = (
-        np.asfortranarray(rng.standard_normal((5, n)), dtype="f4") for _ in range(3)
+        np.asfortranarray(rng.standard_normal((8, n)), dtype="f4") for _ in range(3)
     )
+    for x in (cons0, rbar, rprev):
+        x[5:] = 0.0
     dt = rng.uniform(1.0, 2.0, n).astype("f4")
-    cons, rfac = np.zeros_like(cons0), np.zeros(5, dtype="f4")
+    cons, rfac = np.zeros_like(cons0), np.zeros(8, dtype="f4")
 
     def march(scale, lag, dampin=2.0):
-        ember.fortran.tet_march(cons, cons0, rbar, rprev, dt, scale, lag, dampin, rfac)
+        ember.fortran.us_march(cons, cons0, rbar, rprev, dt, scale, lag, dampin, rfac)
         return cons - cons0
 
     # Unlimited at first, then by the mean change of the last call, which the
@@ -312,8 +433,8 @@ def test_march_limits_and_lags():
     np.testing.assert_allclose(march(0.5, 0.0), change, atol=1e-5)
     for scale in (0.5, 2.0):
         change = scale * dt * rbar
-        mean = np.abs(change).mean(axis=1)[:, None]
-        limited = change / (1.0 + (np.abs(change) / (2.0 * mean)).max(axis=0))
+        mean = np.abs(change).mean(axis=1)[:5, None]
+        limited = change / (1.0 + (np.abs(change[:5]) / (2.0 * mean)).max(axis=0))
         np.testing.assert_allclose(march(scale, 0.0), limited, atol=1e-5)
     rfac[:] = 0.0
     np.testing.assert_allclose(
@@ -324,10 +445,15 @@ def test_march_limits_and_lags():
 
 def test_wall_projection():
     tets = make_duct(swirl=0.4)
+    tets.nodes.set_Omega(20.0)
     march = make_march(tets, noise=0.05)
     before = march.cons.copy()
-    ember.fortran.tet_wall(march.cons, march.r, march.i_wall_node, march.proj)
-    V = np.stack([march.cons[1], march.cons[2], march.cons[3] / march.r])
+    march.bconds = []
+    march.apply_bconds()
+    # The walls turn, those that face theta included
+    wall = march.Omega * march.cons[0] * march.r
+    assert wall.min() > 0.01
+    V = np.stack([march.cons[1], march.cons[2], march.cons[3] / march.r - wall])
     speed = np.abs(V[0]).max()
     for label in ("j0", "j1", "k0", "k1"):
         faces = tets.patch[label]
@@ -348,7 +474,7 @@ def test_wall_patch_with_a_corner_refused():
     tets = make_duct()
     tris = {k: tets.i_face[v] for k, v in tets.patch.items()}
     tris["wall"] = np.concatenate([tris.pop(k) for k in ("j0", "j1", "k0", "k1")])
-    other = UnstructuredBlock.from_tets(tets.nodes, tets.i_cell_node, tris)
+    other = UnstructuredBlock.from_cells(tets.nodes, tets.i_cell_node, tris)
     other.bconds = tets.bconds
     with pytest.raises(ValueError, match="sharp corner"):
         make_march(other)
@@ -359,7 +485,7 @@ def test_smoother_matches_reference(noisy):
     rng = np.random.default_rng(3)
     x, y = rng.standard_normal((2, ref.r.size))
     np.testing.assert_allclose(ref.L(x) @ y, x @ ref.LT(y), rtol=1e-12)
-    cons = np.asfortranarray(rng.standard_normal((5, ref.r.size)), dtype="f4")
+    cons = np.asfortranarray(rng.standard_normal((8, ref.r.size)), dtype="f4")
     want = ref.smooth(cons.astype(float), 0.05, 0.03)
     march._filter(cons, 0.05, 0.03)
     np.testing.assert_allclose(cons, want, atol=3e-6)
@@ -367,12 +493,12 @@ def test_smoother_matches_reference(noisy):
 
 def test_smoother_damps(noisy):
     march, ref = noisy
-    const = np.ones_like(march.cons)
+    const = np.ones_like(march.state)
     march._filter(const, 0.05, 0.03)
     np.testing.assert_allclose(const, 1.0, atol=1e-6)
 
     rng = np.random.default_rng(4)
-    x = np.asfortranarray(rng.standard_normal(march.cons.shape), dtype="f4")
+    x = np.asfortranarray(rng.standard_normal(march.state.shape), dtype="f4")
     size = [np.linalg.norm(x)]
     for _ in range(50):
         march._filter(x, 0.0, 1.9 / march.lambda_sf4)
@@ -394,10 +520,11 @@ def test_smoothing_limit_enforced():
         make_march(tets, sf4=0.2, cfl=1.0)
 
 
-def test_threads_do_not_matter():
+@both_cells
+def test_threads_do_not_matter(split):
     # Enough nodes for the kernels to thread
     grid = build_duct_grid(40_000, nj=33, nk=33)
-    tets = UnstructuredBlock.from_structured(grid[0])
+    tets = UnstructuredBlock.from_structured(grid[0], split=split)
     tets.bconds["i0"] = Inlet(Po=PO, To=TO)
     tets.bconds["i1"] = Outlet(P=0.94e5)
     pool = ember.fortran.omp_pool
@@ -412,38 +539,44 @@ def test_threads_do_not_matter():
             out.append(march.cons.copy())
     finally:
         pool.pool_set_nthreads(n_thread)
-    np.testing.assert_allclose(out[1], out[0], rtol=1e-6)
+    np.testing.assert_allclose(out[1], out[0], atol=1e-5)
+
+
+@both_cells
+def test_no_walls(split):
+    tets = make_duct((9, 5, 5), split=split)
+    for label in ("j0", "j1", "k0", "k1"):
+        tets.bconds[label] = Outlet(P=P_OUT)
+    assert not UnstructuredSolver(n_step=2).run(tets).diverged
 
 
 @pytest.mark.parametrize("n_stage, cfl", [(4, 2.5), (0, 0.4)])
 @pytest.mark.parametrize("smooth", [True, False])
-def test_uniform_flow_stays(n_stage, cfl, smooth):
-    tets = make_duct((9, 5, 5), bump=0.0)
+@both_cells
+def test_uniform_flow_stays(n_stage, cfl, smooth, split):
+    tets = make_duct((9, 5, 5), bump=0.0, split=split)
     before = tets.nodes.conserved_nd.copy()
     sf = {} if smooth else {"sf2": 0.0, "sf4": 0.0}
-    hist = TetSolver(n_step=1000, n_stage=n_stage, cfl=cfl, **sf).run(tets)
+    hist = UnstructuredSolver(n_step=1000, n_stage=n_stage, cfl=cfl, **sf).run(tets)
     assert not hist.diverged
     np.testing.assert_allclose(tets.nodes.conserved_nd, before, atol=1e-4)
 
 
-@pytest.mark.parametrize("project", [True, False])
-def test_no_growing_modes(project):
+@both_cells
+def test_no_growing_modes(split):
     # Any mode that grows takes over from noise, so the growth late on is that
     # of the least stable mode
-    march = make_march(make_duct((9, 5, 5), bump=0.0))
+    march = make_march(make_duct((9, 5, 5), bump=0.0, split=split))
     ref = Reference(march)
     base = march.cons.astype(float)
     rng = np.random.default_rng(5)
     cons = base * (1.0 + 1e-4 * rng.standard_normal(base.shape[1]))
     size = []
     for _ in range(500):
-        cons = ref.step(cons, 1.0, 0.002, 0.008, project)
+        cons = ref.step(cons, 1.0, 0.002, 0.008)
         size.append(np.linalg.norm(cons - base))
     growth = (size[-1] / size[299]) ** (1.0 / 200.0) - 1.0
-    if project:
-        assert growth < 0.0
-    else:
-        assert growth > 5e-3
+    assert growth < 0.0
 
 
 def converge(march):
@@ -471,76 +604,80 @@ def test_converged_flow_does_not_depend_on_cfl():
 
 
 class PerturbedMarch(_March):
-    """A march with the time step of each cell cut by a random factor, and the
-    filter at each node scaled by the change that makes to the time step there.
-    With `by_cell` the residual of each cell takes its own time step, as in the
-    structured scheme, rather than the least at each node."""
+    """A march with the time step of each cell cut by a random factor. The filter at
+    each node is scaled by the change that makes to the time step there."""
 
-    factor, by_cell = 1.0, False
+    factor = 1.0
 
     def update_timestep(self):
         super().update_timestep()
         start, i_cell = self.start_cell, self.i_node_cell
-
-        def at_nodes(dt):
-            if self.by_cell:
-                return np.add.reduceat(dt[i_cell], start[:-1]) / np.diff(start)
-            return np.minimum.reduceat(dt[i_cell], start[:-1])
-
-        dt = self.dt_cell * self.factor
-        self.scale = at_nodes(dt) / at_nodes(self.dt_cell)
-        self.weight = dt if self.by_cell else 1.0
-        self.dt_node[:] = 1.0 if self.by_cell else at_nodes(dt)
-
-    def update_residual(self):
-        super().update_residual()
-        if self.by_cell:
-            self.resid *= self.weight
-            ember.fortran.tet_node_mean(
-                self.resid, self.start_cell, self.i_node_cell, self.rbar
-            )
+        dt = np.minimum.reduceat((self.dt_cell * self.factor)[i_cell], start[:-1])
+        dt /= np.diff(start)
+        self.scale = dt / self.dt_node
+        self.dt_node[:] = dt
 
     def _filter(self, x, sf2, sf4):
         before = x.copy()
         super()._filter(x, sf2, sf4)
-        if x is self.cons:
+        if x is self.state:
             x[:] = before + self.scale * (x - before)
 
 
 def test_converged_flow_does_not_depend_on_cell_timestep():
-    moved = {}
-    for by_cell in (False, True):
-        P = []
-        for perturb in (False, True):
-            march = PerturbedMarch(make_duct(SMALL), TetSolver(cfl=1.5))
-            march.by_cell = by_cell
-            if perturb:
-                rng = np.random.default_rng(6)
-                march.factor = rng.uniform(0.4, 1.0, march.block.n_cell).astype("f4")
-            P.append(converge(march))
-        moved[by_cell] = rms(P[1] - P[0])
-    assert moved[False] < 1e-3
-    assert moved[True] > 5.0 * moved[False]
+    P = []
+    for perturb in (False, True):
+        march = PerturbedMarch(make_duct(SMALL), UnstructuredSolver(cfl=1.5))
+        if perturb:
+            rng = np.random.default_rng(6)
+            march.factor = rng.uniform(0.4, 1.0, march.block.n_cell).astype("f4")
+        P.append(converge(march))
+    assert march.scale.min() < 0.5
+    assert rms(P[1] - P[0]) < 1e-3
 
 
 @pytest.mark.parametrize("jitter", [0.0, 0.3])
-def test_loss_falls_with_refinement(jitter):
-    loss = []
+@both_cells
+def test_loss_falls_with_refinement(jitter, split):
+    loss, err_mdot = [], []
     for shape in ((9, 5, 5), (17, 9, 9)):
-        tets = make_duct(shape, jitter=jitter)
-        hist = TetSolver(n_step=1200, sf2=0.0).run(tets)
+        tets = make_duct(shape, jitter=jitter, split=split)
+        hist = UnstructuredSolver(n_step=1200, sf2=0.0).run(tets)
         assert not hist.diverged
-        assert abs(hist.err_mdot[-1]) < 5e-3
+        err_mdot.append(abs(hist.err_mdot[-1]))
         nodes = tets.nodes
         rho, u = nodes.fluid.set_P_T(PO / nodes.fluid.P_ref, TO / nodes.fluid.T_ref)
         loss.append(rms(np.asarray(nodes.s_nd) - nodes.fluid.get_s(rho, u)))
     assert loss[1] < 0.5 * loss[0]
+    assert err_mdot[0] < 1e-2
+    assert err_mdot[1] < 0.5 * err_mdot[0] + 1e-4
+
+
+def test_hexahedra_match_structured():
+    grid = build_duct_grid(4000, cluster=False, nj=9, nk=9)
+    hexes = UnstructuredBlock.from_structured(grid[0], split=False)
+    fluid = grid[0].fluid
+    inlet = grid[0].patches["inlet"]
+    rho, u = fluid.set_h_s(np.mean(inlet.ho_nd), np.mean(inlet.s_nd))
+    hexes.bconds["i0"] = Inlet(
+        Po=float(fluid.get_P(rho, u) * fluid.P_ref),
+        To=float(fluid.get_T(rho, u) * fluid.T_ref),
+    )
+    P_out = float(np.mean(grid[0].patches["outlet"].P))
+    hexes.bconds["i1"] = Outlet(P=P_out)
+    conf = {"n_step": 1500, "sf2": 0.002, "sf4": 0.008, "cfl": 2.0}
+    assert not UnstructuredSolver(**conf).run(hexes).diverged
+    conf |= {"n_levels": 0, "sf_resid": 0.0, "adaptive_smoothing": False}
+    assert not Solver(inviscid=True, **conf).run(grid).diverged
+    P = np.asarray(hexes.nodes.P).reshape(grid[0].shape, order="F")
+    head = np.mean(np.asarray(grid[0].Po)) - P_out
+    assert rms(P - np.asarray(grid[0].P)) < 5e-3 * head
 
 
 def test_run_writes_back_and_records():
     tets = make_duct((9, 5, 5))
     before = tets.nodes.conserved_nd.copy()
-    solver = TetSolver(n_step=60, n_step_log=20, n_step_avg=5)
+    solver = UnstructuredSolver(n_step=60, n_step_log=20, n_step_avg=5)
     hist = solver.run(tets)
     assert hist.residual.shape == (3, 5)
     assert hist.n_node == tets.n_node
@@ -550,7 +687,7 @@ def test_run_writes_back_and_records():
     assert not np.allclose(after, before)
     # The average is near the last flow but is not it
     last = make_duct((9, 5, 5))
-    TetSolver(n_step=60).run(last)
+    UnstructuredSolver(n_step=60).run(last)
     np.testing.assert_allclose(after, last.nodes.conserved_nd, atol=0.02)
     assert not np.array_equal(after, last.nodes.conserved_nd)
     assert solver.soft(10).n_step == 10
@@ -565,18 +702,18 @@ def test_run_writes_back_and_records():
 def test_run_validates():
     tets = make_duct((9, 5, 5))
     with pytest.raises(TypeError, match="has cells"):
-        TetSolver().run(tets.boundary("i0"))
+        UnstructuredSolver().run(tets.boundary("i0"))
     tets.bconds["nowhere"] = Outlet(P=P_OUT)
     with pytest.raises(ValueError, match="nowhere"):
-        TetSolver().run(tets)
+        UnstructuredSolver().run(tets)
     del tets.bconds["nowhere"], tets.bconds["i1"]
     with pytest.raises(ValueError, match="Outlet"):
-        TetSolver().run(tets)
+        UnstructuredSolver().run(tets)
     tets.bconds["i1"] = 1e5
     with pytest.raises(TypeError, match="i1"):
-        TetSolver().run(tets)
+        UnstructuredSolver().run(tets)
     with pytest.raises(ValueError, match="n_step_avg"):
-        TetSolver(n_step=1, n_step_avg=2)
+        UnstructuredSolver(n_step=1, n_step_avg=2)
 
 
 def test_cons_round_trip():

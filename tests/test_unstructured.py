@@ -59,7 +59,7 @@ def test_constructor_validates():
     with pytest.raises(TypeError, match="integer"):
         UnstructuredBlock(nodes, np.zeros((2, 3)))
     with pytest.raises(ValueError, match="shape"):
-        UnstructuredBlock(nodes, np.zeros((2, 4), dtype=int))
+        UnstructuredBlock(nodes, np.zeros((2, 5), dtype=int))
     with pytest.raises(ValueError, match="lie in"):
         UnstructuredBlock(nodes, [[0, 1, 4]])
     with pytest.raises(ValueError, match="lie in"):

@@ -113,9 +113,7 @@ Note that the sign convention is index-aligned. For example,
 increasing :math:`i` direction.  The area vector is shared between cells and so
 is not outward with respect to any particular cell.
 
-The area of a triangular face of an unstructured block is half the cross product
-of two of its edges, with :math:`\theta` again measured from the centre of the
-face.
+The faces of an unstructured block are the same, with :math:`D = A` in a triangle.
 
 .. _cell-volumes:
 
@@ -148,6 +146,5 @@ convention of the previous section, every :math:`\delta\mathbf{A}` points along
 the increasing index direction and so the lower face vectors point into the
 cell rather than out of it.
 
-The volume of a tetrahedron is the same sum over its four faces, with each area
-taken out of the cell, :math:`\theta` measured from the mean angle of its faces,
-and :math:`\mathbf{F}` averaged over the three nodes of each face.
+The volume of a cell of an unstructured block is the same sum over its faces, with
+each area taken out of the cell.

@@ -4,10 +4,84 @@
 their gates pass; phase 5 has not been started. Revised the same day after a
 review that ran the scheme in a throwaway numpy prototype; see "Prototype results".
 
-The code is `ember/unstructured.py`, `ember/tet_solver.py` and
+The code is `ember/unstructured.py`, `ember/unstructured_solver.py` and
 `_fortran/unstructured.f90`, the gates are in `tests/test_unstructured_volume.py`
-and `tests/test_tet_solver.py`, and `tools/run_tet_duct.py` runs the duct on tets
-or on the hexes they are split from.
+and `tests/test_unstructured_solver.py`, and `tools/run_unstructured_duct.py` runs
+the duct on tets, on hexes, or with the structured solver.
+
+What was built has since moved on from the plan. The next section says how, and
+wins where the rest of this document differs.
+
+## What was built instead
+
+### Tets: fluxes along edges, with no faces or cells
+
+The plan forms a flow through each face, a residual in each cell and a mean at each
+node: 12 faces, 6 cells and 23 cell-to-node links for every node. But a node only
+needs the *sum* of the residuals round it, because it has one time step. That is
+the second change above, and a hex scheme that weights each cell by its own time
+step cannot do this.
+
+In that sum the flow through every face inside the mesh that touches the node
+cancels. If the flux `F` is taken as linear over each cell, what is left is
+
+    sum_c R_c = sum over edges nm of  (F_n + F_m) . S_nm
+
+    S_nm = sum over cells on the edge of  (A_m - A_n) / 6
+
+with `A_n` the area, pointing out of the cell, of the face opposite node `n`. `S_nm` is
+antisymmetric, so the scheme conserves. A face of area `A` on the boundary takes
+`A . (F_n + (F_m + F_l)/6)` from each of its nodes `n`. There are 6 edges to a node,
+so this is one two-point flux in place of two three-point ones and their sums.
+
+`F` is ember's product of averages, now over the two ends of an edge. The mass and
+pressure terms are linear and so identical to those of the cells. The rest differ at
+second order inside and first at boundaries (`test_edges_match_cells`). Linearised about
+uniform flow the two schemes are the same.
+
+On hexes the sum does not reduce to edges, because the average over a quadrilateral is
+not that of a linear function. They keep the faces and cells.
+
+### Other changes
+
+- **Hexes** are supported, `UnstructuredBlock.from_cells` taking either kind of cell.
+  A mesh is all of one kind. Mixing them needs pyramids, and prisms for the walls.
+- **Polar source** at the nodes, `K_n * (P - P_offset + rho*Vt**2)`, worked out every
+  stage. `K_n` is what the discrete pressure terms leave of a uniform pressure, so
+  that uniform pressure is in balance to round-off.
+- **Rotating walls.** The projection removes the normal part of the velocity *relative*
+  to the wall. The plan has the absolute one, which is wrong on a wall that faces
+  theta and turns.
+- **The projection may not be needed with edges.** Without it, noise on the
+  9x5x5 duct at a CFL of 1 grows by over 0.5 per cent a step with the cells, and dies away
+  by 0.7 per cent a step with the edges. It is kept, as only that one mesh was tried.
+- **Time step** updated every 5 steps, as in the structured solver.
+- **Threads.** The edge loop adds to both ends, so the nodes are cut into one part per
+  thread and the edges between parts are worked out once for each side.
+
+### Speed
+
+Serial, on the 1M cell duct (1 011 465 nodes), Xeon E5-2640 v3, 2026-12-24:
+
+| Solver | us/node/step |
+|---|---|
+| Structured, cut down to the same scheme | 0.217 |
+| Structured, its own defaults on inviscid flow | 0.315 |
+| Hexes | 0.410 |
+| Tets | 0.413 |
+| Tets as planned, by faces and cells | 1.43 |
+
+Of the 0.41 for tets, edges are 0.22. The edge kernel is within about 15 per cent of the
+same loop in intrinsics, so the next gain has to come from touching memory less.
+Nodes in random order made an earlier version of that loop 4.5 times slower, so
+renumber any mesh that does not come from a structured one. Among sensible orders
+there is nothing to choose serially.
+
+Time to a solution is another matter. On the 100k duct hexes converge as fast per
+step as the cut-down structured solver, and to the same flow. Tets take at least three
+times the steps, their cells and so their time steps being smaller, and had not
+converged after 1500. The structured defaults, with multigrid and residual
+smoothing, take about a quarter of the steps of the cut-down solver.
 
 ## Goal
 
