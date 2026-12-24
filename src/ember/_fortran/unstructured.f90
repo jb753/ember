@@ -11,14 +11,15 @@
 ! Loops over the components of an item are marked `omp simd`, and those over a
 ! list `novector`. Left alone GCC packs items together with shuffles and stores
 ! them at one width to read back at another, which stalls: march_range took 170 ns
-! a node that way. Fluxes over an edge took 80 ns a node per stage written out
-! in scalars and 45 as here, the same kernel in intrinsics taking 39.
+! a node that way.
 !
-! In edge_range and march_range the components have one loop between other loops,
-! not two in a row. -floop-nest-optimize takes two and turns them back into
-! scalars, in a section marked cold: 80 ns for edge_range and 45 for march_range,
-! against 45 and 9. The other kernels are no worse for it. After any change, time
-! them in the real build (tools/run_unstructured_duct.py).
+! In march_range the components have one loop between other loops, not two in a
+! row. -floop-nest-optimize takes two and turns them back into scalars, in a
+! section marked cold: 45 ns a node against 9. The other kernels are no worse for
+! it. After any change, time them in the real build
+! (tools/run_unstructured_duct.py).
+!
+! The loops over the neighbours of a node are in unstructured.c.
 !
 ! Indices of nodes, faces and cells come from numpy and count from zero. The
 ! exception is i_cell_face, which counts from one so that its sign can say
@@ -37,23 +38,92 @@
 ! docs/dev/unstructured_tets.md.
 !
 ! Threads. Kernels gather, each item written by the thread that has it, but for
-! edge_range. That adds to both ends of an edge, so the nodes are cut into parts,
-! one to a thread, and the edges between parts are listed for each apart.
+! ember_us_edge_range. That adds to both ends of an edge, so the nodes are cut into
+! parts, one to a thread, and the edges between parts are listed for each apart.
 !
 ! Each kernel hands ranges of items to a noinline helper, for the reason given
 ! in omp_pool.f90.
 module unstructured_helpers
     implicit none
     private
-    public :: primitive_range, pack_range, edge_range, cut_range, boundary_range
-    public :: face_range, wall_face_range, cell_range, node_sum_range
-    public :: cell_step_range, node_step_range
-    public :: march_range, second_diff_range, fourth_diff_range
-    public :: US_CHUNK, US_OMP_MIN
+    public :: primitive_range, pack_range, cut_range, boundary_range
+    public :: wall_face_range
+    public :: edge_step_range, cell_step_range, node_step_range
+    public :: extrapolate_range, march_range
+    public :: change_range, fine_sum_range, coarse_sum_range, coarse_step_range
+    public :: spread_range, add_coarse_range
+    public :: ember_us_edge_range, ember_us_face_range, ember_us_cell_range
+    public :: ember_us_node_sum_range, ember_us_implicit_range
+    public :: ember_us_second_diff_range, ember_us_fourth_diff_range
+    public :: US_CHUNK, US_CHUNK_GROUP, US_OMP_MIN
 
     ! Items handed to a thread at once, and the fewest worth threading
     integer, parameter :: US_CHUNK = 4096
     integer, parameter :: US_OMP_MIN = 32768
+    ! Groups of nodes, about eight to a group
+    integer, parameter :: US_CHUNK_GROUP = 512
+
+    ! See unstructured.c
+    interface
+        subroutine ember_us_edge_range(q, source, start, i_other, S, resid, i0, i1) &
+                bind(C, name="ember_us_edge_range")
+            use iso_c_binding, only: c_int32_t, c_float
+            real(c_float), intent(in) :: q(*), source(*), S(*)
+            integer(c_int32_t), intent(in) :: start(*), i_other(*)
+            real(c_float), intent(inout) :: resid(*)
+            integer(c_int32_t), value, intent(in) :: i0, i1
+        end subroutine ember_us_edge_range
+        subroutine ember_us_face_range(q, i_face, S, flow, f0, f1) &
+                bind(C, name="ember_us_face_range")
+            use iso_c_binding, only: c_int32_t, c_float
+            real(c_float), intent(in) :: q(*), S(*)
+            integer(c_int32_t), intent(in) :: i_face(*)
+            real(c_float), intent(inout) :: flow(*)
+            integer(c_int32_t), value, intent(in) :: f0, f1
+        end subroutine ember_us_face_range
+        subroutine ember_us_cell_range(flow, i_cell_face, resid, c0, c1) &
+                bind(C, name="ember_us_cell_range")
+            use iso_c_binding, only: c_int32_t, c_float
+            real(c_float), intent(in) :: flow(*)
+            integer(c_int32_t), intent(in) :: i_cell_face(*)
+            real(c_float), intent(inout) :: resid(*)
+            integer(c_int32_t), value, intent(in) :: c0, c1
+        end subroutine ember_us_cell_range
+        subroutine ember_us_node_sum_range(resid_cell, source, start, i_cell, resid, &
+                i0, i1) bind(C, name="ember_us_node_sum_range")
+            use iso_c_binding, only: c_int32_t, c_float
+            real(c_float), intent(in) :: resid_cell(*), source(*)
+            integer(c_int32_t), intent(in) :: start(*), i_cell(*)
+            real(c_float), intent(inout) :: resid(*)
+            integer(c_int32_t), value, intent(in) :: i0, i1
+        end subroutine ember_us_node_sum_range
+        subroutine ember_us_implicit_range(b, x, start, i_other, sf, y, i0, i1) &
+                bind(C, name="ember_us_implicit_range")
+            use iso_c_binding, only: c_int32_t, c_float
+            real(c_float), intent(in) :: b(*), x(*)
+            integer(c_int32_t), intent(in) :: start(*), i_other(*)
+            real(c_float), value, intent(in) :: sf
+            real(c_float), intent(inout) :: y(*)
+            integer(c_int32_t), value, intent(in) :: i0, i1
+        end subroutine ember_us_implicit_range
+        subroutine ember_us_second_diff_range(x, start, i_node, n_free, sf2, sf4, &
+                g, filt, i0, i1) bind(C, name="ember_us_second_diff_range")
+            use iso_c_binding, only: c_int32_t, c_float
+            real(c_float), intent(in) :: x(*)
+            integer(c_int32_t), intent(in) :: start(*), i_node(*), n_free(*)
+            real(c_float), value, intent(in) :: sf2, sf4
+            real(c_float), intent(inout) :: g(*), filt(*)
+            integer(c_int32_t), value, intent(in) :: i0, i1
+        end subroutine ember_us_second_diff_range
+        subroutine ember_us_fourth_diff_range(g, filt, start, i_node, x, i0, i1) &
+                bind(C, name="ember_us_fourth_diff_range")
+            use iso_c_binding, only: c_int32_t, c_float
+            real(c_float), intent(in) :: g(*), filt(*)
+            integer(c_int32_t), intent(in) :: start(*), i_node(*)
+            real(c_float), intent(inout) :: x(*)
+            integer(c_int32_t), value, intent(in) :: i0, i1
+        end subroutine ember_us_fourth_diff_range
+    end interface
 
 contains
 
@@ -102,54 +172,8 @@ contains
         end do
     end subroutine pack_range
 
-    ! Nodal residuals from the edges within a part, nodes i0 to i1, and the
-    ! source, starting from zero. Row i holds the edges from i to nodes above it, with the area
-    ! out of the other end.
-    subroutine edge_range(q, source, start, i_other, S, resid, i0, i1, n, ne)
-        implicit none
-        !GCC$ ATTRIBUTES noinline :: edge_range
-        integer, intent(in) :: i0, i1, n, ne
-        integer, intent(in) :: start(n+1), i_other(ne)
-        real, intent(in) :: q(8, n), source(n), S(4, ne)
-        real, intent(inout) :: resid(8, n)
-        integer :: i, j, k, m
-        real :: mdot, w, P, f, total(4), total_mass
-        do i = i0, i1
-            do m = 1, 8
-                resid(m, i) = 0e0
-            end do
-        end do
-        !GCC$ novector
-        do i = i0, i1
-            total = 0e0
-            total_mass = 0e0
-            !GCC$ novector
-            do k = start(i) + 1, start(i+1)
-                j = i_other(k) + 1
-                mdot = (q(5, i) + q(5, j)) * S(1, k) &
-                     + (q(6, i) + q(6, j)) * S(2, k) &
-                     + (q(7, i) + q(7, j)) * S(3, k)
-                w = 0.5e0 * mdot
-                P = q(8, i) + q(8, j)
-                !$omp simd private(f)
-                do m = 1, 4
-                    f = w * (q(m, i) + q(m, j)) + P * S(m, k)
-                    total(m) = total(m) + f
-                    resid(m+1, j) = resid(m+1, j) - f
-                end do
-                total_mass = total_mass + mdot
-                resid(1, j) = resid(1, j) - mdot
-            end do
-            !$omp simd
-            do m = 1, 4
-                resid(m+1, i) = resid(m+1, i) + total(m)
-            end do
-            resid(1, i) = resid(1, i) + total_mass
-            resid(3, i) = resid(3, i) + source(i)
-        end do
-    end subroutine edge_range
-
-    ! The same for edges to another part, written at the first end only
+    ! Nodal residuals from the edges to another part, written at the first end
+    ! only, that being the one the area points into
     subroutine cut_range(q, i_cut, S, resid, k0, k1, n, nk)
         implicit none
         !GCC$ ATTRIBUTES noinline :: cut_range
@@ -209,38 +233,7 @@ contains
         end do
     end subroutine boundary_range
 
-    ! Flow through each quadrilateral face, in the direction of its area
-    subroutine face_range(q, i_face, S, flow, f0, f1, n, nf)
-        implicit none
-        !GCC$ ATTRIBUTES noinline :: face_range
-        integer, intent(in) :: f0, f1, n, nf
-        integer, intent(in) :: i_face(4, nf)
-        real, intent(in) :: q(8, n), S(4, nf)
-        real, intent(inout) :: flow(8, nf)
-        integer :: f, m, i1, i2, i3, i4
-        real :: mdot, w, P
-        !GCC$ novector
-        do f = f0, f1
-            i1 = i_face(1, f) + 1
-            i2 = i_face(2, f) + 1
-            i3 = i_face(3, f) + 1
-            i4 = i_face(4, f) + 1
-            mdot = 0.25e0 * ( &
-                (q(5, i1) + q(5, i2) + q(5, i3) + q(5, i4)) * S(1, f) &
-              + (q(6, i1) + q(6, i2) + q(6, i3) + q(6, i4)) * S(2, f) &
-              + (q(7, i1) + q(7, i2) + q(7, i3) + q(7, i4)) * S(3, f))
-            w = 0.25e0 * mdot
-            P = 0.25e0 * (q(8, i1) + q(8, i2) + q(8, i3) + q(8, i4))
-            !$omp simd
-            do m = 1, 4
-                flow(m+1, f) = w * (q(m, i1) + q(m, i2) + q(m, i3) + q(m, i4)) &
-                             + P * S(m, f)
-            end do
-            flow(1, f) = mdot
-        end do
-    end subroutine face_range
-
-    ! Flow through each wall face, over what face_range left there: no mass,
+    ! Flow through each wall face, over what ember_us_face_range left there: no mass,
     ! and so only the pressure terms
     subroutine wall_face_range(q, i_face, S, i_wall, flow, w0, w1, n, nf, nw)
         implicit none
@@ -264,64 +257,26 @@ contains
         end do
     end subroutine wall_face_range
 
-    ! Net flow into each hexahedral cell
-    subroutine cell_range(flow, i_cell_face, resid, c0, c1, nf, nc)
+    ! Time step over volume of each node of a mesh of tetrahedra, over the number of
+    ! cells round it, from its metric: see us_timestep_tet
+    subroutine edge_step_range(q, r, a, Omega, metric, dt_node, i0, i1, n)
         implicit none
-        !GCC$ ATTRIBUTES noinline :: cell_range
-        integer, intent(in) :: c0, c1, nf, nc
-        integer, intent(in) :: i_cell_face(6, nc)
-        real, intent(in) :: flow(8, nf)
-        real, intent(inout) :: resid(8, nc)
-        integer :: c, i, f, m
-        real :: total(8), way
-        !GCC$ novector
-        do c = c0, c1
-            total = 0e0
-            !GCC$ novector
-            do i = 1, 6
-                f = abs(i_cell_face(i, c))
-                way = real(sign(1, i_cell_face(i, c)))
-                !$omp simd
-                do m = 1, 8
-                    total(m) = total(m) + way * flow(m, f)
-                end do
-            end do
-            !$omp simd
-            do m = 1, 8
-                resid(m, c) = total(m)
-            end do
-        end do
-    end subroutine cell_range
-
-    ! Nodal residuals from those of the cells round each node, and the source
-    subroutine node_sum_range(resid_cell, source, start, i_cell, resid, i0, i1, &
-            n, nc, nnc)
-        implicit none
-        !GCC$ ATTRIBUTES noinline :: node_sum_range
-        integer, intent(in) :: i0, i1, n, nc, nnc
-        integer, intent(in) :: start(n+1), i_cell(nnc)
-        real, intent(in) :: resid_cell(8, nc), source(n)
-        real, intent(inout) :: resid(8, n)
-        integer :: i, k, c, m
-        real :: t(8)
-        !GCC$ novector
+        !GCC$ ATTRIBUTES noinline :: edge_step_range
+        integer, intent(in) :: i0, i1, n
+        real, intent(in) :: q(8, n), r(n), a(n), Omega, metric(8, n)
+        real, intent(inout) :: dt_node(n)
+        integer :: i
+        real :: Vx, Vr, Vt, square
         do i = i0, i1
-            t = 0e0
-            !GCC$ novector
-            do k = start(i) + 1, start(i+1)
-                c = i_cell(k) + 1
-                !$omp simd
-                do m = 1, 8
-                    t(m) = t(m) + resid_cell(m, c)
-                end do
-            end do
-            !$omp simd
-            do m = 1, 8
-                resid(m, i) = t(m)
-            end do
-            resid(3, i) = resid(3, i) + source(i)
+            Vx = q(1, i)
+            Vr = q(2, i)
+            Vt = q(3, i) / r(i) - Omega * r(i)
+            square = Vx * (metric(1, i) * Vx + metric(4, i) * Vr + metric(5, i) * Vt) &
+                   + Vr * (metric(2, i) * Vr + metric(6, i) * Vt) &
+                   + Vt * metric(3, i) * Vt
+            dt_node(i) = 1e0 / (sqrt(max(square, 0e0)) + a(i) * metric(7, i))
         end do
-    end subroutine node_sum_range
+    end subroutine edge_step_range
 
     ! Time step over volume of each cell, from the largest spectral radius over
     ! its faces, with the mean velocity and speed of sound of its nodes
@@ -387,26 +342,45 @@ contains
         end do
     end subroutine node_step_range
 
-    ! Advance from cons0 by scale*dt*((1 + lag)*resid - lag*rprev), limited by
-    ! the reciprocal means rmean, and sum the size of the unlimited change
-    subroutine march_range(cons, cons0, resid, rprev, dt_node, scale, lag, rmean, &
-            sum_abs, i0, i1, n)
+    ! Residual extrapolated half a step for the scree scheme, keeping the last
+    subroutine extrapolate_range(resid, rprev, lag, i0, i1, n)
+        implicit none
+        !GCC$ ATTRIBUTES noinline :: extrapolate_range
+        integer, intent(in) :: i0, i1, n
+        real, intent(inout) :: resid(8, n), rprev(8, n)
+        real, intent(in) :: lag
+        integer :: i, m
+        real :: now
+        !GCC$ novector
+        do i = i0, i1
+            !$omp simd private(now)
+            do m = 1, 8
+                now = resid(m, i)
+                resid(m, i) = now + lag * (now - rprev(m, i))
+                rprev(m, i) = now
+            end do
+        end do
+    end subroutine extrapolate_range
+
+    ! Advance from cons0 by scale*dt*resid, limited by the reciprocal means rmean,
+    ! and sum the size of the unlimited change
+    subroutine march_range(cons, cons0, resid, dt_node, scale, rmean, sum_abs, &
+            i0, i1, n)
         implicit none
         !GCC$ ATTRIBUTES noinline :: march_range
         integer, intent(in) :: i0, i1, n
-        real, intent(in) :: cons0(8, n), resid(8, n), rprev(8, n), dt_node(n)
-        real, intent(in) :: scale, lag, rmean(8)
+        real, intent(in) :: cons0(8, n), resid(8, n), dt_node(n)
+        real, intent(in) :: scale, rmean(8)
         real, intent(inout) :: cons(8, n), sum_abs(8)
         integer :: i, m
-        real :: d(8), total(8), w, dt, lag1
+        real :: d(8), total(8), w, dt
         total = 0e0
-        lag1 = 1e0 + lag
         !GCC$ novector
         do i = i0, i1
             dt = scale * dt_node(i)
             !$omp simd
             do m = 1, 8
-                d(m) = dt * (lag1 * resid(m, i) - lag * rprev(m, i))
+                d(m) = dt * resid(m, i)
             end do
             w = max(abs(d(1)) * rmean(1), abs(d(2)) * rmean(2), abs(d(3)) * rmean(3), &
                     abs(d(4)) * rmean(4), abs(d(5)) * rmean(5))
@@ -422,76 +396,159 @@ contains
         end do
     end subroutine march_range
 
-    ! First pass of the filter. With L x the mean over the neighbours that count
-    ! less the value here, store in g the part of the fourth-order term that
-    ! goes to each of those neighbours, and in filt all but what this node
-    ! will take from others.
-    subroutine second_diff_range(x, start, i_node, n_free, sf2, sf4, g, filt, &
-            i0, i1, n, nnn)
+    ! The residual that would have made the change of the last step without its
+    ! coarse correction, summed over each group, and then x0 = x
+    subroutine change_range(x, x0, dt_node, cfl, start, i_member, rate, corr, &
+            change, g0, g1, n, ng, nm)
         implicit none
-        !GCC$ ATTRIBUTES noinline :: second_diff_range
-        integer, intent(in) :: i0, i1, n, nnn
-        integer, intent(in) :: start(4, n), i_node(nnn), n_free(n)
-        real, intent(in) :: x(8, n), sf2, sf4
-        real, intent(inout) :: g(8, n), filt(8, n)
-        integer :: i, j, k, m, count
-        real :: t(8), d, w, wg, wf
+        !GCC$ ATTRIBUTES noinline :: change_range
+        integer, intent(in) :: g0, g1, n, ng, nm
+        real, intent(in) :: x(8, n), dt_node(n), cfl, rate(ng), corr(8, ng)
+        integer, intent(in) :: start(ng+1), i_member(nm)
+        real, intent(inout) :: x0(8, n), change(8, ng)
+        integer :: g, i, k, m
+        real :: t(8), w
         !GCC$ novector
-        do i = i0, i1
-            count = start(3, i) - start(1, i)
+        do g = g0, g1
+            !$omp simd
+            do m = 1, 8
+                t(m) = -rate(g) * corr(m, g)
+            end do
+            !GCC$ novector
+            do k = start(g) + 1, start(g+1)
+                i = i_member(k) + 1
+                w = 1e0 / (cfl * dt_node(i))
+                !$omp simd
+                do m = 1, 8
+                    t(m) = t(m) + w * (x(m, i) - x0(m, i))
+                    x0(m, i) = x(m, i)
+                end do
+            end do
+            !$omp simd
+            do m = 1, 8
+                change(m, g) = t(m)
+            end do
+        end do
+    end subroutine change_range
+
+    ! Residual summed over the nodes of each group, plus the lagged term. That
+    ! follows the difference of `change` from the sums of the last step at the rate
+    ! rf, and memory holds what it needs of both.
+    subroutine fine_sum_range(resid, start, i_member, change, rf, memory, corr, &
+            g0, g1, n, ng, nm)
+        implicit none
+        !GCC$ ATTRIBUTES noinline :: fine_sum_range
+        integer, intent(in) :: g0, g1, n, ng, nm
+        real, intent(in) :: resid(8, n), change(8, ng), rf
+        integer, intent(in) :: start(ng+1), i_member(nm)
+        real, intent(inout) :: memory(8, ng), corr(8, ng)
+        integer :: g, i, k, m
+        real :: t(8), lagged
+        !GCC$ novector
+        do g = g0, g1
             t = 0e0
             !GCC$ novector
-            do k = start(1, i) + 1, start(3, i)
-                j = i_node(k) + 1
+            do k = start(g) + 1, start(g+1)
+                i = i_member(k) + 1
                 !$omp simd
                 do m = 1, 8
-                    t(m) = t(m) + x(m, j)
+                    t(m) = t(m) + resid(m, i)
                 end do
             end do
-            w = 1e0 / real(max(count, 1))
-            d = real(n_free(i))
-            if (count == 0) d = 0e0
-            wg = sf4 * d * d * w / 1.5e0
-            wf = sf2 * d + sf4 * d * d / 1.5e0
-            !$omp simd
+            !$omp simd private(lagged)
             do m = 1, 8
-                t(m) = w * t(m) - x(m, i)
-                g(m, i) = wg * t(m)
-                filt(m, i) = x(m, i) + wf * t(m)
+                lagged = rf * change(m, g) + memory(m, g)
+                memory(m, g) = (1e0 - rf) * lagged - rf * t(m)
+                corr(m, g) = t(m) + lagged
             end do
         end do
-    end subroutine second_diff_range
+    end subroutine fine_sum_range
 
-    ! Second pass: take from every node this one is a neighbour of
-    subroutine fourth_diff_range(g, filt, start, i_node, x, i0, i1, n, nnn)
+    ! Sum over each group of groups
+    subroutine coarse_sum_range(corr, start, i_member, g0, g1, ng, nm)
         implicit none
-        !GCC$ ATTRIBUTES noinline :: fourth_diff_range
-        integer, intent(in) :: i0, i1, n, nnn
-        integer, intent(in) :: start(4, n), i_node(nnn)
-        real, intent(in) :: g(8, n), filt(8, n)
-        real, intent(inout) :: x(8, n)
-        integer :: i, j, k, m
+        !GCC$ ATTRIBUTES noinline :: coarse_sum_range
+        integer, intent(in) :: g0, g1, ng, nm
+        integer, intent(in) :: start(ng+1), i_member(nm)
+        real, intent(inout) :: corr(8, ng)
+        integer :: g, i, k, m
         real :: t(8)
         !GCC$ novector
-        do i = i0, i1
-            !$omp simd
-            do m = 1, 8
-                t(m) = filt(m, i)
-            end do
+        do g = g0, g1
+            t = 0e0
             !GCC$ novector
-            do k = start(2, i) + 1, start(4, i)
-                j = i_node(k) + 1
+            do k = start(g) + 1, start(g+1)
+                i = i_member(k) + 1
                 !$omp simd
                 do m = 1, 8
-                    t(m) = t(m) - g(m, j)
+                    t(m) = t(m) + corr(m, i)
                 end do
             end do
             !$omp simd
             do m = 1, 8
-                x(m, i) = t(m)
+                corr(m, g) = t(m)
             end do
         end do
-    end subroutine fourth_diff_range
+    end subroutine coarse_sum_range
+
+    ! Correction of each group from its residual
+    subroutine coarse_step_range(corr, dt_group, g0, g1, ng)
+        implicit none
+        !GCC$ ATTRIBUTES noinline :: coarse_step_range
+        integer, intent(in) :: g0, g1, ng
+        real, intent(in) :: dt_group(ng)
+        real, intent(inout) :: corr(8, ng)
+        integer :: g, m
+        !GCC$ novector
+        do g = g0, g1
+            !$omp simd
+            do m = 1, 8
+                corr(m, g) = dt_group(g) * corr(m, g)
+            end do
+        end do
+    end subroutine coarse_step_range
+
+    ! Add the correction of each group of groups to those in it
+    subroutine spread_range(corr, start, i_member, g0, g1, ng, nm)
+        implicit none
+        !GCC$ ATTRIBUTES noinline :: spread_range
+        integer, intent(in) :: g0, g1, ng, nm
+        integer, intent(in) :: start(ng+1), i_member(nm)
+        real, intent(inout) :: corr(8, ng)
+        integer :: g, i, k, m
+        !GCC$ novector
+        do g = g0, g1
+            !GCC$ novector
+            do k = start(g) + 1, start(g+1)
+                i = i_member(k) + 1
+                !$omp simd
+                do m = 1, 8
+                    corr(m, i) = corr(m, i) + corr(m, g)
+                end do
+            end do
+        end do
+    end subroutine spread_range
+
+    ! Add to each residual what makes the correction of its group
+    subroutine add_coarse_range(corr, i_group, dt_node, resid, i0, i1, n, ng)
+        implicit none
+        !GCC$ ATTRIBUTES noinline :: add_coarse_range
+        integer, intent(in) :: i0, i1, n, ng
+        integer, intent(in) :: i_group(n)
+        real, intent(in) :: corr(8, ng), dt_node(n)
+        real, intent(inout) :: resid(8, n)
+        integer :: i, g, m
+        real :: w
+        !GCC$ novector
+        do i = i0, i1
+            g = i_group(i) + 1
+            w = 1e0 / dt_node(i)
+            !$omp simd
+            do m = 1, 8
+                resid(m, i) = resid(m, i) + w * corr(m, g)
+            end do
+        end do
+    end subroutine add_coarse_range
 
 end module unstructured_helpers
 
@@ -577,8 +634,8 @@ subroutine us_residual_tet(q, source, start, i_other, S, i_cut, S_cut, &
     integer :: p
     !$omp parallel do schedule(static, 1) default(shared) if(np > 1)
     do p = 1, np
-        call edge_range(q, source, start, i_other, S, resid, &
-            part(p) + 1, part(p+1), n, ne)
+        call ember_us_edge_range(q, source, start, i_other, S, resid, &
+            part(p) + 1, part(p+1))
         call cut_range(q, i_cut, S_cut, resid, part_cut(p) + 1, part_cut(p+1), n, nk)
         call boundary_range(q, i_corner, S_corner, is_open, resid, &
             part_corner(p) + 1, part_corner(p+1), n, nb)
@@ -603,7 +660,7 @@ subroutine us_residual_hex(q, source, i_face, S, i_wall, n_wall, &
     !$omp parallel default(shared) if(n >= US_OMP_MIN)
     !$omp do schedule(static)
     do i = 1, nf, US_CHUNK
-        call face_range(q, i_face, S, flow, i, min(i + US_CHUNK - 1, nf), n, nf)
+        call ember_us_face_range(q, i_face, S, flow, i, min(i + US_CHUNK - 1, nf))
     end do
     !$omp end do
     !$omp do schedule(static)
@@ -614,22 +671,48 @@ subroutine us_residual_hex(q, source, i_face, S, i_wall, n_wall, &
     !$omp end do
     !$omp do schedule(static)
     do i = 1, nc, US_CHUNK
-        call cell_range(flow, i_cell_face, resid_cell, i, &
-            min(i + US_CHUNK - 1, nc), nf, nc)
+        call ember_us_cell_range(flow, i_cell_face, resid_cell, i, &
+            min(i + US_CHUNK - 1, nc))
     end do
     !$omp end do
     !$omp do schedule(static)
     do i = 1, n, US_CHUNK
-        call node_sum_range(resid_cell, source, start, i_cell, resid, i, &
-            min(i + US_CHUNK - 1, n), n, nc, nnc)
+        call ember_us_node_sum_range(resid_cell, source, start, i_cell, resid, i, &
+            min(i + US_CHUNK - 1, n))
     end do
     !$omp end do
     !$omp end parallel
 end subroutine us_residual_hex
 
 
-! Time step over volume of every cell, and what each node takes from them
-subroutine us_timestep(q, r, a, Omega, S, area, i_cell_node, i_cell_face, start, &
+! Time step at the nodes of a mesh of tetrahedra, over volume and the number of
+! cells round each, being the reciprocal of
+!
+!     |T|^(1/2) (V . T . V)^(1/2) + a (|T| Lambda)^(1/2),
+!     T = sum over the edges at the node of S S / |S|,
+!
+! with |T| the trace and Lambda the largest eigenvalue. By the inequality of
+! Cauchy and Schwarz that is no less than the sum over edges of |V . S| but for a
+! factor that a cube has at 3^(1/2) in the second term. metric holds |T|*T, as xx,
+! rr, tt and twice xr, xt and rt, then (|T| Lambda)^(1/2).
+subroutine us_timestep_tet(q, r, a, Omega, metric, dt_node, n)
+    use unstructured_helpers
+    implicit none
+    integer, intent(in) :: n
+    real, intent(in) :: q(8, n), r(n), a(n), Omega, metric(8, n)
+    real, intent(inout) :: dt_node(n)
+    integer :: i
+    !$omp parallel do schedule(static) default(shared) if(n >= US_OMP_MIN)
+    do i = 1, n, US_CHUNK
+        call edge_step_range(q, r, a, Omega, metric, dt_node, i, &
+            min(i + US_CHUNK - 1, n), n)
+    end do
+    !$omp end parallel do
+end subroutine us_timestep_tet
+
+
+! Time step over volume of every hexahedron, and what each node takes from them
+subroutine us_timestep_hex(q, r, a, Omega, S, area, i_cell_node, i_cell_face, start, &
         i_cell, dt_cell, dt_node, n, nf, nc, nnc, nkn, nkf)
     use unstructured_helpers
     implicit none
@@ -653,21 +736,36 @@ subroutine us_timestep(q, r, a, Omega, S, area, i_cell_node, i_cell_face, start,
     end do
     !$omp end do
     !$omp end parallel
-end subroutine us_timestep
+end subroutine us_timestep_hex
 
 
-! One Runge-Kutta stage, lag = 0 and scale = alpha*cfl, or one scree step,
-! lag = 1 and scale = cfl. The change of each node is limited as
-! damp_increment in scree.f90 limits that of a cell, with the same rfac: the
-! reciprocal of dampin times the mean change, from the last call and free of
-! its scale.
-subroutine us_march(cons, cons0, resid, rprev, dt_node, scale, lag, dampin, rfac, n)
+! Residual for a scree step, resid + lag*(resid - rprev), and rprev = resid
+subroutine us_extrapolate(resid, rprev, lag, n)
+    use unstructured_helpers
+    implicit none
+    integer, intent(in) :: n
+    real, intent(inout) :: resid(8, n), rprev(8, n)
+    real, intent(in) :: lag
+    integer :: i
+    !$omp parallel do schedule(static) default(shared) if(n >= US_OMP_MIN)
+    do i = 1, n, US_CHUNK
+        call extrapolate_range(resid, rprev, lag, i, min(i + US_CHUNK - 1, n), n)
+    end do
+    !$omp end parallel do
+end subroutine us_extrapolate
+
+
+! One Runge-Kutta stage, scale = alpha*cfl, or one scree step, scale = cfl. The
+! change of each node is limited as damp_increment in scree.f90 limits that of a
+! cell, with the same rfac: the reciprocal of dampin times the mean change, from
+! the last call and free of its scale.
+subroutine us_march(cons, cons0, resid, dt_node, scale, dampin, rfac, n)
     use unstructured_helpers
     implicit none
     integer, intent(in) :: n
     real, intent(inout) :: cons(8, n)
-    real, intent(in) :: cons0(8, n), resid(8, n), rprev(8, n), dt_node(n)
-    real, intent(in) :: scale, lag, dampin
+    real, intent(in) :: cons0(8, n), resid(8, n), dt_node(n)
+    real, intent(in) :: scale, dampin
     real, intent(inout) :: rfac(8)
     real :: sum_abs(8), rmean(8)
     integer :: i, m
@@ -676,8 +774,8 @@ subroutine us_march(cons, cons0, resid, rprev, dt_node, scale, lag, dampin, rfac
     !$omp parallel do schedule(static) default(shared) reduction(+:sum_abs) &
     !$omp if(n >= US_OMP_MIN)
     do i = 1, n, US_CHUNK
-        call march_range(cons, cons0, resid, rprev, dt_node, scale, lag, rmean, &
-            sum_abs, i, min(i + US_CHUNK - 1, n), n)
+        call march_range(cons, cons0, resid, dt_node, scale, rmean, sum_abs, &
+            i, min(i + US_CHUNK - 1, n), n)
     end do
     !$omp end parallel do
     do m = 1, 8
@@ -688,6 +786,192 @@ subroutine us_march(cons, cons0, resid, rprev, dt_node, scale, lag, dampin, rfac
         end if
     end do
 end subroutine us_march
+
+
+! Implicit smoothing of the residual: two Jacobi sweeps of
+!
+!     y - sf * L y = resid
+!
+! from y = resid, L y being the mean over all the neighbours less the value here.
+subroutine us_smooth_resid(resid, start, i_other, sf, work, y, n, nnn)
+    use unstructured_helpers
+    implicit none
+    integer, intent(in) :: n, nnn
+    real, intent(in) :: resid(8, n), sf
+    integer, intent(in) :: start(n+1), i_other(nnn)
+    real, intent(inout) :: work(8, n), y(8, n)
+    integer :: i
+    !$omp parallel default(shared) if(n >= US_OMP_MIN)
+    !$omp do schedule(static)
+    do i = 1, n, US_CHUNK
+        call ember_us_implicit_range(resid, resid, start, i_other, sf, work, &
+            i, min(i + US_CHUNK - 1, n))
+    end do
+    !$omp end do
+    !$omp do schedule(static)
+    do i = 1, n, US_CHUNK
+        call ember_us_implicit_range(resid, work, start, i_other, sf, y, &
+            i, min(i + US_CHUNK - 1, n))
+    end do
+    !$omp end do
+    !$omp end parallel
+end subroutine us_smooth_resid
+
+
+! Gather nodes into groups of a node and up to seven of its neighbours that are in
+! none yet, going through the nodes in order. A node with fewer than three such
+! joins the group of a neighbour. Groups count from zero.
+subroutine us_group(start, i_other, i_group, n_group, n, nnn)
+    implicit none
+    integer, intent(in) :: n, nnn
+    integer, intent(in) :: start(n+1), i_other(nnn)
+    integer, intent(inout) :: i_group(n)
+    integer, intent(out) :: n_group
+    integer :: i, j, k, n_free, i_free(7), joined
+    i_group = -1
+    n_group = 0
+    do i = 1, n
+        if (i_group(i) >= 0) cycle
+        n_free = 0
+        joined = -1
+        do k = start(i) + 1, start(i+1)
+            j = i_other(k) + 1
+            if (i_group(j) < 0) then
+                n_free = n_free + 1
+                i_free(n_free) = j
+                if (n_free == 7) exit
+            else if (joined < 0) then
+                joined = i_group(j)
+            end if
+        end do
+        if (n_free < 3 .and. joined >= 0) then
+            i_group(i) = joined
+            cycle
+        end if
+        i_group(i) = n_group
+        do k = 1, n_free
+            i_group(i_free(k)) = n_group
+        end do
+        n_group = n_group + 1
+    end do
+end subroutine us_group
+
+
+! What the lagged term of us_coarse needs of the step just taken, from x0 to x:
+! the residual that would have made the change, less the coarse correction that
+! corr still holds, summed over each group of nodes. Then x0 = x.
+subroutine us_coarse_change(x, x0, dt_node, cfl, start, i_member, rate, corr, &
+        change, n1, n, ng, nm)
+    use unstructured_helpers
+    implicit none
+    integer, intent(in) :: n1, n, ng, nm
+    real, intent(in) :: x(8, n), dt_node(n), cfl, rate(ng), corr(8, ng)
+    integer, intent(in) :: start(ng+1), i_member(nm)
+    real, intent(inout) :: x0(8, n), change(8, n1)
+    integer :: g
+    !$omp parallel do schedule(static) default(shared) if(n >= US_OMP_MIN)
+    do g = 1, n1, US_CHUNK_GROUP
+        call change_range(x, x0, dt_node, cfl, start, i_member, rate, corr, change, &
+            g, min(g + US_CHUNK_GROUP - 1, n1), n, ng, nm)
+    end do
+    !$omp end parallel do
+end subroutine us_coarse_change
+
+
+! Sum over the nodes of every group of 1/dt, the time step of a group being the
+! reciprocal of that, and dt_group = gain/rate
+subroutine us_coarse_timestep(dt_node, start, i_member, level, gain, rate, dt_group, &
+        n, nl, ng, nm)
+    implicit none
+    integer, intent(in) :: n, nl, ng, nm
+    real, intent(in) :: dt_node(n), gain(ng)
+    integer, intent(in) :: start(ng+1), i_member(nm), level(nl+1)
+    real, intent(inout) :: rate(ng), dt_group(ng)
+    integer :: g, k
+    real :: t
+    do g = 1, level(2)
+        t = 0e0
+        do k = start(g) + 1, start(g+1)
+            t = t + 1e0 / dt_node(i_member(k) + 1)
+        end do
+        rate(g) = t
+    end do
+    do g = level(2) + 1, ng
+        t = 0e0
+        do k = start(g) + 1, start(g+1)
+            t = t + rate(i_member(k) + 1)
+        end do
+        rate(g) = t
+    end do
+    do g = 1, ng
+        dt_group(g) = gain(g) / rate(g)
+    end do
+end subroutine us_coarse_timestep
+
+
+! Multigrid by sums over groups of nodes, as multigrid.f90 has by sums over blocks
+! of cells. Level l has groups level(l)+1 to level(l+1), whose members are nodes at
+! the first level and after that groups of the level before, by their place in
+! corr. The residual is summed over each group and times its dt_group makes the
+! correction, the same for every node in the group. It comes back as the residual
+! that makes the same change, so that smoothing the residual smooths it too.
+!
+! The lagged term is that of mg_lag.f90. Once converged the sums do not vanish, as
+! the residual balances the filter and the boundary conditions, so they are
+! corrected by the change of the step before, which does. With first set there was
+! none: the sums are only recorded.
+subroutine us_coarse(resid, dt_node, i_group, start, i_member, level, dt_group, &
+        change, rf, memory, corr, first, n1, n, nl, ng, nm)
+    use unstructured_helpers
+    implicit none
+    integer, intent(in) :: n1, n, nl, ng, nm
+    real, intent(inout) :: resid(8, n), memory(8, n1), corr(8, ng)
+    real, intent(in) :: dt_node(n), dt_group(ng), change(8, n1), rf
+    integer, intent(in) :: i_group(n), start(ng+1), i_member(nm), level(nl+1)
+    logical, intent(in) :: first
+    integer :: i, l
+    !$omp parallel default(shared) private(l) if(n >= US_OMP_MIN)
+    !$omp do schedule(static)
+    do i = 1, n1, US_CHUNK_GROUP
+        call fine_sum_range(resid, start, i_member, change, rf, memory, corr, &
+            i, min(i + US_CHUNK_GROUP - 1, n1), n, ng, nm)
+    end do
+    !$omp end do
+    if (first) then
+        !$omp single
+        corr = 0e0
+        !$omp end single
+    else
+        do l = 2, nl
+            !$omp do schedule(static)
+            do i = level(l) + 1, level(l+1), US_CHUNK_GROUP
+                call coarse_sum_range(corr, start, i_member, &
+                    i, min(i + US_CHUNK_GROUP - 1, level(l+1)), ng, nm)
+            end do
+            !$omp end do
+        end do
+        !$omp do schedule(static)
+        do i = 1, ng, US_CHUNK
+            call coarse_step_range(corr, dt_group, i, min(i + US_CHUNK - 1, ng), ng)
+        end do
+        !$omp end do
+        do l = nl, 2, -1
+            !$omp do schedule(static)
+            do i = level(l) + 1, level(l+1), US_CHUNK_GROUP
+                call spread_range(corr, start, i_member, &
+                    i, min(i + US_CHUNK_GROUP - 1, level(l+1)), ng, nm)
+            end do
+            !$omp end do
+        end do
+        !$omp do schedule(static)
+        do i = 1, n, US_CHUNK
+            call add_coarse_range(corr, i_group, dt_node, resid, &
+                i, min(i + US_CHUNK - 1, n), n, ng)
+        end do
+        !$omp end do
+    end if
+    !$omp end parallel
+end subroutine us_coarse
 
 
 ! Take the momentum normal to the wall out of every wall node, by a projection
@@ -736,14 +1020,14 @@ subroutine us_smooth(x, start, i_node, n_free, sf2, sf4, g, filt, n, nnn)
     !$omp parallel default(shared) if(n >= US_OMP_MIN)
     !$omp do schedule(static)
     do i = 1, n, US_CHUNK
-        call second_diff_range(x, start, i_node, n_free, sf2, sf4, g, filt, &
-            i, min(i + US_CHUNK - 1, n), n, nnn)
+        call ember_us_second_diff_range(x, start, i_node, n_free, sf2, sf4, g, filt, &
+            i, min(i + US_CHUNK - 1, n))
     end do
     !$omp end do
     !$omp do schedule(static)
     do i = 1, n, US_CHUNK
-        call fourth_diff_range(g, filt, start, i_node, x, &
-            i, min(i + US_CHUNK - 1, n), n, nnn)
+        call ember_us_fourth_diff_range(g, filt, start, i_node, x, &
+            i, min(i + US_CHUNK - 1, n))
     end do
     !$omp end do
     !$omp end parallel

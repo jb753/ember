@@ -53,14 +53,18 @@ def main():
     p.add_argument("--cfl", type=float, help="Default: that of the solver")
     p.add_argument("--sf4", type=float, default=0.008)
     p.add_argument("--sf2", type=float, default=0.002)
+    p.add_argument("--sf-resid", type=float, help="Default: that of the solver")
+    p.add_argument("--n-levels", type=int, help="Default: that of the solver")
+    p.add_argument("--fac-mgrid", type=float, help="Default: that of the solver")
     p.add_argument("--uniform", action="store_true", help="Do not cluster to walls")
     args = p.parse_args()
 
     grid = build_duct_grid(args.ncell, cluster=not args.uniform)
     n_node = grid.size
     kwargs = {"n_step": args.n_step, "n_step_log": args.n_step_log}
-    if args.cfl is not None:
-        kwargs["cfl"] = args.cfl
+    for key in ("cfl", "sf_resid", "n_levels", "fac_mgrid"):
+        if getattr(args, key) is not None:
+            kwargs[key] = getattr(args, key)
     if args.solver != "struct-default":
         kwargs |= {"n_stage": args.n_stage, "sf4": args.sf4, "sf2": args.sf2}
 
@@ -71,7 +75,8 @@ def main():
         print(f"{n_node} nodes, {case.n_cell} cells, {case.n_face} faces")
     else:
         if args.solver == "struct":
-            kwargs |= {"n_levels": 0, "sf_resid": 0.0, "adaptive_smoothing": False}
+            kwargs = {"n_levels": 0, "sf_resid": 0.0, **kwargs}
+            kwargs["adaptive_smoothing"] = False
         case, solver = grid, ember.solver.Solver(inviscid=True, **kwargs)
         print(f"{n_node} nodes, shape {grid[0].shape}")
     print(f"{time.perf_counter() - t0:.1f} s to set up")

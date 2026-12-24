@@ -23,8 +23,14 @@ Hexahedra take the fluxes of the structured solver, averaged over the four nodes
 each face. On tetrahedra the residuals of the cells round a node add up to a flux
 along each edge that meets there, and no more, which is less than half the work.
 
-This is a prototype. It has no viscous terms, residual smoothing, multigrid, shock
-sensor or periodicity, and its inlet and outlet reflect waves.
+Residual smoothing and multigrid are those of the structured solver with the
+neighbours of a node in place of lines of cells, and groups of about eight nodes in
+place of blocks of cells. The groups come from the mesh alone, so any mesh has as many
+levels as it has nodes for. Neither changes the converged flow by more than the
+smoothing filter does.
+
+This is a prototype. It has no viscous terms, shock sensor or periodicity, and its
+inlet and outlet reflect waves.
 
 .. autosummary::
 
@@ -44,7 +50,7 @@ from ember import _buffers
 from ember.convergence_history import ConvergenceHistory
 from ember.grid import ConvergenceStep, DivergenceError
 from ember.solver import BaseSolver
-from ember.unstructured import UnstructuredBlock
+from ember.unstructured import UnstructuredBlock, _rows
 
 __all__ = ["Inlet", "Outlet", "UnstructuredSolver"]
 
@@ -247,12 +253,14 @@ def _alloc(*shape):
     return buf[start : start + size].reshape(shape, order="F")
 
 
-class _HexResidual:
-    """What ``us_residual_hex`` needs of a mesh of hexahedra, by argument."""
+class _HexKernels:
+    """The kernels that are particular to hexahedra, and what they need of the
+    mesh, by argument."""
 
-    def __init__(self, block, S, i_wall, start_cell, i_node_cell):
-        self.kernel = ember.fortran.us_residual_hex
-        self.args = {
+    def __init__(self, block, S, i_wall):
+        self.residual = ember.fortran.us_residual_hex
+        start_cell, i_node_cell = block.i_node_cell
+        self.residual_args = {
             "i_face": block.i_face.T,
             "s": S,
             # f2py takes no empty array
@@ -264,13 +272,25 @@ class _HexResidual:
             "flow": _alloc(8, block.n_face),
             "resid_cell": _alloc(8, block.n_cell),
         }
+        self.timestep = ember.fortran.us_timestep_hex
+        self.timestep_args = {
+            "s": S,
+            "area": np.linalg.norm(block.dA_nd, axis=1),
+            "i_cell_node": block.i_cell_node.T,
+            "i_cell_face": block.i_cell_face.T,
+            "start": start_cell,
+            "i_cell": i_node_cell,
+            "dt_cell": _alloc(block.n_cell),
+        }
 
 
-class _TetResidual:
-    """What ``us_residual_tet`` needs of a mesh of tetrahedra, by argument."""
+class _TetKernels:
+    """The kernels that are particular to tetrahedra, and what they need of the
+    mesh, by argument."""
 
     def __init__(self, block, i_wall):
-        self.kernel = ember.fortran.us_residual_tet
+        self.residual = ember.fortran.us_residual_tet
+        self.timestep = ember.fortran.us_timestep_tet
         n_node = block.n_node
         r = np.asarray(block.nodes.r_nd)
         Omega = np.float32(block.nodes.Omega_nd)
@@ -290,6 +310,7 @@ class _TetResidual:
             i_other=i_other,
             s=S,
         )
+        self.timestep_args = {"metric": self._metric(block, i_node, i_other, S)}
         S[2] *= 0.5 * (r[i_node] + r[i_other])
         S[3] = Omega * S[2]
 
@@ -325,7 +346,7 @@ class _TetResidual:
         is_open = np.tile(~np.isin(faces, i_wall), 3).astype(np.float32)
         order_corner = np.argsort(i_corner[0], kind="stable")
 
-        self.args = {
+        self.residual_args = {
             "start": self._rows(i_node, n_node),
             "i_other": i_other,
             "s": S,
@@ -340,6 +361,30 @@ class _TetResidual:
         }
 
     @staticmethod
+    def _metric(block, i_node, i_other, S):
+        """What ``us_timestep_tet`` needs of the areas of the edges at each node."""
+        # An edge counts at both ends, and a corner of a boundary face, of 4/3 of
+        # its area, at one
+        faces = np.flatnonzero(block.i_face_cell[:, 1] < 0)
+        ends = np.concatenate([i_node, i_other, block.i_face[faces].T.ravel()])
+        S_end = np.concatenate(
+            [S[:3], S[:3], np.tile(4.0 / 3.0 * block.dA_nd[faces].T, 3)], axis=1
+        )
+        size = np.maximum(np.linalg.norm(S_end, axis=0), np.finfo(np.float32).tiny)
+        T = np.empty((block.n_node, 3, 3))
+        for i in range(3):
+            for j in range(3):
+                T[:, i, j] = np.bincount(
+                    ends, S_end[i] * S_end[j] / size, minlength=block.n_node
+                )
+        T *= np.trace(T, axis1=1, axis2=2)[:, None, None]
+        metric = _alloc(8, block.n_node)
+        metric[:3] = np.einsum("nii->in", T)
+        metric[3:6] = 2.0 * np.stack([T[:, 0, 1], T[:, 0, 2], T[:, 1, 2]])
+        metric[6] = np.sqrt(np.linalg.eigvalsh(T)[:, 2])
+        return metric
+
+    @staticmethod
     def _rows(row, n_row):
         """Where each row starts in a list sorted by row."""
         start = np.zeros(n_row + 1, dtype=np.int32)
@@ -347,6 +392,111 @@ class _TetResidual:
             np.bincount(np.asarray(row, dtype=int), minlength=n_row), out=start[1:]
         )
         return start
+
+
+class _Groups:
+    """Groups of nodes, groups of those and so on, for the multigrid."""
+
+    def __init__(self, block, conf):
+        # Nodes that share a cell, which on hexahedra is more than those that share
+        # an edge, and gives groups of two by two by two
+        n = block.n_node
+        if block.i_face.shape[1] == 3:
+            graph = block.i_node_node
+        else:
+            corner = block.i_cell_node.T
+            a, b = np.triu_indices(corner.shape[0], 1)
+            graph = self._graph(corner[a].ravel(), corner[b].ravel(), n)
+        parents, size = [], []
+        while len(parents) < conf.n_levels and n > 1:
+            i_group = np.empty(n, dtype=np.int32)
+            n_group = ember.fortran.us_group(*graph, i_group)
+            if n_group == n:
+                break
+            row = np.repeat(np.arange(n, dtype=np.int32), np.diff(graph[0]))
+            above = graph[1] > row
+            graph = self._graph(i_group[row[above]], i_group[graph[1][above]], n_group)
+            size.append(np.bincount(i_group, size[-1] if size else None))
+            parents.append(i_group)
+            n = n_group
+        level = np.cumsum([0] + [s.size for s in size]).astype(np.int32)
+
+        # The members of all the groups in one list, groups of nodes first
+        members = [np.argsort(p, kind="stable") for p in parents]
+        count = [np.bincount(p) for p in parents]
+        for place, member in zip(level, members[1:]):
+            member += place
+        # A smooth residual gains the same from every level
+        gain = [
+            conf.fac_mgrid * 0.5**lev * s ** (1.0 / 3.0) for lev, s in enumerate(size)
+        ]
+        start = np.concatenate([[0], np.cumsum(np.concatenate(count))])
+        n_group = level[-1]
+        self.lists = {
+            "start": start.astype(np.int32),
+            "i_member": np.concatenate(members).astype(np.int32),
+        }
+        self.i_group, self.level = parents[0], level
+        self.gain = np.concatenate(gain).astype(np.float32)
+        self.rate, self.dt_group = _alloc(n_group), _alloc(n_group)
+        self.corr = _alloc(8, n_group)
+        self.change = _alloc(8, level[1])
+        # One for each stage, as each has the residual of a state of its own
+        self.memory = [_alloc(8, level[1]) for _ in range(max(conf.n_stage, 1))]
+        self.conf = conf
+
+    @staticmethod
+    def _graph(a, b, n):
+        """Neighbours of each of `n` items, ascending, from the pairs `(a, b)`."""
+        apart = a != b
+        a, b = a[apart].astype(np.int64), b[apart]
+        # np.unique hashes, which takes several times as long as this
+        pair = np.sort(np.minimum(a, b) * n + np.maximum(a, b))
+        pair = pair[np.diff(pair, prepend=-1) != 0]
+        a, b = pair // n, pair % n
+        return _rows(np.concatenate([b, a]), np.concatenate([a, b]), n)
+
+    def correct(self, resid, dt_node, i_stage, first):
+        """Add the coarse correction to `resid`, or on the `first` step only record
+        what the next needs."""
+        ember.fortran.us_coarse(
+            resid=resid,
+            dt_node=dt_node,
+            i_group=self.i_group,
+            level=self.level,
+            dt_group=self.dt_group,
+            change=self.change,
+            rf=self.conf.lag_mgrid,
+            memory=self.memory[i_stage],
+            corr=self.corr,
+            first=first,
+            **self.lists,
+        )
+
+    def record_change(self, x, x0, dt_node):
+        """Take in the change of the last step from `x0` to `x`, before the time step
+        moves on, and copy `x` to `x0`."""
+        ember.fortran.us_coarse_change(
+            x=x,
+            x0=x0,
+            dt_node=dt_node,
+            cfl=self.conf.cfl,
+            rate=self.rate,
+            corr=self.corr,
+            change=self.change,
+            **self.lists,
+        )
+
+    def update_timestep(self, dt_node):
+        """Time steps of the groups from those of the nodes."""
+        ember.fortran.us_coarse_timestep(
+            dt_node=dt_node,
+            level=self.level,
+            gain=self.gain,
+            rate=self.rate,
+            dt_group=self.dt_group,
+            **self.lists,
+        )
 
 
 class _March:
@@ -372,21 +522,16 @@ class _March:
         self.fluid = nodes.fluid
         self.Omega = np.float32(nodes.Omega_nd)
         self.r = np.array(nodes.r_nd, dtype=np.float32)
-        n_node, n_face, n_cell = block.n_node, block.n_face, block.n_cell
+        n_node = block.n_node
 
         # The transpose of an array in C order is the same memory in the order
         # of the kernels, components first
-        self.i_cell_face = block.i_cell_face.T
-        self.i_cell_node = block.i_cell_node.T
-        self.start_cell, self.i_node_cell = block.i_node_cell
         start, self.i_neighbour, self.n_free = _smoothing_neighbours(block)
         self.start_neighbour = start.T
-        dA = block.dA_nd
-        self.S = _alloc(4, n_face)
-        self.S[:3] = dA.T
+        self.S = _alloc(4, block.n_face)
+        self.S[:3] = block.dA_nd.T
         self.S[2] *= block._to_faces(self.r)
         self.S[3] = self.Omega * self.S[2]
-        self.area = np.sqrt(np.einsum("fx,fx->f", dA, dA))
 
         # Boundary conditions
         kinds = {Inlet: _InletNodes, Outlet: _OutletNodes}
@@ -407,32 +552,30 @@ class _March:
         )
         self.i_wall_node, proj = _wall_projection(block, walls)
         self.proj = proj.astype(np.float32).T.copy(order="F")
+        self.i_set = np.unique(np.concatenate([b.i_node for b in self.bconds]))
 
         self.state, self.state0 = _alloc(8, n_node), _alloc(8, n_node)
         self.cons, self.cons0 = self.state[:5], self.state0[:5]
         self.resid = _alloc(8, n_node)
-        # The scree scheme keeps the last residual; Runge-Kutta reads none
-        self.rprev = self.resid if conf.n_stage else _alloc(8, n_node)
-        self.lag = 0.0
+        # Only the scree scheme needs the last residual
+        self.rprev = None if conf.n_stage else _alloc(8, n_node)
         self.rho, self.u, self.P = _alloc(n_node), _alloc(n_node), _alloc(n_node)
-        self.a, self.dt_node, self.dt_cell = (
-            _alloc(n_node),
-            _alloc(n_node),
-            _alloc(n_cell),
-        )
-        # The filter borrows q, which is made again after it, and another like it
-        # that the equation of state borrows too
+        self.a, self.dt_node = _alloc(n_node), _alloc(n_node)
+        # Smoothing of the flow and the residual borrow q, which is made again after
+        # them, and another like it that the equation of state borrows too
         self.q, self.work = _alloc(8, n_node), _alloc(8, n_node)
         self.rfac = np.zeros(8, dtype=np.float32)
         self.state_avg = _alloc(8, n_node) if conf.n_step_avg > 1 else None
         self.i_step = 0
 
         if block.i_face.shape[1] == 3:
-            self.residual = _TetResidual(block, self.i_wall)
+            self.kernels = _TetKernels(block, self.i_wall)
         else:
-            self.residual = _HexResidual(
-                block, self.S, self.i_wall, self.start_cell, self.i_node_cell
-            )
+            self.kernels = _HexKernels(block, self.S, self.i_wall)
+        self.graph = block.i_node_node
+        self.groups = None
+        if conf.n_levels and conf.fac_mgrid:
+            self.groups = _Groups(block, conf)
         # The polar source is what balances a uniform pressure
         self.source, self.K = _alloc(n_node), _alloc(n_node)
         self.q[7] = 1.0
@@ -508,23 +651,20 @@ class _March:
         """Take one step, from a flow that meets the boundary conditions, whose
         pressure is current, to another."""
         conf = self.conf
-        _buffers.par_copy(self.state0, self.state)
+        if self.groups and self.i_step:
+            self.groups.record_change(self.state, self.state0, self.dt_node)
+        else:
+            _buffers.par_copy(self.state0, self.state)
         if self.i_step % conf.n_step_dt == 0:
             self.update_timestep()
+        n_stage = max(conf.n_stage, 1)
+        for i_stage in range(n_stage):
+            if i_stage:
+                self.apply_bconds()
+                self.update_pressure()
+            self.update_residual()
+            self.march(self.improve_residual(i_stage), conf.cfl / (n_stage - i_stage))
         self.i_step += 1
-        self.update_residual()
-        if conf.n_stage == 0:
-            # The first step has no last residual, and so takes no lag
-            self.march(conf.cfl, lag=self.lag)
-            _buffers.par_copy(self.rprev, self.resid)
-            self.lag = 1.0
-        else:
-            for i_stage in range(conf.n_stage):
-                if i_stage:
-                    self.apply_bconds()
-                    self.update_pressure()
-                    self.update_residual()
-                self.march(conf.cfl / (conf.n_stage - i_stage), lag=0.0)
         self._filter(self.state, conf.sf2 * conf.cfl, conf.sf4 * conf.cfl)
         self.update_bconds()
         self.apply_bconds()
@@ -554,15 +694,57 @@ class _March:
                 f"t={t:.4g}."
             )
 
-    def march(self, scale, lag):
+    def improve_residual(self, i_stage):
+        """The residual that stage `i_stage` marches with, from that of the flow: the
+        scree scheme, multigrid and residual smoothing, any of which may be off."""
+        conf = self.conf
+        if self.rprev is not None:
+            # The first step has no last residual, and so takes no lag
+            ember.fortran.us_extrapolate(
+                self.resid, self.rprev, 1.0 if self.i_step else 0.0
+            )
+        if not self.groups and not conf.sf_resid:
+            return self.resid
+
+        # The residual does not vanish where a boundary condition undoes part of
+        # what it does, and must not reach the nodes round there. At a wall that part
+        # comes out. An inlet or outlet still needs its own, as it takes the rest of
+        # its state from the flow, but no other node may see it.
+        if self.i_wall_node.size:
+            ember.fortran.us_wall(
+                self.resid, self.r, self.Omega, self.i_wall_node, self.proj
+            )
+        kept = self.resid[:, self.i_set]
+        self.resid[:, self.i_set] = 0.0
+        if self.groups:
+            self.groups.correct(
+                self.resid, self.dt_node, i_stage, first=self.i_step == 0
+            )
+        out = self.resid
+        # Every other stage is enough to smooth, if the last is one
+        if conf.sf_resid and (conf.n_stage - 1 - i_stage) % 2 == 0:
+            start, i_other = self.graph
+            ember.fortran.us_smooth_resid(
+                resid=self.resid,
+                start=start,
+                i_other=i_other,
+                sf=conf.sf_resid,
+                work=self.work,
+                y=self.q,
+            )
+            out = self.q
+            kept /= 1.0 + conf.sf_resid
+        out[:, self.i_set] += kept
+        return out
+
+    def march(self, resid, scale):
+        """Set the flow to that before the step plus `scale` time steps of `resid`."""
         ember.fortran.us_march(
             cons=self.state,
             cons0=self.state0,
-            resid=self.resid,
-            rprev=self.rprev,
+            resid=resid,
             dt_node=self.dt_node,
             scale=scale,
-            lag=lag,
             dampin=self.conf.dampin,
             rfac=self.rfac,
         )
@@ -592,30 +774,26 @@ class _March:
 
     def update_residual(self):
         """Residual at the nodes, summed over the cells round each."""
-        self.residual.kernel(
+        self.kernels.residual(
             q=self.q,
             source=self.source,
             resid=self.resid,
-            **self.residual.args,
+            **self.kernels.residual_args,
         )
 
     def update_timestep(self):
         """Time step at the nodes, over the number of cells round each."""
         self.fluid.get_a(self.rho, self.u, out=self.a)
-        ember.fortran.us_timestep(
+        self.kernels.timestep(
             q=self.q,
             r=self.r,
             a=self.a,
             omega=self.Omega,
-            s=self.S,
-            area=self.area,
-            i_cell_node=self.i_cell_node,
-            i_cell_face=self.i_cell_face,
-            start=self.start_cell,
-            i_cell=self.i_node_cell,
-            dt_cell=self.dt_cell,
             dt_node=self.dt_node,
+            **self.kernels.timestep_args,
         )
+        if self.groups:
+            self.groups.update_timestep(self.dt_node)
 
     def write_back(self, state=None):
         """Copy the flow to the nodes of the block."""
@@ -645,8 +823,23 @@ class UnstructuredSolver(BaseSolver):
     """Runge-Kutta stages per step, or 0 for the scree scheme."""
 
     cfl: float = 2.5
-    """CFL number. The time step of a node is the least of the cells round it, and
-    of a cell the least over its faces."""
+    """CFL number. With the other defaults hexahedra take up to about 2.5 and
+    tetrahedra 3.5."""
+
+    sf_resid: float = 4.0
+    """Implicit residual smoothing factor, or 0 for none. It takes two sweeps, over
+    all neighbours at once, so this does not compare with that of the structured
+    solver, which solves exactly along each direction in turn."""
+
+    n_levels: int = 4
+    """Most levels of groups of nodes for the multigrid, or 0 for none."""
+
+    fac_mgrid: float = 0.25
+    """Factor on the coarse correction, or 0 for no multigrid."""
+
+    lag_mgrid: float = 0.25
+    """Relaxation of the lagged term that makes the coarse correction vanish at
+    convergence."""
 
     sf4: float = 0.008
     """Fourth-order smoothing factor."""
@@ -663,6 +856,14 @@ class UnstructuredSolver(BaseSolver):
             raise ValueError(f"n_step_dt must be >= 1, got {self.n_step_dt}.")
         if self.n_stage < 0:
             raise ValueError(f"n_stage must be >= 0, got {self.n_stage}.")
+        if self.n_levels < 0:
+            raise ValueError(f"n_levels must be >= 0, got {self.n_levels}.")
+        if self.sf_resid < 0.0 or self.fac_mgrid < 0.0:
+            raise ValueError("sf_resid and fac_mgrid must not be negative.")
+        if not 0.0 < self.lag_mgrid <= 1.0:
+            raise ValueError(
+                f"lag_mgrid must be above 0 and at most 1, got {self.lag_mgrid}."
+            )
         if not 0 <= self.n_step_avg <= self.n_step:
             raise ValueError(
                 f"n_step_avg must be from 0 to n_step={self.n_step}, got "
@@ -725,5 +926,6 @@ class UnstructuredSolver(BaseSolver):
             sf2=0.02,
             sf4=0.02,
             dampin=10.0,
+            n_levels=0,
             n_step_avg=1,
         )

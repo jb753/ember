@@ -59,29 +59,68 @@ not that of a linear function. They keep the faces and cells.
 - **Threads.** The edge loop adds to both ends, so the nodes are cut into one part per
   thread and the edges between parts are worked out once for each side.
 
+### Residual smoothing and multigrid
+
+Both follow the structured solver, with its names for the settings.
+
+- **Time step of tets** from the edges round each node and not from cells. It is the
+  reciprocal of a bound on the sum over edges of `|V.S| + a|S|`, worked out from six
+  numbers stored for each node (`us_timestep_tet`). Six tets to a hex leave the nodes
+  where they were but shrink the cells, so the old time step was 3.7 times smaller than
+  that of hexes at the same CFL. Now a CFL means about the same on both.
+- **Residual smoothing** (`sf_resid`): two Jacobi sweeps over the neighbours of each
+  node. Every other stage does as well as all of them.
+- **Multigrid** (`n_levels`, `fac_mgrid`, `lag_mgrid`): each node takes up to seven
+  neighbours that are not yet in a group, and so on with the groups. Residuals are summed over
+  groups, times the reciprocal of the sum of `1/dt`, and injected. It runs at
+  every stage: a numpy trial with it at the last stage only, or every other one,
+  diverged. Hexes at the default CFL also diverge with it but no residual smoothing. The lagged term is that of `mg_lag.f90`.
+- **Boundary nodes** must not show their residuals to their neighbours. It does not
+  vanish where a boundary condition undoes what it does, and smoothing would carry it
+  inside. The part normal to a wall is taken out, and inlet and outlet nodes
+  keep theirs to themselves. Setting it to zero there is wrong, as they need it to
+  follow the flow: that moved the pressure by up to 27 per cent of `po - p_out`.
+
+Multigrid leaves the converged flow alone. Residual smoothing moves it, because the
+filter it balances is not smoothed with it, by about as much as doubling `sf2` and
+`sf4`: on tets 1.6, 0.4 and 0.09 per cent of `po - p_out` on 13x5x5, 25x9x9 and 49x17x17
+nodes.
+
+Limits on the 100k duct with `n_levels=4`: hexes run at a CFL of 2.5 with `fac_mgrid`
+up to 0.3, and diverge at 0.35 or at a CFL of 2.75. Tets run at 3.5 with up to 0.35
+and do not settle at 4.
+
 ### Speed
 
-Serial, on the 1M cell duct (1 011 465 nodes), Xeon E5-2640 v3, 2026-12-24:
+Serial, on the 1M cell duct (1 011 465 nodes), Xeon E5-2640 v3, 2026-12-24. Settled is
+when the mass flow error stays within 0.05 per cent and the entropy rise within 1e-5 of
+its last value.
 
-| Solver | us/node/step |
-|---|---|
-| Structured, cut down to the same scheme | 0.217 |
-| Structured, its own defaults on inviscid flow | 0.315 |
-| Hexes | 0.410 |
-| Tets | 0.413 |
-| Tets as planned, by faces and cells | 1.43 |
+All with RK, residual smoothing, multigrid and the same constant smoothing of the
+flow, inviscid, at the best settings of a sweep on the 100k duct that also hold on this one:
 
-Of the 0.41 for tets, edges are 0.22. The edge kernel is within about 15 per cent of the
-same loop in intrinsics, so the next gain has to come from touching memory less.
-Nodes in random order made an earlier version of that loop 4.5 times slower, so
-renumber any mesh that does not come from a structured one. Among sensible orders
-there is nothing to choose serially.
+| Solver | `cfl` | `sf_resid` | `n_levels` | `fac_mgrid` | us/node/step | Steps to settle | Time |
+|---|---|---|---|---|---|---|---|
+| Structured | 6 | 2 | 2 | 0.25 | 0.293 | 200 | 59 s |
+| Tets | 3.5 | 4 | 4 | 0.35 | 0.477 | 360 | 174 s |
+| Hexes | 2.5 | 4 | 4 | 0.3 | 0.499 | 380 | 192 s |
 
-Time to a solution is another matter. On the 100k duct hexes converge as fast per
-step as the cut-down structured solver, and to the same flow. Tets take at least three
-times the steps, their cells and so their time steps being smaller, and had not
-converged after 1500. The structured defaults, with multigrid and residual
-smoothing, take about a quarter of the steps of the cut-down solver.
+The structured solver at its own defaults takes 320 steps of 0.322, or 104 s. These
+settings are near the limit: tets diverge here with `fac_mgrid=0.4`, which held
+on the 100k duct.
+
+Before residual smoothing and multigrid (commit 579ef3d) tets took 1670 steps of 0.418
+at their best CFL, or 706 s, and hexes 1470 of 0.421, or 626 s. With both turned off a
+step now takes 0.345 on tets and 0.384 on hexes.
+
+The loops over neighbours are in `unstructured.c`. Edge fluxes are taken two at a time
+in AVX2, and sums over neighbours in two chains. Of the 0.47 for tets the residual
+is 0.18, residual smoothing 0.07 and multigrid 0.05. Serially the edge loop is limited by
+arithmetic and not memory, so working through the mesh in blocks that fit in cache would
+save little.
+
+Nodes in random order made an earlier version of the edge loop 4.5 times slower, so
+renumber any mesh that does not come from a structured one.
 
 ## Goal
 
