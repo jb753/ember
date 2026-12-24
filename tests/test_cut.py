@@ -870,12 +870,11 @@ class TestTriangulate:
 
     def test_triangulate_invalid_input(self):
         """Test triangulate with invalid inputs."""
-        # Test with 3D block (should fail)
-        shape_3d = (3, 3, 3)
-        block_3d = ember.block.Block(shape=shape_3d)
+        # A line of nodes has no faces to split
+        block_1d = ember.block.Block(shape=(3,))
 
-        with pytest.raises(ValueError, match="2D"):
-            UnstructuredBlock.from_structured(block_3d)
+        with pytest.raises(ValueError, match="2D or 3D"):
+            UnstructuredBlock.from_structured(block_1d)
 
     def test_triangulate_minimal_grid(self):
         """Test triangulation on minimal 2x2 grid."""

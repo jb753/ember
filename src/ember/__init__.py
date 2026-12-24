@@ -35,6 +35,7 @@ __all__ = [
     "realgas_fit",
     "set_iterative",
     "solver",
+    "tet_solver",
     "unstructured",
     "util",
     "yaml_util",

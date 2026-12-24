@@ -673,6 +673,11 @@ def _get_da_tri(xrt, out=None):
 
         \delta\!\mathbf{A} = \tfrac{1}{2}\,\overrightarrow{AC} \times \overrightarrow{AB}
 
+    with :math:`\theta` measured from the mean angle of the three vertices, as
+    for the quadrilateral faces of a structured block, so that turning a face
+    about the axis leaves its area vector alone. Worked out in double precision
+    and returned in the precision of `xrt`.
+
     Parameters
     ----------
     xrt : Array, shape (n_face, 3, 3)
@@ -685,11 +690,16 @@ def _get_da_tri(xrt, out=None):
     dA : Array, shape (n_face, 3)
         Face area vectors in pseudo-Cartesian components :math:`(x, r, r\theta)`.
     """
-    xrrt = pol_to_pseudocart(xrt)
+    xrrt = np.array(xrt, dtype=np.float64)
+    # The mean written out, as numpy is slow to reduce over so short an axis
+    t = xrrt[..., 2]
+    t -= ((t[:, 0] + t[:, 1] + t[:, 2]) / 3.0)[:, None]
+    pol_to_pseudocart(xrrt, inplace=True)
     qAB = xrrt[:, 1, :] - xrrt[:, 0, :]
     qAC = xrrt[:, 2, :] - xrrt[:, 0, :]
     # Swap order to match structured area orientation
-    return _handle_output(0.5 * np.cross(qAC, qAB, axis=-1), out)
+    dA = 0.5 * np.cross(qAC, qAB, axis=-1)
+    return _handle_output(dA.astype(xrt.dtype, copy=False), out)
 
 
 def _get_da(xrt, axis, out=None):

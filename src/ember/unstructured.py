@@ -1,4 +1,4 @@
-r"""Flow data on an unstructured triangulated surface.
+r"""Flow data on an unstructured triangulated surface, or in a volume of tetrahedra.
 
 An :class:`UnstructuredBlock` joins a one-dimensional
 :class:`~ember.block.Block` of flow data at a set of nodes to the triangular
@@ -20,16 +20,72 @@ The nodes are built as any other block, and then joined by their faces::
     nodes.set_Vxrt(Vxrt)
     u = UnstructuredBlock(nodes, i_face)  # int, shape (n_face, 3)
 
+A volume mesh also stores the cells either side of each face, and names its
+boundary faces in patches. It is usually built from the nodes of its cells::
+
+    u = UnstructuredBlock.from_tets(nodes, i_tet, {"inlet": i_tri, ...})
+
+and :meth:`~UnstructuredBlock.boundary` returns one patch as a surface, for the
+integrals and averages.
+
 .. autosummary::
 
    UnstructuredBlock
 """
+
+from types import MappingProxyType
 
 import numpy as np
 
 import ember.block
 
 __all__ = ["UnstructuredBlock"]
+
+# Faces or cells whose geometry is worked out at once, to bound the size of the
+# double precision temporaries
+_GEOM_CHUNK = 1 << 18
+
+# Corners of a hexahedral cell taken by each of the six tetrahedra it splits
+# into, as (i, j, k) offsets. All six share the diagonal from (0, 0, 0) to
+# (1, 1, 1), and every hexahedron is split alike, so neighbours match.
+_HEX_TETS = (
+    ((0, 0, 0), (1, 0, 0), (1, 1, 0), (1, 1, 1)),
+    ((0, 0, 0), (1, 0, 0), (1, 0, 1), (1, 1, 1)),
+    ((0, 0, 0), (0, 1, 0), (1, 1, 0), (1, 1, 1)),
+    ((0, 0, 0), (0, 1, 0), (0, 1, 1), (1, 1, 1)),
+    ((0, 0, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1)),
+    ((0, 0, 0), (0, 0, 1), (0, 1, 1), (1, 1, 1)),
+)
+
+
+def _locked(arr):
+    """Mark an array read-only and return it."""
+    arr.flags.writeable = False
+    return arr
+
+
+def _mean3(x):
+    """Mean over a last axis of three, which numpy is slow to reduce over."""
+    return (x[..., 0] + x[..., 1] + x[..., 2]) / 3.0
+
+
+def _face_key(i_face, n_node):
+    """One integer per triangle, the same whatever the order of its nodes."""
+    a, b, c = np.sort(i_face, axis=1).astype(np.int64).T
+    if n_node < 2**21:
+        return (a * n_node + b) * n_node + c
+    # The product would overflow, so number the distinct (a, b) pairs first
+    _, ab = np.unique(a * n_node + b, return_inverse=True)
+    return ab.astype(np.int64) * n_node + c
+
+
+def _rows(row, col, n_row):
+    """Compressed rows of the pairs `(row, col)`: where each row starts in the
+    list of columns, and the list, ascending within a row if `col` was."""
+    order = np.argsort(row, kind="stable")
+    start = np.zeros(n_row + 1, dtype=np.int32)
+    np.cumsum(np.bincount(row, minlength=n_row), out=start[1:])
+    return _locked(start), _locked(col[order].astype(np.int32))
 
 
 def _nodes_like(block, n_node):
@@ -47,8 +103,8 @@ def _nodes_like(block, n_node):
 
 
 class UnstructuredBlock:
-    def __init__(self, nodes, i_face):
-        r"""Join flow data at a set of nodes into a triangulated surface.
+    def __init__(self, nodes, i_face, i_face_cell=None, patch=None):
+        r"""Join flow data at a set of nodes into a surface or a volume.
 
         Each face is a triple of node indices :math:`(A, B, C)`. Its area
         vector, :attr:`dA`, follows the right-hand rule around
@@ -56,14 +112,16 @@ class UnstructuredBlock:
         :math:`(x, r, r\theta)`, the same sense as the face areas of a
         structured cut.
 
+        With `i_face` alone the block is a surface. With `i_face_cell` as well it
+        is a volume of tetrahedra, whose nodes and volumes are derived from the
+        faces. The nodes of its faces are then reordered where needed, so that
+        every area vector points out of the first cell of the face, and so
+        out of the domain on a boundary. The nodes must have their coordinates.
+
         The nodes are held by reference, so the flow on them can be changed
         in place through :attr:`nodes`. The faces are copied and stored
         read-only; to change them, or the number of nodes, build a new
         :class:`UnstructuredBlock`.
-
-        A volume mesh would extend this class rather than replace it: each
-        face would also store the cells either side of it, and the cells,
-        their volumes and their node lists would be derived from those.
 
         Parameters
         ----------
@@ -72,57 +130,252 @@ class UnstructuredBlock:
         i_face : array_like of int, shape (n_face, 3)
             Indices into `nodes` of the three nodes of each face, each in
             ``[0, n_node)``. Their order sets the direction of the face's
-            area vector by the right-hand rule.
+            area vector by the right-hand rule. In a volume, the faces between
+            two cells come first and those on the boundary after them.
+        i_face_cell : array_like of int, shape (n_face, 2), optional
+            The cells either side of each face, the second -1 on a boundary.
+        patch : dict of array_like of int, optional
+            Indices of the faces of each boundary patch by its label. Every
+            boundary face of a volume must be in exactly one.
 
         """
         if not isinstance(nodes, ember.block.Block) or nodes.ndim != 1:
             raise TypeError("Nodes must be a one-dimensional Block.")
-        n_node = nodes.shape[0]
-        i_face = np.asarray(i_face)
-        if not np.issubdtype(i_face.dtype, np.integer):
-            raise TypeError(f"Faces must be integer indices, got {i_face.dtype}.")
-        if i_face.ndim != 2 or i_face.shape[1] != 3:
-            raise ValueError(f"Faces must have shape (n_face, 3), got {i_face.shape}.")
-        if i_face.size and (i_face.min() < 0 or i_face.max() >= n_node):
-            raise ValueError(
-                f"Face indices must lie in [0, {n_node}), got "
-                f"[{i_face.min()}, {i_face.max()}]."
-            )
-        i_face = np.array(i_face, dtype=np.int32)
-        i_face.flags.writeable = False
         self._nodes = nodes
-        self._i_face = i_face
+        self._i_face = _locked(self._check_nodes_of("Faces", i_face, 3))
+        self._i_face_cell = None
+        self._i_cell_node = None
+        self._patch = {}
+        self._cache = {}
+        #: Boundary condition on each patch of a volume by its label, for
+        #: :class:`~ember.tet_solver.TetSolver`
+        self.bconds = {}
+        if i_face_cell is not None:
+            self._init_cells(i_face_cell, patch or {})
+        elif patch is not None:
+            raise ValueError("Only a volume has patches, and needs i_face_cell.")
 
     def __setstate__(self, state):
         """Unpickle, locking the faces again (pickle drops the read-only flag)."""
         self.__dict__.update(state)
-        self._i_face.flags.writeable = False
+        index = (self._i_face, self._i_face_cell, self._i_cell_node)
+        for arr in (*index, *self._patch.values()):
+            if arr is not None:
+                arr.flags.writeable = False
+
+    def __getstate__(self):
+        """Leave out of a pickle what can be derived again."""
+        return {**self.__dict__, "_cache": {}}
+
+    def _cached(self, name, func, geometry=False):
+        """What `func` returns, worked out once, or once per change of the
+        coordinates if it is `geometry`."""
+        version = self._nodes._get_version(("x", "r", "t")) if geometry else None
+        if name not in self._cache or self._cache[name][0] != version:
+            self._cache[name] = (version, func())
+        return self._cache[name][1]
+
+    def _check_nodes_of(self, what, index, n_corner):
+        """Copy to int32 a list of node indices, `n_corner` to a row."""
+        index = np.asarray(index)
+        if not np.issubdtype(index.dtype, np.integer):
+            raise TypeError(f"{what} must be integer indices, got {index.dtype}.")
+        if index.ndim != 2 or index.shape[1] != n_corner:
+            raise ValueError(
+                f"{what} must have shape (n, {n_corner}), got {index.shape}."
+            )
+        n_node = self._nodes.shape[0]
+        if index.size and (index.min() < 0 or index.max() >= n_node):
+            raise ValueError(
+                f"{what} indices must lie in [0, {n_node}), got "
+                f"[{index.min()}, {index.max()}]."
+            )
+        return np.array(index, dtype=np.int32)
+
+    def _check_volume(self):
+        if self._i_face_cell is None:
+            raise ValueError("This UnstructuredBlock is a surface, with no cells.")
+
+    def _dA_nd(self):
+        """Area vectors of every face, in single precision."""
+        xrt = self._nodes._xrt_nd
+        dA = np.empty((self.n_face, 3), dtype=np.float32)
+        for i in range(0, self.n_face, _GEOM_CHUNK):
+            faces = slice(i, i + _GEOM_CHUNK)
+            dA[faces] = ember.block._get_da_tri(xrt[self._i_face[faces]])
+        return dA
+
+    def _init_cells(self, i_face_cell, patch):
+        """Check and store the cells either side of each face, point the faces
+        out of their first cell, and store the boundary patches."""
+        i_face_cell = np.asarray(i_face_cell)
+        if not np.issubdtype(i_face_cell.dtype, np.integer):
+            raise TypeError(f"Cells must be integers, got {i_face_cell.dtype}.")
+        if i_face_cell.shape != (self.n_face, 2) or not self.n_face:
+            raise ValueError(
+                f"Need two cells for each of the {self.n_face} faces, got shape "
+                f"{i_face_cell.shape}."
+            )
+        on_boundary = i_face_cell[:, 1] < 0
+        n_interior = self.n_face - np.count_nonzero(on_boundary)
+        if i_face_cell.min(axis=0)[0] < 0 or i_face_cell.min() < -1:
+            raise ValueError("The first cell of a face must not be negative.")
+        if on_boundary[:n_interior].any():
+            raise ValueError("Faces between two cells must come before the boundary.")
+        self._i_face_cell = _locked(np.array(i_face_cell, dtype=np.int32))
+        self._n_interior = n_interior
+
+        # Every cell must be four faces that share four nodes, three to a node
+        if (np.bincount(self._i_face_cell[self._i_face_cell >= 0]) != 4).any():
+            raise ValueError("Every cell must have exactly four faces.")
+        corners = np.sort(
+            self._i_face[np.abs(self.i_cell_face) - 1].reshape(-1, 12), axis=1
+        )
+        i_cell_node = corners[:, ::3]
+        if (corners != np.repeat(i_cell_node, 3, axis=1)).any() or (
+            np.diff(i_cell_node, axis=1) == 0
+        ).any():
+            raise ValueError("The four faces of every cell must form a tetrahedron.")
+        self._i_cell_node = _locked(i_cell_node.copy())
+
+        unused = np.bincount(self._i_face.ravel(), minlength=self.n_node) == 0
+        if unused.any():
+            raise ValueError(
+                f"{unused.sum()} nodes belong to no cell, the first being node "
+                f"{np.argmax(unused)}."
+            )
+
+        self._orient()
+        if not (self.vol_nd > 0.0).all():
+            raise ValueError(
+                f"{np.sum(~(self.vol_nd > 0.0))} cells have no volume, the first "
+                f"being cell {np.argmin(self.vol_nd > 0.0)}."
+            )
+
+        n_patch = np.zeros(self.n_face, dtype=int)
+        for label, faces in patch.items():
+            faces = np.array(faces, dtype=np.int32).ravel()
+            if faces.size and (faces.min() < n_interior or faces.max() >= self.n_face):
+                raise ValueError(f"Patch {label!r} has faces not on the boundary.")
+            np.add.at(n_patch, faces, 1)
+            self._patch[label] = _locked(faces)
+        for bad, what in (
+            (n_patch[n_interior:] == 0, "no patch"),
+            (n_patch[n_interior:] > 1, "more than one patch"),
+        ):
+            if bad.any():
+                raise ValueError(
+                    f"{bad.sum()} boundary faces are in {what}, the first having "
+                    f"nodes {self._i_face[n_interior + np.argmax(bad)].tolist()}."
+                )
+
+    def _orient(self):
+        """Reorder the nodes of any face whose area points into its first cell."""
+        i_face = self._i_face
+        first = self._i_face_cell[:, 0]
+        flip = np.zeros(self.n_face, dtype=bool)
+        xrt_nd = self._nodes._xrt_nd
+        for i in range(0, self.n_face, _GEOM_CHUNK):
+            faces = i_face[i : i + _GEOM_CHUNK]
+            # The one node of the cell that is not on the face
+            a, b, c, d = self.i_cell_node[first[i : i + _GEOM_CHUNK]].T
+            other = a - faces[:, 0] + b - faces[:, 1] + c - faces[:, 2] + d
+            xrt = xrt_nd[faces].astype(np.float64)
+            centre = (xrt[:, 0] + xrt[:, 1] + xrt[:, 2]) / 3.0
+            out = centre - xrt_nd[other]
+            out[:, 2] *= centre[:, 1]
+            dA = ember.block._get_da_tri(xrt)
+            flip[i : i + _GEOM_CHUNK] = np.einsum("fx,fx->f", dA, out) < 0.0
+        if flip.any():
+            i_face = i_face.copy()
+            i_face[flip] = i_face[flip][:, ::-1]
+            self._i_face = _locked(i_face)
+
+    def _vol_nd(self):
+        """Volume of every cell by the divergence theorem, in single precision.
+
+        As for a structured block, with the face areas about each face's own
+        mean angle and the position about the cell's. The areas are worked out
+        again in double precision, as the volume is a small difference of them.
+        """
+        vol = np.empty(self.n_cell, dtype=np.float32)
+        xrt_nd = self._nodes._xrt_nd
+        for i in range(0, self.n_cell, _GEOM_CHUNK):
+            cells = slice(i, i + _GEOM_CHUNK)
+            i_cell_face = self.i_cell_face[cells]
+            i_face = self._i_face[np.abs(i_cell_face) - 1]
+            xrt = xrt_nd[i_face].astype(np.float64)
+            dA = ember.block._get_da_tri(xrt.reshape(-1, 3, 3)).reshape(-1, 4, 3)
+            # Every node of a tetrahedron is on three of its faces
+            t_cell = _mean3(xrt[..., 2]).mean(axis=1)[:, None, None]
+            flow = (
+                _mean3(xrt[..., 0]) * dA[..., 0]
+                + 0.5 * _mean3(xrt[..., 1]) * dA[..., 1]
+                + _mean3(xrt[..., 1] * (xrt[..., 2] - t_cell)) * dA[..., 2]
+            )
+            # A positive face index is a flow into the cell
+            vol[cells] = np.sum(flow * -np.sign(i_cell_face), axis=1) / 3.0
+        return vol
 
     def _to_faces(self, nodal):
         """Average node values onto faces, shape ``(n_face, ...)``."""
         return np.mean(np.asarray(nodal)[self._i_face], axis=1)
 
     @classmethod
-    def from_structured(cls, block):
-        """Triangulate a structured 2D cut.
+    def _from_structured_volume(cls, block):
+        """Split a structured 3D block into tetrahedra, six to a cell."""
+        shape = block.shape
+        nodes = _nodes_like(block, block.size)
+        nodes._data[:] = block._data.reshape(block.size, -1, order="F")
+        i_node = np.arange(block.size, dtype=np.int32).reshape(shape, order="F")
 
-        Every node of `block` becomes a node of the result, and every quad
-        face is split into two triangles, giving ``n_face = 2 (ni - 1) (nj -
-        1)`` faces. The metadata of `block` come across, but not its patches.
+        def corner(offset):
+            lims = (slice(o, n - 1 + o) for o, n in zip(offset, shape))
+            return i_node[tuple(lims)].ravel(order="F")
+
+        # The six tets of a cell together, cells in the order of the nodes
+        i_tet = np.stack(
+            [np.stack([corner(o) for o in tet], axis=-1) for tet in _HEX_TETS], axis=1
+        ).reshape(-1, 4)
+
+        # Triangles of the six sides, on the same diagonals
+        patches = {}
+        for axis, name in enumerate("ijk"):
+            for end, suffix in ((0, "0"), (-1, "1")):
+                quad = np.take(i_node, end, axis=axis)
+                a, b = quad[:-1, :-1].ravel(), quad[1:, :-1].ravel()
+                c, d = quad[1:, 1:].ravel(), quad[:-1, 1:].ravel()
+                patches[name + suffix] = np.concatenate(
+                    [np.stack((a, b, c), axis=-1), np.stack((a, c, d), axis=-1)]
+                )
+        return cls.from_tets(nodes, i_tet, patches)
+
+    @classmethod
+    def from_structured(cls, block):
+        """Triangulate a structured 2D cut, or split a 3D block into tetrahedra.
+
+        Every node of `block` becomes a node of the result. Every quad face of a
+        cut is split into two triangles, giving ``n_face = 2 (ni - 1) (nj -
+        1)`` faces, and every cell of a 3D block into six tetrahedra. The
+        metadata of `block` come across, but not its patches: the patches of a
+        volume are the six sides of the block, ``"i0"`` and ``"i1"`` where `i`
+        is least and greatest, and so on for `j` and `k`.
 
         Parameters
         ----------
-        block : Block, shape (ni, nj)
-            2D structured block to triangulate.
+        block : Block, shape (ni, nj) or (ni, nj, nk)
+            Structured block to split.
 
         Returns
         -------
-        cut : UnstructuredBlock
-            Unstructured block with ``n_node = ni * nj`` nodes, node
-            ``(i, j)`` of `block` being node ``i + ni * j``.
+        out : UnstructuredBlock
+            Unstructured block, node ``(i, j)`` of `block` being node
+            ``i + ni * j``, or node ``(i, j, k)`` node ``i + ni * (j + nj * k)``.
         """
+        if block.ndim == 3:
+            return cls._from_structured_volume(block)
         if block.ndim != 2:
-            raise ValueError(f"Only a 2D block can be triangulated, got {block.ndim}D.")
+            raise ValueError(f"Only a 2D or 3D block can be split, got {block.ndim}D.")
 
         # Every structured quad becomes two triangles:
         #
@@ -153,10 +406,100 @@ class UnstructuredBlock:
         i_face[1::2] = np.column_stack([v00, v11, v10])
         return cls(nodes, i_face)
 
+    @classmethod
+    def from_tets(cls, nodes, i_tet, patches):
+        """Join flow data at a set of nodes into a volume of tetrahedra.
+
+        Parameters
+        ----------
+        nodes : Block, shape (n_node,)
+            Flow data at the nodes, with their coordinates set.
+        i_tet : array_like of int, shape (n_cell, 4)
+            Indices into `nodes` of the four nodes of each cell, in any order.
+        patches : dict of array_like of int, shape (n, 3)
+            Node indices of the triangles of each boundary patch by its label,
+            the nodes of each in any order. Every triangle on the boundary must
+            be in exactly one patch.
+
+        Returns
+        -------
+        out : UnstructuredBlock
+            Volume block with the cells in the order given.
+        """
+        # Only to check the node indices
+        i_tet = cls(nodes, np.empty((0, 3), dtype=int))._check_nodes_of(
+            "Tetrahedra", i_tet, 4
+        )
+        n_cell, n_node = i_tet.shape[0], nodes.shape[0]
+        i_face = i_tet[:, [[1, 2, 3], [0, 2, 3], [0, 1, 3], [0, 1, 2]]]
+        i_face = i_face.reshape(-1, 3)
+
+        # Bring together the copies of each face, one from each cell on it
+        n_patch = [np.shape(tri)[0] for tri in patches.values()]
+        tris = [
+            np.asarray(tri, dtype=i_face.dtype).reshape(-1, 3)
+            for tri in patches.values()
+        ]
+        key = _face_key(np.concatenate([i_face, *tris]), n_node)
+        key, key_patch = key[: 4 * n_cell], key[4 * n_cell :]
+        order = np.argsort(key, kind="stable")
+        key = key[order]
+        start = np.flatnonzero(np.diff(key, prepend=-1))
+        count = np.diff(start, append=key.size)
+        if (count > 2).any():
+            bad = i_face[order[start[np.argmax(count > 2)]]]
+            raise ValueError(
+                f"{np.sum(count > 2)} faces are shared by more than two cells, the "
+                f"first having nodes {bad.tolist()}."
+            )
+
+        interior, boundary = start[count == 2], start[count == 1]
+        first = order[np.concatenate([interior, boundary])]
+        i_face_cell = np.full((first.size, 2), -1, dtype=np.int32)
+        i_face_cell[:, 0] = first // 4
+        i_face_cell[: interior.size, 1] = order[interior + 1] // 4
+
+        # Find each patch triangle among the faces on the boundary
+        found = np.searchsorted(key[boundary], key_patch)
+        found = np.minimum(found, boundary.size - 1)
+        missing = key[boundary][found] != key_patch
+        if missing.any():
+            raise ValueError(
+                f"{missing.sum()} patch triangles are not faces on the boundary, the "
+                "first having nodes "
+                f"{np.concatenate(tris)[np.argmax(missing)].tolist()}."
+            )
+        split = np.split(found + interior.size, np.cumsum(n_patch)[:-1])
+        return cls(nodes, i_face[first], i_face_cell, dict(zip(patches, split)))
+
+    def boundary(self, label):
+        """One boundary patch of a volume as a surface, facing out of the domain.
+
+        Its nodes are a copy of those of the patch, in ascending order, so later
+        changes to the flow in the volume do not reach it.
+
+        Parameters
+        ----------
+        label : str
+            Label of the patch.
+
+        Returns
+        -------
+        out : UnstructuredBlock
+            Surface block of the faces of the patch.
+        """
+        self._check_volume()
+        i_node, i_face = np.unique(
+            self._i_face[self._patch[label]], return_inverse=True
+        )
+        nodes = _nodes_like(self._nodes, i_node.size)
+        nodes._data[:] = self._nodes._data[i_node]
+        return UnstructuredBlock(nodes, i_face.reshape(-1, 3))
+
     def copy(self):
         """Create a copy with its own nodes.
 
-        The faces are shared, being read-only.
+        The faces and cells are shared, being read-only.
 
         Returns
         -------
@@ -164,7 +507,12 @@ class UnstructuredBlock:
             A new block whose node data can be changed independently.
 
         """
-        return UnstructuredBlock(self._nodes.copy(), self._i_face)
+        out = UnstructuredBlock.__new__(UnstructuredBlock)
+        out.__dict__.update(self.__dict__)
+        out._nodes = self._nodes.copy()
+        out._cache = {k: v for k, v in self._cache.items() if v[0] is None}
+        out.bconds = dict(self.bconds)
+        return out
 
     @property
     def dA(self):
@@ -180,16 +528,86 @@ class UnstructuredBlock:
         r"""Face area vectors :math:`\delta\!A / L_\mathrm{ref}^2` [-], shape ``(n_face, 3)``.
 
         Pseudo-Cartesian components :math:`(x, r, r\theta)` on the trailing
-        axis, directed by the right-hand rule around each face's nodes.
+        axis, directed by the right-hand rule around each face's nodes. In a
+        volume they are read-only, and point out of the first cell of the face.
 
         See :ref:`face-areas` for the calculation.
         """
-        return ember.block._get_da_tri(self._nodes._xrt_nd[self._i_face])
+        if self._i_face_cell is None:
+            return ember.block._get_da_tri(self._nodes._xrt_nd[self._i_face])
+        return self._cached("dA_nd", lambda: _locked(self._dA_nd()), geometry=True)
+
+    @property
+    def i_cell_face(self):
+        """Faces of each cell of a volume, read-only int32, shape ``(n_cell, 4)``.
+
+        Counted from one, so that the sign can say which way each face points:
+        positive into the cell, negative out of it.
+        """
+        self._check_volume()
+
+        def find():
+            n = self._n_interior
+            cell = np.concatenate([self._i_face_cell[:, 0], self._i_face_cell[:n, 1]])
+            face = np.concatenate(
+                [-np.arange(1, self.n_face + 1), np.arange(1, n + 1)]
+            ).astype(np.int32)
+            return _locked(face[np.argsort(cell, kind="stable")].reshape(-1, 4))
+
+        return self._cached("i_cell_face", find)
+
+    @property
+    def i_cell_node(self):
+        """Nodes of each cell of a volume, ascending, read-only int32, shape
+        ``(n_cell, 4)``."""
+        self._check_volume()
+        return self._i_cell_node
 
     @property
     def i_face(self):
         """Node indices of each face, read-only int32, shape ``(n_face, 3)``."""
         return self._i_face
+
+    @property
+    def i_face_cell(self):
+        """Cells either side of each face of a volume, read-only int32, shape
+        ``(n_face, 2)``, the second -1 on the boundary; None for a surface."""
+        return self._i_face_cell
+
+    @property
+    def i_node_cell(self):
+        """Cells round each node of a volume, as the pair ``(start, i_cell)``: those
+        of node `n` are ``i_cell[start[n]:start[n + 1]]``."""
+
+        def find():
+            i_cell = np.repeat(np.arange(self.n_cell, dtype=np.int32), 4)
+            return _rows(self.i_cell_node.ravel(), i_cell, self.n_node)
+
+        return self._cached("i_node_cell", find)
+
+    @property
+    def i_node_node(self):
+        """Nodes joined to each node of a volume by an edge, as the pair
+        ``(start, i_node)``: those of node `n` are ``i_node[start[n]:start[n + 1]]``."""
+
+        def find():
+            n = self.n_node
+            a, b = (
+                self.i_cell_node[:, ends].ravel()
+                for ends in ([0, 0, 0, 1, 1, 2], [1, 2, 3, 2, 3, 3])
+            )
+            edge = np.sort(a.astype(np.int64) * n + b)
+            edge = edge[np.diff(edge, prepend=-1) != 0]
+            a, b = edge // n, edge % n
+            # Lower neighbours first, so that each row ascends
+            return _rows(np.concatenate([b, a]), np.concatenate([a, b]), n)
+
+        return self._cached("i_node_node", find)
+
+    @property
+    def n_cell(self):
+        """Number of cells, zero for a surface."""
+        return 0 if self._i_face_cell is None else self.i_cell_face.shape[0]
 
     @property
     def n_face(self):
@@ -205,3 +623,23 @@ class UnstructuredBlock:
     def nodes(self):
         """Flow data at the nodes, a :class:`~ember.block.Block` of shape ``(n_node,)``."""
         return self._nodes
+
+    @property
+    def patch(self):
+        """Indices of the faces of each boundary patch of a volume by its label."""
+        return MappingProxyType(self._patch)
+
+    @property
+    def vol(self):
+        r"""Volume of each cell [m^3], shape ``(n_cell,)``."""
+        return self.vol_nd * self._nodes.L_ref**3
+
+    @property
+    def vol_nd(self):
+        r"""Volume of each cell over :math:`L_\mathrm{ref}^3` [-], read-only,
+        shape ``(n_cell,)``.
+
+        See :ref:`cell-volumes` for the calculation.
+        """
+        self._check_volume()
+        return self._cached("vol_nd", lambda: _locked(self._vol_nd()), geometry=True)

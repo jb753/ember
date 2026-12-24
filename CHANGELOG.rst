@@ -5,6 +5,18 @@ ember roughly follows `semantic versioning <https://semver.org/>`_ starting at
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.
 
+Unreleased
+----------
+
+* Add ``ember.tet_solver``, a prototype inviscid solver on tetrahedra, and volumes of
+  tetrahedra to ``UnstructuredBlock``: ``from_tets``, ``from_structured`` of a 3D
+  block, and ``boundary``
+* Area vectors of an ``UnstructuredBlock`` measure theta from the centre of each
+  face, as those of a structured block do, and not from the origin of theta. Their
+  radial component changes on any face with area in the theta direction, and with it
+  the flows and averages through cuts that have such faces and radial flow or
+  pressure
+
 .. _v0.9.1:
 
 0.9.1 (2026-12-23)
