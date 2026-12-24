@@ -6,17 +6,17 @@ multigrid, described in `unstructured_tets.md`.
 
 ## Summary
 
-- **With multigrid on the linear equations of each step, it pays.** The 1M duct settles in 14
-  steps, against 310 for explicit tets and 200 for the tuned structured solver.
-- **Work to settle, us per node:** 27, against 148 and 59. So 5.4 times less than explicit
-  tets and 2.2 times less than the structured solver, serial. Setting up the groups is not counted.
+- **With multigrid on the linear equations of each step, it pays.** Tuned, the 1M duct settles in
+  9 steps, against 310 for explicit tets and 200 for the tuned structured solver.
+- **Work to settle, us per node:** 6.2, against 148 and 59. So 24 times less than explicit
+  tets and 9.5 times less than the structured solver, serial. Setting up the groups is not counted.
+- On ducts that contract and swirl it takes about 20 steps to bring the pressure within 1 per cent of its
+  final value and 70 to 100 for 0.1 per cent, so the gain there is smaller.
 - With a single Gauss-Seidel pass in each step, the textbook LU-SGS, it did not pay: 160 steps and 314 us
   per node. The equations were solved too loosely.
 - Grouping nodes along their strongest links was no better than the groups the
   solver already has, even with wall cells 156 times thinner than the core ones.
-- On ducts that contract and swirl it takes 50 to 100 steps to bring the pressure within 0.1
-  per cent, against 620 to 750.
-- **Main costs still open:** it stores about 1.8 GB per million nodes, and has no threads.
+- **Still open:** it has no threads, and stores about 1.1 GB per million nodes.
 - **Not tried:** blades, shocks, viscous flow, hexes.
 
 The sections on a single pass are kept, as they show why the solve matters. See
@@ -353,6 +353,50 @@ Those of the tests, with the outer wall drawn in, 49x17x17. Steps until the pres
   the characteristic condition takes from the flow is part of `dU` there, and that is
   mixed by the 5x5 block. This has not been proved.
 
+## Tuning, serial
+
+1M duct, us per node:
+
+| | Before | Tuned |
+|---|---|---|
+| Building the blocks, each time | 4.9 | 1.7 |
+| One cycle | 0.65 | 0.31 |
+| Rest of the step | 0.24 | 0.13 |
+| Builds needed | 3 | 1 |
+| Steps | 14 | 9 |
+| **To settle** | **27** | **6.2** |
+
+- **Fine blocks are not stored.** Each is a multiple of the identity plus two outer products,
+  so 8 numbers an edge do in place of 25, for the same result to round-off. The coarse ones are still stored.
+- **Diagonal blocks and coarse sums** come from 11 sums over the edges of a node, expanded to 5x5 once
+  for each block they go to.
+- **Edges below and above each node are stored apart**, as the first sweep needs only the
+  lower ones and the residual after it only the upper. Backward sweeps go backwards
+  through the edges too, for the prefetcher.
+- **One build is enough** on the straight duct and on the contracting one, where renewing the blocks every
+  5 steps gained nothing. A flow that starts further from its answer may need more.
+- **`sig=0.3`** in place of 0.1. The inlet and outlet had been what limited the steps. A `sig` of 1 is no better.
+- The damping of the change now uses the mean change of the same step and not the last.
+
+Tried and dropped: taking the neighbour just updated first, and shuffles in registers in place of
+a store. Both were slower. What is left is spread evenly, about 0.31 for the cycle, 0.075 for the filter and
+0.045 for the residual, so there is little more to gain in the kernels.
+
+Contracting duct with swirl, rotation and an uneven mesh, 49x17x17, steps until the pressure stays within 1 and 0.1 per cent:
+
+| `sig` | Builds | CFL | 1% | 0.1% |
+|---|---|---|---|---|
+| 0.1 | every 5 | 1000 | 23 | 98 |
+| 0.1 | once | 1000 | 24 | 93 |
+| 0.3 | every 5 | 1000 | 20 | 78 |
+| 0.3 | every 20 | 1000 | 21 | 68 |
+| 1 | every 5 | 1000 | 19 | 77 |
+| 0.3 | every 5 | 1e4 | 19 | 81 |
+| 0.3 | every 5 | 100 | 35 | 72 |
+
+The slow last part is not from the solve, the CFL or the age of the blocks. The likely cause is the
+first-order implicit side against the second-order residual.
+
 ## What it would take to match the structured solver
 
 **Overtaken by the multigrid above.** Kept for the costs of a single pass.
@@ -414,13 +458,12 @@ In order. Each is a point at which to stop if it fails.
    Check that steps do not grow much with the number of threads.
 5. **Put it in the solver.**
    - Reuse the groups there are; no new grouping
-   - Kernels for the blocks (now over half of the time, and simple to speed up), the sums
-     and the sweeps, with scratch allocated once
+   - The tuned kernels, with scratch allocated once, and setup of the edge lists and coarse graphs in
+     compiled code. In the scripts that takes about a minute at 1M
    - A numpy reference, and tests: blocks against differences of the residual, no growing modes, converged flow
      independent of CFL and cycles, any number of threads
    - Take the pressure derivative from the fluid, for real gases
-6. **Memory.** 1.8 GB per million nodes for the blocks. If that is too much, store them on the coarse levels only
-   and work out the fine ones as needed, as the single pass did, for more time.
+6. **Speed up the slow last part** on flows that are not uniform, as most steps go there.
 7. **Viscous terms.** Thin cells are thinnest there and explicit steps smallest, so the gain should
    be largest. Look at the grouping again then.
 8. **Hexes.** The blocks need links between pairs of nodes, which hexes do not have. An approximate

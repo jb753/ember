@@ -58,7 +58,7 @@ void sgsh(int n,const int*st,const int*nb,const F*S,const F*q,const F*rho,const 
 /* ---- multigrid on the linear equations: (D - M) x = b, 5x5 blocks, column-major, M padded by 3 floats at the end ---- */
 #include <immintrin.h>
 typedef struct{int n;const int*st,*nb;F*M,*D,*Di;const int*g;F*x,*b,*r;const int*em;}Lev; /* g: group of a node or -1, em: coarse block of an edge, -1-I if inside group I, INT_MIN if dropped */
-static void inv5(const F*A,F*B){double M[5][10]={{0}};for(int m=0;m<5;m++){for(int c=0;c<5;c++)M[m][c]=A[5*c+m];M[m][5+m]=1;}
+void inv5(const F*A,F*B){double M[5][10]={{0}};for(int m=0;m<5;m++){for(int c=0;c<5;c++)M[m][c]=A[5*c+m];M[m][5+m]=1;}
   for(int c=0;c<5;c++){int b=c;for(int m=c+1;m<5;m++)if(fabs(M[m][c])>fabs(M[b][c]))b=m;if(b!=c)for(int k=0;k<10;k++){double t=M[c][k];M[c][k]=M[b][k];M[b][k]=t;}double v=1/M[c][c];for(int k=0;k<10;k++)M[c][k]*=v;for(int m=0;m<5;m++)if(m!=c){double g=M[m][c];for(int k=0;k<10;k++)M[m][k]-=g*M[c][k];}}
   for(int m=0;m<5;m++)for(int c=0;c<5;c++)B[5*c+m]=M[m][5+c];}
 static void Pi(const F*p,F r,F Om,F*o){F mw=Om*o[0]*r,x=o[1],y=o[2],z=o[3]/r-mw;o[1]=p[0]*x+p[1]*y+p[2]*z;o[2]=p[3]*x+p[4]*y+p[5]*z;o[3]=r*(mw+p[6]*x+p[7]*y+p[8]*z);}
@@ -98,3 +98,4 @@ double rnorm(Lev*L){resid(L,0);double s=0;for(int i=0;i<L->n;i++)for(int m=0;m<5
 int pairup(int n,const int*st,const int*nb,const F*w,F th,const int*skip,int*g){int ng=0;for(int i=0;i<n;i++)g[i]=skip&&skip[i]?-1:-2;
   for(int i=0;i<n;i++)if(g[i]==-2){F mx=0,best=0;int jb=-1;for(int k=st[i];k<st[i+1];k++){int j=nb[k];if(g[j]==-1)continue;if(w[k]>mx)mx=w[k];if(g[j]==-2&&j!=i&&w[k]>best){best=w[k];jb=j;}}
     g[i]=ng;if(jb>=0&&best>=th*mx)g[jb]=ng;ng++;}return ng;}
+void inv5x(int n,const F*A,F*B){for(int i=0;i<n;i++)inv5(A+25L*i,B+25L*i);}
