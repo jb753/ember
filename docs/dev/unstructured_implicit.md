@@ -35,6 +35,8 @@ multigrid, described in `unstructured_tets.md`.
   those along the edges. See "Hexes".
 - **On the viscous compressor hexes take 15 to 28 times less work than the structured solver,** with the trailing edge circle left out of the
   wall distance, and 11 to 25 times less with it in, serial. See "Hexes on the compressor".
+- **It works in place on a multi-block `Grid`,** with the package's own kernels for everything but the linear equations, and almost no lists of
+  indices. On the compressor that is 0.63 us per node per step against 0.84, and 18 to 24 times less work than the structured solver. See "In place on a Grid".
 
 The sections on a single pass are kept, as they show why the solve matters. See
 "Multigrid on the linear equations" for what works.
@@ -879,6 +881,63 @@ All from turbigen's first guess, default smoothing, serial, one run on each sock
 - **Tets drift in loss for hundreds of steps** at the default smoothing. The 19 us per node given above was at the old filter with `sf2 = 0`, and against the end of a
   shorter run.
 
+## In place on a Grid
+
+2026-12-26. `gridin.py` and `gridin.c`: a `Grid` of hexes in, the same `Grid` out. Serial, and not split by block.
+
+**The flow is never copied.** It stays in the blocks, and the package's kernels work on it there: residual, viscous terms, polar source, time step, filter,
+inlets, outlets and periodic averages. Only the linear equations of a step are on nodes merged at joins. The change goes back to every copy of a node.
+
+**Few indices.** What the matrix takes from the flow, and the unknown, are kept by *place*, a node of a block, and are the same in every copy. So any node off a join
+has its neighbours at fixed offsets.
+
+- Nodes go in chunks of eight in a row along i, with one index a column of links for all eight. 95 per cent of nodes are in such chunks, 97 on a finer mesh
+- Nodes on joins go in chunks of eight of which no two are neighbours, with an index a link
+- In a row, nodes 0 2 4 6 are solved and then 1 3 5 7. That is still Gauss-Seidel, and has no chain of eight solves that wait on each other
+- A link holds only its unit normal and area. The rest of its block is worked out from the flow as it is used, so there is no list of links the other way
+
+**What made it fast,** in us per node for a cycle. The tuned kernels with full lists take 0.46.
+
+| Change | Cycle |
+|---|---|
+| Eight at a time, areas alone stored, in the order nodes are met | 0.91 |
+| By place, joins apart, alternate nodes, unit normals (no square root) | 0.57 |
+| Links of the next chunk fetched ahead | 0.49 |
+| Links to lower and to upper nodes stored apart, coarse blocks in half precision | 0.39 |
+| Areas in half precision | 0.36 |
+
+One core reads 9.3 GB/s here, so what is read counts for as much as what is worked out. Half precision changes neither the steps nor the answer: a run follows full
+precision to the last digit printed. A build of the matrix takes 1.07, from 2.5.
+
+**Checks** (`check_gridin.py`). In full precision areas, wall normals, groups, the inverse of the diagonal and the coarse blocks match `fast.c` to round-off, and with
+the coarse levels in full precision too, so does a whole cycle against plain Gauss-Seidel in the same order. In half precision a cycle is within 4e-4.
+
+A step takes 0.63 us per node: solve 0.36, build 0.08, viscous 0.05, filter 0.04, boundary conditions 0.03, residual 0.03, the rest 0.04. On the same mesh made 1.6
+times finer, 909 090 nodes, 0.68, with a peak of 2.8 GB. Its entropy rise is within 1 per cent of that at step 80 from step 20.
+
+Timed alone on one core, setting up not counted, each against its own end after 600 steps:
+
+| | Steps, loss to 1% | us per node | Steps, and flow to 0.3% | us per node | Flow | Exit angle | Loss |
+|---|---|---|---|---|---|---|---|
+| Circle left out: structured | 900 | 477 | 900 | 477 | 172.04 | 36.44 | 0.00462 |
+| In place on the Grid | 31 | 21 | 31 | 21 | 171.78 | 36.54 | 0.00465 |
+| Circle in: structured | 1010 | 536 | 1010 | 536 | 169.69 | 37.57 | 0.00427 |
+| In place on the Grid | 34 | 22 | 47 | 30 | 168.06 | 38.28 | 0.00424 |
+
+**Setting up takes 9 us per node,** about half as long as the march. It is mostly Python and lists that are only needed once, and has not been tuned.
+
+**Why the converged flow differs.** The kernels are now shared, so it is not the residual, viscous terms, filter or boundary conditions. The structured solver
+moves away from this solution, back to its own.
+
+- **More than half is the wall.** This march takes the velocity through a wall out at its nodes, and the structured solver only lets no mass through its faces. With
+  the first in the structured solver too, that settles at 171.89 and 36.50 with the circle out, and 168.79 and 37.97 with it in
+- Not how cells are weighted: with each cell's residual times its own time step, as the structured solver has it, 168.04 and 38.29
+- Not the limit on the shock sensor: at a quarter of it, 168.09 and 38.27
+- The rest is not explained. Without the condition at the walls this march diverges by step 50, as its matrix does not have the pressure on them
+
+**Not done:** threads, mixing planes and more than one frame of rotation (it stops if blocks turn at different speeds), cusps. Mixing planes, cooling and non-matching
+joins go through the package's `apply_bconds`, but only an inlet, an outlet and periodic joins have been run.
+
 ## What it would take to match the structured solver
 
 **Overtaken by the multigrid above.** Kept for the costs of a single pass.
@@ -945,7 +1004,7 @@ In order. Each is a point at which to stop if it fails.
      independent of CFL and cycles, any number of threads
    - Take the pressure derivative from the fluid, for real gases
 6. **Set-up time.** Done: see "Setting up".
-7. **Hexes.** Tried: see "Hexes" and "Hexes on the compressor". Next is why the converged flow differs from the structured one with
+7. **Hexes.** Tried: see "Hexes", "Hexes on the compressor" and "In place on a Grid". Next is why the converged flow still differs from the structured one with
    the trailing edge circle in the wall distance.
 
 ### The structured solver
