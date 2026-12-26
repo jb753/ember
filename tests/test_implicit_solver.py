@@ -5,11 +5,13 @@ Test cases:
 - the right-hand side is the residual and the smoothing of the package's own kernels
 - the same flow on any number of threads
 - cusps: links between the two sides that conserve, and a jump that is kept
-- settings, histories, averages and restarts as the explicit solver has them
+- a start on half the grid, and a march that stops once the flow has settled
+- settings, histories and restarts as the explicit solver has them
 - what it does not cover is refused, and a flow that is not valid stops it
 """
 
 import dataclasses
+from types import SimpleNamespace
 
 import ember.fortran
 import numpy as np
@@ -218,17 +220,85 @@ def test_the_history_has_a_record_a_log_step():
 
 
 @needs_kernels
-def test_the_average_is_over_the_last_steps():
-    """Of the flows after each step, which shorter runs end with."""
-    conf = ImplicitSolver(n_step=6, gain_filt=0.0)
+def test_the_flow_returned_is_the_mean_of_the_last_chunk():
+    """Of every fifth flow, back from the end."""
+    conf = ImplicitSolver(n_step=1, n_levels=0, tol_settle=0.0)
     flows = []
-    for n_step in (5, 6):
+    for n_step in (4, 9):
         grid = _duct()
-        dataclasses.replace(conf, n_step=n_step).run(grid)
+        implicit_solver._apply_bcond_relaxation(grid, conf)
+        march = implicit_solver._March(grid, conf)
+        for i_step in range(n_step):
+            march.update_bconds(i_step)
+            cfl, new_matrix = conf._get_cfl(i_step)
+            march.update_residual(i_step, new_matrix)
+            march.step(i_step, cfl, new_matrix)
         flows.append(_flow(grid))
     grid = _duct()
-    dataclasses.replace(conf, n_step_avg=2).run(grid)
+    dataclasses.replace(conf, n_step=9).run(grid)
+    assert _off(*flows).max() > 1e-3
     assert _off(_flow(grid), 0.5 * (flows[0] + flows[1])).max() < 1e-5
+
+
+@needs_kernels
+def test_a_settled_march_stops():
+    history = ImplicitSolver(n_step=2000, n_step_log=1).run(_duct())
+    n_step = int(history.i_step[-1]) + 1
+    assert 150 <= n_step < 2000 and n_step % 50 == 0
+    # And not if told to go on
+    conf = ImplicitSolver(n_step=n_step + 50, n_step_log=1, tol_settle=0.0)
+    assert conf.run(_duct()).i_step[-1] == n_step + 49
+
+
+def _chunks(settling, rises):
+    """Close a chunk for each entropy rise, and give what each says."""
+    out = []
+    for rise in rises:
+        for s in (0.9 * rise, 1.1 * rise):
+            settling.add(SimpleNamespace(mdot=[1.0, 1.0], ho=[5.0, 5.0], s=_s(s)))
+        out.append(settling.end_chunk())
+    return out
+
+
+def _s(rise):
+    return np.array([7.0, 7.0 + rise])
+
+
+def test_one_quiet_chunk_is_not_settled():
+    """A swing is flat where it turns, so it takes two in a row."""
+    grid = [SimpleNamespace(Omega=0.0)]
+    swing = [1.0, 1.1, 1.101, 1.05, 1.0, 1.001, 1.0, 1.0]
+    said = _chunks(implicit_solver._Settling(grid, 0.005), swing)
+    assert said == [False] * 6 + [True] * 2
+    never = _chunks(implicit_solver._Settling(grid, 0.0), [1.0] * 5)
+    assert never == [False] * 5
+
+
+@needs_kernels
+def test_a_first_march_starts_on_half_the_grid(monkeypatch):
+    shapes = []
+    run_level = ImplicitSolver._run_level
+
+    def spy(self, grid):
+        shapes.append((grid[0].shape, self.n_step, self.tol_settle))
+        return run_level(self, grid)
+
+    monkeypatch.setattr(ImplicitSolver, "_run_level", spy)
+    conf = ImplicitSolver(n_step=5, tol_settle=0.01)
+    ni, nj, nk = _duct()[0].shape
+    half = ((ni + 1) // 2, (nj + 1) // 2, (nk + 1) // 2)
+    conf.run(_duct())
+    assert shapes == [(half, 200, 0.0), ((ni, nj, nk), 5, 0.01)]
+    shapes.clear()
+    conf.restart().run(_duct())
+    assert shapes == [((ni, nj, nk), 5, 0.01)]
+
+
+@needs_kernels
+def test_a_grid_too_thin_to_halve_is_refused():
+    grid = build_duct_grid(25 * 17 * 7, nj=17, nk=7, ER=1.2)
+    with pytest.raises(ValueError, match="n_levels=0"):
+        ImplicitSolver(n_step=5).run(grid)
 
 
 @needs_kernels
@@ -266,8 +336,8 @@ def test_without_the_kernels_a_run_says_so(monkeypatch):
 @pytest.mark.parametrize(
     "bad",
     [
-        {"n_step_avg": 11},
-        {"n_step_avg": -1},
+        {"n_levels": -1},
+        {"tol_settle": -0.1},
         {"n_step_log": 0},
         {"n_step_visc": 0},
         {"n_step_ramp": -1},
@@ -289,12 +359,13 @@ def test_the_cfl_number_rises_and_then_holds():
     assert cfl[40:] == pytest.approx([conf.cfl] * 20)
     again = conf.restart()
     assert again._get_cfl(0) == (conf.cfl, True)
-    assert dataclasses.replace(again, n_step_ramp=conf.n_step_ramp) == conf
+    assert dataclasses.replace(again, n_step_ramp=40, n_levels=1) == conf
 
 
 def test_a_soft_start_is_gentler_and_as_long_as_asked():
-    conf = ImplicitSolver(n_step=100, n_step_avg=50, inviscid=True)
+    conf = ImplicitSolver(n_step=100, inviscid=True)
     soft = conf.soft(n_step=30)
-    assert soft.n_step == 30 and soft.cfl < conf.cfl and soft.n_step_avg == 1
+    assert soft.n_step == 30 and soft.cfl < conf.cfl
+    assert soft.tol_settle == 0 and soft.n_levels == 0
     assert soft.inviscid
     assert conf.soft().n_step == 100

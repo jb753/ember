@@ -1136,7 +1136,7 @@ On two examples of turbigen, first the speeds either side of the stator's cusp a
 |---|---|---|---|
 | Axial turbine, half the nodes each way | 0.908 | 0.903 | 0.905 |
 | Axial turbine, 1.23M nodes, step 240 | 0.908 | 0.892 | 0.905 |
-| Radial compressor, 1.26M nodes, step 240 | 0.898 | | 0.899 |
+| Radial compressor, 1.26M nodes, settled | 0.898 | | 0.904 |
 
 **A fault in the trial, mended here.** Chunks at the start of the first block read the neighbours they do not have from before the start of the arrays, at no weight. If the memory there
 happened to be not a number, so was the change: 1 in 12 marches of a small duct went at the inlet. Large arrays come zeroed, so no result in this note is in doubt. There is now a guard
@@ -1145,6 +1145,32 @@ either side, and nothing else was found with the address sanitizer.
 **A slow swing on the axial turbine.** At 1.23M nodes entropy rise dips to 0.046 near step 150, peaks at 0.052 near 335 and settles at 0.050 by about 600, a period of some 400 steps. With half the nodes
 each way it is about 120. Whether the cusps have a part in it is not known, as the trial was not run as long. The structured solver ends at 0.048, and that gap is not explained.
 The mean of the damping follows over 30 steps, which was fitted to a swing of 100 to 120. Over 100 steps it leaves a drift in place of the swing, and no sooner an end.
+
+The compressor has it too: efficiency falls to 0.898 at step 280 and is back at 0.904 by 600. This table had the 0.899 of step 240 at first, which looked settled.
+
+**A start on half the grid does cure it.** Steps on half the nodes each way, whose flow is then interpolated onto the full grid, are now how a first march begins. Efficiency within 0.1
+points of its end, with 8 threads:
+
+| | From the guess | 300 steps on half the grid first |
+|---|---|---|
+| Axial turbine | step 530, 82 s | step 60, 18 s |
+| Radial compressor | step 520, 93 s | step 60, 20 s |
+
+They end 0.03 and 0.1 points from those from the guess, which still drift. 150 steps on half the grid did as well on the turbine as 300, though that flow was still swinging, so it is
+always 200 in the package. Restarts in `turbigen iterate` do not take this start, and do not need it: the swing of the first march was finished in the second and gone by the third.
+
+**When to stop.** The mean flow, work and entropy rise over 50 steps, against the 50 before, twice in a row. Replayed on the histories of these runs, once was fooled where the swing turns, with loss 5 to
+6 per cent off. So were chunks of 20 and 30 steps, and 80 or more only took longer.
+
+By `turbigen run` from the guess, with 8 threads, everything included:
+
+| | Nodes | Stops at step | Time | Loss of each row | The same at step 1000 |
+|---|---|---|---|---|---|
+| Axial turbine | 1.24M | 250 | 52 s | 0.0235, 0.0691 | 0.0230, 0.0684 |
+| Radial compressor | 1.27M | 200 | 45 s | 0.0735 | 0.0736 |
+| Fan stage, 18 blocks, throttled to a flow | 2.76M | 500 | 242 s | 0.0369, 0.0295 | not run |
+
+The throttle of the fan may be what takes the time, which was not tested: flow is 0.8 per cent off its target until step 200 and within 0.1 from 360.
 
 **Jumping ahead from saved flows does not cure it.** Reduced rank extrapolation takes the blend of the last few flows that changes least, with weights that add to 1. Tried on flows
 saved every 10 steps of 900 on the axial turbine at 1.23M nodes, 4 to 8 of them, 10 to 40 steps apart, against each run's own end. It was not tried within a march.

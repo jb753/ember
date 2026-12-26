@@ -5,10 +5,10 @@ solution, as :class:`~ember.solver.Solver` does, and to the same equations: the
 fluxes, viscous terms, smoothing and boundary conditions are those of that solver.
 What differs is the step. The change of the flow at every node is found together,
 from linear equations that hold how the residual at each node depends on the flow
-round it, so the CFL number can be of order 1000 and a solution takes some 100 to 200
+round it, so the CFL number can be of order 1000 and a solution takes some hundreds of
 steps and not thousands::
 
-    hist = ImplicitSolver(n_step=200).run(grid)
+    hist = ImplicitSolver(n_step=1000).run(grid)
 
 Each step solves
 
@@ -26,6 +26,20 @@ Three costs are spread over steps. The matrix is built every :attr:`n_step_matri
 :attr:`n_step_visc <ImplicitSolver.n_step_visc>`, and the mean flow that the inlet,
 outlet and mixing conditions are linear about every
 :attr:`n_step_ref <ImplicitSolver.n_step_ref>`.
+
+**Start.** A first march begins on a grid of half the nodes each way, at an eighth of the
+cost of a step, and its flow is interpolated onto the grid given. Most of the slow
+settling is then done where it is cheap. :attr:`~ImplicitSolver.n_levels` is the number
+of times to halve, as in :meth:`ember.solver.Solver.run_full_mgrid`, and
+:meth:`~ImplicitSolver.restart` sets it to none.
+
+A coarse grid is always marched 200 steps.
+
+**End.** The march of the grid given stops when it has settled, or after
+:attr:`~ImplicitSolver.n_step` steps. It goes by chunks of 50 steps. The flow has settled
+when the mean over a chunk of the mass flow, the work and the entropy rise of each row is
+within a tolerance of that of the chunk before, twice in a row: once is not enough, as a
+swing is flat where it turns. The flow returned is the mean over the last chunk.
 
 At a large CFL number a slow swing in the flow can be left, which each step barely
 damps. Selective frequency damping takes it out: once the start is over, the flow is
@@ -57,7 +71,7 @@ import ember.block_util
 from ember import _implicit
 from ember.convergence_history import ConvergenceHistory
 from ember.fluid import PerfectFluid
-from ember.grid import DivergenceError
+from ember.grid import DivergenceError, _unlocked
 from ember.patch import CoolingPatch, NonMatchPatch
 from ember.solver import BaseSolver, _apply_bcond_relaxation, _validate_throttle
 
@@ -69,6 +83,11 @@ _N_START = 5  # Steps at the start with nothing held from the step before
 _N_RAMP_MATRIX = 4  # Steps between matrices while the CFL number rises
 _FIRST_MATRICES = (0, 5, 20)  # And without a rise, before the regular ones
 _MIN_NODES = 5  # Fewest across a block that the smoothing can take
+_N_CHUNK = 50  # Steps to average over. A swing can be flat for 60 where it turns
+_N_SAMPLE = 5  # Steps between the flows averaged
+_N_COARSE = 200  # Steps on each coarse grid, which need not settle, only be close
+_N_QUIET = 2  # Chunks in a row that are to be as the one before
+_FAC_TOL_FLOW = 0.2  # Tighter one for mass flow and work than for entropy
 
 
 @dataclass(frozen=True)
@@ -81,13 +100,19 @@ class ImplicitSolver(BaseSolver):
     """
 
     n_step: int
-    """Number of steps to march."""
+    """Most steps to march the grid given. It stops sooner if the flow has settled."""
+
+    tol_settle: float = 0.005
+    """Relative change in the entropy rise of a row, between means over 50 steps, that
+    counts as settled; 0 to march every step. Mass flow and work are held to a fifth of
+    it."""
+
+    n_levels: int = 1
+    """Times to halve the grid for a first march to start from, at 200 steps each; 0 for
+    none."""
 
     n_step_log: int = 10
     """Steps between records in the convergence history."""
-
-    n_step_avg: int = 1
-    """Average the flow over this many steps at the end; 1 for none."""
 
     cfl: float = 1000.0
     """CFL number, once risen."""
@@ -159,16 +184,12 @@ class ImplicitSolver(BaseSolver):
         for name in ("n_step_visc", "n_step_ref"):
             if getattr(self, name) < 1:
                 raise ValueError(f"{name} must be >= 1, got {getattr(self, name)}.")
-        for name in ("n_step_avg", "n_step_ramp", "gain_filt"):
+        for name in ("n_levels", "tol_settle", "n_step_ramp", "gain_filt"):
             if getattr(self, name) < 0:
                 raise ValueError(f"{name} must be >= 0, got {getattr(self, name)}.")
         for name in ("cfl", "cfl_start"):
             if not getattr(self, name) > 0:
                 raise ValueError(f"{name} must be positive, got {getattr(self, name)}.")
-        if self.n_step_avg > self.n_step:
-            raise ValueError(
-                f"n_step_avg={self.n_step_avg} exceeds n_step={self.n_step}."
-            )
 
     def _get_cfl(self, i_step):
         """The CFL number of a step, and whether it is to have a new matrix."""
@@ -179,22 +200,12 @@ class ImplicitSolver(BaseSolver):
         new = i_step in _FIRST_MATRICES or i_step % self.n_step_matrix == 0
         return self.cfl, new
 
-    def restart(self):
-        """Return a copy without the rise in CFL number, to go on from a solution."""
-        return replace(self, n_step_ramp=0)
-
-    def run(self, grid, workdir=None):
-        """March `grid` by :attr:`n_step` steps in place; return the history.
-
-        The history is as :meth:`ember.solver.Solver.run` returns it: of the steps
-        logged, and marked as diverged if the march stopped on a flow that is not
-        valid, which is left in the grid. `workdir` is ignored.
-        """
-        del workdir
-        _validate(grid)
+    def _run_level(self, grid):
+        """March one grid until it settles; return the history."""
         _apply_bcond_relaxation(grid, self)
         history = ConvergenceHistory.from_grid(-(-self.n_step // self.n_step_log), grid)
         march = _March(grid, self)
+        settling = _Settling(grid, self.tol_settle)
 
         for i_step in range(self.n_step):
             march.update_bconds(i_step)
@@ -203,30 +214,80 @@ class ImplicitSolver(BaseSolver):
             except DivergenceError as err:
                 logger.error("Solver diverged at step %d: %s", i_step, err)
                 history.diverged = True
-                break
+                return history.trim()
 
             cfl, new_matrix = self._get_cfl(i_step)
             march.update_residual(i_step, new_matrix)
-            if i_step % self.n_step_log == 0:
-                history.record_convergence(i_step, grid.get_convergence())
+
+            # Counted back from the end of the chunk, so that it is always sampled
+            i_chunk = i_step % _N_CHUNK
+            n_chunk = min(_N_CHUNK, self.n_step - i_step + i_chunk)
+            sample = (n_chunk - 1 - i_chunk) % _N_SAMPLE == 0
+            log = i_step % self.n_step_log == 0
+            conv = grid.get_convergence() if sample or log else None
+            if log:
+                history.record_convergence(i_step, conv)
                 logger.info("%s", history.format_message(n_step=self.n_step))
             march.step(i_step, cfl, new_matrix)
 
-            if self.n_step_avg > 1 and i_step >= self.n_step - self.n_step_avg:
-                grid.accumulate_avg(self.n_step_avg)
+            if i_chunk == 0:
+                march.clear_average()
+            if sample:
+                grid.accumulate_avg(-(-n_chunk // _N_SAMPLE))
+                settling.add(conv)
+            if i_chunk == n_chunk - 1 and settling.end_chunk():
+                logger.info("Settled after %d steps", i_step + 1)
+                break
+        else:
+            if self.tol_settle:
+                logger.info("Not settled after %d steps", self.n_step)
 
-        if not history.diverged:
-            if self.n_step_avg > 1:
-                grid.finalise_average()
-            else:
-                grid.update_cached_conserved()
+        grid.finalise_average()
         return history.trim()
+
+    def restart(self):
+        """Return a copy to go on from a solution.
+
+        It has no coarser grids and no rise in CFL number.
+        """
+        return replace(self, n_levels=0, n_step_ramp=0)
+
+    def run(self, grid, workdir=None):
+        """March `grid` in place until it settles; return the history.
+
+        The history is as :meth:`ember.solver.Solver.run` returns it, of the steps
+        logged on `grid` itself. It is marked as diverged if the march stopped on a flow
+        that is not valid, which is left in the grid. If that was on a coarser grid, the
+        history is of that one, and `grid` is as it was given. `workdir` is ignored.
+        """
+        del workdir
+        _validate(grid)
+        chain = [grid]
+        for _ in range(self.n_levels):
+            chain.append(chain[-1].resample(0.5))
+        for level in chain[1:]:
+            _validate_nodes(level, hint=", or set n_levels=0")
+
+        start = replace(self, n_step=_N_COARSE, tol_settle=0.0)
+        coarser = None
+        while chain:
+            level = chain.pop()
+            if coarser is not None:
+                level.interp_from_grid(coarser)
+            if self.n_levels:
+                logger.info("Marching shape(s) %s", [block.shape for block in level])
+            history = (start if chain else self)._run_level(level)
+            if history.diverged:
+                break
+            coarser = level
+        return history
 
     def soft(self, n_step=None):
         """Return a copy detuned for a robust start; see :meth:`ember.solver.BaseSolver.soft`.
 
-        Its CFL number rises to 50 only, over twice as many steps. The default march has
-        a rise of its own, so few cases should need this.
+        Its CFL number rises to 50 only, over twice as many steps. It marches every step
+        asked for, on the grid given only. The default march has a gentle start of its
+        own, so few cases should need this.
 
         Parameters
         ----------
@@ -246,7 +307,8 @@ class ImplicitSolver(BaseSolver):
             n_step_ramp=80,
             sf4=0.01,
             dampin=10.0,
-            n_step_avg=1,
+            tol_settle=0.0,
+            n_levels=0,
             n_step_visc=1,
             n_step_matrix=10,
         )
@@ -286,6 +348,13 @@ class _March:
             fall = np.log10(self.change_start / self.change)
             gain = float(np.clip(conf.gain_filt * fall, 0.0, conf.gain_filt_max))
             self.equations.damp(gain, 1 / conf.n_step_filt, self.mean)
+
+    def clear_average(self):
+        """Begin the mean flow of a chunk."""
+        for block in self.grid:
+            mean = block.conserved_avg_nd
+            with _unlocked(mean):
+                mean.fill(0.0)
 
     def step(self, i_step, cfl, new_matrix):
         """Solve for the change of the flow, and make it."""
@@ -333,6 +402,37 @@ class _March:
         self.equations.update_rhs()
 
 
+class _Settling:
+    """Whether the means of the monitors have stopped changing."""
+
+    def __init__(self, grid, tol):
+        self.tol = tol
+        # With nothing turning the work is nought, and has no relative change
+        self.turns = any(np.any(block.Omega) for block in grid)
+        self.samples = []
+        self.last = None
+        self.n_quiet = 0
+
+    def add(self, conv):
+        """Take in the monitors of one step."""
+        rise = conv.s[1::2] - conv.s[::2]
+        work = [conv.ho[-1] - conv.ho[0]] if self.turns else []
+        self.samples.append(np.concatenate(([np.mean(conv.mdot)], work, rise)))
+
+    def end_chunk(self):
+        """Close a chunk; true if the flow has settled."""
+        mean = np.mean(self.samples, axis=0, dtype="f8")
+        self.samples.clear()
+        last, self.last = self.last, mean
+        if last is None:
+            return False
+        tol = np.full(mean.size, self.tol)
+        tol[: 1 + self.turns] *= _FAC_TOL_FLOW
+        quiet = (np.abs(mean - last) < tol * np.abs(last)).all()
+        self.n_quiet = self.n_quiet + 1 if quiet else 0
+        return self.n_quiet >= _N_QUIET
+
+
 def _validate(grid):
     """Refuse what the implicit equations do not cover."""
     if not _implicit.available():
@@ -353,8 +453,14 @@ def _validate(grid):
                 f"ImplicitSolver takes a perfect gas only, and block {i} has a "
                 f"{type(block.fluid).__name__}. Use ember.solver.Solver."
             )
+    _validate_nodes(grid)
+
+
+def _validate_nodes(grid, hint=""):
+    """Refuse blocks with too few nodes across for the smoothing."""
+    for i, block in enumerate(grid):
         if min(block.shape) < _MIN_NODES:
             raise ValueError(
                 f"Block {i} has {block.shape} nodes, and ImplicitSolver needs at least "
-                f"{_MIN_NODES} each way."
+                f"{_MIN_NODES} each way{hint}."
             )
