@@ -34,9 +34,9 @@ multigrid, described in `unstructured_tets.md`.
 - **It works on hexes too,** in as many steps as on tets, if the matrix has the links across the cells and not only
   those along the edges. See "Hexes".
 - **On the viscous compressor hexes take 15 to 28 times less work than the structured solver,** with the trailing edge circle left out of the
-  wall distance, and 11 to 25 times less with it in, serial. See "Hexes on the compressor".
+  wall distance, and 11 to 25 times less with it in, serial, setting up not counted. See "Hexes on the compressor".
 - **It works in place on a multi-block `Grid`,** with the package's own kernels for everything but the linear equations, and almost no lists of
-  indices. On the compressor that is 0.63 us per node per step against 0.84, and 18 to 24 times less work than the structured solver. See "In place on a Grid".
+  indices. On the compressor that is 0.63 us per node per step against 0.84, and 17 to 22 times less time than the structured solver, setting up included. See "In place on a Grid".
 
 The sections on a single pass are kept, as they show why the solve matters. See
 "Multigrid on the linear equations" for what works.
@@ -915,16 +915,29 @@ the coarse levels in full precision too, so does a whole cycle against plain Gau
 A step takes 0.63 us per node: solve 0.36, build 0.08, viscous 0.05, filter 0.04, boundary conditions 0.03, residual 0.03, the rest 0.04. On the same mesh made 1.6
 times finer, 909 090 nodes, 0.68, with a peak of 2.8 GB. Its entropy rise is within 1 per cent of that at step 80 from step 20.
 
-Timed alone on one core, setting up not counted, each against its own end after 600 steps:
+Seconds from a grid just read, alone on one core, setting up and the package's own geometry and joins included. Each is against its own end, after 600 steps in place
+and 4000 structured. The structured times are from its cost a step and the steps it took before.
 
-| | Steps, loss to 1% | us per node | Steps, and flow to 0.3% | us per node | Flow | Exit angle | Loss |
+| | Steps, loss to 1% | Seconds | Steps, and flow to 0.3% | Seconds | Flow | Exit angle | Loss |
 |---|---|---|---|---|---|---|---|
-| Circle left out: structured | 900 | 477 | 900 | 477 | 172.04 | 36.44 | 0.00462 |
-| In place on the Grid | 31 | 21 | 31 | 21 | 171.78 | 36.54 | 0.00465 |
-| Circle in: structured | 1010 | 536 | 1010 | 536 | 169.69 | 37.57 | 0.00427 |
-| In place on the Grid | 34 | 22 | 47 | 30 | 168.06 | 38.28 | 0.00424 |
+| Circle left out: structured | 900 | 109 | 900 | 109 | 172.04 | 36.44 | 0.00462 |
+| In place on the Grid | 31 | 5.1 | 31 | 5.1 | 171.78 | 36.54 | 0.00465 |
+| Circle in: structured | 1010 | 122 | 1010 | 122 | 169.69 | 37.57 | 0.00427 |
+| In place on the Grid | 34 | 5.5 | 47 | 7.3 | 168.06 | 38.28 | 0.00424 |
 
-**Setting up takes 9 us per node,** about half as long as the march. It is mostly Python and lists that are only needed once, and has not been tuned.
+So 21 times less time with the circle out, and 22 or 17 with it in.
+
+**Setting up is compiled,** and takes 0.54 s or 2.4 us per node, from 2.0 s and 9. On the finer mesh it is 2.5 s and 2.8, from 8.6 s and 9.4. That is 4 steps, or a tenth of the
+time to settle. The structured solver takes 0.14 s.
+
+- The links are found in one pass and not two, and a node off the joins looks up its 26 neighbours by place and does not search for them
+- Only links along the mesh carry a list of the cells round them. Before, clearing new memory was a fifth of the time
+- Normals are taken off at wall nodes alone, and areas are packed in half precision at once
+- Every array is the same as from the version in Python, whole numbers exactly and the rest to round-off: both wall distances, inviscid, groups by boxes, no condition at
+  walls, full precision, a coarser and a finer mesh, and ducts with and without joins. The march repeats to the last digit printed
+- What is left is mostly finding the links, 0.13 s, and packing them, 0.10 s
+
+A periodic passage two cells wide is refused, as before: a link across it has eight cells round it, and there is room for six.
 
 **Why the converged flow differs.** The kernels are now shared, so it is not the residual, viscous terms, filter or boundary conditions. The structured solver
 moves away from this solution, back to its own.

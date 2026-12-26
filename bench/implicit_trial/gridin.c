@@ -48,43 +48,101 @@ AI void PiT(const F*p,F r,F Om,F*v){ F a=v[1]*p[0]+v[2]*p[3]+v[3]*r*p[6],b=v[1]*
 /* ---- setting up ---- */
 #define MT 40 /* most targets of a node */
 #define NA 6 /* most cells round an edge */
-typedef struct{int nb,pl,ax[NA];F S[3];int d;}Ln; /* pl: its place, as seen from the first copy; ax: cells round the link, d: 1, if it is along the mesh */
-/* Links of every node, lower first and ascending. ids: node of each place in the blocks, one block after another; B: sum of the two areas across each cell, by direction;
-   cst, cpy: places of each node; bl: block of each place. Returns how many */
-long rows(long n,const int*restrict ids,const int*restrict shp,const long*restrict n0,const long*restrict c0,const F*restrict B,const F*restrict r,const long*restrict cst,const int*restrict cpy,const unsigned short*restrict bl,long ncell,long*restrict st,Ln*restrict L){
-  long q=0; st[0]=0;
-  for(long m=0;m<n;m++){ int k=0; Ln t[64]; double S[64][3]; int nx[64];
-    for(long c=cst[m];c<cst[m+1];c++){ const int b=bl[cpy[c]],*s=shp+3*b; long at=cpy[c]-n0[b]; int p[3]={(int)(at%s[0]),(int)(at/s[0]%s[1]),(int)(at/s[0]/s[1])};
-      for(int z=0;z<8;z++){ int o[3]={z&1,z>>1&1,z>>2},cc[3],ok=1; for(int d=0;d<3;d++){cc[d]=p[d]-o[d];ok&=cc[d]>=0&&cc[d]<s[d]-1;} if(!ok)continue;
-        long ic=c0[b]+cc[0]+(s[0]-1L)*(cc[1]+(s[1]-1L)*cc[2]); const F*Bc=B+9*ic;
-        for(int y=0;y<8;y++){ if(y==z)continue; int e[3]={y&1,y>>1&1,y>>2}; const long pj=n0[b]+cc[0]+e[0]+(long)s[0]*(cc[1]+e[1]+(long)s[1]*(cc[2]+e[2]));int j=ids[pj]; if(j==m)continue; int h=0;while(h<k&&t[h].nb!=j)h++;
-          if(h==k){if(k==64)return -1;k++;t[h].nb=j;t[h].pl=(int)pj;t[h].d=0;S[h][0]=S[h][1]=S[h][2]=0;nx[h]=0;for(int a=0;a<NA;a++)t[h].ax[a]=-1;}
-          int far=0,dd=0; for(int d=0;d<3;d++){int w=o[d]-e[d];if(w){far++;dd=d;for(int x=0;x<3;x++)S[h][x]+=.125*w*Bc[3*d+x];}}
-          if(far==1){t[h].d=1;if(nx[h]<NA)t[h].ax[nx[h]++]=(int)(dd*ncell+ic);else return -2;} } } }
-    if(L)for(int a=0;a<k;a++){ int u=0;for(int h=0;h<k;h++)u+=t[h].nb<t[a].nb; Ln*l=L+q+u;*l=t[a];l->S[0]=S[a][0];l->S[1]=S[a][1];l->S[2]=S[a][2]*.5*(r[m]+r[t[a].nb]); }
-    q+=k; st[m+1]=q; } return q; }
+#define NL 64 /* most links of a node on a join; one off them has 26 */
+typedef struct{int pl,at;F S[3];}Ln; /* pl: place of the other node, as seen from the first copy; at: where its cells are in the list of those, if it is along the mesh, or -1 */
+#ifdef HALFS
+#define SS(p,v) _mm_store_si128((__m128i*)(p),_mm256_cvtps_ph(v,0))
+#else
+#define SS(p,v) _mm256_store_ps(p,v)
+#endif
+/* Nodes, numbered as first met. u, v: pairs of places that are one. ids: node of each place; first: first place of each; cst, cpy: all its places. Returns how many */
+long merge(long np,long npair,const int*restrict u,const int*restrict v,int*restrict ids,int*restrict first,int*restrict many,long*restrict cst,int*restrict cpy){ long n=0;
+  for(long p=0;p<np;p++)ids[p]=(int)p;
+  for(long h=0;h<npair;h++){int a=u[h],b=v[h];while(ids[a]!=a)a=ids[a]=ids[ids[a]];while(ids[b]!=b)b=ids[b]=ids[ids[b]];if(a<b)ids[b]=a;else ids[a]=b;}
+  for(long p=0;p<np;p++){if(ids[p]==p){ids[p]=(int)n;first[n]=(int)p;many[n++]=1;}else{ids[p]=ids[ids[p]];many[ids[p]]++;}} /* what it points to comes before it, so already has its number */
+  cst[0]=0;for(long i=0;i<n;i++)cst[i+1]=cst[i]+many[i]; for(long p=0;p<np;p++)cpy[cst[ids[p]]++]=(int)p; for(long i=n;i>0;i--)cst[i]=cst[i-1];cst[0]=0; return n; }
+/* B: sum of the two areas across each cell of a block, by direction; g: squares of them over twice the volume; nround: cells round each node */
+void cells(const int*s,const F*restrict Ai,const F*restrict Aj,const F*restrict Ak,const F*restrict vol,const int*restrict ids,F*restrict B,F*restrict g,int*restrict nround){ const long ni=s[0],nj=s[1],nk=s[2],mi=ni-1,mj=nj-1; const F*A[3]={Ai,Aj,Ak};
+  for(long k=0;k<nk-1;k++)for(long j=0;j<mj;j++)for(long i=0;i<mi;i++){ const long c=i+mi*(j+mj*k),a[3]={3*(i+ni*(j+mj*k)),3*(i+mi*(j+nj*k)),3*c},up[3]={3,3*mi,3*mi*mj};
+    for(int d=0;d<3;d++){F q=0;for(int x=0;x<3;x++){F y=A[d][a[d]+up[d]+x]+A[d][a[d]+x];B[9*c+3*d+x]=y;q+=y*y;}g[3*c+d]=q/(2*vol[c]);} }
+  for(long k=0;k<nk;k++)for(long j=0;j<nj;j++){int e=(1+(k>0&&k<nk-1))*(1+(j>0&&j<mj));for(long i=0;i<ni;i++)nround[ids[i+ni*(j+nj*k)]]+=e*(1+(i>0&&i<mi));} }
+/* One face of a block, side = 2 axis + 1 at the far end: areas of walls onto their nodes, which are numbered as met from nw, and cells for the drag, by a corner and what is behind it. slip, stick: 0 where there is a wall. Returns the wall cells so far */
+long face(const int*s,int side,const F*dA,const F*vol,const int*restrict ids,const F*slip,const F*stick,const F*spin,F Om,int*restrict iwn,long*nw,double*restrict N6,long q,int*restrict wn,F*restrict A){
+  const int ax=side/2,e=side&1,a=ax==0,b=ax==2?1:2; const long sn[3]={1,s[0],(long)s[0]*s[1]},sc[3]={1,s[0]-1,(s[0]-1L)*(s[1]-1)},sf[3]={1,s[0]-(ax!=0),(long)(s[0]-(ax!=0))*(s[1]-(ax!=1))},p0=e?(s[ax]-1)*sn[ax]:0,in=e?-sn[ax]:sn[ax],ma=s[a]-1;
+  for(long y=0;y<ma;y++)for(long z=0;z<s[b]-1;z++){ const long f=y+ma*z; if(slip[f]!=0&&stick[f]!=0)continue; const long p=p0+y*sn[a]+z*sn[b],c[4]={p,p+sn[a],p+sn[a]+sn[b],p+sn[b]}; const F*d=dA+3*(y*sf[a]+z*sf[b]+(e?(s[ax]-1)*sf[ax]:0)),w=e?1:-1;
+    if(slip[f]==0)for(int h=0;h<4;h++){int i=ids[c[h]];if(iwn[i]<0)iwn[i]=(int)(*nw)++;for(int x=0;x<3;x++)N6[18L*iwn[i]+3*side+x]+=w*d[x];}
+    if(stick[f]==0){const F t=sqrtf(d[0]*d[0]+d[1]*d[1]+d[2]*d[2]);for(int h=0;h<4;h++){wn[8*q+h]=ids[c[h]];wn[8*q+4+h]=ids[c[h]+in];}A[3*q]=t;A[3*q+1]=vol[y*sc[a]+z*sc[b]+(e?(s[ax]-2)*sc[ax]:0)]/t;A[3*q+2]=spin[f]-Om;q++;} } return q; }
+/* What takes the normals of each wall node off in turn, and the wall nodes in order. Returns how many */
+long project(long n,int on,const double*restrict N6,int*restrict iwn,int*restrict wi,F*restrict proj){ long q=0;
+  for(long i=0;i<n;i++){ const int k=iwn[i]; iwn[i]=-1; if(k<0||!on)continue; double P[3][3]={{1,0,0},{0,1,0},{0,0,1}}; int any=0;
+    for(int s=0;s<6;s++){ const double*m=N6+18L*k+3*s; double z=sqrt(m[0]*m[0]+m[1]*m[1]+m[2]*m[2]),v[3]; if(!(z>0))continue; any=1; for(int x=0;x<3;x++)v[x]=(P[x][0]*m[0]+P[x][1]*m[1]+P[x][2]*m[2])/z;
+      z=sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2]); if(z>.3){for(int x=0;x<3;x++)v[x]/=z;for(int x=0;x<3;x++)for(int y=0;y<3;y++)P[x][y]-=v[x]*v[y];} }
+    if(any){iwn[i]=(int)q;wi[q]=(int)i;for(int x=0;x<9;x++)proj[9*q+x]=(F)P[x/3][x%3];q++;} } return q; }
+/* Links of every node, lower first and ascending. ids: node of each place in the blocks, one block after another; cst, cpy: places of each node; bl: block of each place. L and nb, the other node of each, have room for 26 a node off the joins and NL on them.
+   ax: cells round each link along the mesh, NA of them, or -1; along: how many such links; most: greatest area. Returns how many links */
+long rows(long n,const int*restrict ids,const int*restrict shp,const long*restrict n0,const long*restrict c0,const F*restrict B,const F*restrict r,const F*restrict ir2,const long*restrict cst,const int*restrict cpy,const unsigned short*restrict bl,long ncell,int*restrict st,Ln*restrict L,int*restrict nb,int*restrict ax,long*along,F*most){
+  struct{int h,dir,nw,d[3];double w[3];}tb[8][8]; long q=0,nx_=0; F top=0; st[0]=0; /* tb: from corner z of a cell to y, the place among the 27 round a node, direction if along the mesh or -1, and parts of the area */
+  for(int z=0;z<8;z++)for(int y=0;y<8;y++){int h=0,k=0,dd=0;for(int d=0,m=1;d<3;d++,m*=3){int w=(z>>d&1)-(y>>d&1);h+=(1-w)*m;if(w){tb[z][y].d[k]=3*d;tb[z][y].w[k++]=.125*w;dd=d;}}tb[z][y].h=h;tb[z][y].nw=k;tb[z][y].dir=k==1?dd:-1;}
+  for(long m=0;m<n;m++){ int k=0,plain=cst[m+1]-cst[m]==1; Ln*l=L+q;
+    if(plain){ const long at0=cpy[cst[m]]; const int b=bl[at0],*s=shp+3*b; const long at=at0-n0[b],sx=s[0],sy=sx*s[1],cx=sx-1,cy=cx*(s[1]-1); const int p[3]={(int)(at%sx),(int)(at/sx%s[1]),(int)(at/sy)}; const long ic0=c0[b]+p[0]+cx*p[1]+cy*p[2];
+      __m128 S[27]; int nx[27]={0},cl[27][NA],seen=0,to[26]; for(int h=0;h<27;h++)S[h]=_mm_setzero_ps(); signed char o[26];
+      for(int z=0;z<8;z++){ int ok=1; for(int d=0;d<3;d++){int c=p[d]-(z>>d&1);ok&=c>=0&&c<s[d]-1;} if(!ok)continue; const long ic=ic0-(z&1)-cx*(z>>1&1)-cy*(z>>2); const F*Bc=B+9*ic; __m128 e[8]; e[0]=_mm_setzero_ps(); /* parts of the area to the corner that differs from z in the directions of the bits of y */
+        for(int d=0;d<3;d++){const __m128 w=_mm_mul_ps(_mm_set1_ps(z>>d&1?.125f:-.125f),_mm_loadu_ps(Bc+3*d));for(int y=0;y<1<<d;y++)e[y|1<<d]=_mm_add_ps(e[y],w);}
+        for(int c=1;c<8;c++){const int h=tb[z][z^c].h;seen|=1<<h;S[h]=_mm_add_ps(S[h],e[c]);} for(int d=0;d<3;d++){const int h=tb[z][z^1<<d].h;cl[h][nx[h]++]=(int)(d*ncell+ic);} }
+      for(int h=0;h<27;h++)if(seen>>h&1){int j=ids[at0+h%3-1+sx*(h/3%3-1)+sy*(h/9-1)],u=k++;while(u&&to[u-1]>j){to[u]=to[u-1];o[u]=o[u-1];u--;}to[u]=j;o[u]=h;}
+      for(int a=1;a<k;a++)plain&=to[a]!=to[a-1]; /* two places round it may be one node, if a passage is that narrow */
+      if(plain)for(int a=0;a<k;a++){ const int h=o[a],j=to[a]; nb[q+a]=j;l[a].pl=(int)(at0+h%3-1+sx*(h/3%3-1)+sy*(h/9-1));l[a].at=-1;if(nx[h]){l[a].at=(int)nx_;for(int x=0;x<NA;x++)ax[NA*nx_+x]=x<nx[h]?cl[h][x]:-1;nx_++;}F o4[4];_mm_storeu_ps(o4,S[h]);l[a].S[0]=o4[0];l[a].S[1]=o4[1];l[a].S[2]=o4[2]*.5f*(r[m]+r[j]); } }
+    if(!plain){ int t[NL],pl[NL],cl[NL][NA]; double S[NL][3]; int nx[NL]; k=0;
+      for(long c=cst[m];c<cst[m+1];c++){ const int b=bl[cpy[c]],*s=shp+3*b; long at=cpy[c]-n0[b]; int p[3]={(int)(at%s[0]),(int)(at/s[0]%s[1]),(int)(at/s[0]/s[1])};
+        for(int z=0;z<8;z++){ int o[3]={z&1,z>>1&1,z>>2},cc[3],ok=1; for(int d=0;d<3;d++){cc[d]=p[d]-o[d];ok&=cc[d]>=0&&cc[d]<s[d]-1;} if(!ok)continue;
+          long ic=c0[b]+cc[0]+(s[0]-1L)*(cc[1]+(s[1]-1L)*cc[2]); const F*Bc=B+9*ic;
+          for(int y=0;y<8;y++){ if(y==z)continue; int e[3]={y&1,y>>1&1,y>>2}; const long pj=n0[b]+cc[0]+e[0]+(long)s[0]*(cc[1]+e[1]+(long)s[1]*(cc[2]+e[2]));int j=ids[pj]; if(j==m)continue; int h=0;while(h<k&&t[h]!=j)h++;
+            if(h==k){if(k==NL)return -1;k++;t[h]=j;pl[h]=(int)pj;S[h][0]=S[h][1]=S[h][2]=0;nx[h]=0;}
+            for(int a=0;a<tb[z][y].nw;a++)for(int x=0;x<3;x++)S[h][x]+=tb[z][y].w[a]*Bc[tb[z][y].d[a]+x];
+            if(tb[z][y].dir>=0){if(nx[h]==NA)return -2;cl[h][nx[h]++]=(int)(tb[z][y].dir*ncell+ic);} } } }
+      for(int a=0;a<k;a++){ int u=0;for(int h=0;h<k;h++)u+=t[h]<t[a]; nb[q+u]=t[a];l[u].pl=pl[a];l[u].at=-1;if(nx[a]){l[u].at=(int)nx_;for(int x=0;x<NA;x++)ax[NA*nx_+x]=x<nx[a]?cl[a][x]:-1;nx_++;}l[u].S[0]=S[a][0];l[u].S[1]=S[a][1];l[u].S[2]=S[a][2]*.5*(r[m]+r[t[a]]); } }
+    for(int a=0;a<k;a++){const F*S=l[a].S,A=S[0]*S[0]+S[1]*S[1]+S[2]*S[2]*ir2[nb[q+a]];top=A>top?A:top;}
+    q+=k; st[m+1]=(int)q; } *most=sqrtf(top); *along=nx_; return q; }
+/* Links with neither end hidden */
+void open_links(long n,const int*restrict st,const int*restrict nb,const int*restrict hide,int*restrict S,int*restrict N){ int q=0; S[0]=0; for(long i=0;i<n;i++){if(!hide[i])for(int k=st[i];k<st[i+1];k++){N[q]=nb[k];q+=!hide[nb[k]];}S[i+1]=q;} }
+/* Groups from 0 without gaps, and -1 for hidden nodes. Returns how many */
+long number(long n,const int*restrict hide,int*restrict g){ int*w=calloc(n,sizeof*w); int m=0; for(long i=0;i<n;i++)if(!hide||!hide[i])w[g[i]]=1; for(long i=0;i<n;i++)w[i]=w[i]?m++:-1; for(long i=0;i<n;i++)g[i]=hide&&hide[i]?-1:w[g[i]]; free(w); return m; }
+/* Place in the row of its group of the way back of each link: 254 if in one group, 255 if one end is in none. em: the entry of the coarse matrix of each; st, nb, rev: rows of that, and the way back of its entries. Returns the longest way along a row */
+int wayback(long nl,const int*restrict em,long ne,const int*restrict st,const int*restrict nb,const int*restrict rev,unsigned char*restrict slot){ unsigned char*w=malloc(ne+1); int most=0; for(long e=0;e<ne;e++){int y=rev[e]-st[nb[e]];most=y>most?y:most;w[e]=y;} for(long k=0;k<nl;k++)slot[k]=em[k]>=0?w[em[k]]:em[k]==-2147483647-1?255:254; free(w); return most; }
+/* Rows cut into lower and upper */
+void split(long n,const int*restrict st,const int*restrict nb,int*restrict sl,int*restrict nl,int*restrict su,int*restrict nu){ int a=0,b=0; sl[0]=su[0]=0; for(long i=0;i<n;i++){for(int k=st[i];k<st[i+1];k++)if(nb[k]<i)nl[a++]=nb[k];else nu[b++]=nb[k];sl[i+1]=a;su[i+1]=b;} }
+/* Chunks of up to eight nodes in a row along i off the joins. sn: node of each lane, or -1. Returns how many */
+long lines(long nb,const int*restrict shp,const int*restrict ids,const int*restrict many,int*restrict sn){ long c=-1,p=0; for(long b=0;b<nb;b++)for(long l=0;l<(long)shp[3*b+1]*shp[3*b+2];l++){int at=0;for(int i=0;i<shp[3*b];i++,p++){if(many[ids[p]]>1){at=0;continue;}if(at%8==0){c++;for(int z=0;z<8;z++)sn[8*c+z]=-1;}sn[8*c+at++%8]=ids[p];}} return c+1; }
 /* Chunks of the nodes on joins, of which no two in one are neighbours. todo: those nodes in order; sn: node of each lane, or -1. Returns how many */
-long apart(long nt,int*restrict todo,const long*restrict st,const Ln*restrict L,int*restrict sn){ long c=0,a=0; while(a<nt){ int m=0; for(int z=0;z<8;z++)sn[8*c+z]=-1;
-    for(long q=a;q<nt&&q<a+400&&m<8;q++){int i=todo[q],ok=i>=0;for(long h=st[ok?i:0];ok&&h<st[i+1];h++)for(int z=0;z<m;z++)if(L[h].nb==sn[8*c+z])ok=0;if(ok){sn[8*c+m++]=i;todo[q]=-1;}} while(a<nt&&todo[a]<0)a++; c++; } return c; }
-/* Columns of the chunks, whose nodes are sn. With c null only counts: out = columns, indices, lists of cells, viscous columns. home: a place of each node; slot0: place in the row of its group of the way back of each link; zero: a place in the strengths of cells that is always 0 */
-void pack(long nc,long nreg,const int*restrict sn,const int*restrict rank,const int*restrict home,const long*restrict st,const Ln*restrict L,const unsigned char*slot0,int zero,const int*iwn,const int*hide,const F*restrict ir2,long*out,Ch*c,F*S,int*off,int*kl,unsigned char*slot){ long e=0,eu=c?out[4]:0,no=0,nk=0,nv=0;
-  for(long q=0;q<nc;q++){ const int*nd=sn+8*q,reg=q<nreg; int m=0,ct[4]={0},of[4][64],fl=0,up[2]={0,0}; static __thread short col[8][64]; while(m<8&&nd[m]>=0)m++;
-    for(int z=0;z<m;z++){int k[4]={0},i=nd[z];fl|=(iwn[i]>=0)|(hide[i]>0)<<1; for(long h=st[i];h<st[i+1];h++){const Ln*l=L+h;int low=rank[l->nb]<rank[i],o=l->pl-home[i],w=2*!low+!l->d,p;
-        if(reg&&(o==1||o==-1)){p=o==1;if(low){if(!z&&!p)fl|=4;else if(p==0?z==0:z==m-1)abort();}else up[p]|=1<<z;col[z][h-st[i]]=p;continue;}
-        if(reg){p=0;while(p<ct[w]&&of[w][p]!=o)p++;if(p==ct[w])of[w][ct[w]++]=o;}else{p=k[w]++;if(k[w]>ct[w])ct[w]=k[w];} if(p>=64)abort(); col[z][h-st[i]]=2+64*w+p;}}
-    const int f=reg?2:0,s0[4]={f,f+ct[0],f+ct[0]+ct[1],f+ct[0]+ct[1]+ct[2]},nl=s0[3]+ct[3],nlo=s0[2],na=f+ct[0]+ct[2],lk=reg?2*NA:8*NA; /* regular: the cells of lane 0, were it to have them, and which lanes do */
-    if(c){ c[q]=(Ch){reg,m,reg?home[nd[0]]:(int)nreg,{ct[0],ct[1],ct[2],ct[3]},(int)no,(int)nk,(int)nv,fl,up[0],up[1],e,eu}; memset(S+32*e,0,128L*nlo);memset(slot+8*e,255,8L*nlo);memset(S+32*eu,0,128L*(nl-nlo));memset(slot+8*eu,255,8L*(nl-nlo));int*of2=off+no,*kq=kl+nk;
-      if(reg){of2[0]=home[nd[0]]-1;of2[1]=home[nd[0]]+1;for(int w=0;w<4;w++)for(int p=0;p<ct[w];p++)of2[s0[w]+p]=home[nd[0]]+of[w][p];}else{for(int z=0;z<8;z++)of2[z]=home[nd[z<m?z:0]];of2+=8;for(int k=0;k<nl;k++)for(int z=0;z<8;z++)of2[8*k+z]=home[nd[z<m?z:0]];}
-      for(int k=0;k<na*lk;k++)kq[k]=reg&&k%lk>=NA?0:zero;
-      for(int z=0;z<m;z++){int i=nd[z];for(long h=st[i];h<st[i+1];h++){const Ln*l=L+h;int v=col[z][h-st[i]],w=v<2?0:(v-2)/64,k=v<2?v:s0[w]+(v-2)%64,ka=v<2?v:w==0?k:f+ct[0]+(v-2)%64; const long at=k<nlo?e+k:eu+k-nlo;F*o=S+32*at+z,A=sqrtf(l->S[0]*l->S[0]+l->S[1]*l->S[1]+l->S[2]*l->S[2]*ir2[l->nb])+1e-30f;
-          o[0]=l->S[0]/A;o[8]=l->S[1]/A;o[16]=l->S[2]/A;o[24]=A;slot[8*at+z]=slot0[h]; if(!reg)of2[8*k+z]=l->pl;
-          if(l->d){int*x=kq+ka*lk;if(reg){for(int y=0;y<NA;y++)if(l->ax[y]>=0){int g=0;while(g<NA&&x[NA+g]&&x[g]!=l->ax[y]-z)g++;if(g==NA)abort();x[g]=l->ax[y]-z;x[NA+g]|=1<<z;}}else for(int y=0;y<NA;y++)if(l->ax[y]>=0)x[8*y+z]=l->ax[y];}}} }
-    e+=nlo;eu+=nl-nlo;no+=reg?nl:8*nl+8;nk+=(long)na*lk;nv+=na; } if(!c){out[0]=e+eu;out[4]=e;}out[1]=no;out[2]=nk;out[3]=nv; }
+long apart(long nt,int*restrict todo,const int*restrict st,const int*restrict nb,int*restrict sn){ long c=0,a=0; while(a<nt){ int m=0; for(int z=0;z<8;z++)sn[8*c+z]=-1;
+    for(long q=a;q<nt&&q<a+400&&m<8;q++){int i=todo[q],hit=0;if(i<0)continue;for(int h=st[i];h<st[i+1];h++)for(int z=0;z<8;z++)hit|=nb[h]==sn[8*c+z];if(!hit){sn[8*c+m++]=i;todo[q]=-1;}} while(a<nt&&todo[a]<0)a++; c++; } return c; }
+/* All places of the nodes of some lanes, and where those of each start */
+void copies(long nl,const int*restrict sn,const long*restrict cst,const int*restrict cpy,int*restrict cs,int*restrict cp){ int q=0; cs[0]=0; for(long z=0;z<nl;z++){if(sn[z]>=0)for(long c=cst[sn[z]];c<cst[sn[z]+1];c++)cp[q++]=cpy[c];cs[z+1]=q;} }
+/* Stretches of a block with places and lanes both in a row: place, lane and length of each, and -1 at the end. Returns how many */
+long stretches(long np,int ni,const int*restrict ids,const int*restrict lane,int*restrict seg){ long q=-1; int was=-9; for(long p=0;p<np;p++){int I=lane[ids[p]];if(I!=was+1||p%ni==0){q++;seg[3*q]=(int)p;seg[3*q+1]=I;seg[3*q+2]=0;}seg[3*q+2]++;was=I;} q++;seg[3*q]=-1;seg[3*q+1]=seg[3*q+2]=0; return q; }
+/* Columns of the chunks, whose nodes are sn. First without S, which finds the column of each link, col, and counts: out = columns, indices, lists of cells, viscous columns, lower columns. home: a place of each node; slot0: place in the row of its group of the way back of each link; zero: a place in the strengths of cells that is always 0; areas are over unit */
+void pack(long nc,long nreg,const int*restrict sn,const int*restrict rank,const int*restrict home,const int*restrict st,const int*restrict nb,const Ln*restrict L,const int*restrict ax,const unsigned char*restrict slot0,int zero,const int*restrict iwn,const int*restrict hide,const F*restrict ir2,F unit,unsigned char*restrict col,Ch*restrict c,long*out,SF*restrict S,int*restrict off,int*restrict kl,unsigned char*restrict slot){ long e=0,eu=S?out[4]:0,no=0,nk=0,nv=0; F buf[4*NL*32] __attribute__((aligned(32)));
+  for(long q=0;q<nc;q++){ const int*nd=sn+8*q,reg=q<nreg,f=reg?2:0; int*ct=c[q].n;
+    if(!S){ int m=0,of[4][NL],fl=0,up[2]={0,0}; ct[0]=ct[1]=ct[2]=ct[3]=0; while(m<8&&nd[m]>=0)m++;
+      for(int z=0;z<m;z++){int k[4]={0},i=nd[z];fl|=(iwn[i]>=0)|(hide[i]>0)<<1; for(int h=st[i];h<st[i+1];h++){const Ln*l=L+h;int low=rank[nb[h]]<rank[i],o=l->pl-home[i],w=2*!low+(l->at<0),p;
+          if(reg&&(o==1||o==-1)){p=o==1;if(low){if(!z&&!p)fl|=4;else if(p==0?z==0:z==m-1)abort();}else up[p]|=1<<z;col[h]=p;continue;}
+          if(reg){p=k[w];if(p>=ct[w]||of[w][p]!=o){p=0;while(p<ct[w]&&of[w][p]!=o)p++;if(p==ct[w]){if(p==60)abort();of[w][ct[w]++]=o;}}k[w]=p+1;}else{p=k[w]++;if(k[w]>ct[w])ct[w]=k[w];} if(p>=60)abort(); col[h]=2+w+4*p;}}
+      c[q].reg=reg;c[q].m=m;c[q].flag=fl;c[q].up1=up[0];c[q].up2=up[1]; }
+    const int m=c[q].m,s0[4]={f,f+ct[0],f+ct[0]+ct[1],f+ct[0]+ct[1]+ct[2]},nl=s0[3]+ct[3],nlo=s0[2],na=f+ct[0]+ct[2],lk=reg?2*NA:8*NA; /* regular: the cells of lane 0, were it to have them, and which lanes do */
+    if(S){ c[q].pl=reg?home[nd[0]]:(int)nreg;c[q].off=(int)no;c[q].kl=(int)nk;c[q].k=(int)nv;c[q].e=e;c[q].eu=eu; memset(buf,0,128L*nl);memset(slot+8*e,255,8L*nlo);memset(slot+8*eu,255,8L*(nl-nlo));int*of2=off+no,*kq=kl+nk;
+      if(reg){of2[0]=home[nd[0]]-1;of2[1]=home[nd[0]]+1;}else{for(int z=0;z<8;z++)of2[z]=home[nd[z<m?z:0]];of2+=8;for(int k=0;k<nl;k++)for(int z=0;z<8;z++)of2[8*k+z]=home[nd[z<m?z:0]];}
+      for(int k=0;k<na*lk;k+=NA)for(int y=0;y<NA;y++)kq[k+y]=reg&&k%lk?0:zero;
+      for(int z=0;z<m;z++){int i=nd[z];for(int h=st[i];h<st[i+1];h++){const Ln*l=L+h;const int v=col[h],w=v<2?0:(v-2)%4,p=(v-2)/4,k=v<2?v:s0[w]+p,ka=v<2?v:w==0?k:f+ct[0]+p; F*o=buf+32*k+z;
+          o[0]=l->S[0];o[8]=l->S[1];o[16]=l->S[2];o[24]=ir2[nb[h]];slot[8*(k<nlo?e+k:eu+k-nlo)+z]=slot0[h]; if(!reg)of2[8*k+z]=l->pl;else if(v>=2)of2[k]=l->pl-z;
+          if(l->at>=0){const int*cl=ax+(long)NA*l->at;int*x=kq+ka*lk;if(reg){for(int y=0;y<NA;y++)if(cl[y]>=0){int g=0;while(g<NA&&x[NA+g]&&x[g]!=cl[y]-z)g++;if(g==NA)abort();x[g]=cl[y]-z;x[NA+g]|=1<<z;}}else for(int y=0;y<NA;y++)if(cl[y]>=0)x[8*y+z]=cl[y];}}}
+      for(int k=0;k<nl;k++){const F*o=buf+32*k;SF*t=S+32*(k<nlo?e+k:eu+k-nlo);const V a=_mm256_load_ps(o),b=_mm256_load_ps(o+8),d=_mm256_load_ps(o+16),ir=_mm256_load_ps(o+24),A=ADD(_mm256_sqrt_ps(FMA(a,a,FMA(b,b,MUL(MUL(d,d),ir)))),S1(1e-30f)),iA=_mm256_div_ps(S1(1),A);
+        SS(t,MUL(a,iA));SS(t+8,MUL(b,iA));SS(t+16,MUL(d,iA));SS(t+24,_mm256_and_ps(_mm256_cmp_ps(ir,_mm256_setzero_ps(),_CMP_GT_OQ),_mm256_div_ps(A,S1(unit))));} }
+    e+=nlo;eu+=nl-nlo;no+=reg?nl:8*nl+8;nk+=(long)na*lk;nv+=na; } if(!S){out[0]=e+eu;out[4]=e;}out[1]=no;out[2]=nk;out[3]=nv; }
 
-/* What each link adds to of the coarse matrix, in place of its slot. gp: group and wp: wall node by place; gst: rows of the groups. With te null only counts */
-long targets(long nc,const Ch*restrict c,const int*restrict off,unsigned char*slot,const int*restrict gp,const int*restrict wp,const int*restrict gst,int*restrict ts,int*restrict te,int*restrict tw){ long n=0;
-  for(long q=0;q<nc;q++,c++){ const int f=c->reg?2:0,nk=f+c->n[0]+c->n[1]+c->n[2]+c->n[3],*o=off+c->off+(c->reg?0:8); const long nlo=f+c->n[0]+c->n[1]; for(int z=0;z<8;z++){int to[64],w[64],nt=0;for(int k=0;k<nk;k++){unsigned char*sl=slot+8*(k<nlo?c->e+k:c->eu+k-nlo);int y=sl[z];if(y==255)continue;int i=c->reg?o[k]+z:o[8*k+z],I=gp[i],v=wp[i]>=0?i:-1,em=y==254?-1-I:gst[I]+y,h=0;while(h<nt&&(to[h]!=em||w[h]!=v))h++;if(h==nt){if(h==MT)abort();nt++;to[h]=em;w[h]=v;}if(te)sl[z]=h;}
-      ts[8*q+z]=(int)n;if(te)for(int h=0;h<nt;h++){te[n+h]=to[h];tw[n+h]=w[h];}n+=nt;} } ts[8*nc]=(int)n; return n; }
+/* What each link adds to of the coarse matrix, in place of its slot. gp: group and wp: wall node by place; gst: rows of the groups. te and tw have room for MT a lane. Returns how many */
+long targets(long nc,const Ch*restrict c,const int*restrict off,unsigned char*restrict slot,const int*restrict gp,const int*restrict wp,const int*restrict gst,int*restrict ts,int*restrict te,int*restrict tw){ long n=0;
+  for(long q=0;q<nc;q++,c++){ const int f=c->reg?2:0,nk=f+c->n[0]+c->n[1]+c->n[2]+c->n[3],*o=off+c->off+(c->reg?0:8); const long nlo=f+c->n[0]+c->n[1]; for(int z=0;z<8;z++){int*to=te+n,*w=tw+n,nt=0;ts[8*q+z]=(int)n;for(int k=0;k<nk;k++){unsigned char*sl=slot+8*(k<nlo?c->e+k:c->eu+k-nlo);int y=sl[z];if(y==255)continue;int i=c->reg?o[k]+z:o[8*k+z],I=gp[i],v=wp[i]>=0?i:-1,em=y==254?-1-I:gst[I]+y,h=0;while(h<nt&&(to[h]!=em||w[h]!=v))h++;if(h==nt){if(h==MT)abort();nt++;to[h]=em;w[h]=v;}sl[z]=h;}
+      n+=nt;} } ts[8*nc]=(int)n; return n; }
 
 /* ---- between blocks and nodes: seg holds place in the block, node, and length, of stretches in both ---- */
 #define P3(a,i,j,k) (a)[(i)+(long)ni*((j)+(long)nj*(k))]
