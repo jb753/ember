@@ -100,6 +100,7 @@ _N_CHUNK = 50  # Steps to average over. A swing can be flat for 60 where it turn
 _N_SAMPLE = 5  # Steps between the flows averaged
 _N_COARSE = 200  # Steps on each coarse grid, which need not settle, only be close
 _N_QUIET = 2  # Chunks in a row that are to be as the one before
+_N_ADJUST = 10  # Steps between calls to alter the boundary conditions
 _N_THROTTLE = 25  # Steps between corrections, in which mass flow answers the last
 _N_THROTTLE_MEAN = 5  # And at the end of them to average over
 _FAC_SLOPE = (0.3, 10.0)  # Limits on a measured slope of the throttle, of the estimate
@@ -229,13 +230,14 @@ class ImplicitSolver(BaseSolver):
         new = i_step in _FIRST_MATRICES or i_step % self.n_step_matrix == 0
         return self.cfl, new
 
-    def _run_level(self, grid):
+    def _run_level(self, grid, adjust=None):
         """March one grid until it settles; return the history."""
         _apply_bcond_relaxation(grid, self)
         history = ConvergenceHistory.from_grid(-(-self.n_step // self.n_step_log), grid)
         march = _March(grid, self)
         settling = _Settling(grid, self.tol_settle)
         throttle = _Throttle(grid, _FAC_TOL_FLOW * self.tol_settle)
+        adjusted = True
 
         for i_step in range(self.n_step):
             march.update_bconds(i_step)
@@ -245,6 +247,10 @@ class ImplicitSolver(BaseSolver):
                 logger.error("Solver diverged at step %d: %s", i_step, err)
                 history.diverged = True
                 return history.trim()
+
+            # Not while the CFL number rises, as that is from a guess
+            if adjust and i_step >= self.n_step_ramp and i_step % _N_ADJUST == 0:
+                adjusted = adjust(grid)
 
             cfl, new_matrix = self._get_cfl(i_step)
             march.update_residual(i_step, new_matrix)
@@ -267,7 +273,7 @@ class ImplicitSolver(BaseSolver):
                 settling.add(conv)
             throttle.step(i_step)
             if i_chunk == n_chunk - 1:
-                on_target = throttle.on_target()
+                on_target = throttle.on_target() and adjusted
                 if settling.end_chunk() and on_target:
                     logger.info("Settled after %d steps", i_step + 1)
                     break
@@ -285,13 +291,19 @@ class ImplicitSolver(BaseSolver):
         """
         return replace(self, n_levels=0, n_step_ramp=0, n_step_both=0)
 
-    def run(self, grid, workdir=None):
+    def run(self, grid, workdir=None, adjust=None):
         """March `grid` in place until it settles; return the history.
 
         The history is as :meth:`ember.solver.Solver.run` returns it, of the steps
         logged on `grid` itself. It is marked as diverged if the march stopped on a flow
         that is not valid, which is left in the grid. If that was on a coarser grid, the
         history is of that one, and `grid` is as it was given. `workdir` is ignored.
+
+        `adjust` is a function to alter the boundary conditions from the flow, such as
+        an inlet profile that follows the one at the exit. It is called with the grid
+        every 10 steps, on coarser grids as well, and first when the flow of a coarser
+        one has just been put onto a finer. It is to return whether it has nothing
+        left to alter, without which the flow is not settled.
         """
         del workdir
         _validate(grid)
@@ -315,7 +327,7 @@ class ImplicitSolver(BaseSolver):
                 conf = replace(conf, n_step_ramp=0)
                 if not chain:
                     conf = replace(conf, n_step_both=0)
-            history = conf._run_level(level)
+            history = conf._run_level(level, adjust)
             if history.diverged:
                 break
             coarser = level

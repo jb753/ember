@@ -7,6 +7,7 @@ Test cases:
 - cusps: links between the two sides that conserve, and a jump that is kept
 - a start on half the grid, and a march that stops once the flow has settled
 - a throttle that finds the exit pressure for its mass flow
+- boundary conditions altered by a function as it marches
 - settings, histories and restarts as the explicit solver has them
 - what it does not cover is refused, and a flow that is not valid stops it
 """
@@ -332,10 +333,10 @@ def test_a_first_march_starts_on_half_the_grid(monkeypatch):
     shapes = []
     run_level = ImplicitSolver._run_level
 
-    def spy(self, grid):
+    def spy(self, grid, adjust=None):
         conf = (self.n_step, self.tol_settle, self.n_step_ramp, self.n_step_both)
         shapes.append((grid[0].shape, *conf))
-        return run_level(self, grid)
+        return run_level(self, grid, adjust)
 
     monkeypatch.setattr(ImplicitSolver, "_run_level", spy)
     conf = ImplicitSolver(n_step=5, tol_settle=0.01)
@@ -346,6 +347,31 @@ def test_a_first_march_starts_on_half_the_grid(monkeypatch):
     shapes.clear()
     conf.restart().run(_duct())
     assert shapes == [((ni, nj, nk), 5, 0.01, 0, 0)]
+
+
+@needs_kernels
+def test_boundary_conditions_can_be_altered_as_it_marches():
+    """On the coarse grid too, and it is not settled until they are."""
+    calls = []
+
+    def adjust(grid):
+        calls.append(grid[0].shape)
+        (patch,) = grid.patches.inlet
+        patch.set_Po_To(Po, 1.02 * To)
+        return len(calls) > 45
+
+    grid = _duct()
+    fine = grid[0].shape
+    (patch,) = grid.patches.inlet
+    Po, To = float(patch.Po.mean()), float(patch.To.mean())
+    n_coarse = (200 - 40) // 10  # Not while the CFL number rises
+    ImplicitSolver(n_step=1000, tol_settle=0.5).run(grid, adjust=adjust)
+    assert calls.count(fine) == len(calls) - n_coarse
+    assert calls[n_coarse:] == [fine] * (len(calls) - n_coarse)
+    # Settled from the first two chunks otherwise
+    assert 45 < len(calls) <= 45 + 5
+    To_exit = np.mean(grid[0].To[-1, 4:-4, 4:-4])
+    assert To_exit == pytest.approx(1.02 * To, rel=2e-3)
 
 
 class _Exit:
@@ -401,10 +427,10 @@ def test_a_throttled_march_ends_on_target_from_half_the_grid(monkeypatch):
     held = []
     run_level = ImplicitSolver._run_level
 
-    def spy(self, level):
+    def spy(self, level, adjust=None):
         patch = level.patches.outlet[0]
         held.append(patch.get_throttle_stats()["dP_I"])
-        history = run_level(self, level)
+        history = run_level(self, level, adjust)
         held.append(patch.get_throttle_stats()["dP_I"])
         return history
 

@@ -1237,6 +1237,22 @@ tolerance.
 **Iterating at half the nodes first, then at full size, was not worth it.** 208 s against 237 on the turbine and 314 against 331 on the compressor, both with sweeps both ways. The blade angles
 that suit the coarse mesh are 1 degree off for the fine one, which then takes 4 to 8 iterations of its own. The fan's thin blocks cannot be halved twice.
 
+### A repeating stage's inlet, within the march
+
+`run(grid, adjust=f)` calls `f` with the grid every 10 steps, for it to alter the boundary conditions from the flow, and does not count the flow as settled until `f` returns true.
+turbigen feeds the exit profile back to the inlet with it, as 12 coefficients. A call takes 18 ms, of which cutting the exit plane is 10. On the axial turbine with half the nodes each
+way, from the guess with a uniform inlet, by the part of the way that each call moves the inlet:
+
+| | Settled at step | Exit from inlet, worst in tolerances |
+|---|---|---|
+| Not in the march | 400 | 4.6 |
+| 0.1 | 550 | 0.4 |
+| 0.2 | 450 | 0.2 |
+| 0.4 | 450 | 0.03 |
+
+It is 0.3 in turbigen. `turbigen iterate` at full size took 160 s and 4 iterations, from 172 s and 5. The profile is under 0.1 of its tolerance from the first solve on, and what is left
+is the shape of the blades.
+
 **Jumping ahead from saved flows does not cure it.** Reduced rank extrapolation takes the blend of the last few flows that changes least, with weights that add to 1. Tried on flows
 saved every 10 steps of 900 on the axial turbine at 1.23M nodes, 4 to 8 of them, 10 to 40 steps apart, against each run's own end. It was not tried within a march.
 
