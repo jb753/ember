@@ -951,7 +951,7 @@ moves away from this solution, back to its own.
 - Not the limit on the shock sensor: at a quarter of it, 168.09 and 38.27
 - The rest is not explained. Without the condition at the walls this march diverges by step 50, as its matrix does not have the pressure on them
 
-**Not done:** threads and cusps. Cooling and non-matching joins go through the package's `apply_bconds`, but have not been run. Mixing planes and rows that turn have: see
+**Not done:** threads. Cusps are done: see "Cusps". Cooling and non-matching joins go through the package's `apply_bconds`, but have not been run. Mixing planes and rows that turn have: see
 the next section.
 
 ## A turbine of one and a half stages
@@ -1023,6 +1023,23 @@ Steps, against each run's own end, looked at every 10:
 Limiting large changes harder instead, by `dampin` of 5 from step 40, took 120, 140 and 150 steps. It has nothing to do with the swing as such, and from the first step it was worse.
 
 It is near the edge of what is stable: it diverged with a CFL of 3000 or `gam1 = 2` from the first step, a build every 10 steps, `sig` and `rf` of 1, and groups by boxes.
+
+## Cusps
+
+2026-12-26. The two sides of a cusp become one node, as at a periodic join: x, r and the flow are the same on both, and the kernels already take the mean of the two sides' flux.
+But the first station stays as two nodes. The trailing edge is still thick there, and each side is on a wall of its own, so one node would have to stop.
+
+Tried on two examples of turbigen, on H meshes, from its first guess: the axial turbine stage and the radial compressor, whose exit is throttled to a mass flow. At half the nodes each way:
+
+| | Structured: flow, pressure ratio, efficiency | Implicit |
+|---|---|---|
+| Axial turbine | 49 968, 0.6087, 0.908 | 49 565, 0.6080, 0.903 |
+| Radial compressor | 144.15, 2.0445, 0.904 | 142.8, 2.0497, 0.910 |
+
+- **The gap of 0.8 to 0.9 per cent in flow is not from the cusp.** The structured solver with the two sides made equal every step moves by 0.01 per cent. It is more than on the O
+  meshes before, 0.3, and has not been explained
+- **The first guess needs a CFL that rises.** `ramp=(10.,40)` takes it from 10 to 1000 in 40 steps and builds the matrix every 4. Without it both diverge at 1000 on the coarse
+  meshes, and at a constant 100 on the full ones, at the leading edge of the impeller and near the tip of the rotor and not at the cusps
 
 ## What it would take to match the structured solver
 

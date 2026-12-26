@@ -14,18 +14,27 @@ CH=np.dtype([(k,"i4") for k in "reg m pl la lb ua ub off kl k flag up1 up2".spli
 LN=np.dtype([("pl","i4"),("at","i4"),("S","f4",3)])
 def al(shape,t="f4",fill=0):
     n=int(np.prod(shape)); b=np.empty(n*np.dtype(t).itemsize+128,"u1"); o=-b.ctypes.data%64; a=b[o:o+n*np.dtype(t).itemsize].view(t); fill is None or a.fill(fill); return a.reshape(shape)
+def cusp(b):
+    """The nodes along a cusp, whose two sides are one node here: x, r and the flow are the same on both. But not its first, where the trailing edge is still thick and each side is on a wall of its own"""
+    return slice(b.i_cusp[0],b.i_cusp[1]),slice(b.j_cusp[0]-1,b.j_cusp[1])
 def merge(g):
     """Node of each place in the blocks, numbered as first met, the first place of each node, how many it has, and all of them"""
     n0=np.cumsum([0]+[b.size for b in g]); q=g.connectivity.periodic._get_communicator(); flat=lambda b,ijk:n0[b]+np.ravel_multi_index(tuple(ijk.T.astype(int)-1),g[b].shape,order="F")
-    pr=[(flat(b,q.ijk_node_flat[b,i]),flat(c,q.ijk_node_flat[c,o])) for (b,i),((c,o),_) in q.pairs.items()]; u,v=(np.concatenate([np.empty(0,"i4"),*x]).astype("i4") for x in (zip(*pr) if pr else ((),())))
+    pr=[(flat(b,q.ijk_node_flat[b,i]),flat(c,q.ijk_node_flat[c,o])) for (b,i),((c,o),_) in q.pairs.items()] if q is not None else []
+    for q,b in enumerate(g):
+        if b.i_cusp[0]: k=(n0[q]+np.arange(b.size)).reshape(b.shape,order="F")[cusp(b)]; pr.append((k[...,0].ravel(),k[...,-1].ravel()))
+    u,v=(np.concatenate([np.empty(0,"i4"),*x]).astype("i4") for x in (zip(*pr) if pr else ((),())))
     m=int(n0[-1]); ids,first,many,cpy=(np.empty(m,"i4") for _ in range(4)); cst=np.empty(m+1,"i8"); n=lib.merge(ln(m),ln(u.size),p(u),p(v),p(ids),p(first),p(many),p(cst),p(cpy)); return ids,first[:n].copy(),many[:n].copy(),cst[:n+1].copy(),cpy
 def _by(a,on,sn,t,fill): o=al(sn.size,t,fill); o[on]=np.asarray(a)[sn[on]]; return o
 class Implicit:
     builds=(0,5)+tuple(range(20,20000,20)); slope=2.; vevery=3; vstart=5; dampin=25.; sf4=.005; sf2=1.; gam=2; gam1=1; bycell=False; tilt=True; s2max=_SF2_MAX; keep_links=False
-    def __init__(s,grid,cfl=1000.,sig=.3,rf=.6,ef=.05,wc=1.,ws=1.,viscous=True,group="cell",sfd=0.,sfdmax=.05,sfdw=30.,sfdat=40,**kw):
-        """sfd: gain a step for each tenfold fall in the change per step after step `sfdat`, up to `sfdmax`; the mean is over `sfdw` steps. 0 for none. .0125 suits a flow that swings"""
-        t0=time.perf_counter(); s.grid,s.cfl,s.viscous,s.i=grid,cfl,viscous,0; s.__dict__.update(kw); s.sfd,s.sfdmax,s.sfdw,s.sfdat,s.gain,s.fall=sfd,sfdmax,sfdw,sfdat,0.,None; s.mean=[np.empty_like(b.conserved_nd) for b in grid] if sfd else []; g=grid; s.tt={}; s.ids,s.first,s.many,cst,cpy=merge(g); n=s.n=s.first.size; bs=list(g); np_=s.ids.size; N=s.N=(np_+64+1023)//1024*1024+80
-        assert not any(b.i_cusp[0] for b in bs); s.Om=[float(b.Omega_nd) for b in bs]
+    def __init__(s,grid,cfl=1000.,sig=.3,rf=.6,ef=.05,wc=1.,ws=1.,viscous=True,group="cell",sfd=0.,sfdmax=.05,sfdw=30.,sfdat=40,ramp=None,**kw):
+        """ramp=(c,n): CFL from c up to `cfl` in equal ratios over n steps, for a poor first guess, with the matrix built every 4 steps on the way.
+        sfd: gain a step for each tenfold fall in the change per step after step `sfdat`, up to `sfdmax`; the mean is over `sfdw` steps. 0 for none. .0125 suits a flow that swings"""
+        t0=time.perf_counter(); s.grid,s.cfl,s.viscous,s.i,s.ramp=grid,cfl,viscous,0,ramp; s.__dict__.update(kw); s.sfd,s.sfdmax,s.sfdw,s.sfdat,s.gain,s.fall=sfd,sfdmax,sfdw,sfdat,0.,None; s.mean=[np.empty_like(b.conserved_nd) for b in grid] if sfd else []; g=grid; s.tt={}; s.ids,s.first,s.many,cst,cpy=merge(g); n=s.n=s.first.size; bs=list(g); np_=s.ids.size; N=s.N=(np_+64+1023)//1024*1024+80
+        for b in bs:
+            if b.i_cusp[0]: c=b.conserved_nd[cusp(b)]; m=.5*(c[:,:,0]+c[:,:,-1]); c[:,:,0]=m; c[:,:,-1]=m
+        s.Om=[float(b.Omega_nd) for b in bs]
         for q in (*g.patches.inlet,*g.patches.outlet,*g.patches.mixing): q.sigma=sig
         for q in g.patches.mixing: q.rf_exchange=rf
         n0=s.n0=np.cumsum([0]+[b.size for b in bs]); c0=np.cumsum([0]+[b.vol_nd.size for b in bs]); s.c0=c0; nc=s.ncell=int(c0[-1]); s.rp=al(N,fill=1); s.rp[:np_]=np.concatenate([np.asarray(b.r_nd).ravel(order="F") for b in bs]); r=s.rn=s.rp[s.first]; ir2=(1/r**2).astype("f4"); shp=np.array([b.shape for b in bs],"i4"); fa=lambda x:p(np.asfortranarray(x,"f4"))
@@ -111,11 +120,11 @@ class Implicit:
         for q,(b,a) in enumerate(zip(s.grid,s.a)):
             b.fluid.get_a(b._rho_nd_uninit,b.u_nd,out=a); lib.state(ln(b.size),p(b.conserved_nd),p(b.P_nd),p(b.u_nd),p(a),p(b.r_nd),f(s.gm1),ln(s.N),C.c_void_p(s.st.ctypes.data+4*int(s.n0[q])))
             if s.viscous: mt=b._get_data_by_keys(("mu_turb",),raise_uninit=False); lib.strength(*b.shape,C.c_void_p(s.g.ctypes.data+12*int(s.c0[q])),p(mt),f(s.mu),f(s.slope),ln(s.ncell),C.c_void_p(s.kc.ctypes.data+4*int(s.c0[q])))
-        s.wd[:]=0; lib.drag(ln(len(s.wn)),p(s.wn),p(s.wl),p(s.A),p(s.st),p(s.rp),ln(s.N),f(s.mu),f(s.slope),p(s.wd)); lib.build(C.byref(s.G),s.La,p(s.dt),f(s.cfl),p(s.kc),p(s.rp),p(s.wp))
+        s.wd[:]=0; lib.drag(ln(len(s.wn)),p(s.wn),p(s.wl),p(s.A),p(s.st),p(s.rp),ln(s.N),f(s.mu),f(s.slope),p(s.wd)); lib.build(C.byref(s.G),s.La,p(s.dt),f(s.now),p(s.kc),p(s.rp),p(s.wp))
         for l in range(len(s.La)-1): lib.galerkin(C.byref(s.La,l*C.sizeof(Lev)),C.byref(s.La,(l+1)*C.sizeof(Lev)))
         for l in range(len(s.La)): lib.halve(C.byref(s.La,l*C.sizeof(Lev)),C.byref(s.half,l*C.sizeof(Half)))
     def advance(s):
-        s.t0=time.perf_counter(); build=s.i in s.builds; s.residual(build)
+        s.t0=time.perf_counter(); up=s.ramp and s.i<=s.ramp[1]; build=s.i%4==0 or s.i==s.ramp[1] if up else s.i in s.builds; s.now=s.ramp[0]*(s.cfl/s.ramp[0])**(s.i/s.ramp[1]) if up else s.cfl; s.residual(build)
         if build: s.matrix(); s.tick("build")
         C.c_int.in_dll(lib,"GAM").value=s.gam; C.c_int.in_dll(lib,"GAM1").value=s.gam1; lib.step(C.byref(s.G),s.La,ci(len(s.keep)),ln(s.n),f(s.dampin)); s.tick("solve")
         for b,q in zip(s.grid,s.seg): lib.add(*b.shape,p(s.b),p(q),s.nb,p(b.conserved_nd))
