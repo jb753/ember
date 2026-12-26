@@ -2680,11 +2680,6 @@ class Block(ember._struct.StructuredData):
         more often than necessary costs a handful of dict lookups.
 
         """
-        # Raise on uninitialised state exactly as the public properties do:
-        # P_nd/T_nd need rho and rhoe, and the kinematic pass the momenta.
-        for key in ("rho", "rhoe", "rhoVx", "rhoVr", "rhorVt"):
-            self._get_data_by_keys((key,))
-
         # Every cache filled here depends on the energy as well as the momenta;
         # the kinetic energy, which depended on the radius instead, is no
         # longer among them (it is borrowed below, not cached).
@@ -2696,6 +2691,11 @@ class Block(ember._struct.StructuredData):
         )
         if all(self._store.get(k, (None,))[0] == v for k, v in stamps):
             return
+
+        # Raise on uninitialised state exactly as the public properties do:
+        # P_nd/T_nd need rho and rhoe, and the kinematic pass the momenta.
+        for key in ("rho", "rhoe", "rhoVx", "rhoVr", "rhorVt"):
+            self._get_data_by_keys((key,))
 
         shape = self.shape
         # One borrowed nodal buffer serves both passes in turn, their two

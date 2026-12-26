@@ -89,6 +89,38 @@ contains
         nch = max(1, min(nch, nkc / max(kmin, 1)))
     end subroutine pool_nkchunk
 
+    ! Split a walk of njc cell rows by nkc cell planes into npanel j-panels of
+    ! at most jbw rows by nch k-chunks, for nt threads. On entry jbw is the
+    ! widest panel the cache allows; on return, the width to use. A block thin
+    ! in k has too few planes for a chunk a thread, so its panels are narrowed
+    ! instead. Both cost repeated work, one plane a chunk and jdup rows a
+    ! panel: of the splits by number of chunks, take the one whose busiest
+    ! thread has least to do. No chunk is thinner than kmin planes, nor panel
+    ! narrower than 4 rows unless jbw is.
+    subroutine pool_tiles(njc, nkc, nt, kmin, jdup, jbw, npanel, nch)
+        integer, intent(in) :: njc, nkc, nt, kmin, jdup
+        integer, intent(inout) :: jbw
+        integer, intent(out) :: npanel, nch
+        integer :: c, np, w, cost, best, jcap
+        jcap = jbw
+        npanel = (njc + jcap - 1) / jcap
+        nch = 1
+        if (nt <= 1) return
+        best = huge(best)
+        do c = 1, max(1, min(nt, nkc / max(kmin, 1)))
+            np = max((njc + jcap - 1) / jcap, (nt + c - 1) / c)
+            w = max((njc + np - 1) / np, min(4, jcap))
+            np = (njc + w - 1) / w
+            cost = (w + jdup) * ((nkc + c - 1) / c + 1) * ((np*c + nt - 1) / nt)
+            if (cost < best) then
+                best = cost
+                jbw = w
+                npanel = np
+                nch = c
+            end if
+        end do
+    end subroutine pool_tiles
+
     ! Cell-plane range [k0, k1] of chunk c (0-based) out of nch over 1..nkc.
     subroutine pool_krange(c, nch, nkc, k0, k1)
         integer, intent(in) :: c, nch, nkc

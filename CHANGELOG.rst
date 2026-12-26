@@ -18,6 +18,9 @@ Unreleased
   radial component changes on any face with area in the theta direction, and with it
   the flows and averages through cuts that have such faces and radial flow or
   pressure
+* Make the solver faster on grids of many blocks, and on several threads: the adaptive
+  smoothing and periodic averaging are now threaded, and blocks with few cells in
+  ``k`` are split between all threads
 
 .. _v0.9.1:
 

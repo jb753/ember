@@ -1192,7 +1192,6 @@ subroutine set_residual( &
     ! not free -- see the comment there.
     if (kb < 1) return  ! kb now only a sanity guard; see below
     jbw = min(nj-1, max(RES_JMIN, RES_JAREA / max(ni, 1)))
-    npanel = (nj-1 + jbw-1) / jbw
 
     ! OpenMP: the walk is split into (j-panel, k-chunk) tiles, one or more per
     ! thread. Panels write disjoint j-ranges of planes and dU, and a k-chunk
@@ -1219,7 +1218,7 @@ subroutine set_residual( &
     nplane = ni*njp*5*2
     nrow = ni*5*3
     call pool_threads(npool, ntp, nplane + nrow + fuse*IRS_BJ*nci, nt)
-    call pool_nkchunk(npanel, nk-1, nt, 4, nch)
+    call pool_tiles(nj-1, nk-1, nt, 4, 1, jbw, npanel, nch)
     ntile = npanel * nch
 
     !$omp parallel do schedule(static) default(shared) num_threads(nt) &

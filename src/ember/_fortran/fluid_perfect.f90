@@ -44,7 +44,7 @@ subroutine set_P_h_T_perfect( &
     ! where a vectorised loop switches between its vector body and its scalar
     ! remainder, which round differently under -Ofast; on aligned block
     ! boundaries the split is the same at any thread count, so the result is.
-    !$omp parallel do schedule(static) default(shared) private(i, Ti) if(n >= 32768)
+    !$omp parallel do schedule(static) default(shared) private(i, Ti) if(n >= 4096)
     do ib = 1, n, 4096
     do i = ib, min(ib + 4095, n)
         Ti = u(i) / cv + T_dtm

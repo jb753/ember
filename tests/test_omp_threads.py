@@ -97,3 +97,27 @@ def test_set_nthreads_takes_effect():
         assert _nthreads() in (1, 3)
     finally:
         fortran.omp_pool.pool_set_nthreads(nt0)
+
+
+@pytest.mark.parametrize("nkc", [1, 7, 8, 40])
+@pytest.mark.parametrize("njc", [1, 5, 56, 200])
+@pytest.mark.parametrize("nt", [1, 2, 3, 8, 16])
+def test_tiles_cover_the_block_and_feed_every_thread(njc, nkc, nt):
+    """pool_tiles splits a walk without gaps, and does not starve threads.
+
+    A block thin in k has too few planes for a chunk a thread, so it must be
+    split over j instead.
+    """
+    cap, kmin = 48, 4
+    width = np.array(cap, dtype=np.int32)  # narrowed in place
+    npanel, nch = fortran.omp_pool.pool_tiles(njc, nkc, nt, kmin, 1, width)
+    jbw = int(width)
+    assert 1 <= jbw <= cap
+    # The last panel ends the block, and is not empty
+    assert (npanel - 1) * jbw < njc <= npanel * jbw
+    assert nch == 1 or nkc // nch >= kmin
+    if nt == 1:
+        assert nch == 1
+    # Rows enough for a panel of at least 4 a thread
+    elif njc >= 8 * nt:
+        assert npanel * nch >= nt

@@ -19,6 +19,9 @@ def _is_index(key):
     A bool is an int to Python, but nobody means ``True`` as item 1, and a list
     of them reads as a mask, so it raises rather than indexing quietly.
     """
+    # Settle the usual case first: the test against numbers.Integral is slow
+    if type(key) is int:
+        return True
     if isinstance(key, bool):
         raise TypeError(f"{key!r} is a bool, not an index")
     return isinstance(key, numbers.Integral)

@@ -280,19 +280,16 @@ class StructuredData:
                 if not self._versions[k]:
                     raise ValueError(f"Data for variable {k} has not been initialised.")
 
-        # Build a slice object
-        inds = tuple(self._data_inds[k] for k in keys)
-        slice_obj = slice(inds[0], inds[-1] + 1)
-        out = self._data[..., slice_obj]
-
-        # Make the output read-only only if writeable=False
-        # (scalars are already read-only, but arrays are not)
-        out = out.view()
-        if out.ndim != 0 and not writeable:
-            out.flags.writeable = False
-
+        # Basic indexing with an ellipsis always makes a new view, so locking it
+        # leaves the stored array as it was. This runs over a thousand times a
+        # step on a multi-block grid, so keep it lean.
+        ind = self._data_inds[keys[0]]
         if len(keys) == 1:
-            return out[..., 0]
+            out = self._data[..., ind]
+        else:
+            out = self._data[..., ind : self._data_inds[keys[-1]] + 1]
+        if not writeable:
+            out.flags.writeable = False
         return out
 
     def _get_metadata_by_key(self, key):
@@ -452,7 +449,7 @@ class StructuredData:
             Version number(s) (0 if not initialised, increments with each update).
         """
         if isinstance(key, (tuple, list)):
-            return tuple(self._versions[k] for k in key)
+            return tuple(map(self._versions.__getitem__, key))
         else:
             return self._versions[key]
 
