@@ -265,6 +265,8 @@ class F2PyBuildExt(build_ext):
     def build_extension(self, ext):
         if isinstance(ext, MeshExtension):
             return self.build_mesh_extension(ext)
+        if isinstance(ext, ImplicitExtension):
+            return self.build_implicit_extension(ext)
         if not isinstance(ext, F2PyExtension):
             return super().build_extension(ext)
 
@@ -485,11 +487,50 @@ def _build_mesh_extension(self, ext):
 F2PyBuildExt.build_mesh_extension = _build_mesh_extension
 
 
+class ImplicitExtension(Extension):
+    """The linear equations of the implicit solver, as a plain shared library.
+
+    Called through ctypes, so it is no Python module, but named as one for setuptools
+    to find. Apart from `ember.fortran` for the reason that `ember._meshfort` is.
+    """
+
+    SOURCE = "src/ember/_implicit_c/implicit.c"
+
+    def __init__(self, name):
+        Extension.__init__(self, name, sources=[])
+
+    @staticmethod
+    def supported():
+        """Whether this machine is one it is written for: AVX2, and 64-bit longs."""
+        return sys.platform == "linux" and platform.machine() == "x86_64"
+
+
+def _build_implicit_extension(self, ext):
+    """Compile the kernels of the implicit solver with the C compiler alone."""
+    output = Path(self.get_ext_fullpath(ext.name))
+    output.parent.mkdir(parents=True, exist_ok=True)
+    # The flags after -march are what its intrinsics need, whatever that is
+    flags = ["-Ofast", *GFORTRAN_MARCH.split(), "-mavx2", "-mfma", "-mf16c"]
+    flags += ["-fopenmp"] if _OPENMP else []
+    cmd = [os.environ.get("EMBER_CC", "gcc"), *flags, "-shared", "-fPIC"]
+    cmd += ["-Wl,-Bsymbolic", "-o", str(output), ext.SOURCE, "-lm"]
+    print(f"Running: {' '.join(cmd)}")
+    subprocess.run(cmd, check=True)
+
+
+F2PyBuildExt.build_implicit_extension = _build_implicit_extension
+
+
 def build_extensions():
     """Configure the extensions to build."""
     return [
         F2PyExtension("ember.fortran", sourcedir="src/ember/_fortran"),
         MeshExtension("ember._meshfort"),
+        *(
+            [ImplicitExtension("ember._implicit_kernels")]
+            if ImplicitExtension.supported()
+            else []
+        ),
     ]
 
 

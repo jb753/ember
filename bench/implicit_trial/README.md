@@ -1,7 +1,8 @@
 # Trial of an implicit step on tetrahedra
 
 The throwaway scripts behind `docs/dev/unstructured_implicit.md`, as they were run
-but for their paths. Dense, not linted, and to be replaced by kernels in the solver.
+but for their paths. `gridin.c` and `gridin.py` are now `src/ember/_implicit_c/implicit.c` and
+`src/ember/_implicit.py`, which have moved on from here: cusps, and a fix to reads outside arrays. Dense, not linted, and to be replaced by kernels in the solver.
 
 | File | Holds |
 |---|---|

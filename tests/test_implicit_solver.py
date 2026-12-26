@@ -1,0 +1,300 @@
+"""Tests for the implicit solver.
+
+Test cases:
+- on a duct, the same converged flow as the explicit solver, in far fewer steps
+- the right-hand side is the residual and the smoothing of the package's own kernels
+- the same flow on any number of threads
+- cusps: links between the two sides that conserve, and a jump that is kept
+- settings, histories, averages and restarts as the explicit solver has them
+- what it does not cover is refused, and a flow that is not valid stops it
+"""
+
+import dataclasses
+
+import ember.fortran
+import numpy as np
+import pytest
+
+import ember.block
+import ember.grid
+import ember.patch
+import ember.solver
+from ember import _implicit, implicit_solver
+from ember.cases import build_duct_grid
+from ember.implicit_solver import ImplicitSolver
+
+needs_kernels = pytest.mark.skipif(
+    not _implicit.available(), reason="kernels are built for x86-64 Linux only"
+)
+
+
+def _duct(**kwargs):
+    return build_duct_grid(25 * 17 * 13, nj=17, nk=13, ER=1.2, **kwargs)
+
+
+def _cusped(slip=0.0):
+    """The duct cut in pitch by a thin plate that ends in a cusp.
+
+    `slip` is a jump in axial velocity across the pitch, as a fraction.
+    """
+    old = _duct()[0]
+    ni = old.ni
+    block = ember.block.Block(shape=old.shape)
+    block.set_xrt(np.stack((old.x, old.r, old.t), axis=-1))
+    block.set_Nb(old.Nb)
+    block.set_fluid(old.fluid)
+    block.set_Omega(0.0)
+    block.set_rho_u(old.rho, old.u)
+    ramp = np.linspace(1 + slip / 2, 1 - slip / 2, old.nk, dtype="f4")
+    block.set_Vx(np.asarray(old.Vx) * ramp)
+    block.set_Vr(np.asarray(old.Vr))
+    block.set_Vt(np.zeros(old.shape, "f4"))
+
+    inlet, outlet = ember.patch.InletPatch(i=0), ember.patch.OutletPatch(i=-1)
+    block.patches["inlet"], block.patches["outlet"] = inlet, outlet
+    inlet.set_Po_To(float(old.Po[0].mean()), float(old.To[0].mean()))
+    inlet.set_Alpha(0.0)
+    inlet.set_Beta(0.0)
+    outlet.set_P(float(old.P[-1].mean()))
+    lims = [(0, 8), (ni - 9, -1)]
+    for k in (0, -1):
+        for lim in lims:
+            block.patches.append(ember.patch.PeriodicPatch(k=k, i=lim))
+        block.patches.append(ember.patch.CuspPatch(k=k, i=(12, ni - 9)))
+    grid = ember.grid.Grid([block])
+    grid.set_L_ref(0.1)
+    grid.calculate_wdist()
+    return grid
+
+
+def _flow(grid):
+    return np.array(grid[0].conserved_nd)
+
+
+def _off(one, two):
+    """Largest difference of each variable, over the largest of momentum or itself."""
+    scale = np.abs(two).max(axis=(0, 1, 2))
+    scale[1:4] = scale[1:4].max()
+    return np.abs(one - two).max(axis=(0, 1, 2)) / scale
+
+
+@needs_kernels
+def test_the_flow_is_that_of_the_explicit_solver():
+    explicit, implicit = _duct(), _duct()
+    ember.solver.Solver(n_step=3000, n_step_log=3000).run(explicit)
+    history = ImplicitSolver(n_step=120).run(implicit)
+    assert not history.diverged
+    assert abs(history.err_mdot[-1]) < 1e-3
+    mdot = [
+        float(ember.grid.Grid.get_convergence(g).mdot[0]) for g in (explicit, implicit)
+    ]
+    assert mdot[1] == pytest.approx(mdot[0], rel=5e-3)
+    rms = np.sqrt(((explicit[0].Vx - implicit[0].Vx) ** 2).mean())
+    assert rms < 0.02 * float(explicit[0].Vx.mean())
+
+
+@needs_kernels
+def test_the_change_per_step_falls_away():
+    """The march settles, so what it settles on solves the equations."""
+    change = []
+    for n_step in (40, 200):
+        flows = []
+        for more in (0, 1):
+            grid = _duct()
+            ImplicitSolver(n_step=n_step + more).run(grid)
+            flows.append(_flow(grid))
+        change.append(_off(*flows).max())
+    assert change[1] < 0.1 * change[0]
+    assert change[1] < 3e-4
+
+
+@needs_kernels
+def test_no_neighbour_is_read_from_outside_the_arrays():
+    """Those a node does not have have no weight, but not a number is one at any.
+
+    A chunk at the start of the first block reads places before it.
+    """
+    eq = implicit_solver._March(_duct(), ImplicitSolver(n_step=1)).equations
+    places = eq.off[: eq.join_off] if eq.n_join else eq.off[:-8]
+    first = places.min()
+    assert first < 0, "nothing is tested"
+    for array in (eq.state, eq.x):
+        owner = array.base  # As bytes
+        start = _implicit._address(array) - _implicit._address(owner)
+        assert start >= -4 * first
+        assert np.isfinite(owner[start + 4 * first : start].view("f4")).all()
+        end = start + array.nbytes
+        last = places.max() + 8 - eq.n_stride
+        assert owner.size - end >= 4 * last
+
+
+@needs_kernels
+def test_the_right_hand_side_is_the_residual_and_the_smoothing():
+    grid, conf = _duct(), ImplicitSolver(n_step=1, sf4=0.01, sf2=1.0)
+    march = implicit_solver._March(grid, conf)
+    march.update_bconds(0)
+    march.update_residual(0, True)
+    eq, block = march.equations, grid[0]
+    got = eq.b.reshape(5, -1)[:, eq.lane].T.reshape(*block.shape, 5, order="F")
+    weight = eq.weight[eq.lane].reshape(block.shape, order="F")
+
+    want = np.zeros((*block.shape, 5))
+    for i in (slice(None, -1), slice(1, None)):
+        for j in (slice(None, -1), slice(1, None)):
+            for k in (slice(None, -1), slice(1, None)):
+                want[i, j, k] += block.residual_nd
+    before = _flow(grid).astype("f8")
+    grid.smooth(0.01, 1.0, adaptive=True)
+    want += weight[..., None] * (_flow(grid) - before)
+    scale = np.abs(want).max(axis=(0, 1, 2))
+    # The change of the flow is a small difference of large numbers here
+    assert (np.abs(got - want).max(axis=(0, 1, 2)) < 2e-2 * scale).all()
+
+
+@needs_kernels
+@pytest.mark.parametrize("build", [_duct, _cusped])
+def test_threads_do_not_change_the_flow(build):
+    pool = ember.fortran.omp_pool
+    before = int(pool.pool_nthreads())
+    flows = []
+    try:
+        for n in (1, 3):
+            pool.pool_set_nthreads(n)
+            grid = build()
+            ImplicitSolver(n_step=8).run(grid)
+            flows.append(_flow(grid))
+    finally:
+        pool.pool_set_nthreads(before)
+    assert _off(*flows).max() < 1e-4
+
+
+def test_links_across_a_cusp_conserve():
+    """What enters one side through the cusp's faces leaves the other."""
+    grid = _cusped()
+    block = grid[0]
+    if not _implicit.available():
+        pytest.skip("numbering the nodes needs the kernels")
+    ids, *_ = _implicit.merge_nodes(grid)
+    n = ids.max() + 1
+    twin, area = _implicit.cusp_links(grid, ids, n)
+
+    (i0, i1), (j0, j1) = block.i_cusp, block.j_cusp
+    place = np.arange(block.size).reshape(block.shape, order="F")
+    lo, hi = (ids[place[i0 - 1 : i1, j0 - 1 : j1, k]] for k in (0, -1))
+    # The last station is one node, as the mesh is periodic from there on
+    assert (lo[-1] == hi[-1]).all() and (lo[:-1] != hi[:-1]).all()
+    assert (ids[twin[lo]] == hi).all() and (ids[twin[hi]] == lo).all()
+    np.testing.assert_allclose(area[lo[:-1]], -area[hi[:-1]])
+    np.testing.assert_allclose(area[lo[-1]], 0, atol=1e-7)
+    assert (twin[np.setdiff1d(np.arange(n), np.r_[lo.ravel(), hi.ravel()])] == -1).all()
+
+    # Half the faces' area away from the ends in i, that of the next cell more
+    face = block.dAk_nd[:, i0 - 1 : i1 - 1, j0 - 1 : j1 - 1, 0].sum(axis=2)
+    want = 0.5 * (face[:, 1:] + face[:, :-1])
+    np.testing.assert_allclose(area[lo[1:-1]].sum(axis=1).T, want, rtol=1e-3, atol=1e-7)
+
+
+@needs_kernels
+def test_a_cusp_keeps_the_jump_across_it():
+    grid = _cusped(slip=0.2)
+    block = grid[0]
+    history = ImplicitSolver(n_step=30, cfl=100.0).run(grid)
+    assert not history.diverged
+    (i0, i1), j = block.i_cusp, block.nj // 2
+    Vx = np.asarray(block.Vx)
+    jump = Vx[i0 : i1 - 1, j, 0] - Vx[i0 : i1 - 1, j, -1]
+    assert np.abs(jump).max() > 0.01 * Vx.mean()
+    # Pressure has no such jump, as the flow through the cusp is shared
+    P = np.asarray(block.P)
+    head = float(block.Po.mean() - P.mean())
+    assert np.abs(P[i0 : i1 - 1, j, 0] - P[i0 : i1 - 1, j, -1]).max() < 0.1 * head
+
+
+@needs_kernels
+def test_the_history_has_a_record_a_log_step():
+    history = ImplicitSolver(n_step=25, n_step_log=10).run(_duct())
+    assert history.i_step.tolist() == [0, 10, 20]
+    assert np.isfinite(history.residual).all()
+
+
+@needs_kernels
+def test_the_average_is_over_the_last_steps():
+    """Of the flows after each step, which shorter runs end with."""
+    conf = ImplicitSolver(n_step=6, gain_filt=0.0)
+    flows = []
+    for n_step in (5, 6):
+        grid = _duct()
+        dataclasses.replace(conf, n_step=n_step).run(grid)
+        flows.append(_flow(grid))
+    grid = _duct()
+    dataclasses.replace(conf, n_step_avg=2).run(grid)
+    assert _off(_flow(grid), 0.5 * (flows[0] + flows[1])).max() < 1e-5
+
+
+@needs_kernels
+def test_a_flow_that_is_not_valid_stops_the_march():
+    grid = _duct()
+    grid[0].conserved_nd[12, 8, 6, 0] = np.nan
+    history = ImplicitSolver(n_step=5).run(grid)
+    assert history.diverged
+    assert np.isnan(grid[0].conserved_nd).any()
+
+
+@needs_kernels
+@pytest.mark.parametrize("name", ["CoolingPatch", "NonMatchPatch"])
+def test_patches_it_does_not_cover_are_refused(name):
+    grid = _duct()
+    patch = getattr(ember.patch, name)(k=0, i=(4, 8), j=(4, 8))
+    grid[0].patches.append(patch)
+    with pytest.raises(NotImplementedError, match=name):
+        implicit_solver._validate(grid)
+
+
+@needs_kernels
+def test_a_thin_block_is_refused():
+    grid = ember.grid.Grid([_duct()[0][:, :, :4]])
+    with pytest.raises(ValueError, match="at least 5"):
+        implicit_solver._validate(grid)
+
+
+def test_without_the_kernels_a_run_says_so(monkeypatch):
+    monkeypatch.setattr(_implicit, "_lib", None)
+    with pytest.raises(NotImplementedError, match="x86-64 Linux"):
+        ImplicitSolver(n_step=1).run(None)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"n_step_avg": 11},
+        {"n_step_avg": -1},
+        {"n_step_log": 0},
+        {"n_step_visc": 0},
+        {"n_step_ramp": -1},
+        {"cfl": 0.0},
+        {"wall_law": "none"},
+    ],
+    ids=lambda bad: next(iter(bad)),
+)
+def test_settings_that_cannot_be_honoured_are_refused(bad):
+    with pytest.raises(ValueError):
+        ImplicitSolver(n_step=10, **bad)
+
+
+def test_the_cfl_number_rises_and_then_holds():
+    conf = ImplicitSolver(n_step=100)
+    cfl = [conf._get_cfl(i)[0] for i in range(60)]
+    assert cfl[0] == pytest.approx(conf.cfl_start)
+    assert (np.diff(cfl[:41]) > 0).all()
+    assert cfl[40:] == pytest.approx([conf.cfl] * 20)
+    again = conf.restart()
+    assert again._get_cfl(0) == (conf.cfl, True)
+    assert dataclasses.replace(again, n_step_ramp=conf.n_step_ramp) == conf
+
+
+def test_a_soft_start_is_gentler_and_as_long_as_asked():
+    conf = ImplicitSolver(n_step=100, n_step_avg=50, inviscid=True)
+    soft = conf.soft(n_step=30)
+    assert soft.n_step == 30 and soft.cfl < conf.cfl and soft.n_step_avg == 1
+    assert soft.inviscid
+    assert conf.soft().n_step == 100

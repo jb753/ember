@@ -1,6 +1,6 @@
 # Trial: an implicit time step for the unstructured solver
 
-2026-12-24. Status: a throwaway trial on tetrahedra. Nothing here is in the package.
+2026-12-24. Status: began as a throwaway trial on tetrahedra. The step in place on a `Grid` is now `ember.implicit_solver`: see "In the package".
 It was run on top of the uncommitted unstructured solver with residual smoothing and
 multigrid, described in `unstructured_tets.md`.
 
@@ -1119,6 +1119,32 @@ implicit step, 2200 steps for the structured solver (losses to 2%). Reading the 
 
 So one thread each gives most, and two give 6 per cent less for half the memory. At its best throughput the implicit step does 14 times as many runs as the structured solver. Both hardware
 threads of each core gain nothing: 964 an hour at 16 x 2 and 927 at 8 x 4. The implicit step peaks at 1.1 GB a run, about 2.4 GB per million nodes, so memory sets the number of large ones.
+
+## In the package
+
+2026-12-26. `ember.implicit_solver.ImplicitSolver` is the step in place on a `Grid`, with its linear equations in `_implicit.py` and `_implicit_c/implicit.c`. The C is that of the trial
+but for what follows, and gives the same flow to round-off after a step. It uses AVX2 directly, so it is built on x86-64 Linux alone, and refused elsewhere. The CFL number rises from 10
+over 40 steps by default. Real gases, cooling and non-matching joins are refused.
+
+**Cusps are two nodes again,** with a link between them in the matrix. Its area is a quarter of each face of the cusp round the node, as if the two were neighbours in the mesh, so what
+leaves one side enters the other. The change of a node on either side is solved for among those on joins, as its twin is not next to it in memory. The residual is untouched: the flux
+through a cusp's faces is the mean of the two sides' as before.
+
+On two examples of turbigen, first the speeds either side of the stator's cusp at its second station, mid-span: 385 and 254 m/s, where one node had 320. Efficiency by `pk.py`:
+
+| | Structured | One node | Two nodes, linked |
+|---|---|---|---|
+| Axial turbine, half the nodes each way | 0.908 | 0.903 | 0.905 |
+| Axial turbine, 1.23M nodes, step 240 | 0.908 | 0.892 | 0.905 |
+| Radial compressor, 1.26M nodes, step 240 | 0.898 | | 0.899 |
+
+**A fault in the trial, mended here.** Chunks at the start of the first block read the neighbours they do not have from before the start of the arrays, at no weight. If the memory there
+happened to be not a number, so was the change: 1 in 12 marches of a small duct went at the inlet. Large arrays come zeroed, so no result in this note is in doubt. There is now a guard
+either side, and nothing else was found with the address sanitizer.
+
+**A slow swing on the axial turbine.** At 1.23M nodes entropy rise dips to 0.046 near step 150, peaks at 0.052 near 335 and settles at 0.050 by about 600, a period of some 400 steps. With half the nodes
+each way it is about 120. Whether the cusps have a part in it is not known, as the trial was not run as long. The structured solver ends at 0.048, and that gap is not explained.
+The mean of the damping follows over 30 steps, which was fitted to a swing of 100 to 120. Over 100 steps it leaves a drift in place of the swing, and no sooner an end.
 
 ## What it would take to match the structured solver
 

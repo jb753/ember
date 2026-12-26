@@ -8,6 +8,9 @@ public API without a deprecation period.
 Unreleased
 ----------
 
+* Add ``ember.implicit_solver``, which takes a structured grid to a steady solution in
+  some hundreds of steps at a CFL number of order 1000. For a perfect gas and matching
+  joins, on x86-64 Linux
 * Add ``ember.unstructured_solver``, a prototype inviscid solver on tetrahedra or
   hexahedra, with residual smoothing and multigrid over groups of nodes
 * ``UnstructuredBlock`` can hold a volume of tetrahedra or hexahedra, from
