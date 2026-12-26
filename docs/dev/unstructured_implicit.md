@@ -951,7 +951,7 @@ moves away from this solution, back to its own.
 - Not the limit on the shock sensor: at a quarter of it, 168.09 and 38.27
 - The rest is not explained. Without the condition at the walls this march diverges by step 50, as its matrix does not have the pressure on them
 
-**Not done:** threads. Cusps are done: see "Cusps". Cooling and non-matching joins go through the package's `apply_bconds`, but have not been run. Mixing planes and rows that turn have: see
+Threads and cusps are done: see "Threads" and "Cusps". Cooling and non-matching joins go through the package's `apply_bconds`, but have not been run. Mixing planes and rows that turn have: see
 the next section.
 
 ## A turbine of one and a half stages
@@ -1017,7 +1017,8 @@ Steps, against each run's own end, looked at every 10:
 - **A slow rise is less touchy than a constant gain.** Against the end without damping, some constant gains took 210 to 240 steps to the middle target for a small change in gain or
   start. Slow rises all took 120 to 130
 - **It costs under 1 per cent a step,** and one more flow in store
-- **The compressor, which has no swing, is stable but no faster.** Loss was within 1 per cent of its end from step 62, to 39 without. Hence it is off unless asked for
+- **The compressor, which has no swing, is stable but no faster.** Loss was within 1 per cent of its end from step 62, to 39 without. It is on by default all the same, as both
+  turbines need it; `sfd=0.` turns it off
 - **Not shown:** that the end is the same. At step 400 flow was 0.08 per cent below that without, and efficiency 0.04 points
 
 Limiting large changes harder instead, by `dampin` of 5 from step 40, took 120, 140 and 150 steps. It has nothing to do with the swing as such, and from the first step it was worse.
@@ -1036,10 +1037,38 @@ Tried on two examples of turbigen, on H meshes, from its first guess: the axial 
 | Axial turbine | 49 968, 0.6087, 0.908 | 49 565, 0.6080, 0.903 |
 | Radial compressor | 144.15, 2.0445, 0.904 | 142.8, 2.0497, 0.910 |
 
-- **The gap of 0.8 to 0.9 per cent in flow is not from the cusp.** The structured solver with the two sides made equal every step moves by 0.01 per cent. It is more than on the O
-  meshes before, 0.3, and has not been explained
+- **One node for both sides mixes out the jump in speed across the cusp,** which the structured solver keeps: 422 and 290 m/s at the first station of the stator at mid-span, to 349 here.
+  On the turbine that adds loss along the cusp. At full size, efficiency was 0.892 after 260 steps, and the structured solver went back to 0.908 from there. On the radial
+  compressor, with little of a jump, making the two sides equal in the structured solver moved flow by 0.01 per cent, so its gap is from something else. Accepted for now, as a cusp is
+  an approximation anyway. To keep the jump, leave the sides as two nodes, with a link between them in the matrix
+- **They swing as the turbine did, and damping helps here too.** At half size with `sfd=.0125`, efficiency settled to about 0.2 points of its end by step 200 on both, against about 280 on the
+  turbine and 360 on the compressor without. The runs at full size above had none
 - **The first guess needs a CFL that rises.** `ramp=(10.,40)` takes it from 10 to 1000 in 40 steps and builds the matrix every 4. Without it both diverge at 1000 on the coarse
   meshes, and at a constant 100 on the full ones, at the leading edge of the impeller and near the tip of the rotor and not at the cusps
+
+## Threads
+
+The implicit step on threads (`OMP_NUM_THREADS`), with results that do not depend on how many:
+
+- **Regular chunks** go plane by plane, each thread every n-th plane of constant k. A line waits until the plane before has done the line after it. The order is that of one thread
+- **Chunks on joins** are by colour, eight nodes of one colour to a chunk, all chunks of a colour at once
+- **Coarse levels** of over 4,000 rows are numbered by colour; the rest are done by one thread. Steps did not grow
+- **Restriction and the matrix build** go by 64 runs of chunks, in turns within which no two runs share a group
+
+Time of a step in ms, one socket, on the turbine of 456k nodes (30 steps from the start, matrix builds included) and the cusped turbine of 1.24M (without builds):
+
+| Threads | Turbine, implicit | Turbine, structured | Cusped, implicit | Cusped, structured |
+|---|---|---|---|---|
+| 1 | 470 | 363 | 633 | 461 |
+| 2 | 329 | 260 | | |
+| 4 | 230 | 217 | | |
+| 8 | 176 | 203 | 167 | 210 |
+
+On 8 threads the turbine with damping took 19.6, 21.1 and 22.8 s, set-up included, to the three ends that took 45, 49 and 53 s on one. The structured times on 8 threads were not
+run to the end: scaled by its time of a step they are 254, 364 and 475 s, so 13, 17 and 21 times, against 10, 13 and 16 on one thread.
+
+The solve is 4.3 to 5.1 times faster on 8 threads. What is left is serial: `smooth3d_adaptive` (24 ms) and the boundary conditions in Python (24 ms) are more than a quarter of a step
+of the turbine, and the set-up (1.7 s). Not tried: both sockets, where memory should be placed by the thread that uses it.
 
 ## What it would take to match the structured solver
 
