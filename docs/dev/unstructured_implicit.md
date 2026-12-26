@@ -34,7 +34,7 @@ multigrid, described in `unstructured_tets.md`.
 - **It works on hexes too,** in as many steps as on tets, if the matrix has the links across the cells and not only
   those along the edges. See "Hexes".
 - **On a turbine of one and a half stages** it takes 9 to 10 times less time than the structured solver, setting up included. A slow swing in the rotor is most of what is left,
-  and damping it makes that 10 to 16 times.
+  and damping it makes that 10 to 16 times. On 8 threads each it is 18 to 28 times: see "Threads".
   See "A turbine of one and a half stages".
 - **On the viscous compressor hexes take 15 to 28 times less work than the structured solver,** with the trailing edge circle left out of the
   wall distance, and 11 to 25 times less with it in, serial, setting up not counted. See "Hexes on the compressor".
@@ -1050,47 +1050,59 @@ Tried on two examples of turbigen, on H meshes, from its first guess: the axial 
 
 The implicit step on threads (`OMP_NUM_THREADS`), with results that do not depend on how many:
 
-- **Regular chunks** go plane by plane, each thread every n-th plane of constant k. A line waits until the plane before has done the line after it. The order is that of one thread
-- **Chunks on joins** are by colour, eight nodes of one colour to a chunk, all chunks of a colour at once
+- **Regular chunks** go plane by plane, each thread the next plane of constant k that is not taken yet. A line waits until the plane before has done the line after it. The order is
+that of one thread
+- **Chunks on joins** are by colour, eight nodes of one colour to a chunk, all chunks of a colour at once. The change and the state of every node they read are packed, eight numbers a node
+- **The filter, the residual at the nodes, and the change added to the flow** go by planes of all blocks at once, the largest first
 - **Coarse levels** of over 4,000 rows are numbered by colour; the rest are done by one thread. Steps did not grow
 - **Restriction and the matrix build** go by 256 runs of chunks, in turns within which no two runs share a group
 
-Time of a step in ms, one socket, on the turbine of 456k nodes (30 steps from the start, matrix builds included) and the cusped turbine of 1.24M (without builds):
-
-| Threads | Turbine, implicit | Turbine, structured | Cusped, implicit | Cusped, structured |
-|---|---|---|---|---|
-| 1 | 464 | 363 | 633 | 461 |
-| 2 | 329 | 260 | | |
-| 4 | 230 | 217 | | |
-| 8 | 155 | 203 | 167 | 210 |
-
-These are from before the last three changes below, and the rows for 2 and 4 threads and the cusped turbine from before the filter had threads.
-
-Seconds to the three ends on the turbine with damping, set-up included:
+Seconds to the three ends on the turbine of 456k nodes with damping, set-up included:
 
 | | Flow 1%, efficiency 0.5 | Flow 0.3%, efficiency 0.3 | Losses 2% |
 |---|---|---|---|
 | Before threads, one core | 45 | 49 | 53 |
-| Now, 1 thread | 48.5 | 52.4 | 57.0 |
-| 8 threads | 15.6 | 16.9 | 18.3 |
-| 16, both sockets, `numactl --interleave=all` | 14.5 | 15.6 | 16.9 |
-| Structured, 8 or 16 threads, scaled by its time of a step | 254 | 364 | 475 |
+| 1 thread | 40.7 | 43.9 | 47.8 |
+| 8 threads | 10.4 | 11.1 | 12.0 |
+| 16, both sockets, `numactl --interleave=all` | 9.1 | 9.8 | 10.5 |
+| Structured, 8 threads: 1200, 1700 and 2200 steps | 184 | 260 | 337 |
 
-So 16, 22 and 26 times on 8 threads. One thread is some 7 per cent slower than before there were any. The structured solver takes 0.203 s a step on 8 threads and on 16.
+So 18, 23 and 28 times on 8 threads. The structured times are those steps at its time of one, 0.153 s on 8 threads, from the flow at step 1000 and the default settings. It takes 0.36 s
+on one, 0.19 on 4 and 0.16 on 16.
 
-- **The matrix is built every 40 steps** after step 40, and not every 20. Steps are the same on both turbines and both compressors
-- **Set-up on 8 threads is 0.7 s from 1.35** in the timing by parts, with threads in `rows`, `pack`, `targets`, `collect` and `remap`. The lists are those of one thread, to the bit
-- **A build is 128 ms from 196,** with threads in `halve` and `coarser`. The runs of chunks are 256 from 64, which brings restriction from 12 to 10.5 ms
+A step on 8 threads is 84 ms over 130 steps, from 132: the solve 40, the boundary conditions 13, the viscous terms 9, the matrix 5, the filter and residual at the nodes 5, the residual 5,
+the time step and polar source 4, the rest 2.
 
-Tried and dropped: viscous terms every 6 steps diverge (4 is safe on the turbine, but near the edge); boundary conditions updated every 2 settle worse; telling other threads of lines
-less often in the sweeps is slower, 59 ms a solve at every line, 61 at every 6 chunks and 79 at 24.
+What a profile showed, and what came of it, in ms a step:
 
-**The filter** is that of `smooth3d_adaptive`, which has no threads, written again as `smooth` in `gridin.c`. It gives the change alone, as that is all the step needs, plane by plane
-from the flow as it was, so no copy is smoothed and taken away again. It agrees with the package to 1e-9 of the flow (`check_smooth.py`), and took 4 ms on 8 threads to the package's 21,
-and 19 to 21 on one. The structured solver would gain from the same.
+| | From | To |
+|---|---|---|
+| Sweeps over joins. Each link gathered 15 numbers a node from as many arrays, so 9 per cent of the chunks took as long as the rest | 11.2 | 4.3 |
+| Corrections from the coarse levels. All chunks on joins fell to the last thread | 5.8 | 1.2 |
+| Filter, residual at the nodes and adding the change. Threads were started for each block, three times, and the filter was kept for a whole block | 11 | 6.4 |
+| Mean flow that the boundary conditions are linear about: every 8 steps and not every step. The conditions still take a step every time | 18 | 13 |
+| In the package: views, versions and types looked up thousands of times a step, and buffers carved again for every pair of patches. The whole step | 134 | 109 |
+| In the package: averages across periodic faces had no threads | 3.1 | 0.8 |
+| In the package: blocks thin in k got two tiles in `set_residual` and `set_visc_force`, whatever the threads. They are now cut in j. Residual | 5.7 | 3.9 |
+| Viscous force, on the steps that have it | 11.8 | 7.2 |
 
-Of 132 ms a step on 8 threads the solve is 60, the boundary conditions 23 and the viscous terms 17. The last two are mostly the package's own Python, spread thin. `carve_view` calls
-`np.prod` on small tuples: `math.prod` there would take 10 ms off each call of `update_sources`, from 40. Not tried: placing memory by the thread that uses it.
+`smooth3d_adaptive` of the package also has threads now, 3.4 ms from 20.4 on 8 and 16.7 on one. The trial keeps its own, as it needs the change alone (`check_smooth.py`). The structured solver
+gains from all of those in the package.
+
+- **The matrix is built every 40 steps** after step 40. Steps are the same as with every 20 on both turbines and both compressors
+- **The mean flow at the boundaries every 8 steps** gives the same flow and efficiency at the same step as every step, on those four cases
+
+Tried and dropped:
+
+- Viscous terms every 6 steps diverge (4 is safe on the turbine, but near the edge), and boundary conditions updated every 2 settle worse
+- Telling other threads of lines less often in the sweeps is slower
+- **A strip of lines for each thread through all the planes of a block,** so that it reads mostly what it wrote: 9.4 ms forwards from 7.7. Little of the wait is for the caches of other
+cores
+- **The inverse of the diagonal in half precision:** 0.4 ms of 43, for another format to look after
+- **Fetching rows of nodes ahead** by 1 to 4 chunks: no faster
+
+The sweeps over regular chunks are 21 ms of the solve. They run at 0.8 instructions a cycle, with 66 lines of cache a chunk from beyond the second level, so what is left there is a matter of how
+much is read. Not tried: placing memory by the thread that uses it.
 
 ## What it would take to match the structured solver
 

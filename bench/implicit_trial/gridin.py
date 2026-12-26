@@ -4,12 +4,13 @@ import os,sys,time,ctypes as C,numpy as np
 import ember.grid,ember.fortran
 from ember.grid import _SF2_MAX
 B=os.path.dirname(os.path.abspath(__file__)); lib=C.CDLL(B+"/"+os.environ.get("GRIDSO","gridkern.so")); ul=C.CDLL(B+"/setup.so"); lib.collect.restype=C.c_long
-for _k in "merge face project rows number lines apart stretches targets".split(): getattr(lib,_k).restype=C.c_long
+for _k in "merge face project rows number lines apart stretches targets compact places".split(): getattr(lib,_k).restype=C.c_long
 p=lambda a:None if a is None else a.ctypes.data_as(C.c_void_p); f=C.c_float; ln=C.c_long; ci=C.c_int
 class Lev(C.Structure): _fields_=[("n",ci)]+[(k,C.c_void_p) for k in "st nb M D Di g x b r em".split()]
-class G(C.Structure): _fields_=[("nc",ci),("N",ln),("h",C.c_void_p)]+[(k,C.c_void_p) for k in "c off kl S K slot g iw hide ts te tw cs cp proj st x b Di wd r Om".split()]+[("ef",f),("gm1",f),("unitA",f),("wc",f),("ws",f)]+[(k,ci) for k in "nu njc nrt ntn".split()]+[(k,C.c_void_p) for k in "ul ls uf jc sec ro rp jo jp cc ncc prog".split()]+[("ep",ln)]
+class G(C.Structure): _fields_=[("nc",ci),("N",ln),("h",C.c_void_p)]+[(k,C.c_void_p) for k in "c off kl S K slot g iw hide ts te tw cs cp proj st x b Di wd r Om".split()]+[("ef",f),("gm1",f),("unitA",f),("wc",f),("ws",f)]+[(k,ci) for k in "nu njc nrt ntn".split()]+[(k,C.c_void_p) for k in "ul ls uf jc sec ro rp jo jp cc ncc prog".split()]+[("ep",ln)]+[(k,C.c_void_p) for k in ("jid","jpl","cpl","cid")]+[("nj",ln),("joff",ln),("ncpl",ln)]+[(k,C.c_void_p) for k in ("xj","sj")]
 class Half(C.Structure): _fields_=[(k,C.c_void_p) for k in "sl nl su nu Ml Mu".split()]+[("unit",f)]
 CH=np.dtype([(k,"i4") for k in "reg m pl la lb ua ub off kl k flag up1 up2".split()]+[("e","i8"),("eu","i8")],align=True)
+BL=np.dtype([("ni","i4"),("nj","i4"),("nk","i4"),("n0","i8")]+[(k,"u8") for k in "U P T R dt seg sp".split()],align=True); at=lambda a:a.__array_interface__["data"][0]
 LN=np.dtype([("pl","i4"),("at","i4"),("S","f4",3)])
 def al(shape,t="f4",fill=0):
     n=int(np.prod(shape)); b=np.empty(n*np.dtype(t).itemsize+128,"u1"); o=-b.ctypes.data%64; a=b[o:o+n*np.dtype(t).itemsize].view(t); fill is None or a.fill(fill); return a.reshape(shape)
@@ -26,14 +27,14 @@ def merge(g):
     m=int(n0[-1]); ids,first,many,cpy=(np.empty(m,"i4") for _ in range(4)); cst=np.empty(m+1,"i8"); n=lib.merge(ln(m),ln(u.size),p(u),p(v),p(ids),p(first),p(many),p(cst),p(cpy)); return ids,first[:n].copy(),many[:n].copy(),cst[:n+1].copy(),cpy
 def _by(a,on,sn,t,fill): o=al(sn.size,t,fill); o[on]=np.asarray(a)[sn[on]]; return o
 class Implicit:
-    builds=(0,5,20)+tuple(range(40,20000,40)); slope=2.; vevery=3; vstart=5; dampin=25.; sf4=.005; sf2=1.; gam=2; gam1=1; bycell=False; tilt=True; s2max=_SF2_MAX; keep_links=False; by_colour=True
+    builds=(0,5,20)+tuple(range(40,20000,40)); slope=2.; vevery=3; vstart=5; refevery=8; dampin=25.; sf4=.005; sf2=1.; gam=2; gam1=1; bycell=False; tilt=True; s2max=_SF2_MAX; keep_links=False; by_colour=True
     def __init__(s,grid,cfl=1000.,sig=.3,rf=.6,ef=.05,wc=1.,ws=1.,viscous=True,group="cell",sfd=.0125,sfdmax=.05,sfdw=30.,sfdat=40,ramp=None,**kw):
         """ramp=(c,n): CFL from c up to `cfl` in equal ratios over n steps, for a poor first guess, with the matrix built every 4 steps on the way.
         sfd: gain a step for each tenfold fall in the change per step after step `sfdat`, up to `sfdmax`; the mean is over `sfdw` steps. 0 for none"""
         t0=time.perf_counter(); s.grid,s.cfl,s.viscous,s.i,s.ramp=grid,cfl,viscous,0,ramp; s.__dict__.update(kw); s.sfd,s.sfdmax,s.sfdw,s.sfdat,s.gain,s.fall=sfd,sfdmax,sfdw,sfdat,0.,None; s.mean=[np.empty_like(b.conserved_nd) for b in grid] if sfd else []; g=grid; s.tt={}; s.ids,s.first,s.many,cst,cpy=merge(g); n=s.n=s.first.size; bs=list(g); np_=s.ids.size; N=s.N=(np_+64+1023)//1024*1024+80
         for b in bs:
             if b.i_cusp[0]: c=b.conserved_nd[cusp(b)]; m=.5*(c[:,:,0]+c[:,:,-1]); c[:,:,0]=m; c[:,:,-1]=m
-        s.Om=[float(b.Omega_nd) for b in bs]
+        s.Om=[float(b.Omega_nd) for b in bs]; s.ends=[(x,k=="outlet") for b in bs for k in ("inlet","mixing","outlet") for x in getattr(b.patches,k)]
         for q in (*g.patches.inlet,*g.patches.outlet,*g.patches.mixing): q.sigma=sig
         for q in g.patches.mixing: q.rf_exchange=rf
         n0=s.n0=np.cumsum([0]+[b.size for b in bs]); c0=np.cumsum([0]+[b.vol_nd.size for b in bs]); s.c0=c0; nc=s.ncell=int(c0[-1]); s.rp=al(N,fill=1); s.rp[:np_]=np.concatenate([np.asarray(b.r_nd).ravel(order="F") for b in bs]); r=s.rn=s.rp[s.first]; ir2=(1/r**2).astype("f4"); shp=np.array([b.shape for b in bs],"i4"); fa=lambda x:p(np.asfortranarray(x,"f4"))
@@ -60,9 +61,14 @@ class Implicit:
         s.wl=lane[s.wn]; s.wn=home[s.wn]; s.iw=by(s.iwn,"i4",-1); s.hide=by(s.hiden,"i4"); s.gi=by(g0,"i4",-1); gp=g0[s.ids]; s.wp=s.iwn[s.ids]; s.ts=np.empty(8*nc_+1,"i4"); te,tw=(np.empty(40*n,"i4") for _ in "ab"); e=lib.targets(ln(nc_),p(s.ch),p(s.off),p(s.sl),p(gp),p(s.wp),p(s.keep[1]["st"]),p(s.ts),p(te),p(tw)); s.te=te[:e+1].copy(); s.tw=tw[:e+1].copy(); s.r=by(r,fill=1); w=np.empty(n,"f4"); w[s.ids]=np.repeat(np.array(s.Om,"f4"),[b.size for b in bs]); s.om=by(w); s.many=by(s.many,fill=1); s.nround=by(s.nround,fill=1)
         s.ul=np.concatenate([[0],np.cumsum(np.repeat(shp[:,1],shp[:,2]))]).astype("i4"); s.uf=np.concatenate([np.arange(k)==0 for k in shp[:,2]]).astype("i4"); s.prog=np.zeros(16*s.uf.size+16,"i8"); s.sec,s.runo,s.runp=(np.empty(257,"i4") for _ in range(3)); ng=ln(s.sizes[1]); s.nrt=lib.runs(ln(nreg),256,ng,p(s.gi),p(s.sec),p(s.runo),p(s.runp)); assert s.nrt>0; k=C.c_void_p(s.gi.ctypes.data+32*nreg); s.jo=np.empty(nc_-nreg+1,"i4"); s.jp=np.empty(129,"i4"); s.ntn=lib.turns(ln(nc_-nreg),ng,k,p(s.jo),p(s.jp)); assert s.ntn>=0
         s.sp=[np.searchsorted(t[:-3:3],np.arange(b.nk+1)*b.ni*b.nj).astype("i4") for b,t in zip(bs,s.seg)]; s.nreg8=ln(8*nreg)
+        s.Bl=np.zeros(len(bs),BL); assert min(min(b.shape) for b in bs)>=5  # Blocks, and their planes from the largest down
+        for q,b in enumerate(bs): d=s.Bl[q]; d["ni"],d["nj"],d["nk"]=b.shape; d["n0"]=s.n0[q]; d["seg"]=at(s.seg[q]); d["sp"]=at(s.sp[q])
+        s.pl=np.array([(q,k) for q in np.argsort([-b.ni*b.nj for b in bs],kind="stable") for k in range(bs[q].nk)],"i4"); s.most=(5*max(b.ni*b.nj for b in bs)+127)//64*64; s.tmp=al(s.most*lib.threads(),fill=None)
+        # What the join chunks read, packed by node
+        nq=nc_-nreg; s.joff=int(s.ch["off"][nreg]) if nq else 0; k=int(out[1])-s.joff if nq else 0; s.jid=np.empty(k+8,"i4"); s.jpl=np.empty(8*nq+min(k,n)+8,"i4"); s.nj=lib.compact(ln(nq),p(s.ch[nreg:]),ln(k),C.c_void_p(s.off.ctypes.data+4*s.joff),p(s.ids),ln(n),p(np.empty(n,"i4")),p(s.jid),p(s.jpl)); s.jpl=s.jpl[:s.nj+8].copy(); s.xj=al(8*s.nj+64); s.sj=al(8*s.nj+64); s.cpl,s.cid=(np.empty(s.cp.size+1,"i4") for _ in "ab"); s.ncpl=lib.places(ln(8*nq),p(s.cs),p(s.cp),ln(N),p(np.empty(N,"i4")),p(s.cpl),p(s.cid))
         s.st=al(10*N,fill=1); s.x=al(7*N); s.b=al(5*8*nc_); s.Di=al(248*nc_); s.wd=al(8*nc_); s.dt=al(8*nc_,fill=1); s.wt=al(8*nc_); s.kc=al(3*nc+16) if viscous else None
         fl=bs[0].fluid; b=bs[0]; b.update_primitive(); s.gm1=float(np.mean(fl.get_gamma(b._rho_nd_uninit,b.u_nd)))-1; s.mu=float(fl._mu_nd)/b.L_ref if viscous else 0.
-        s.G=G(nc_,N,C.addressof(s.half),*[p(x) for x in (s.ch,s.off,s.kl,s.S,s.K,s.sl,s.gi,s.iw,s.hide,s.ts,s.te,s.tw,s.cs,s.cp,s.proj,s.st,s.x,s.b,s.Di,s.wd,s.r,s.om)],ef,s.gm1,unit,wc,ws,s.uf.size,s.jc.size-1,s.nrt,s.ntn,*[p(x) for x in (s.ul,s.ls,s.uf,s.jc,s.sec,s.runo,s.runp,s.jo,s.jp)],C.addressof(s.cc),p(s.ncc),p(s.prog),0); s.nb=ln(8*nc_); s.tmp=[np.empty(b.conserved_nd.shape,"f4",order="F") for b in bs]; s.a=[np.empty(b.shape,"f4",order="F") for b in bs]; s.Fr=[np.empty(b.vol_nd.shape,"f4",order="F") for b in bs]; s.tangent(); s.setup=time.perf_counter()-t0
+        s.G=G(nc_,N,C.addressof(s.half),*[p(x) for x in (s.ch,s.off,s.kl,s.S,s.K,s.sl,s.gi,s.iw,s.hide,s.ts,s.te,s.tw,s.cs,s.cp,s.proj,s.st,s.x,s.b,s.Di,s.wd,s.r,s.om)],ef,s.gm1,unit,wc,ws,s.uf.size,s.jc.size-1,s.nrt,s.ntn,*[p(x) for x in (s.ul,s.ls,s.uf,s.jc,s.sec,s.runo,s.runp,s.jo,s.jp)],C.addressof(s.cc),p(s.ncc),p(s.prog),0,p(s.jid),p(s.jpl),p(s.cpl),p(s.cid),s.nj,s.joff,s.ncpl,p(s.xj),p(s.sj)); s.nb=ln(8*nc_); s.a=[np.empty(b.shape,"f4",order="F") for b in bs]; s.Fr=[np.empty(b.vol_nd.shape,"f4",order="F") for b in bs]; s.tangent(); s.setup=time.perf_counter()-t0
     def levels(s,st,nb,group):
         """Groups of nodes, by the package's grouping or by boxes of the blocks, down to under 60"""
         n=s.n; S=st; w=np.ones(nb.size,"f4"); hide=s.hiden; s.keep=[]; top=True; s.cols=[]; P=pf=None; S_,nb_=st,nb
@@ -101,9 +107,16 @@ class Implicit:
             I=s.ids[s.n0[q]:s.n0[q+1]]; k=np.flatnonzero(s.iwn[I]>=0); c=b.conserved_nd.reshape(-1,5,order="F"); m=c[k].copy(); r=s.rn[I[k]]; wt=s.Om[q]*m[:,0]*r; v=np.stack([m[:,1],m[:,2],m[:,3]/r-wt],1); v=np.einsum("nxy,ny->nx",s.proj[s.iwn[I[k]]],v); c[k,1]=v[:,0]; c[k,2]=v[:,1]; c[k,3]=r*(v[:,2]+wt)
         s.grid.update_cached_conserved()
     def tick(s,k): t=time.perf_counter(); s.tt[k]=s.tt.get(k,0.)+t-s.t0; s.t0=t
+    def bconds(s):
+        """`update_bconds` of the grid, but with the mean flow that each condition is linear about taken every `refevery` steps after the first few, as it moves slowly"""
+        fresh=s.i<s.vstart or s.i%s.refevery==0; s.grid.connectivity.mixing.exchange()
+        for q,out in s.ends:
+            if fresh: q.update_soln()
+            if out: q.update_target(1.)
+            q.advance()
     def residual(s,build):
         """Boundary conditions, then the residual at the nodes into `b`, with the dissipation in it"""
-        g=s.grid; bs=list(g); g.update_cached_conserved(); g.update_bconds(cfl=1.); g.apply_bconds(); s.tick("bconds"); fresh=s.i<s.vstart or s.i%s.vevery==0
+        g=s.grid; bs=list(g); g.update_cached_conserved(); s.bconds(); g.apply_bconds(); s.tick("bconds"); fresh=s.i<s.vstart or s.i%s.vevery==0
         if fresh or s.i==0:
             g.update_sources(not s.viscous)
             for b,q in zip(bs,s.Fr): q[:]=b.F_body_nd[...,2]
@@ -117,10 +130,8 @@ class Implicit:
             s.dt/=s.nround**(2 if s.bycell else 1); s.wr=(1/(s.dt*s.nround)).astype("f4"); s.wt[:]=1/(s.dt*s.many)
         else: g.add_polar_source()
         s.tick("dt, polar"); g.update_residual(sf=0.); s.tick("resid")
-        for b,t in zip(bs,s.tmp):
-            assert min(b.shape)>=5; lib.smooth(*b.shape,p(b.conserved_nd),p(b.P_nd),p(b.T_nd),f(s.sf4),f(s.sf2),f(s.s2max),p(t))
-        s.tick("filter")
-        for b,t,q,k,at in zip(bs,s.tmp,s.seg,s.sp,s.n0): lib.rhs(*b.shape,p(b.residual_nd),p(b.dt_vol_nd) if s.bycell else None,p(s.wr),p(t),p(s.wt),p(q),p(k),s.nb,s.nreg8,p(s.b),C.c_void_p(s.x.ctypes.data+4*int(at)),ln(s.N))
+        for q,b in enumerate(bs): d=s.Bl[q]; d["U"],d["P"],d["T"],d["R"]=(at(x) for x in (b.conserved_nd,b.P_nd,b.T_nd,b.residual_nd)); d["dt"]=at(b.dt_vol_nd) if s.bycell else 0
+        lib.rhs(p(s.Bl),p(s.pl),ln(len(s.pl)),p(s.tmp),ln(s.most),f(s.sf4),f(s.sf2),f(s.s2max),p(s.wr),p(s.wt),s.nb,s.nreg8,p(s.b),p(s.x),ln(s.N))
         lib.gather(C.byref(s.G),p(s.x))
         s.tick("to nodes")
     def matrix(s):
@@ -134,7 +145,7 @@ class Implicit:
         s.t0=time.perf_counter(); up=s.ramp and s.i<=s.ramp[1]; build=s.i%4==0 or s.i==s.ramp[1] if up else s.i in s.builds; s.now=s.ramp[0]*(s.cfl/s.ramp[0])**(s.i/s.ramp[1]) if up else s.cfl; s.residual(build)
         if build: s.matrix(); s.tick("build")
         C.c_int.in_dll(lib,"GAM").value=s.gam; C.c_int.in_dll(lib,"GAM1").value=s.gam1; lib.step(C.byref(s.G),s.La,ci(len(s.keep)),ln(s.n),f(s.dampin)); s.tick("solve")
-        for b,q,k in zip(s.grid,s.seg,s.sp): lib.add(*b.shape,p(s.b),p(q),p(k),s.nb,p(b.conserved_nd))
+        lib.add(p(s.Bl),p(s.pl),ln(len(s.pl)),p(s.b),s.nb)
         s.tick("add"); s.i+=1
         if s.sfd: s.damp(); s.tick("sfd")
     def damp(s):
