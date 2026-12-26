@@ -1104,6 +1104,22 @@ cores
 The sweeps over regular chunks are 21 ms of the solve. They run at 0.8 instructions a cycle, with 66 lines of cache a chunk from beyond the second level, so what is left there is a matter of how
 much is read. Not tried: placing memory by the thread that uses it.
 
+### Many runs at once
+
+The turbine stage of 456k nodes on all 16 cores (two sockets), copies all running together, each held to its own cores with memory on its own socket. A run is 130 steps and set-up for the
+implicit step, 2200 steps for the structured solver (losses to 2%). Reading the grid and starting Python are left out.
+
+| Runs x threads | Implicit, s a run | Runs an hour | Structured, s a run | Runs an hour |
+|---|---|---|---|---|
+| 1 x 16 | 10.1 | 355 | 353 | 10 |
+| 2 x 8 | 11.5 | 624 | 334 | 22 |
+| 4 x 4 | 18.0 | 798 | 410 | 35 |
+| 8 x 2 | 31.2 | 924 | 561 | 51 |
+| 16 x 1 | 58.5 | 985 | 831 | 69 |
+
+So one thread each gives most, and two give 6 per cent less for half the memory. At its best throughput the implicit step does 14 times as many runs as the structured solver. Both hardware
+threads of each core gain nothing: 964 an hour at 16 x 2 and 927 at 8 x 4. The implicit step peaks at 1.1 GB a run, about 2.4 GB per million nodes, so memory sets the number of large ones.
+
 ## What it would take to match the structured solver
 
 **Overtaken by the multigrid above.** Kept for the costs of a single pass.
