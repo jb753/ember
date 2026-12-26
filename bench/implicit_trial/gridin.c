@@ -167,16 +167,32 @@ long targets(long nc,const Ch*restrict c,const int*restrict off,unsigned char*re
 /* ---- between blocks and nodes: seg holds place in the block, node, and length, of stretches in both ---- */
 #define P3(a,i,j,k) (a)[(i)+(long)ni*((j)+(long)nj*(k))]
 /* Residual of the cells of a block and wt times the change by the filter, onto the nodes. With dt, each cell counts by its own time step, and wr is over that of the node */
+/* What `smooth3d_adaptive` of the package adds to the flow, by itself. a: half the second-order factor, b: a sixth of the fourth-order one, along a line. Rows at an end look inwards by s */
+AI void sense(int n,const F*restrict q,long l,long m,long h,F w,F*restrict a){ for(int i=0;i<n;i++)a[i]=fmaxf(a[i],w*fabsf(q[i+l]-2*q[i+m]+q[i+h])/(q[i+l]+2*q[i+m]+q[i+h])); }
+AI void factors(int n,F sf4,F s2max,F*restrict a,F*restrict b){ for(int i=0;i<n;i++){F v=fminf(a[i],s2max);a[i]=.5f*v;b[i]=fmaxf(sf4-v,0)*(1/6.f);} }
+AI void across(int n,const F*restrict q,int at,int end,long s,const F*restrict a,const F*restrict b,F*restrict o){ if(at>end-3)s=-s; const int e=at<end-1-at?at:end-1-at;
+  if(e==0)for(int i=0;i<n;i++)o[i]-=(2*a[i]+b[i])*(q[i]-2*q[i+s]+q[i+2*s]);
+  else if(e==1)for(int i=0;i<n;i++)o[i]+=a[i]*(q[i-s]-2*q[i]+q[i+s])-b[i]*(-2*q[i-s]+5*q[i]-4*q[i+s]+q[i+2*s]);
+  else for(int i=0;i<n;i++)o[i]+=a[i]*(q[i-s]-2*q[i]+q[i+s])-b[i]*(q[i-2*s]-4*q[i-s]+6*q[i]-4*q[i+s]+q[i+2*s]); }
+NOINL void fplane(int ni,int nj,int nk,int k,const F*restrict U,const F*restrict P,const F*restrict T,F sf4,F sf2,F s2max,F*restrict o){ const long nn=(long)ni*nj*nk,sj=ni,sk=(long)ni*nj; F a[3][ni+16],b[3][ni+16];
+  for(int j=0;j<nj;j++){ const long at=ni*(j+(long)nj*k); memset(a,0,sizeof a);
+    for(int h=0;h<2;h++){ const F*q=(h?T:P)+at; const long tj=j==0?sj:j==nj-1?-sj:0,tk=k==0?sk:k==nk-1?-sk:0; sense(ni-2,q+1,-1,0,1,sf2,a[0]+1); sense(1,q,0,1,2,sf2,a[0]); sense(1,q+ni-1,0,-1,-2,sf2,a[0]+ni-1); sense(ni,q,tj-sj,tj,tj+sj,sf2,a[1]); sense(ni,q,tk-sk,tk,tk+sk,sf2,a[2]); }
+    for(int d=0;d<3;d++)factors(ni,sf4,s2max,a[d],b[d]);
+    for(int c=0;c<5;c++){ const F*q=U+c*nn+at; F*y=o+c*nn+at; memset(y,0,4*ni); across(ni-4,q+2,2,5,1,a[0]+2,b[0]+2,y+2); for(int e=0;e<2;e++){across(1,q+e,e,ni,1,a[0]+e,b[0]+e,y+e);across(1,q+ni-1-e,ni-1-e,ni,1,a[0]+ni-1-e,b[0]+ni-1-e,y+ni-1-e);}
+      across(ni,q,j,nj,sj,a[1],b[1],y); across(ni,q,k,nk,sk,a[2],b[2],y); } } }
+void smooth(int ni,int nj,int nk,const F*U,const F*P,const F*T,F sf4,F sf2,F s2max,F*o){
+  #pragma omp parallel for schedule(static)
+  for(int k=0;k<nk;k++)fplane(ni,nj,nk,k,U,P,T,sf4,sf2,s2max,o); }
 /* sp: the first stretch of each plane. Nodes on joins, whose lanes start at nreg8, go to z by place, to be summed by `gather` */
-NOINL void rplane(int ni,int nj,int nk,int k,const F*restrict R,const F*restrict dt,const F*restrict wr,const F*restrict sm,const F*restrict U,const F*restrict wt,const int*restrict seg,long N,long nreg8,F*restrict b,F*restrict z,long Nz){ int mi=ni-1,mj=nj-1; long nn=(long)ni*nj*nk,ncl=(long)mi*mj*(nk-1); F ln[ni+16];
+NOINL void rplane(int ni,int nj,int nk,int k,const F*restrict R,const F*restrict dt,const F*restrict wr,const F*restrict sm,const F*restrict wt,const int*restrict seg,long N,long nreg8,F*restrict b,F*restrict z,long Nz){ int mi=ni-1,mj=nj-1; long nn=(long)ni*nj*nk,ncl=(long)mi*mj*(nk-1); F ln[ni+16];
   for(int j=0;j<nj;j++){ const int*s0=seg; for(int c=0;c<5;c++){ const F*q[4],*w[4];int nq=0; for(int kk=k-1;kk<=k;kk++)for(int jj=j-1;jj<=j;jj++)if(kk>=0&&kk<nk-1&&jj>=0&&jj<mj){const long at=mi*(jj+(long)mj*kk);w[nq]=dt+at;q[nq++]=R+c*ncl+at;}
       F t[ni+16]; if(dt){memset(t,0,4*mi);for(int y=0;y<nq;y++){const F*qy=q[y],*wy=w[y];for(int i=0;i<mi;i++)t[i]+=qy[i]*wy[i];}} else if(nq==4)for(int i=0;i<mi;i++)t[i]=q[0][i]+q[1][i]+q[2][i]+q[3][i];else if(nq==2)for(int i=0;i<mi;i++)t[i]=q[0][i]+q[1][i];else memcpy(t,q[0],4*mi);
       ln[0]=t[0];ln[mi]=t[mi-1];for(int i=1;i<mi;i++)ln[i]=t[i-1]+t[i];
-      long at=ni*(j+(long)nj*k); const F*x=sm+c*nn,*y=U+c*nn; const int*s=s0;
-      while(s[0]>=0&&s[0]<at+ni){const int p=s[0],q0=s[1],l=s[2];const F*li=ln+(p-at),*wq=wt+q0,*rq=wr+q0;F*o=q0<nreg8?b+c*N+q0:z+c*Nz+p;if(dt)for(int i=0;i<l;i++)o[i]=rq[i]*li[i]+wq[i]*(x[p+i]-y[p+i]);else for(int i=0;i<l;i++)o[i]=li[i]+wq[i]*(x[p+i]-y[p+i]);s+=3;} seg=s; } } }
-void rhs(int ni,int nj,int nk,const F*R,const F*dt,const F*wr,const F*sm,const F*U,const F*wt,const int*seg,const int*sp,long N,long nreg8,F*b,F*z,long Nz){
+      long at=ni*(j+(long)nj*k); const F*x=sm+c*nn; const int*s=s0;
+      while(s[0]>=0&&s[0]<at+ni){const int p=s[0],q0=s[1],l=s[2];const F*li=ln+(p-at),*wq=wt+q0,*rq=wr+q0;F*o=q0<nreg8?b+c*N+q0:z+c*Nz+p;if(dt)for(int i=0;i<l;i++)o[i]=rq[i]*li[i]+wq[i]*x[p+i];else for(int i=0;i<l;i++)o[i]=li[i]+wq[i]*x[p+i];s+=3;} seg=s; } } }
+void rhs(int ni,int nj,int nk,const F*R,const F*dt,const F*wr,const F*sm,const F*wt,const int*seg,const int*sp,long N,long nreg8,F*b,F*z,long Nz){
   #pragma omp parallel for schedule(static)
-  for(int k=0;k<nk;k++)rplane(ni,nj,nk,k,R,dt,wr,sm,U,wt,seg+3*sp[k],N,nreg8,b,z,Nz); }
+  for(int k=0;k<nk;k++)rplane(ni,nj,nk,k,R,dt,wr,sm,wt,seg+3*sp[k],N,nreg8,b,z,Nz); }
 void gather(const G*L,const F*z){ const long N=L->N,nb=8L*L->nc,at=8L*L->jc[0];
   #pragma omp parallel for schedule(static)
   for(long l=0;l<nb-at;l++)for(int c=0;c<5;c++){F v=0;for(int h=L->cs[l];h<L->cs[l+1];h++)v+=z[c*N+L->cp[h]];L->b[c*nb+at+l]=v;} }

@@ -1059,16 +1059,22 @@ Time of a step in ms, one socket, on the turbine of 456k nodes (30 steps from th
 
 | Threads | Turbine, implicit | Turbine, structured | Cusped, implicit | Cusped, structured |
 |---|---|---|---|---|
-| 1 | 470 | 363 | 633 | 461 |
+| 1 | 464 | 363 | 633 | 461 |
 | 2 | 329 | 260 | | |
 | 4 | 230 | 217 | | |
-| 8 | 176 | 203 | 167 | 210 |
+| 8 | 155 | 203 | 167 | 210 |
 
-On 8 threads the turbine with damping took 19.6, 21.1 and 22.8 s, set-up included, to the three ends that took 45, 49 and 53 s on one. The structured times on 8 threads were not
-run to the end: scaled by its time of a step they are 254, 364 and 475 s, so 13, 17 and 21 times, against 10, 13 and 16 on one thread.
+The rows for 2 and 4 threads, and the cusped turbine, are from before the filter had threads.
 
-The solve is 4.3 to 5.1 times faster on 8 threads. What is left is serial: `smooth3d_adaptive` (24 ms) and the boundary conditions in Python (24 ms) are more than a quarter of a step
-of the turbine, and the set-up (1.7 s). Not tried: both sockets, where memory should be placed by the thread that uses it.
+On 8 threads the turbine with damping took 17.5, 18.7 and 20.2 s, set-up included, to the three ends that took 45, 49 and 53 s on one. The structured times on 8 threads were not
+run to the end: scaled by its time of a step they are 254, 364 and 475 s, so 15, 19 and 24 times, against 10, 13 and 16 on one thread.
+
+**The filter** is that of `smooth3d_adaptive`, which has no threads, written again as `smooth` in `gridin.c`. It gives the change alone, as that is all the step needs, plane by plane
+from the flow as it was, so no copy is smoothed and taken away again. It agrees with the package to 1e-9 of the flow (`check_smooth.py`), and took 4 ms on 8 threads to the package's 21,
+and 19 to 21 on one. The structured solver would gain from the same.
+
+The solve is 4.3 to 5.1 times faster on 8 threads. What is left is serial: the boundary conditions in Python (23 ms of 141 a step, over 130 steps), and the set-up (1.7 s).
+Not tried: both sockets, where memory should be placed by the thread that uses it.
 
 ## What it would take to match the structured solver
 

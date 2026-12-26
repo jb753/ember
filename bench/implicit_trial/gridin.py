@@ -3,7 +3,6 @@ Only the linear equations are on nodes merged at joins, by `gridin.c`. `Implicit
 import os,sys,time,ctypes as C,numpy as np
 import ember.grid,ember.fortran
 from ember.grid import _SF2_MAX
-from ember import _buffers
 B=os.path.dirname(os.path.abspath(__file__)); lib=C.CDLL(B+"/"+os.environ.get("GRIDSO","gridkern.so")); ul=C.CDLL(B+"/setup.so"); ul.collapse.restype=C.c_long
 for _k in "merge face project rows number lines apart stretches targets".split(): getattr(lib,_k).restype=C.c_long
 p=lambda a:None if a is None else a.ctypes.data_as(C.c_void_p); f=C.c_float; ln=C.c_long; ci=C.c_int
@@ -119,9 +118,9 @@ class Implicit:
         else: g.add_polar_source()
         s.tick("dt, polar"); g.update_residual(sf=0.); s.tick("resid")
         for b,t in zip(bs,s.tmp):
-            _buffers.par_copy(t,b.conserved_nd); sf2n,dx=_buffers.carve_view(b.scratch,(*b.shape,3),b.shape); ember.fortran.smooth3d_adaptive(x=t,p=b.P_nd,t=b.T_nd,sf4=s.sf4,sf2p=s.sf2,sf2t=s.sf2,sf2n=sf2n,dx=dx,s2max=s.s2max)
+            assert min(b.shape)>=5; lib.smooth(*b.shape,p(b.conserved_nd),p(b.P_nd),p(b.T_nd),f(s.sf4),f(s.sf2),f(s.s2max),p(t))
         s.tick("filter")
-        for b,t,q,k,at in zip(bs,s.tmp,s.seg,s.sp,s.n0): lib.rhs(*b.shape,p(b.residual_nd),p(b.dt_vol_nd) if s.bycell else None,p(s.wr),p(t),p(b.conserved_nd),p(s.wt),p(q),p(k),s.nb,s.nreg8,p(s.b),C.c_void_p(s.x.ctypes.data+4*int(at)),ln(s.N))
+        for b,t,q,k,at in zip(bs,s.tmp,s.seg,s.sp,s.n0): lib.rhs(*b.shape,p(b.residual_nd),p(b.dt_vol_nd) if s.bycell else None,p(s.wr),p(t),p(s.wt),p(q),p(k),s.nb,s.nreg8,p(s.b),C.c_void_p(s.x.ctypes.data+4*int(at)),ln(s.N))
         lib.gather(C.byref(s.G),p(s.x))
         s.tick("to nodes")
     def matrix(s):
