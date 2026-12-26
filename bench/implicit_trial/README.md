@@ -13,6 +13,9 @@ but for their paths. Dense, not linted, and to be replaced by kernels in the sol
 | `visc.c`, `visc.py` | Viscous terms: linear elements, mixing length, wall function |
 | `check_visc.py`, `check_wall.py` | The viscous residual against exact cases, and against the structured solver on a frozen flow |
 | `duct_visc.py`, `ohv.py` | The viscous duct, and the viscous compressor passage. For the second, `passage.py <pickle> <grid.emb>` converts a mesh written by `Grid.write_emb` |
+| `hexes.py` | The implicit step on hexahedra, with a matrix on links between pairs of nodes. `hexes.py check` holds the links to the real residual, `hexes.py geo "links='cell'"` runs the duct that contracts and swirls, and `hexes.py "links='cell',nc=1000000"` the straight one |
+| `hvisc.c`, `hvisc.py` | Viscous terms on hexahedra, as the structured solver has them. `ohv.py` uses them if the passage is of hexahedra, which `passage.py <pickle> <grid.emb> hex` writes |
+| `check_hvisc.py` | Those against the structured solver, node by node, on a duct and on a passage |
 | `check_fast.py` | Tuned kernels against the plain ones |
 | `mgl.py` | The implicit march, and a driver on the straight duct |
 | `geo.py` | Implicit against explicit on ducts that contract and swirl |
@@ -25,6 +28,7 @@ From the root of the repository:
 gcc -Ofast -march=haswell -fopenmp-simd -shared -fPIC -o bench/implicit_trial/mgl.so bench/implicit_trial/mgl.c -lm
 gcc -Ofast -march=haswell -fopenmp-simd -shared -fPIC -o bench/implicit_trial/fast.so bench/implicit_trial/fast.c bench/implicit_trial/mgl.c -lm
 gcc -Ofast -march=haswell -fopenmp-simd -shared -fPIC -o bench/implicit_trial/viscous.so bench/implicit_trial/visc.c -lm
+gcc -Ofast -march=haswell -fopenmp-simd -shared -fPIC -o bench/implicit_trial/hviscous.so bench/implicit_trial/hvisc.c -lm
 gcc -O3 -march=haswell -shared -fPIC -o bench/implicit_trial/setup.so bench/implicit_trial/setup.c -lm
 export OMP_NUM_THREADS=1
 uv run python bench/implicit_trial/check_visc.py

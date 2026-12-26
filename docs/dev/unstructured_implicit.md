@@ -31,7 +31,10 @@ multigrid, described in `unstructured_tets.md`.
   and 19 us per node, against 760 and 400. See "The loss and the trailing edge on the compressor".
 - **The filter on tets is now the structured one,** sensor included, at the same settings. Smoothing given in
   this note before "Smoothing as the structured solver has it" is for the old filter.
-- **Not tried:** hexes.
+- **It works on hexes too,** in as many steps as on tets, if the matrix has the links across the cells and not only
+  those along the edges. See "Hexes".
+- **On the viscous compressor hexes take 15 to 28 times less work than the structured solver,** with the trailing edge circle left out of the
+  wall distance, and 11 to 25 times less with it in, serial. See "Hexes on the compressor".
 
 The sections on a single pass are kept, as they show why the solve matters. See
 "Multigrid on the linear equations" for what works.
@@ -801,6 +804,81 @@ Loss on the compressor, trailing edge circle left out of the wall distance, `sf4
   so the two ways to apply the filter do not agree there.
 - A step costs the same, 0.62 us per node.
 
+## Hexes
+
+2026-12-26, `bench/implicit_trial/hexes.py`, inviscid. The residual is that of the package. The matrix is by links between pairs of
+nodes, with an area for each, so that the kernels for tets do as they are. In each cell a pair gets
+
+    S_ij = w * sum over the directions they differ in of (A of the face with i - A of the face with j)
+
+| Links | Pairs of a cell | Per node | `w` |
+|---|---|---|---|
+| `cell` | all 28 | 13 | 1/8 |
+| `face` | edges and diagonals of faces | 9 | 1/4 and 1/8 |
+| `edge` | the 12 edges | 3 | 1/2 |
+
+`cell` is the residual linearised: away from walls it agrees to 0.1 per cent on a regular mesh, but for 0.8 on radial momentum,
+and to 3 per cent on a distorted one. `edge` is within 1 to 7 per cent for a smooth change but over twice out for noise.
+
+Straight duct, CFL 1000, `sig=0.3`, one build, default smoothing, serial, setting up not counted:
+
+| 1M | Steps to settle | us per node per step, over 40 | us per node |
+|---|---|---|---|
+| Tets | 14 | 0.49 | 8.6 |
+| Hexes, `face` | 12 | 0.58 | 9.3 |
+| Hexes, `cell` | 11 | 0.69 | 10.7 |
+
+Contracting duct with swirl and rotation, 49x17x17, blocks every 5 steps, steps to come within 1 and 0.1 per cent of its own end:
+
+| | 1% | 0.1% | Change per step at 400, or 300 for `face` |
+|---|---|---|---|
+| Explicit hexes, CFL 2.5 | 150 | 410 | |
+| Tets | 44 | 215 | 2e-7 |
+| Hexes, `cell` | 46 | 234 | 2e-7 |
+| Hexes, `face` | 68 | 218 | 6e-7 |
+| Hexes, `edge` | 157 | 396 | 2e-5 |
+
+- **`edge` is not safe.** On the 250k duct it looks settled at step 13, but the error then grows, to 0.2 per cent in mass flow by step
+  200. Less smoothing makes it worse, so the matrix is at fault and not the filter. More damping (`ef=0.5` or `w=1.5`)
+  holds it on the straight duct, but it is still slow on the other.
+- **The converged flow** with `cell` is within 0.09 per cent of `po - p_out`, rms, of the explicit one, as on tets.
+- Not tried: shocks, threads. The links are set up in numpy, about 70 to 90 s at 1M.
+
+## Hexes on the compressor
+
+2026-12-26. Viscous terms on hexes, `hvisc.c`, copy the structured solver: stress once a cell, the mean of two cells on each face, the same mixing length and
+wall function. The settled design, not split: 224 519 nodes, 207 872 hexes.
+
+- **The viscous force is that of the structured solver to round-off.** On one flow, node by node, the rms difference is 1e-5 to 1e-4 of the force,
+  on the compressor and on a distorted duct that swirls and turns (`check_hvisc.py`). Tets could only be held to 2 per cent.
+- **In the matrix** the viscous links are along the edges only, with twice `mu_t`, and the drag of a wall cell is on the diagonal of its eight nodes.
+- A step costs 0.84 us per node with `cell` links and 0.73 with `face`, against 0.61 for tets and 0.53 for the structured solver. The viscous
+  terms are 0.06 of it, held for 3 steps.
+
+All from turbigen's first guess, default smoothing, serial, one run on each socket for the timings, setting up not counted. Each is against its own end, after 1000 steps
+(800 in the second table), or 4000 for the structured solver. `gam=2, gam1=1, vevery=3, vstart=5, builds=(0, 5, 20, 40, ...)`.
+
+| Circle left out of the wall distance | Steps, loss to 1% | us per node | Steps, and flow to 0.3% | us per node | Flow | Exit angle | Loss |
+|---|---|---|---|---|---|---|---|
+| Structured | 900 | 477 | 900 | 477 | 172.04 | 36.44 | 0.00462 |
+| Hexes, `cell` | 17 | 17 | 34 | 31 | 172.03 | 36.54 | 0.00465 |
+| Hexes, `face` | 31 | 25 | 32 | 26 | 172.01 | 36.55 | 0.00465 |
+| Tets | 449 | 257 | 449 | 257 | 171.87 | 36.56 | 0.00484 |
+
+| Wall distance as turbigen has it | Steps, loss to 1% | us per node | Steps, and flow to 0.3% | us per node | Flow | Exit angle | Loss |
+|---|---|---|---|---|---|---|---|
+| Structured | 1010 | 536 | 1010 | 536 | 169.69 | 37.57 | 0.00427 |
+| Hexes, `cell` | 54 | 48 | 54 | 48 | 168.31 | 38.30 | 0.00424 |
+| Hexes, `face` | 25 | 22 | 52 | 40 | 168.39 | 38.26 | 0.00426 |
+| Tets | 318 | 184 | 318 | 184 | 171.06 | 37.01 | 0.00452 |
+
+- **With the circle left out hexes and the structured solver agree** to 0.01 per cent in flow, 0.1 degrees and 0.7 per cent in loss.
+- **With it in they do not,** by 0.8 per cent in flow and 0.7 degrees. Tets differ by as much the other way. Where the flow leaves the round trailing edge is
+  sensitive to anything, as before. As the viscous force is the same, what is left is the filter, the inlet and outlet, and the time step it is scaled by.
+- **The last part is slow.** Loss to 0.3 per cent takes about 500 steps and 330 to 410 us per node, against 1470 to 1700 steps and 780 to 900. So 2 times less, not 20.
+- **Tets drift in loss for hundreds of steps** at the default smoothing. The 19 us per node given above was at the old filter with `sf2 = 0`, and against the end of a
+  shorter run.
+
 ## What it would take to match the structured solver
 
 **Overtaken by the multigrid above.** Kept for the costs of a single pass.
@@ -867,8 +945,8 @@ In order. Each is a point at which to stop if it fails.
      independent of CFL and cycles, any number of threads
    - Take the pressure derivative from the fluid, for real gases
 6. **Set-up time.** Done: see "Setting up".
-7. **Hexes.** The blocks need links between pairs of nodes, which hexes do not have. An approximate
-   set on the implicit side only would leave the answer nearly alone.
+7. **Hexes.** Tried: see "Hexes" and "Hexes on the compressor". Next is why the converged flow differs from the structured one with
+   the trailing edge circle in the wall distance.
 
 ### The structured solver
 

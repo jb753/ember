@@ -31,6 +31,7 @@ def graph(a,b,w,n):
     k=a!=b; key=a[k].astype("i8")*n+b[k]; u,inv=np.unique(key,return_inverse=True); return np.r_[0,np.cumsum(np.bincount(u//n,minlength=n))].astype("i4"),(u%n).astype("i4"),np.bincount(inv,w[k]).astype("f4")
 class J(I):
     """One stage a step, the equations solved by `nc` multigrid cycles (kind 'pair' or 'ember'), or by `nc` symmetric sweeps (kind None)."""
+    near=None  # Rows of neighbours to group nodes by, if not those of the matrix
     def setmg(s,kind,nc,gam,om,nu,npair,th,nmin,cold):
         s.kind,s.nc,s.gam,s.om,s.nu=kind,nc,gam,om,nu; s.tb=s.tc=0.; s.lin=[]; n=s.r.size; st,nb=s.st,s.nb; s.keep=[]; s.L=[]; s.sizes=[]
         s.update_pressure(); s.update_timestep(); lib.speeds(n,p(st),p(nb),p(s.Sf),p(s.q),p(s.rho),p(s.a),p(s.len),p(s.l)); w=s.l.copy(); skip=s.hide
@@ -42,8 +43,8 @@ class J(I):
                     for _ in range(npair):
                         h=np.empty(m,"i4"); m2=lib.pairup(m,p(S1),p(N1),p(W1),f(th),None if sk is None else p(sk),p(h)); sk=None; g=np.where(g>=0,h[g],-1); G,B=g[row],g[nb]; ok=(G>=0)&(B>=0); S1,N1,W1=graph(G[ok],B[ok],w[ok],m2); m=m2
                 else:
-                    S1,N1=st,nb
-                    if skip is not None: k=(np.repeat(skip,np.diff(st))==0)&(skip[nb]==0); S1,N1=np.r_[0,np.cumsum(k)].astype("i4")[st],nb[k]
+                    S1,N1=s.near if skip is not None and s.near else (st,nb)
+                    if skip is not None: k=(np.repeat(skip,np.diff(S1))==0)&(skip[N1]==0); S1,N1=np.r_[0,np.cumsum(k)].astype("i4")[S1],N1[k]
                     h=np.empty(n,"i4"); ember.fortran.us_group(S1,N1,h)
                     if skip is not None: h=np.where(skip>0,-1,h)
                     used=np.zeros(n+1,"i4"); used[h]=1; used[-1]=0; g=np.where(h>=0,(np.cumsum(used)-1)[h],-1); m=int(used.sum())
