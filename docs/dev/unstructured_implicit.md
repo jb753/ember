@@ -33,7 +33,8 @@ multigrid, described in `unstructured_tets.md`.
   this note before "Smoothing as the structured solver has it" is for the old filter.
 - **It works on hexes too,** in as many steps as on tets, if the matrix has the links across the cells and not only
   those along the edges. See "Hexes".
-- **On a turbine of one and a half stages** it takes 9 to 10 times less time than the structured solver, setting up included. A slow swing in the rotor is most of what is left.
+- **On a turbine of one and a half stages** it takes 9 to 10 times less time than the structured solver, setting up included. A slow swing in the rotor is most of what is left,
+  and damping it makes that 10 to 16 times.
   See "A turbine of one and a half stages".
 - **On the viscous compressor hexes take 15 to 28 times less work than the structured solver,** with the trailing edge circle left out of the
   wall distance, and 11 to 25 times less with it in, serial, setting up not counted. See "Hexes on the compressor".
@@ -980,7 +981,46 @@ Between steps 80 and 200 efficiency swings by 1.1 points about its end, with a p
 - **It is the rotor at mid-span.** Holding a third of the span there leaves 0.2 points. The rear half of the blade, its O-mesh, the wake or the rest of the passage alone each
   leave 0.3 to 0.5, so it is of all of them together
 
-A rate that does not depend on the CFL points to the matrix, which is upwind to first order where the residual is not.
+A rate that does not depend on the CFL points to the matrix, which is upwind to first order where the residual is not. So the swing is one of steps and not of time.
+
+### A better matrix
+
+- **The matrix is at fault and not the solution of it.** Solving it to 3 per cent by GMRES round the cycle gives the same swing
+- **It is far from the derivative of the residual.** Times a change in the flow, it is off by 2 to 3 times what the derivative gives, for two changes at step 40
+- **With that derivative in its place** 14 steps from step 40 at a CFL of 1000 came to 0.4 per cent of the end in flow and 0.1 points in efficiency. It was not run until it settled.
+  Each step took 30 products and 21 s, as much as 55 of the usual ones, and left a third of the linear residual: the cycle is a poor preconditioner for it
+- **Less upwinding in the matrix is not safe.** `wc` is that of what drifts and `ws` that of sound. Both at 0.8 from step 40 shorten the swing to about 80 steps, but the compressor
+  diverges. With `ws` at 0.7 the turbine does too, and `wc` alone at 0.7 is no help. From the first step 0.7 of either diverges
+
+### Selective frequency damping
+
+After each step the flow is drawn to its running mean, by a gain that is the same everywhere, and the mean follows the flow over 30 steps. It is by step and not by time, as the swing
+is, so unlike that of the structured solver it does not depend on the local time step. A settled flow is its own mean, and feels nothing.
+
+Fitted to the swing, a model of one mode gave a gain of 0.02 and 30 steps as best, and tenfold decay in 70 steps in place of 195. But an error that only drifts is slowed, by about
+1 + gain x steps. So the gain now starts from nothing at step 40 and rises by 0.0125 for each tenfold fall in the change per step (`sfd=.0125`), to 0.028 at step 400.
+
+Steps, against each run's own end, looked at every 10:
+
+| Gain | Flow 1%, efficiency 0.5 | Flow 0.3%, efficiency 0.3 | Losses 2% |
+|---|---|---|---|
+| None | 110 | 180 | 220 |
+| 0.02 | 100 | 130 | 140 |
+| 0.05 | 140 | 210 | 190 |
+| Rising to 0.05 over 1 decade | 130 | 200 | 190 |
+| Over 2 | 100 | 160 | 150 |
+| Over 3 | 100 | 130 | 130 |
+| Over 4, `sfd=.0125` | 110 | 120 | 130 |
+| Falling from 0.05 to nothing over 80 steps | 110 | 210 | 140 |
+
+- **45, 49 and 53 s with setting up,** so 10, 13 and 16 times less than the structured solver, from 10, 9 and 10 without
+- **A slow rise is less touchy than a constant gain.** Against the end without damping, some constant gains took 210 to 240 steps to the middle target for a small change in gain or
+  start. Slow rises all took 120 to 130
+- **It costs under 1 per cent a step,** and one more flow in store
+- **The compressor, which has no swing, is stable but no faster.** Loss was within 1 per cent of its end from step 62, to 39 without. Hence it is off unless asked for
+- **Not shown:** that the end is the same. At step 400 flow was 0.08 per cent below that without, and efficiency 0.04 points
+
+Limiting large changes harder instead, by `dampin` of 5 from step 40, took 120, 140 and 150 steps. It has nothing to do with the swing as such, and from the first step it was worse.
 
 It is near the edge of what is stable: it diverged with a CFL of 3000 or `gam1 = 2` from the first step, a build every 10 steps, `sig` and `rf` of 1, and groups by boxes.
 
@@ -1028,7 +1068,9 @@ is not enough at 1M.
 
 ## Next steps
 
-In order. Each is a point at which to stop if it fails.
+For the slow drift that is left on the turbine: take the slowest modes out by snapshots 5 to 10 steps apart, or a better preconditioner for the derivative of the residual.
+
+Then, in order. Each is a point at which to stop if it fails.
 
 1. **The mixing length at a trailing edge.** Both solvers on a finer mesh, with and without the circle, to see which answer the
    coarse mesh should give. Then a rule for `calculate_wdist` that does not need the place of the edge.

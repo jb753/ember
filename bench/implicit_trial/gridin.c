@@ -34,7 +34,7 @@ typedef unsigned short SF;
 typedef F SF;
 #define LS(p) _mm256_load_ps(p)
 #endif
-typedef struct{int nc;long N;Half*h;const Ch*c;const int*off,*kl;const SF*S;F*K;const unsigned char*slot;const int*g,*iw,*hide,*ts,*te,*tw,*cs,*cp;const F*proj;F*st,*x,*b,*Di,*wd;const F*r,*Om;F ef,gm1,unitA;}G; /* g, iw, hide, r, Om by lane; slot: which target of its lane each link adds to, or 255; ts, te, tw: the targets of each lane, blocks of the coarse matrix or -1-group on its diagonal, and the place of the wall node if apart for one, or -1; cs, cp: places of the nodes of other chunks */
+typedef struct{int nc;long N;Half*h;const Ch*c;const int*off,*kl;const SF*S;F*K;const unsigned char*slot;const int*g,*iw,*hide,*ts,*te,*tw,*cs,*cp;const F*proj;F*st,*x,*b,*Di,*wd;const F*r,*Om;F ef,gm1,unitA,wc,ws;}G; /* wc, ws: upwinding of what drifts and of sound, 1 for all of it. */ /* g, iw, hide, r, Om by lane; slot: which target of its lane each link adds to, or 255; ts, te, tw: the targets of each lane, blocks of the coarse matrix or -1-group on its diagonal, and the place of the wall node if apart for one, or -1; cs, cp: places of the nodes of other chunks */
 int half_areas(void){return sizeof(SF)==2;}
 enum{VX,VR,W_,RVT,HO,SA,IA,IRHO,IR2,P0}; enum{D0,D1,D2,D3,D4,DP,D3R};
 void inv5(const F*A,F*B);
@@ -154,6 +154,8 @@ void rhs(int ni,int nj,int nk,const F*restrict R,const F*restrict dt,const F*res
       long at=ni*(j+(long)nj*k); const F*x=sm+c*nn,*y=U+c*nn; F*o=b+c*N; const int*s=s0;
       while(s[0]>=0&&s[0]<at+ni){const int p=s[0],q0=s[1],l=s[2];const F*li=ln+(p-at);if(dt)for(int i=0;i<l;i++)o[q0+i]+=wr[q0+i]*li[i]+wt[q0+i]*(x[p+i]-y[p+i]);else for(int i=0;i<l;i++)o[q0+i]+=li[i]+wt[q0+i]*(x[p+i]-y[p+i]);s+=3;} seg=s; } } }
 void add(int ni,int nj,int nk,const F*restrict x,const int*restrict seg,long N,F*restrict U){ long nn=(long)ni*nj*nk; for(;seg[0]>=0;seg+=3)for(int c=0;c<5;c++){F*u=U+c*nn+seg[0];const F*y=x+c*N+seg[1];for(int i=0;i<seg[2];i++)u[i]+=y[i];} }
+/* Selective frequency damping by step, not by time: the flow drawn to its running mean M, which follows it over 1/iw steps. n: numbers in a block */
+void sfd(long n,F gain,F iw,F*restrict U,F*restrict M){ for(long i=0;i<n;i++){const F d=U[i]-M[i];U[i]-=gain*d;M[i]+=iw*d;} }
 /* What the matrix takes from the flow, by place. st starts at the first of the block */
 void state(long nn,const F*restrict U,const F*restrict P,const F*restrict u,const F*restrict a,const F*restrict r,F gm1,long N,F*restrict st){
   for(long i=0;i<nn;i++){ F ir=1/U[i],vx=U[nn+i]*ir,vr=U[2*nn+i]*ir,rv=U[3*nn+i]*ir,i2=1/(r[i]*r[i]); st[VX*N+i]=vx;st[VR*N+i]=vr;st[RVT*N+i]=rv;st[W_*N+i]=rv*i2;st[HO*N+i]=(U[4*nn+i]+P[i])*ir;st[IR2*N+i]=i2;st[SA*N+i]=a[i];st[IA*N+i]=1/a[i];
@@ -179,8 +181,8 @@ AI V get(const F*a,const int*o,const int REG){ return REG?_mm256_loadu_ps(a+*o):
 AI V lanes(int bits){ const I8 b=_mm256_setr_epi32(1,2,4,8,16,32,64,128); return _mm256_castsi256_ps(_mm256_cmpeq_epi32(_mm256_and_si256(_mm256_set1_epi32(bits),b),b)); }
 typedef struct{V nx,nr,nR,vx,vr,rv,ho,un,al,Ae,Ag1,Ag2;}Co;
 AI Co coef(const G*L,const V Om,const SF*S,const F*K,const int*o,const int REG){ const long N=L->N; const F*st=L->st; const V one=S1(1); Co c; c.nx=LS(S);c.nr=LS(S+8);c.nR=LS(S+16); const V A=MUL(S1(L->unitA),LS(S+24)),a=get(st+SA*N,o,REG),ia=get(st+IA*N,o,REG); c.vx=get(st+VX*N,o,REG);c.vr=get(st+VR*N,o,REG);c.rv=get(st+RVT*N,o,REG);c.ho=get(st+HO*N,o,REG);
-  c.un=FMA(c.vx,c.nx,FMA(c.vr,c.nr,MUL(get(st+W_*N,o,REG),c.nR))); const V vn=_mm256_fnmadd_ps(Om,c.nR,c.un),av=Abs(vn),l1=_mm256_max_ps(av,MUL(S1(L->ef),ADD(av,a))),g=MUL(A,SUB(_mm256_max_ps(av,a),l1));
-  c.Ae=FMA(A,_mm256_max_ps(_mm256_min_ps(MUL(vn,ia),one),S1(-1)),A); c.Ag2=g; c.Ag1=MUL(MUL(g,ia),ia); c.al=K?FMA(A,ADD(l1,vn),_mm256_load_ps(K)):MUL(A,ADD(l1,vn)); return c; }
+  c.un=FMA(c.vx,c.nx,FMA(c.vr,c.nr,MUL(get(st+W_*N,o,REG),c.nR))); const V vn=_mm256_fnmadd_ps(Om,c.nR,c.un),av=Abs(vn),l1=_mm256_max_ps(MUL(S1(L->wc),av),MUL(S1(L->ef),ADD(av,a))),ws=S1(L->ws),g=MUL(A,_mm256_max_ps(_mm256_fmsub_ps(ws,_mm256_max_ps(av,a),l1),_mm256_setzero_ps()));
+  c.Ae=FMA(A,MUL(ws,_mm256_max_ps(_mm256_min_ps(MUL(vn,ia),one),S1(-1))),A); c.Ag2=g; c.Ag1=MUL(MUL(g,ia),ia); c.al=K?FMA(A,ADD(l1,vn),_mm256_load_ps(K)):MUL(A,ADD(l1,vn)); return c; }
 AI void apply(const Co*q,const V*x,V*t){ const V u=FMA(q->nx,x[D1],FMA(q->nr,x[D2],_mm256_fmsub_ps(q->nR,x[D3R],MUL(q->un,x[D0])))),cx=FMA(q->Ae,u,MUL(q->Ag1,x[DP])),cy=FMA(q->Ae,x[DP],MUL(q->Ag2,u));
   t[0]=ADD(t[0],FMA(q->al,x[D0],cx));t[1]=FMA(q->al,x[D1],FMA(cx,q->vx,FMA(cy,q->nx,t[1])));t[2]=FMA(q->al,x[D2],FMA(cx,q->vr,FMA(cy,q->nr,t[2])));t[3]=FMA(q->al,x[D3],FMA(cx,q->rv,FMA(cy,q->nR,t[3])));t[4]=FMA(q->al,x[D4],FMA(cx,q->ho,FMA(cy,q->un,t[4]))); }
 /* Sum of M_ij x_j over n columns */
@@ -257,7 +259,7 @@ void build(G*L,Lev*C,const F*restrict dt,F cfl,const F*restrict kc,const F*restr
     const V vx=OWN(VX),vr=OWN(VR),rv=OWN(RVT),ho=OWN(HO),ir2=OWN(IR2),a=OWN(SA),ia=OWN(IA),p0=OWN(P0),irho=OWN(IRHO),W=OWN(W_);
     V s1=z0,sg=z0,f3[3]={z0,z0,z0},Tm[6]={z0,z0,z0,z0,z0,z0}; F ac[8][MT][16] __attribute__((aligned(32))); const int*ts=L->ts+i0; if(q0+1<L->nc)for(int h=ts[8];h<ts[16];h++){const int e=L->te[h];if(e>=0){FETCH(C->M+25L*e);FETCH(C->M+25L*e+24);}} for(int z=0;z<m;z++)memset(ac[z],0,64L*(ts[z+1]-ts[z])); const int nlo=f0+c->n[0]+c->n[1]; const int*gj=L->g+i0;
     for(int k=0;k<nk;k++){ const long at=k<nlo?c->e+k:c->eu+k-nlo; const unsigned char*sl=L->slot+8*at; const SF*Sk=L->S+32*at; const V A0=MUL(S1(L->unitA),LS(Sk+24)),sx=MUL(A0,LS(Sk)),sr=MUL(A0,LS(Sk+8)),sR=MUL(A0,LS(Sk+16)); /* area into this node, whose own state is the source for the link the other way */
-      const V A=_mm256_sqrt_ps(FMA(sx,sx,FMA(sr,sr,FMA(MUL(sR,sR),ir2,S1(1e-30f))))),iA=_mm256_div_ps(one1,A),vS=FMA(vx,sx,FMA(vr,sr,MUL(sR,SUB(W,_mm256_load_ps(Om+i0))))),v=MUL(vS,iA),av=Abs(v),l1=_mm256_max_ps(av,MUL(S1(L->ef),ADD(av,a))),sm=SUB(_mm256_max_ps(av,a),l1),df=_mm256_max_ps(_mm256_min_ps(MUL(v,ia),one1),S1(-1)),G1=MUL(MUL(sm,A),MUL(ia,ia)),G2=MUL(sm,iA),al1=MUL(A,l1),vi=MUL(kv[k],irho);
+      const V A=_mm256_sqrt_ps(FMA(sx,sx,FMA(sr,sr,FMA(MUL(sR,sR),ir2,S1(1e-30f))))),iA=_mm256_div_ps(one1,A),vS=FMA(vx,sx,FMA(vr,sr,MUL(sR,SUB(W,_mm256_load_ps(Om+i0))))),v=MUL(vS,iA),av=Abs(v),l1=_mm256_max_ps(MUL(S1(L->wc),av),MUL(S1(L->ef),ADD(av,a))),sm=_mm256_max_ps(_mm256_fmsub_ps(S1(L->ws),_mm256_max_ps(av,a),l1),z0),df=MUL(S1(L->ws),_mm256_max_ps(_mm256_min_ps(MUL(v,ia),one1),S1(-1))),G1=MUL(MUL(sm,A),MUL(ia,ia)),G2=MUL(sm,iA),al1=MUL(A,l1),vi=MUL(kv[k],irho);
       s1=ADD(s1,ADD(al1,vi));sg=ADD(sg,G1);f3[0]=FMA(df,sx,f3[0]);f3[1]=FMA(df,sr,f3[1]);f3[2]=FMA(df,sR,f3[2]); const V qx=MUL(G2,sx),qr=MUL(G2,sr),xx=MUL(qx,sx),xr=MUL(qx,sr),xR=MUL(qx,sR),rr=MUL(qr,sr),rR=MUL(qr,sR),RR=MUL(MUL(G2,sR),sR);
       Tm[0]=ADD(Tm[0],xx);Tm[1]=ADD(Tm[1],xr);Tm[2]=ADD(Tm[2],xR);Tm[3]=ADD(Tm[3],rr);Tm[4]=ADD(Tm[4],rR);Tm[5]=ADD(Tm[5],RR);
       if(*(const long*)sl==-1)continue; const V eb=SUB(df,one1);

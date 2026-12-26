@@ -8,7 +8,7 @@ B=os.path.dirname(os.path.abspath(__file__)); lib=C.CDLL(B+"/"+os.environ.get("G
 for _k in "merge face project rows number lines apart stretches targets".split(): getattr(lib,_k).restype=C.c_long
 p=lambda a:None if a is None else a.ctypes.data_as(C.c_void_p); f=C.c_float; ln=C.c_long; ci=C.c_int
 class Lev(C.Structure): _fields_=[("n",ci)]+[(k,C.c_void_p) for k in "st nb M D Di g x b r em".split()]
-class G(C.Structure): _fields_=[("nc",ci),("N",ln),("h",C.c_void_p)]+[(k,C.c_void_p) for k in "c off kl S K slot g iw hide ts te tw cs cp proj st x b Di wd r Om".split()]+[("ef",f),("gm1",f),("unitA",f)]
+class G(C.Structure): _fields_=[("nc",ci),("N",ln),("h",C.c_void_p)]+[(k,C.c_void_p) for k in "c off kl S K slot g iw hide ts te tw cs cp proj st x b Di wd r Om".split()]+[("ef",f),("gm1",f),("unitA",f),("wc",f),("ws",f)]
 class Half(C.Structure): _fields_=[(k,C.c_void_p) for k in "sl nl su nu Ml Mu".split()]+[("unit",f)]
 CH=np.dtype([(k,"i4") for k in "reg m pl la lb ua ub off kl k flag up1 up2".split()]+[("e","i8"),("eu","i8")],align=True)
 LN=np.dtype([("pl","i4"),("at","i4"),("S","f4",3)])
@@ -22,8 +22,9 @@ def merge(g):
 def _by(a,on,sn,t,fill): o=al(sn.size,t,fill); o[on]=np.asarray(a)[sn[on]]; return o
 class Implicit:
     builds=(0,5)+tuple(range(20,20000,20)); slope=2.; vevery=3; vstart=5; dampin=25.; sf4=.005; sf2=1.; gam=2; gam1=1; bycell=False; tilt=True; s2max=_SF2_MAX; keep_links=False
-    def __init__(s,grid,cfl=1000.,sig=.3,rf=.6,ef=.05,viscous=True,group="cell",**kw):
-        t0=time.perf_counter(); s.grid,s.cfl,s.viscous,s.i=grid,cfl,viscous,0; s.__dict__.update(kw); g=grid; s.tt={}; s.ids,s.first,s.many,cst,cpy=merge(g); n=s.n=s.first.size; bs=list(g); np_=s.ids.size; N=s.N=(np_+64+1023)//1024*1024+80
+    def __init__(s,grid,cfl=1000.,sig=.3,rf=.6,ef=.05,wc=1.,ws=1.,viscous=True,group="cell",sfd=0.,sfdmax=.05,sfdw=30.,sfdat=40,**kw):
+        """sfd: gain a step for each tenfold fall in the change per step after step `sfdat`, up to `sfdmax`; the mean is over `sfdw` steps. 0 for none. .0125 suits a flow that swings"""
+        t0=time.perf_counter(); s.grid,s.cfl,s.viscous,s.i=grid,cfl,viscous,0; s.__dict__.update(kw); s.sfd,s.sfdmax,s.sfdw,s.sfdat,s.gain,s.fall=sfd,sfdmax,sfdw,sfdat,0.,None; s.mean=[np.empty_like(b.conserved_nd) for b in grid] if sfd else []; g=grid; s.tt={}; s.ids,s.first,s.many,cst,cpy=merge(g); n=s.n=s.first.size; bs=list(g); np_=s.ids.size; N=s.N=(np_+64+1023)//1024*1024+80
         assert not any(b.i_cusp[0] for b in bs); s.Om=[float(b.Omega_nd) for b in bs]
         for q in (*g.patches.inlet,*g.patches.outlet,*g.patches.mixing): q.sigma=sig
         for q in g.patches.mixing: q.rf_exchange=rf
@@ -51,7 +52,7 @@ class Implicit:
         s.wl=lane[s.wn]; s.wn=home[s.wn]; s.iw=by(s.iwn,"i4",-1); s.hide=by(s.hiden,"i4"); s.gi=by(g0,"i4",-1); gp=g0[s.ids]; s.wp=s.iwn[s.ids]; s.ts=np.empty(8*nc_+1,"i4"); te,tw=(np.empty(40*n,"i4") for _ in "ab"); e=lib.targets(ln(nc_),p(s.ch),p(s.off),p(s.sl),p(gp),p(s.wp),p(s.keep[1]["st"]),p(s.ts),p(te),p(tw)); s.te=te[:e+1].copy(); s.tw=tw[:e+1].copy(); s.r=by(r,fill=1); w=np.empty(n,"f4"); w[s.ids]=np.repeat(np.array(s.Om,"f4"),[b.size for b in bs]); s.om=by(w); s.many=by(s.many,fill=1); s.nround=by(s.nround,fill=1)
         s.st=al(10*N,fill=1); s.x=al(7*N); s.b=al(5*8*nc_); s.Di=al(248*nc_); s.wd=al(8*nc_); s.dt=al(8*nc_,fill=1); s.wt=al(8*nc_); s.kc=al(3*nc+16) if viscous else None
         fl=bs[0].fluid; b=bs[0]; b.update_primitive(); s.gm1=float(np.mean(fl.get_gamma(b._rho_nd_uninit,b.u_nd)))-1; s.mu=float(fl._mu_nd)/b.L_ref if viscous else 0.
-        s.G=G(nc_,N,C.addressof(s.half),*[p(x) for x in (s.ch,s.off,s.kl,s.S,s.K,s.sl,s.gi,s.iw,s.hide,s.ts,s.te,s.tw,s.cs,s.cp,s.proj,s.st,s.x,s.b,s.Di,s.wd,s.r,s.om)],ef,s.gm1,unit); s.nb=ln(8*nc_); s.tmp=[np.empty(b.conserved_nd.shape,"f4",order="F") for b in bs]; s.a=[np.empty(b.shape,"f4",order="F") for b in bs]; s.Fr=[np.empty(b.vol_nd.shape,"f4",order="F") for b in bs]; s.tangent(); s.setup=time.perf_counter()-t0
+        s.G=G(nc_,N,C.addressof(s.half),*[p(x) for x in (s.ch,s.off,s.kl,s.S,s.K,s.sl,s.gi,s.iw,s.hide,s.ts,s.te,s.tw,s.cs,s.cp,s.proj,s.st,s.x,s.b,s.Di,s.wd,s.r,s.om)],ef,s.gm1,unit,wc,ws); s.nb=ln(8*nc_); s.tmp=[np.empty(b.conserved_nd.shape,"f4",order="F") for b in bs]; s.a=[np.empty(b.shape,"f4",order="F") for b in bs]; s.Fr=[np.empty(b.vol_nd.shape,"f4",order="F") for b in bs]; s.tangent(); s.setup=time.perf_counter()-t0
     def levels(s,st,nb,group):
         """Groups of nodes, by the package's grouping or by boxes of the blocks, down to under 60"""
         n=s.n; S=st; w=np.ones(nb.size,"f4"); hide=s.hiden; s.keep=[]; top=True
@@ -119,6 +120,16 @@ class Implicit:
         C.c_int.in_dll(lib,"GAM").value=s.gam; C.c_int.in_dll(lib,"GAM1").value=s.gam1; lib.step(C.byref(s.G),s.La,ci(len(s.keep)),ln(s.n),f(s.dampin)); s.tick("solve")
         for b,q in zip(s.grid,s.seg): lib.add(*b.shape,p(s.b),p(q),s.nb,p(b.conserved_nd))
         s.tick("add"); s.i+=1
+        if s.sfd: s.damp(); s.tick("sfd")
+    def damp(s):
+        """Selective frequency damping: no change to a settled flow, whose mean is itself"""
+        n=s.nb.value; x=s.b.reshape(-1)[:n]; c=float(np.dot(x,x))**.5; s.fall=c if s.fall is None else s.fall+.1*(c-s.fall)
+        if s.i==s.sfdat:
+            s.fall0=s.fall
+            for b,m in zip(s.grid,s.mean): m[...]=b.conserved_nd
+        elif s.i>s.sfdat:
+            s.gain=min(max(s.sfd*np.log10(s.fall0/s.fall),0.),s.sfdmax)
+            for b,m in zip(s.grid,s.mean): lib.sfd(ln(m.size),f(s.gain),f(1/s.sfdw),p(b.conserved_nd),p(m))
     def run(s,n):
         for _ in range(n): s.advance()
         s.grid.update_cached_conserved(); s.grid.apply_bconds(); return s.grid
