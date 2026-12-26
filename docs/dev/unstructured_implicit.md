@@ -1146,6 +1146,23 @@ either side, and nothing else was found with the address sanitizer.
 each way it is about 120. Whether the cusps have a part in it is not known, as the trial was not run as long. The structured solver ends at 0.048, and that gap is not explained.
 The mean of the damping follows over 30 steps, which was fitted to a swing of 100 to 120. Over 100 steps it leaves a drift in place of the swing, and no sooner an end.
 
+**Jumping ahead from saved flows does not cure it.** Reduced rank extrapolation takes the blend of the last few flows that changes least, with weights that add to 1. Tried on flows
+saved every 10 steps of 900 on the axial turbine at 1.23M nodes, 4 to 8 of them, 10 to 40 steps apart, against each run's own end. It was not tried within a march.
+
+| With damping | Efficiency now | Jumped | Distance to the end, of that before | The same, best blend there is |
+|---|---|---|---|---|
+| Step 160 | 0.9114 | 0.9115 | 0.99 | 0.80 |
+| Step 240 | 0.9049 | 0.9033 | 0.90 | 0.63 |
+| Step 300 | 0.9018 | 0.9006 | 0.85 | 0.54 |
+| Step 360 | 0.9015 | 0.9021 | 0.84 | 0.49 |
+| End | 0.9054 | | | |
+
+- **Without damping it is no nearer at all,** at 1.00 to 1.12 of the distance
+- **The best blend, found knowing the end, only halves the distance at most.** So the rest of the way is not in the flows so far: it is many modes and not one swing
+- **What is left is in the rotor.** At step 300 it has 94 to 98 per cent of the squared distance, most of it behind the blade and in the outer half of the span
+- **Damping still pays here, by less.** Efficiency stays within 0.3 points of its end from step 420, to 520 without, and flow within 0.1 per cent from 420, to 480
+- **Neither run had settled at 900.** They end 0.3 points and 0.12 per cent of flow apart, both drifting, so the distances are to a moving end
+
 ## What it would take to match the structured solver
 
 **Overtaken by the multigrid above.** Kept for the costs of a single pass.
