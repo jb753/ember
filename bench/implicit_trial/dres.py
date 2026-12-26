@@ -4,12 +4,12 @@ MODE=None
 class D(_March):
     """mode 'before': delta joins the residual ahead of smoothing and multigrid; 'after': it skips them"""
     delta=None
-    def _filter(s,x,sf2,sf4):
+    def _filter(s,x,*a,**k):
         if MODE and x is getattr(s,"state",None): return       # end-of-step filter dropped
-        super()._filter(x,sf2,sf4)
+        super()._filter(x,*a,**k)
     def fresh(s):
-        if s.delta is None: s.delta=_alloc(*s.state.shape); s.tmp=_alloc(*s.state.shape)
-        s.tmp[:]=s.state; c=s.conf; _March._filter(s,s.tmp,c.sf2*c.cfl,c.sf4*c.cfl); np.subtract(s.tmp,s.state,out=s.delta); s.update_pressure()  # _filter borrows q
+        if s.delta is None: s.delta=_alloc(*s.state.shape); s.tmp=_alloc(*s.state.shape); s.gq=_alloc(*s.state.shape)
+        s.update_pressure(); s.tmp[:]=s.state; q,s.q=s.q,s.gq; s.smooth(s.tmp); s.q=q; np.subtract(s.tmp,s.state,out=s.delta)  # The sensor is on the pressure of this step, and the filter works in gq
     def advance(s):
         if MODE: s.fresh()
         super().advance()

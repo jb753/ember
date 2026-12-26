@@ -26,7 +26,12 @@ multigrid, described in `unstructured_tets.md`.
 - **Tuned, the 1M viscous duct brings loss within 1 per cent in 48 steps and 30 us per node,** against 1150 and 430 for the
   structured solver, serial: 14 times less. On the compressor it is about 10 times less, to looser
   tolerances. See "Viscous terms: speed".
-- **Not tried:** shocks, hexes.
+- **On the compressor the two solvers now agree** to 1 per cent in loss and 0.1 degrees, with no constant second-order smoothing and
+  the trailing edge circle left out of the wall distance. The second changes the answer in both. Loss is within 1 per cent in 30 steps
+  and 19 us per node, against 760 and 400. See "The loss and the trailing edge on the compressor".
+- **The filter on tets is now the structured one,** sensor included, at the same settings. Smoothing given in
+  this note before "Smoothing as the structured solver has it" is for the old filter.
+- **Not tried:** hexes.
 
 The sections on a single pass are kept, as they show why the solve matters. See
 "Multigrid on the linear equations" for what works.
@@ -616,6 +621,8 @@ turbigen's own first guess.
   more flow, 0.4 degrees less exit angle and 3 per cent more loss than the nearest of the structured runs.
 - **It is not the implicit step.** Explicit tets go to nearly the same answer, and implicit was still creeping towards it. So it
   comes from the scheme on tets, or its viscous terms.
+- **Later work found that most of the loss difference is smoothing, not the trailing edge.** See "The loss and the trailing edge on the
+  compressor".
 - **The difference is at the trailing edge.** After 100 steps blade pressure agreed to 0.23 per cent of inlet
   head over the middle, but was 2 per cent out at the nose and 5 at the tail. The exit angle follows where the flow leaves the round edge.
 - **Most of the slow tail is gone, not all.** From step 40 the exit angle moves 0.7 degrees and the flow 0.8 per cent, and by step 500 it has nearly
@@ -676,7 +683,7 @@ What one cycle leaves of the linear residual on the compressor, once settled int
 After about 100 steps two thirds or more of the change left is in 1 per cent of the nodes: on the blade wall near the trailing
 edge, creeping upstream by about a cell in 100 steps. It is worth 0.1 to 0.3 per cent in flow and 0.1 to 0.3 degrees
 at `sf4 = 0.008`, but 0.8 per cent and 0.65 degrees at 0.0027. No setting of the solver removed it: CFL, `ef`,
-cycles, inlet and outlet pull. It belongs with the differences at the trailing edge.
+cycles, inlet and outlet pull. It is the flow round the trailing edge: see "The loss and the trailing edge on the compressor".
 
 ### Result
 
@@ -711,6 +718,88 @@ At 1M nodes, serial, from the structured grid to the first step: 69 s before and
 What belongs to any unstructured mesh is in `src/ember/_mesh/unstructured_setup.f90`, built apart from the solver so as not to change
 how that compiles. What is only for the trial is in `bench/implicit_trial/setup.c`. Of the 8 s left in the march, 2 are the check
 that the smoothing is stable, which runs the filter 30 times.
+
+## The loss and the trailing edge on the compressor
+
+Two separate faults, neither of them in the viscous terms on tets.
+
+### Loss: second-order smoothing
+
+The entropy flux along the passage showed tets making about 10 per cent more loss all along the blade, from the nose, and no more than the
+structured solver at the trailing edge or in the wake. This corrects what was said above. Up to x = 48 mm, as loss times 1000, at 0.0027:
+
+| | Total | Viscous | False |
+|---|---|---|---|
+| Structured | 3.48 | 3.27 | 0.21 |
+| Tets | 3.85 | 3.33 | 0.52 |
+
+- On one flow the two viscous operators agree to 2 per cent, 3.20 on tets and 3.27.
+- The filter on tets makes 0.46 of false loss by itself, and 0.34 of it is the constant second-order part, though `sf2` is only a
+  fifth of `sf4`. The boundary layer is a few cells thick here.
+- With `sf2 = 0` loss is 0.00419 on tets at `sf4 = 0.0027` and 0.00417 in the structured solver at 0.008.
+- **A shock needs `sf2`,** so it should come back with a pressure sensor, as the structured solver has by default. Since done, below.
+- On the duct at y+ 40 and 33 nodes `sf2 = 0` is no better: loss 0.0488 on tets and 0.0504 structured, 3 per cent apart against 1 before.
+
+### Exit angle and slow last part: the mixing length round the trailing edge
+
+Flow from the pressure side stayed attached nearly all the way round the trailing edge circle, through a suction peak of 77 kPa and
+back up to 91, in both solvers. Where it leaves sets the circulation and so the exit angle, and small differences move
+it. The mixing length is 0.41 of the distance to the wall, so it goes to nothing round the circle.
+
+Leaving the circle out of the walls that distance is measured to (`passage.tail_wdist`, x beyond 49.95 mm) gives it up to
+0.17 mm there. Nothing else changes: the wall function has its own distance. All with `sf2 = 0`:
+
+| | Flow | Exit angle | Loss |
+|---|---|---|---|
+| As it was: structured, 0.008 | 169.46 | 37.71 | 0.00417 |
+| As it was: tets, 0.0027, still moving at 330 steps | 171.06 | 37.11 | 0.00419 |
+| Circle left out: structured, 0.008 | 172.09 | 36.42 | 0.00454 |
+| Circle left out: tets, 0.0027 | 172.29 | 36.50 | 0.00450 |
+| Circle left out: tets, 0.008 | 172.42 | 36.47 | 0.00437 |
+| Blade past 49 mm left out: structured, 0.008 | 172.57 | 35.88 | 0.00553 |
+| Blade past 49 mm left out: tets, 0.0027 | 172.72 | 35.97 | 0.00555 |
+
+- **The solvers now agree** to 0.1 per cent in flow, 0.1 degrees and 1 per cent in loss at the matching smoothing.
+- **It changes the answer,** by 1.3 degrees and 9 per cent in loss in the structured solver, and more if more of the blade is left out.
+  Agreement does not say which is right. That needs a finer mesh or a measurement.
+- The suction peak falls to 83 to 86 kPa and the speed next to the wall by about a half, but the flow still leaves the
+  wall at much the same place. Pressure on the circle is ragged on tets.
+- turbigen counts the slip hub and casing as walls for the distance. Leaving them out changes loss by under 2 per cent.
+
+### Steps to a loss within 1 per cent of its end
+
+| Serial | Steps | us per node |
+|---|---|---|
+| Structured, as it was | 690 | 370 |
+| Structured, circle left out | 760 | 400 |
+| Tets 0.0027, as it was | 136 | 87 |
+| Tets 0.0027, circle left out | 30 | 19 |
+
+Structured counts are from single runs of 1400 steps at 0.53 us per node per step. Flow and angle on tets are slower than loss: 58 and 76 steps
+to 0.1 per cent and 0.1 degrees.
+
+## Smoothing as the structured solver has it
+
+The old filter was too strong on tets and wrong along walls, which is why `sf4` had to be cut by 3 and `sf2` to nothing.
+`unstructured_tets.md` has the new one. It takes the settings of the structured solver, so `sf4 = 0.005`, `sf2 = 1` and the sensor on
+pressure and temperature are now the defaults of the trial too.
+
+Loss on the compressor, trailing edge circle left out of the wall distance, `sf4 = 0.005`:
+
+| | Structured | Tets |
+|---|---|---|
+| No second order | 0.00455 | 0.00465 |
+| Default sensor | 0.00460 | 0.00475 |
+| Sensor weight 4 | 0.00478 | 0.00501 |
+| Constant `sf2 = 0.0027` | 0.00499 | 0.00513 |
+
+- **Smoothing now does much the same to both.** Tets stay 2 to 5 per cent higher in loss. At the defaults flow is 171.96 against
+  172.08 and exit angle 36.55 against 36.43.
+- This is further apart than the 1 per cent got with the old filter by tuning `sf4` for tets.
+- On the viscous duct at y+ 40 tets lose 0.0519 against 0.0505 on 33 nodes, and 0.0509 against 0.0493 on 17.
+- **The shock** of `shock.py` holds at a CFL of 100: 1.7 cells wide, 0.9 cells upstream of theory. Explicit tets give 2.2 and 1.8,
+  so the two ways to apply the filter do not agree there.
+- A step costs the same, 0.62 us per node.
 
 ## What it would take to match the structured solver
 
@@ -758,8 +847,8 @@ is not enough at 1M.
 
 In order. Each is a point at which to stop if it fails.
 
-1. **The trailing edge of the compressor.** Run both solvers on a finer mesh to see if they agree there. If not, compare wall
-   stress and `mu_t` round it. The slow remainder is there too. Then a case with a shock.
+1. **The mixing length at a trailing edge.** Both solvers on a finer mesh, with and without the circle, to see which answer the
+   coarse mesh should give. Then a rule for `calculate_wdist` that does not need the place of the edge.
 2. **Settle the inlet and outlet.** Use the plain residual there for the outgoing wave and see
    if the converged flows then agree. Non-reflecting ends are worth having in the explicit
    solver too.

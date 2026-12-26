@@ -13,10 +13,10 @@ def nodal(g,z,u):
 if __name__=="__main__":
     u=passage.load(args[0])
     for spec in args[1:]:
-        kw=dict(solver="im",n=200,ev=1,cfl=None,sig=.3,w=1.,ef=.05,builds=5,blocks=True,sf4=.0027,sf2=.00054,fac=.25,save=None,law=None,off=0); kw.update(eval("dict(%s)"%spec)); met=Met(u); H=[]; Tm=0.
+        kw=dict(solver="im",n=200,ev=1,cfl=None,sig=.3,w=1.,ef=.05,builds=5,blocks=True,sf4=.005,sf2=1.,adaptive=True,fac=.25,save=None,law=None,off=0); kw.update(eval("dict(%s)"%spec)); met=Met(u); H=[]; Tm=0.
         if kw["solver"]=="file": print(spec,"mdot %.3f err %+.1e angle %.3f loss %.5f"%met(*nodal(None,np.load(kw["save"]),u)[:4])); continue
-        m=mk(globals()[kw.get("cls","VK")],u,kw["cfl"] or 1000.,sig=kw["sig"]) if kw["solver"]=="im" else VD(u,UnstructuredSolver(cfl=kw["cfl"] or 2.5,fac_mgrid=kw["fac"],sf4=kw["sf4"],sf2=kw["sf2"]))
-        if kw["solver"]=="im": m.builds=kw["builds"]; m.w=kw["w"]; m.nc=kw.get("nc",1); m.gam=kw.get("gam",1); m.nu=kw.get("nu",1); m.every=kw["builds"] if isinstance(kw["builds"],int) else 1; m.vstart=kw.get("vstart",10); m.ef=kw["ef"]; m.blocks=kw["blocks"]; m.conf=dataclasses.replace(m.conf,sf4=kw["sf4"],sf2=kw["sf2"])
+        m=mk(globals()[kw.get("cls","VK")],u,kw["cfl"] or 1000.,sig=kw["sig"]) if kw["solver"]=="im" else VD(u,UnstructuredSolver(cfl=kw["cfl"] or 2.5,fac_mgrid=kw["fac"],sf4=kw["sf4"],sf2=kw["sf2"],adaptive_smoothing=kw["adaptive"]))
+        if kw["solver"]=="im": m.builds=kw["builds"]; m.w=kw["w"]; m.nc=kw.get("nc",1); m.gam=kw.get("gam",1); m.nu=kw.get("nu",1); m.every=kw["builds"] if isinstance(kw["builds"],int) else 1; m.vstart=kw.get("vstart",10); m.ef=kw["ef"]; m.blocks=kw["blocks"]; smoothing(m,kw)
         m.vevery=kw.get("vevery",1); cycle_kind(kw.get("gam",1),kw.get("gam1",0)); m.nh=kw.get("nh",5); m.i0=kw.get("i0",25); m.set_visc(u.wd,["blade"]); m.vis.off=kw["off"]; nr.fit(m,kw["sig"] if kw["solver"]=="im" else .03)
         for i in range(kw["n"]):
             t=time.perf_counter(); m.advance(); Tm+=time.perf_counter()-t

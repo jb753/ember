@@ -29,8 +29,8 @@ place of blocks of cells. The groups come from the mesh alone, so any mesh has a
 levels as it has nodes for. Neither changes the converged flow by more than the
 smoothing filter does.
 
-This is a prototype. It has no viscous terms, shock sensor or periodicity, and its
-inlet and outlet reflect waves.
+This is a prototype. It has no viscous terms or periodicity, and its inlet and outlet
+reflect waves.
 
 .. autosummary::
 
@@ -48,7 +48,7 @@ import numpy as np
 import ember.fortran
 from ember import _buffers, _meshfort
 from ember.convergence_history import ConvergenceHistory
-from ember.grid import ConvergenceStep, DivergenceError
+from ember.grid import _SF2_MAX, ConvergenceStep, DivergenceError
 from ember.solver import BaseSolver
 from ember.unstructured import UnstructuredBlock, _rows
 
@@ -212,26 +212,54 @@ def _wall_projection(block, labels):
 
 
 def _smoothing_neighbours(block):
-    """Neighbours of each node in the filter, and directions it is free to move in.
+    """Neighbours of each node in the filter, and the gain on their mean.
 
-    Returns ``(start, i_node, n_free)`` as ``us_smooth`` takes them. A
+    Returns ``(start, i_node, gain)`` as ``us_smooth`` takes them. A
     neighbour counts if it is on every boundary patch the node is on, so that the
-    filter acts along boundaries and not across them.
+    filter acts along boundaries. Across each patch it goes by the two nodes most
+    nearly straight off it.
+
+    The gain gives the smoothing factors the strength they have in the structured
+    solver, for a wave along one direction of the mesh. Of the neighbours in a mesh
+    of hexahedra, one in as many as there are directions to move in is a step along
+    the wave. Tetrahedra add neighbours across the diagonals, which move along it
+    too: 8 of 14 inside and 4 of 6 on a boundary, if six are cut from a hexahedron.
     """
     if len(block.patch) > 64:
         raise ValueError(f"At most 64 boundary patches, got {len(block.patch)}.")
     on = np.zeros(block.n_node, dtype=np.uint64)
     n_patch = np.zeros(block.n_node, dtype=np.int32)
+    i_on, bit_on, normal_on = [], [], []
     for bit, faces in enumerate(block.patch.values()):
-        i_node = np.unique(block.i_face[faces])
+        i_face = block.i_face[faces]
+        i_node, corner = np.unique(i_face, return_inverse=True)
         on[i_node] |= np.uint64(1 << bit)
         n_patch[i_node] += 1
+        i_on.append(i_node)
+        bit_on.append(np.full(i_node.size, bit, dtype=np.int32))
+        dA = np.repeat(block.dA_nd[faces], i_face.shape[1], axis=0)
+        normal = [np.bincount(corner.ravel(), a, i_node.size) for a in dA.T]
+        normal_on.append(np.stack(normal, axis=-1))
+    order = np.argsort(np.concatenate(i_on), kind="stable")
 
     row_start, col = block.i_node_node
     start = np.empty((block.n_node, 4), dtype=np.int32)
-    out = np.empty(col.size, dtype=np.int32)
-    _meshfort.us_smooth_rows(row_start, col, on.view(np.int64), start.T, out)
-    return start, out[: start[-1, -1]], np.maximum(3 - n_patch, 0).astype(np.int32)
+    out = np.empty(col.size + 2 * order.size, dtype=np.int32)
+    _meshfort.us_smooth_rows(
+        row_start,
+        col,
+        on.view(np.int64),
+        np.append(0, np.cumsum(n_patch)).astype(np.int32),
+        np.concatenate(bit_on)[order],
+        np.concatenate(normal_on)[order].astype(np.float32).T,
+        np.asarray(block.nodes._xrt_nd).T,
+        start.T,
+        out,
+    )
+    # By the directions a node is free to move in
+    gain = [0.0, 1.0, 1.5, 1.75] if block.i_face.shape[1] == 3 else [0.0, 1.0, 2.0, 3.0]
+    gain = np.array(gain, dtype=np.float32)[np.maximum(3 - n_patch, 0)]
+    return start, out[: start[-1, 2]], gain
 
 
 def _alloc(*shape):
@@ -271,6 +299,8 @@ class _HexKernels:
             "i_cell": i_node_cell,
             "dt_cell": _alloc(block.n_cell),
         }
+        # The time step is that of the structured solver
+        self.rate_smooth = np.ones(block.n_node, dtype=np.float32)
 
 
 class _TetKernels:
@@ -299,7 +329,9 @@ class _TetKernels:
             i_other=i_other,
             s=S,
         )
-        self.timestep_args = {"metric": self._metric(block, i_node, i_other, S)}
+        metric = self._metric(block, i_node, i_other, S)
+        self.timestep_args = {"metric": metric}
+        self.rate_smooth = self._rate_smooth(metric, block, i_node, i_other, S)
         S[2] *= 0.5 * (r[i_node] + r[i_other])
         S[3] = Omega * S[2]
 
@@ -358,6 +390,24 @@ class _TetKernels:
             i_node, i_other, S, block.i_face[faces].T, block.dA_nd[faces].T, metric
         )
         return metric
+
+    @staticmethod
+    def _rate_smooth(metric, block, i_node, i_other, S):
+        """Time step of each node over that of the structured solver at the same CFL.
+
+        The filter acts once a step, so it is this much weaker for the converged flow
+        to be smoothed as much. In terms of ``us_timestep_tet``, the structured step
+        is the reciprocal of ``a`` times the largest face of a hexahedron. With six
+        tetrahedra cut from each, and the faces on the boundary left out, that is
+        ``Lambda / 1.5`` in thin cells, and in a cube within 2 per cent of the
+        expression here.
+        """
+        none = np.zeros((3, 1), dtype=np.int32), np.zeros((3, 1), dtype=np.float32)
+        edges = _alloc(8, block.n_node)
+        _meshfort.us_edge_metric(i_node, i_other, S, *none, edges)
+        trace = np.sqrt(edges[:3].sum(axis=0))
+        Lambda = edges[6] ** 2 / trace
+        return Lambda**0.75 * trace**0.25 / (1.5 * metric[6])
 
     @staticmethod
     def _rows(row, n_row):
@@ -505,8 +555,10 @@ class _March:
 
         # The transpose of an array in C order is the same memory in the order
         # of the kernels, components first
-        start, self.i_neighbour, self.n_free = _smoothing_neighbours(block)
+        start, self.i_neighbour, self.gain = _smoothing_neighbours(block)
         self.start_neighbour = start.T
+        # Differences off the boundary
+        self.off = _alloc(8, max(int(start[:, 3].max()) + 1, 1))
         self.S = _alloc(4, block.n_face)
         self.S[:3] = block.dA_nd.T
         self.S[2] *= block._to_faces(self.r)
@@ -539,7 +591,7 @@ class _March:
         # Only the scree scheme needs the last residual
         self.rprev = None if conf.n_stage else _alloc(8, n_node)
         self.rho, self.u, self.P = _alloc(n_node), _alloc(n_node), _alloc(n_node)
-        self.a, self.dt_node = _alloc(n_node), _alloc(n_node)
+        self.T, self.a, self.dt_node = _alloc(n_node), _alloc(n_node), _alloc(n_node)
         # Smoothing of the flow and the residual borrow q, which is made again after
         # them, and another like it that the equation of state borrows too
         self.q, self.work = _alloc(8, n_node), _alloc(8, n_node)
@@ -573,37 +625,60 @@ class _March:
     def _check_smoothing(self, n_iter=30):
         """Raise if the smoothing factors could make the filter amplify.
 
-        The largest eigenvalue of the fourth-order term comes from power
-        iteration, which falls a little short of it. That of the second-order
-        term is at most twice the directions a node is free to move in.
+        The largest eigenvalue of each term comes from power iteration, which
+        falls a little short of it. A sensor trades one factor for the other, so
+        with it the larger of the two terms counts and not their sum.
         """
         conf = self.conf
         x, last = _alloc(*self.state.shape), _alloc(*self.state.shape)
-        x[:] = np.random.default_rng(0).standard_normal(x.shape, dtype=np.float32)
-        for _ in range(n_iter):
-            x /= np.sqrt(np.mean(x**2))
-            last[:] = x
-            self._filter(x, sf2=0.0, sf4=1.0)
-            np.subtract(last, x, out=x)
-        self.lambda_sf4 = 1.05 * float(np.sqrt(np.mean(x**2)))
-        amount = conf.cfl * (self.lambda_sf4 * conf.sf4 + 6.0 * conf.sf2)
+
+        def largest(**factors):
+            x[:] = np.random.default_rng(0).standard_normal(x.shape, dtype=np.float32)
+            x[5:] = 0.0
+            for _ in range(n_iter):
+                x[:] /= np.sqrt(np.mean(x[:5] ** 2))
+                last[:] = x
+                self._filter(x, **factors)
+                np.subtract(last, x, out=x)
+            return 1.05 * float(np.sqrt(np.mean(x[:5] ** 2)))
+
+        self.lambda_sf4 = largest(sf2=0.0, sf4=1.0)
+        lambda_sf2 = largest(sf2=1.0, sf4=0.0)
+        sf4 = conf.cfl * conf.sf4
+        if conf.adaptive_smoothing:
+            amount = max(
+                self.lambda_sf4 * sf4,
+                self.lambda_sf4 * max(sf4 - _SF2_MAX, 0.0) + lambda_sf2 * _SF2_MAX,
+            )
+            limit = f"cfl*{self.lambda_sf4:.1f}*sf4"
+        else:
+            amount = self.lambda_sf4 * sf4 + lambda_sf2 * conf.cfl * conf.sf2
+            limit = f"cfl*({self.lambda_sf4:.1f}*sf4 + {lambda_sf2:.1f}*sf2)"
         if amount > 2.0:
             raise ValueError(
                 f"Smoothing factors sf4={conf.sf4} and sf2={conf.sf2} at a CFL of "
                 f"{conf.cfl} would amplify the flow on this mesh. Keep "
-                f"cfl*({self.lambda_sf4:.1f}*sf4 + 6*sf2) below 2; it is {amount:.2f}."
+                f"{limit} below 2; it is {amount:.2f}."
             )
 
-    def _filter(self, x, sf2, sf4):
+    def _filter(self, x, sf2, sf4, adaptive=False, sf2_T=None):
+        """Smooth ``x`` as :meth:`ember.grid.Grid.smooth` does a grid. The sensor is on
+        the pressure and temperature last worked out, a step behind the flow."""
         ember.fortran.us_smooth(
             x=x,
+            p=self.P,
+            t=self.T,
             start=self.start_neighbour,
             i_node=self.i_neighbour,
-            n_free=self.n_free,
-            sf2=sf2,
+            gain=self.gain,
+            rate=self.kernels.rate_smooth,
+            sf2_p=sf2,
+            sf2_t=sf2 if sf2_T is None else sf2_T,
             sf4=sf4,
+            s2_max=_SF2_MAX,
+            adaptive=int(adaptive),
             g=self.q,
-            filt=self.work,
+            off=self.off,
         )
 
     def get_convergence(self):
@@ -644,7 +719,7 @@ class _March:
             self.update_residual()
             self.march(self.improve_residual(i_stage), conf.cfl / (n_stage - i_stage))
         self.i_step += 1
-        self._filter(self.state, conf.sf2 * conf.cfl, conf.sf4 * conf.cfl)
+        self.smooth(self.state)
         self.update_bconds()
         self.apply_bconds()
         self.update_pressure()
@@ -728,6 +803,17 @@ class _March:
             rfac=self.rfac,
         )
 
+    def smooth(self, x):
+        """Smooth ``x`` by the settings of the solver, for a step at its CFL."""
+        conf = self.conf
+        self._filter(
+            x,
+            conf.sf2 * conf.cfl,
+            conf.sf4 * conf.cfl,
+            adaptive=conf.adaptive_smoothing,
+            sf2_T=None if conf.sf2_T is None else conf.sf2_T * conf.cfl,
+        )
+
     def update_bconds(self):
         """Move the boundary conditions that follow the flow, once per step."""
         for bcond in self.bconds:
@@ -737,9 +823,8 @@ class _March:
         """Pressure at the nodes from the flow, and what else follows from it."""
         ember.fortran.us_primitive(self.state, self.r, self.rho, self.u)
         # The fluid gives the enthalpy and temperature with the pressure
-        n = self.r.size
-        h, T = _buffers.carve_view(self.work, (n,), (n,))
-        self.fluid.get_P_h_T(self.rho, self.u, self.P, h, T)
+        h = _buffers.carve_view(self.work, (self.r.size,))
+        self.fluid.get_P_h_T(self.rho, self.u, self.P, h, self.T)
         ember.fortran.us_pack(
             cons=self.state,
             r=self.r,
@@ -820,12 +905,23 @@ class UnstructuredSolver(BaseSolver):
     """Relaxation of the lagged term that makes the coarse correction vanish at
     convergence."""
 
-    sf4: float = 0.008
-    """Fourth-order smoothing factor."""
+    sf4: float = 0.005
+    """Fourth-order smoothing factor, as strong as that of the structured solver for a
+    wave along one direction of the mesh."""
 
-    sf2: float = 0.002
-    """Second-order smoothing factor, constant everywhere. There is no shock
-    sensor, so this is not the `sf2` of the structured solver's default."""
+    sf2: float = 1.0
+    """Second-order smoothing factor, likewise. With :attr:`adaptive_smoothing`, the
+    weight on the shock sensor. Without it, constant everywhere, and then far smaller
+    values are wanted, such as 0.002."""
+
+    sf2_T: float | None = None
+    """Weight on the temperature limb of the sensor, or None for that on the
+    pressure. Read only when :attr:`adaptive_smoothing` is set."""
+
+    adaptive_smoothing: bool = True
+    """Drive the second-order smoothing with the shock sensor of the structured
+    solver. There is one to a node, from the mean over its neighbours, and not one to
+    each direction."""
 
     dampin: float = 25.0
     """Limit on the change at a node over the mean change; 0 for none."""
@@ -904,6 +1000,7 @@ class UnstructuredSolver(BaseSolver):
             cfl=1.0 if self.n_stage > 0 else 0.4,
             sf2=0.02,
             sf4=0.02,
+            adaptive_smoothing=False,
             dampin=10.0,
             n_levels=0,
             n_step_avg=1,

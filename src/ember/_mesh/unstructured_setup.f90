@@ -423,34 +423,84 @@ subroutine us_both_ways(start_upper, upper, start, fill, i_other, n, ne, m)
 end subroutine us_both_ways
 
 
-! Neighbours of each node in the filter, as us_smooth takes them: those that count
-! only for the node, those that count both ways, and those the node only counts for.
-! A neighbour counts if it is on every patch the node is on, on having a bit for each.
-subroutine us_smooth_rows(start, i_other, on, start_group, sorted, n, m)
+! Neighbours of each node in the filter, as us_smooth takes them. First those that are
+! on every patch the node is on, on having a bit for each. Then, for each patch it is
+! on, a pair of nodes: that most nearly straight off the patch, and that most nearly
+! straight on from there, both on all the other patches of the node. The last of
+! start_row numbers the nodes that have pairs, from 0, and is -1 for others.
+! Entries start_on(i)+1 to start_on(i+1) of bit_on and normal_on are the patches that
+! node i is on, and the normals out of the volume there.
+subroutine us_smooth_rows(start, i_other, on, start_on, bit_on, normal_on, xrt, &
+        start_row, row, n, m, n_on, n_row)
     implicit none
-    integer, intent(in) :: n, m
-    integer, intent(in) :: start(n+1), i_other(m)
+    integer, intent(in) :: n, m, n_on, n_row
+    integer, intent(in) :: start(n+1), i_other(m), start_on(n+1), bit_on(n_on)
     integer(8), intent(in) :: on(n)
-    integer, intent(inout) :: start_group(4, n), sorted(m)
-    integer :: i, j, k, g, last
-    logical :: counts, counted
+    real, intent(in) :: normal_on(3, n_on), xrt(3, n)
+    integer, intent(inout) :: start_row(4, n), row(n_row)
+    integer(8) :: others
+    integer :: i, k, p, last, next, beyond, n_pair
+    real :: d(3)
     last = 0
+    n_pair = 0
     do i = 1, n
-        start_group(1, i) = last
-        do g = 1, 3
-            do k = start(i) + 1, start(i+1)
-                j = i_other(k) + 1
-                counts = iand(on(i), not(on(j))) == 0
-                counted = iand(on(j), not(on(i))) == 0
-                if (g == 1 .and. .not. (counts .and. .not. counted)) cycle
-                if (g == 2 .and. .not. (counts .and. counted)) cycle
-                if (g == 3 .and. .not. (counted .and. .not. counts)) cycle
-                last = last + 1
-                sorted(last) = j - 1
-            end do
-            start_group(g+1, i) = last
+        start_row(1, i) = last
+        do k = start(i) + 1, start(i+1)
+            if (iand(on(i), not(on(i_other(k)+1))) /= 0) cycle
+            last = last + 1
+            row(last) = i_other(k)
         end do
+        start_row(2, i) = last
+        do p = start_on(i) + 1, start_on(i+1)
+            others = ibclr(on(i), bit_on(p))
+            next = straight(i, -normal_on(:, p), others, bit_on(p))
+            if (next == 0) cycle
+            d = step(i, next)
+            beyond = straight(next, d, others, -1)
+            if (beyond == 0) cycle
+            row(last+1) = next - 1
+            row(last+2) = beyond - 1
+            last = last + 2
+        end do
+        start_row(3, i) = last
+        start_row(4, i) = -1
+        if (start_row(3, i) == start_row(2, i)) cycle
+        start_row(4, i) = n_pair
+        n_pair = n_pair + 1
     end do
+
+contains
+
+    ! From one node to another, in length
+    function step(a, b) result(d)
+        integer, intent(in) :: a, b
+        real :: d(3)
+        d = xrt(:, b) - xrt(:, a)
+        d(3) = d(3) * 0.5e0 * (xrt(2, a) + xrt(2, b))
+    end function step
+
+    ! Neighbour of node a nearest to a direction, on some patches and off another
+    function straight(a, direction, patches, bit_off) result(best)
+        integer, intent(in) :: a, bit_off
+        real, intent(in) :: direction(3)
+        integer(8), intent(in) :: patches
+        integer :: best, k, b
+        real :: d(3), along, most
+        best = 0
+        most = 0e0
+        do k = start(a) + 1, start(a+1)
+            b = i_other(k) + 1
+            if (iand(patches, not(on(b))) /= 0) cycle
+            if (bit_off >= 0) then
+                if (btest(on(b), bit_off)) cycle
+            end if
+            d = step(a, b)
+            along = sum(d * direction) / max(sqrt(sum(d*d)), tiny(1e0))
+            if (along <= most) cycle
+            most = along
+            best = b
+        end do
+    end function straight
 end subroutine us_smooth_rows
 
 

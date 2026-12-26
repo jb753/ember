@@ -45,6 +45,10 @@ def compressor():
 def settled(path):
     """The compressor on the mesh and first guess that turbigen gives, written by `Grid.write_emb`"""
     g=ember.grid.Grid.read_emb(path); m,N=convert(g,(0,2,0)); i,=g.patches.inlet; o,=g.patches.outlet; m.bconds["inlet"]=Inlet(Po=1e5,To=300.,Alpha=float(np.mean(i.Alpha))); m.bconds["outlet"]=Outlet(P=float(np.mean(o.P))); m.wd=np.concatenate([np.asarray(b.wdist).ravel(order="F") for b in g])[m.first]; return m,g,N
+def tail_wdist(m,x):
+    """Wall distance at the nodes with the blade past `x` metres left out, so that the round trailing edge has the mixing length of a wake. Hub and casing count, as they do for turbigen"""
+    from scipy.spatial import cKDTree; n=m.nodes; X,r,t=(np.asarray(getattr(n,k),"f8") for k in "xrt"); w=np.unique(m.i_face[m.patch["blade"]]); w=w[X[w]<x]; q=lambda i,z=0.:np.stack([X[i],r[i],r[i]*(t[i]+z*m.pitch)],1)
+    d=cKDTree(np.concatenate([q(w,z) for z in (-1,0,1)])).query(q(slice(None)))[0]; return np.minimum(np.minimum(d,m.wd.max()),np.minimum(r-r.min(),r.max()-r)).astype("f4")
 def load(f):
     import pickle; m,Passage.pitch=pickle.load(open(f,"rb")); return m
 if __name__=="__main__":

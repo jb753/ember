@@ -12,17 +12,17 @@ class Met:
 if __name__=="__main__":
     g=grid(); shape=g[0].shape; print("shape",shape,"ER %.3f"%ER,flush=True); wd=np.asarray(g[0].wdist).copy(); F=lambda a:np.asarray(a).reshape(-1,order="F")
     for spec in args[2:]:
-        kw=dict(solver="im",n=200,ev=0,cfl=None,sig=.3,w=1.,ef=.05,builds=5,blocks=True,sf4=.008,sf2=.002,fac=.25,save=None); kw.update(eval("dict(%s)"%spec)); kw["ev"]=kw["ev"] or max(1,kw["n"]//200); g=grid(); u=unstructured_duct(g,True); r0=np.asarray(g[0].r); order="F" if np.allclose(np.asarray(u.nodes.r),F(r0)) and np.allclose(np.asarray(u.nodes.x),F(g[0].x)) else "C"; flat=lambda a:np.asarray(a).reshape(-1,order=order); met=Met(u,None); H=[]; Tm=0.
+        kw=dict(solver="im",n=200,ev=0,cfl=None,sig=.3,w=1.,ef=.05,builds=5,blocks=True,sf4=.005,sf2=1.,adaptive=True,fac=.25,save=None); kw.update(eval("dict(%s)"%spec)); kw["ev"]=kw["ev"] or max(1,kw["n"]//200); g=grid(); u=unstructured_duct(g,True); r0=np.asarray(g[0].r); order="F" if np.allclose(np.asarray(u.nodes.r),F(r0)) and np.allclose(np.asarray(u.nodes.x),F(g[0].x)) else "C"; flat=lambda a:np.asarray(a).reshape(-1,order=order); met=Met(u,None); H=[]; Tm=0.
         if kw["solver"]=="struct":
-            b=g[0]; sv=ember.solver.Solver(n_step=kw["ev"],n_step_log=kw["ev"],sf4=kw["sf4"],sf2=kw["sf2"],adaptive_smoothing=False,cfl=kw["cfl"] or 4.,fac_mgrid=kw["fac"]);
+            b=g[0]; sv=ember.solver.Solver(n_step=kw["ev"],n_step_log=kw["ev"],sf4=kw["sf4"],sf2=kw["sf2"],adaptive_smoothing=kw["adaptive"],cfl=kw["cfl"] or 4.,fac_mgrid=kw["fac"]);
             for i in range(0,kw["n"],kw["ev"]):
                 h=sv.run(g)
                 if h.diverged: print(spec,"DIV",i); break
                 fl=b.fluid; sc=1/(u.nodes.fluid.V_ref); H.append((i+kw["ev"],)+met(flat(b.rho).astype("f8")/u.nodes.fluid.rho_ref,flat(b.u).astype("f8")/u.nodes.fluid.u_ref if 0 else np.asarray(u.nodes.fluid.set_P_T(flat(b.P)/u.nodes.fluid.P_ref,flat(b.T)/u.nodes.fluid.T_ref)[1]).astype("f8"),flat(b.Vx).astype("f8")*sc,None))
             Vx=flat(b.Vx); extra=""
         else:
-            m=mk(VK,u,kw["cfl"] or 1000.,sig=kw["sig"]) if kw["solver"]=="im" else VD(u,UnstructuredSolver(cfl=kw["cfl"] or 2.5,fac_mgrid=kw["fac"],sf4=kw["sf4"],sf2=kw["sf2"]))
-            if kw["solver"]=="im": m.builds=kw["builds"]; m.w=kw["w"]; m.ef=kw["ef"]; m.blocks=kw["blocks"]; m.slope=kw.get("slope",2.); import dataclasses; m.conf=dataclasses.replace(m.conf,sf4=kw["sf4"],sf2=kw["sf2"])
+            m=mk(VK,u,kw["cfl"] or 1000.,sig=kw["sig"]) if kw["solver"]=="im" else VD(u,UnstructuredSolver(cfl=kw["cfl"] or 2.5,fac_mgrid=kw["fac"],sf4=kw["sf4"],sf2=kw["sf2"],adaptive_smoothing=kw["adaptive"]))
+            if kw["solver"]=="im": m.builds=kw["builds"]; m.w=kw["w"]; m.ef=kw["ef"]; m.blocks=kw["blocks"]; m.slope=kw.get("slope",2.); smoothing(m,kw)
             m.set_visc(flat(wd),["j0","j1","k0","k1"]); m.vis.off=kw.get("off",0); m.vevery=kw.get("vevery",1); m.vstart=kw.get("vstart",10); cycle_kind(kw.get("gam",1),kw.get("gam1",0)); nr.fit(m,kw["sig"] if kw["solver"]=="im" else .03)
             for i in range(kw["n"]):
                 t=time.perf_counter(); m.advance(); Tm+=time.perf_counter()-t

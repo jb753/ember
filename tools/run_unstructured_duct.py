@@ -53,6 +53,7 @@ def main():
     p.add_argument("--cfl", type=float, help="Default: that of the solver")
     p.add_argument("--sf4", type=float, default=0.008)
     p.add_argument("--sf2", type=float, default=0.002)
+    p.add_argument("--adaptive", action="store_true", help="Smoothing by default")
     p.add_argument("--sf-resid", type=float, help="Default: that of the solver")
     p.add_argument("--n-levels", type=int, help="Default: that of the solver")
     p.add_argument("--fac-mgrid", type=float, help="Default: that of the solver")
@@ -66,7 +67,9 @@ def main():
         if getattr(args, key) is not None:
             kwargs[key] = getattr(args, key)
     if args.solver != "struct-default":
-        kwargs |= {"n_stage": args.n_stage, "sf4": args.sf4, "sf2": args.sf2}
+        kwargs["n_stage"] = args.n_stage
+        if not args.adaptive:
+            kwargs |= {"sf4": args.sf4, "sf2": args.sf2, "adaptive_smoothing": False}
 
     t0 = time.perf_counter()
     if args.solver in ("tet", "hex"):
@@ -76,7 +79,6 @@ def main():
     else:
         if args.solver == "struct":
             kwargs = {"n_levels": 0, "sf_resid": 0.0, **kwargs}
-            kwargs["adaptive_smoothing"] = False
         case, solver = grid, ember.solver.Solver(inviscid=True, **kwargs)
         print(f"{n_node} nodes, shape {grid[0].shape}")
     print(f"{time.perf_counter() - t0:.1f} s to set up")

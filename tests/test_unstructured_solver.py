@@ -23,6 +23,9 @@ Test cases, on tetrahedra and hexahedra where both apply:
 - test_wall_projection: no flow through walls that turn, or along the third at a corner
 - test_wall_patch_with_a_corner_refused
 - test_smoother_matches_reference: and so L^T is the adjoint of L
+- test_smoother_matches_structured: with and without the sensor, for a wave along each
+  direction of a mesh
+- test_smoothing_rate_is_that_of_structured: for cells of any proportions
 - test_smoother_damps: constants kept, noise never grown, every node but corners damped
 - test_smoothing_limit_enforced
 - test_threads_do_not_matter: kernels give the same answer on any number of threads
@@ -48,6 +51,7 @@ import pytest
 from ember.block import Block
 from ember.cases import build_duct_grid
 from ember.fluid import PerfectFluid
+from ember.grid import Grid
 from ember.solver import Solver
 from ember.unstructured import UnstructuredBlock
 from ember.unstructured_solver import (
@@ -123,12 +127,36 @@ class Reference:
         on = np.zeros((block.n_node, len(block.patch)), dtype=bool)
         for i, faces in enumerate(block.patch.values()):
             on[self.i_face[faces].ravel(), i] = True
-        self.d = np.maximum(3 - on.sum(axis=1), 0)
+        gain = [0.0, 1.0, 1.5, 1.75] if self.is_tet else [0.0, 1.0, 2.0, 3.0]
+        self.d = np.array(gain)[np.maximum(3 - on.sum(axis=1), 0)]
         a, b = self.i_face.ravel(), np.roll(self.i_face, 1, axis=1).ravel()
         pairs = np.unique(
             np.concatenate([a, b]) * block.n_node + np.concatenate([b, a])
         )
         row, col = pairs // block.n_node, pairs % block.n_node
+        # For each patch a node is on, the node most nearly straight off it and the one
+        # most nearly straight on from there, on all the other patches of the first
+        x, r, t = np.asarray(block.nodes._xrt_nd, dtype=float)[:].T
+
+        def straight(i, direction, patches, p_off=None):
+            j = col[row == i]
+            j = j[on[j][:, patches].all(axis=1)]
+            j = j if p_off is None else j[~on[j, p_off]]
+            d = np.stack([x[j] - x[i], r[j] - r[i], (r[j] + r[i]) / 2 * (t[j] - t[i])])
+            along = direction @ d / np.linalg.norm(d, axis=0)
+            best = along.argmax()
+            return j[best], d[:, best]
+
+        self.off = []
+        for p, faces in enumerate(block.patch.values()):
+            for i in np.flatnonzero(on[:, p]):
+                normal = self.dA[faces][(self.i_face[faces] == i).any(axis=1)].sum(
+                    axis=0
+                )
+                patches = np.flatnonzero(on[i] & (np.arange(on.shape[1]) != p))
+                j, d = straight(i, -normal, patches, p)
+                self.off.append((i, j, straight(j, d, patches)[0]))
+        self.off = np.array(self.off).T
         counts = (~on[row] | on[col]).all(axis=1) & (self.d[row] > 0)
         self.row, self.col = row[counts], col[counts]
         self.degree = np.bincount(self.row, minlength=block.n_node).astype(float)
@@ -261,8 +289,11 @@ class Reference:
         i_node = np.concatenate([*ends, self.i_face[self.boundary].T.ravel()])
         return i_node, np.concatenate([S, S, corner])
 
-    def metric(self):
+    def metric(self, corners=True):
         i_node, S = self.areas()
+        if not corners:
+            n_edge_end = i_node.size - 3 * self.boundary.size
+            i_node, S = i_node[:n_edge_end], S[:n_edge_end]
         size = np.linalg.norm(S, axis=1)[:, None, None]
         T = np.zeros((self.r.size, 3, 3))
         np.add.at(T, i_node, S[:, :, None] * S[:, None, :] / np.maximum(size, 1e-30))
@@ -282,18 +313,36 @@ class Reference:
         np.add.at(out, self.row, x[self.col])
         return np.where(self.degree > 0, out / np.maximum(self.degree, 1.0) - x, 0.0)
 
-    def LT(self, y):
-        y = np.where(self.degree > 0, y, 0.0)
-        out = np.zeros_like(y)
-        np.add.at(out, self.col, (y / np.maximum(self.degree, 1.0))[self.row])
-        return out - y
-
-    def smooth(self, cons, sf2, sf4):
+    def smooth(self, cons, sf2, sf4, sf2_T=None, s2_max=0.25):
+        """With `sf2_T` the factors are weights on the sensor."""
+        if sf2_T is not None:
+            nu = np.zeros(self.r.size)
+            for weight, Q in ((sf2, self.march.P), (sf2_T, self.march.T)):
+                dQ = self.d * self.L(Q.astype(float))
+                nu = np.maximum(nu, weight * np.abs(dQ) / np.maximum(2 * Q + dQ, Q))
+            nu = np.minimum(nu, s2_max)
+            sf2 = nu.copy()
+            np.maximum.at(sf2, self.off[0], nu[self.off[1]])
+            sf4 = np.maximum(sf4 - sf2, 0.0)
         out = []
         for x in cons:
-            Lx = self.L(x)
-            out.append(x + sf2 * self.d * Lx - sf4 / 1.5 * self.LT(self.d**2 * Lx))
+            D = self.d * self.L(x)
+            off = np.zeros(self.r.size)
+            i, j, k = self.off
+            np.add.at(off, i, x[i] - 2.0 * x[j] + x[k])
+            change = sf2 * D - sf4 / 1.5 * self.d * self.L(D)
+            change -= (sf2 + sf4 / 6.0) * off
+            out.append(x + self.rate() * change)
         return np.array(out)
+
+    def rate(self):
+        """Time step over that of the structured solver, from the areas of the edges."""
+        if not self.is_tet:
+            return 1.0
+        T, T_edges = self.metric(), self.metric(corners=False)
+        step = np.sqrt(np.einsum("nxx->n", T) * np.linalg.eigvalsh(T)[:, 2])
+        Lambda = np.linalg.eigvalsh(T_edges)[:, 2]
+        return Lambda**0.75 * np.einsum("nxx->n", T_edges) ** 0.25 / 1.5 / step
 
     def step(self, cons, cfl, sf2, sf4):
         """One Runge-Kutta step with no limiter."""
@@ -656,19 +705,96 @@ def test_wall_patch_with_a_corner_refused():
 def test_smoother_matches_reference(noisy):
     march, ref = noisy
     rng = np.random.default_rng(3)
-    x, y = rng.standard_normal((2, ref.r.size))
-    np.testing.assert_allclose(ref.L(x) @ y, x @ ref.LT(y), rtol=1e-12)
     cons = np.asfortranarray(rng.standard_normal((8, ref.r.size)), dtype="f4")
-    want = ref.smooth(cons.astype(float), 0.05, 0.03)
+    want = ref.smooth(cons[:5].astype(float), 0.05, 0.03)
     march._filter(cons, 0.05, 0.03)
-    np.testing.assert_allclose(cons, want, atol=3e-6)
+    np.testing.assert_allclose(cons[:5], want, atol=3e-6)
+
+    # With the sensor above the fourth-order factor at some nodes, and at its cap
+    for sf2_P, sf2_T in ((3.0, 1.0), (1.0, 3.0), (30.0, 0.0)):
+        cons = np.asfortranarray(rng.standard_normal((8, ref.r.size)), dtype="f4")
+        want = ref.smooth(cons[:5].astype(float), sf2_P, 0.03, sf2_T=sf2_T)
+        march._filter(cons, sf2_P, 0.03, adaptive=True, sf2_T=sf2_T)
+        # The sensor is of small differences, so carries round-off times its weight
+        np.testing.assert_allclose(cons[:5], want, atol=3e-6 * max(sf2_P, sf2_T))
+        assert (cons[5:] == 0.0).all()
+
+
+@pytest.mark.parametrize("adaptive", [False, True])
+@pytest.mark.parametrize("axis", [0, 1, 2])
+@both_cells
+def test_smoother_matches_structured(split, axis, adaptive):
+    n = 9
+    block = Block((n, n, n))
+    fluid = PerfectFluid(cp=1005.0, gamma=1.4, mu=1.8e-5, Pr=0.72)
+    block.set_fluid(fluid.change_datum(1e5, 300.0).change_ref(1.2, 340.0, 287.0))
+    block.set_Nb(1)
+    x, r, t = np.meshgrid(*3 * [np.linspace(0.0, 0.1, n)], indexing="ij")
+    block.set_x(x)
+    block.set_r(1.0 + r)
+    block.set_t(t)
+    wave = 1.0 + 0.1 * np.sin(1.1 * np.arange(n))
+    wave = np.broadcast_to(wave.reshape(np.roll([n, 1, 1], axis)), (n, n, n))
+    block.set_P_T(1e5 * wave, 300.0 * wave**0.5)
+    block.set_Vxrt(np.stack([100.0 * wave, 0.0 * x, 0.0 * x], axis=-1))
+    tets = UnstructuredBlock.from_structured(block, split=split)
+    tets.bconds["i0"], tets.bconds["i1"] = Inlet(Po=2e5, To=TO), Outlet(P=1e5)
+    march = make_march(tets)
+    # The march imposes its boundary conditions when it is made
+    march.cons[:] = tets.nodes.conserved_nd.T
+    march.update_pressure()
+
+    before = block.conserved_nd.astype(float)
+    sf4, sf2 = 0.03, 0.8 if adaptive else 0.01
+    march._filter(march.state, sf2, sf4, adaptive=adaptive)
+    Grid([block]).smooth(sf4, sf2, adaptive=adaptive)
+    want = (block.conserved_nd - before)[..., 0]
+    got = march.cons[0].reshape((n, n, n), order="F") - before[..., 0]
+    got /= march.kernels.rate_smooth.reshape((n, n, n), order="F")
+    assert np.abs(want).max() > 1e-4
+    assert_close(got.ravel(), want.ravel(), 3e-3)
+
+
+@pytest.mark.parametrize(
+    "sides", [(1, 1, 1), (1, 1, 0.02), (1, 0.02, 1), (1, 0.3, 0.03)]
+)
+def test_smoothing_rate_is_that_of_structured(sides):
+    n = 7
+    x, r, t = np.meshgrid(
+        *(s * np.linspace(0.0, 0.01, n) for s in sides), indexing="ij"
+    )
+    block = Block((n, n, n))
+    block.set_x(x)
+    block.set_r(5.0 + r)
+    block.set_t(t / 5.0)
+    block.set_fluid(PerfectFluid(cp=1005.0, gamma=1.4, mu=1.8e-5, Pr=0.72))
+    block.set_Nb(1)
+    block.set_P_T(np.full(x.shape, 1e5), np.full(x.shape, 300.0))
+    # Slow, as the rate is of the areas alone
+    block.set_Vxrt(np.stack([0.0 * x + 1.0, 0.0 * x, 0.0 * x], axis=-1))
+    dt = []
+    for split in (True, False):
+        tets = UnstructuredBlock.from_structured(block, split=split)
+        tets.bconds["i0"], tets.bconds["i1"] = Inlet(Po=1.01e5, To=300.0), Outlet(P=1e5)
+        march = make_march(tets)
+        march.update_timestep()
+        start, i_cell = tets.i_node_cell
+        dt.append(march.dt_node * np.add.reduceat(tets.vol_nd[i_cell], start[:-1]))
+        if split:
+            rate = march.kernels.rate_smooth
+    # Inside, and on each boundary away from the others
+    index = np.indices((n, n, n)).reshape(3, -1, order="F")
+    clear = ((index > 1) & (index < n - 2)).sum(axis=0)
+    wall = ((index == 0) | (index == n - 1)).sum(axis=0)
+    check = (clear == 3) | ((clear == 2) & (wall == 1))
+    np.testing.assert_allclose(rate[check], (dt[0] / dt[1])[check], rtol=0.05)
 
 
 def test_smoother_damps(noisy):
     march, ref = noisy
     const = np.ones_like(march.state)
     march._filter(const, 0.05, 0.03)
-    np.testing.assert_allclose(const, 1.0, atol=1e-6)
+    np.testing.assert_allclose(const[:5], 1.0, atol=1e-6)
 
     rng = np.random.default_rng(4)
     x = np.asfortranarray(rng.standard_normal(march.state.shape), dtype="f4")
@@ -688,9 +814,9 @@ def test_smoother_damps(noisy):
 def test_smoothing_limit_enforced():
     tets = make_duct((9, 5, 5))
     with pytest.raises(ValueError, match="amplify"):
-        make_march(tets, sf2=1.0)
+        make_march(tets, sf2=1.0, adaptive_smoothing=False)
     with pytest.raises(ValueError, match="amplify"):
-        make_march(tets, sf4=0.2, cfl=1.0)
+        make_march(tets, sf4=1.2, cfl=1.0)
 
 
 @both_cells
@@ -776,7 +902,7 @@ def rms(x):
 
 def test_converged_flow_does_not_depend_on_cfl():
     P = [
-        converge(make_march(make_duct(SMALL), cfl=cfl, sf2=sf * 0.002, sf4=sf * 0.008))
+        converge(make_march(make_duct(SMALL), cfl=cfl, sf2=sf * 1.0, sf4=sf * 0.005))
         for cfl, sf in ((2.5, 1.0), (1.25, 1.0), (1.25, 2.0))
     ]
     assert rms(P[1] - P[0]) < 1e-3
@@ -795,9 +921,9 @@ class PerturbedMarch(_March):
         self.dt_node *= self.factor
         self.groups.update_timestep(self.dt_node)
 
-    def _filter(self, x, sf2, sf4):
+    def _filter(self, x, *args, **kwargs):
         before = x.copy()
-        super()._filter(x, sf2, sf4)
+        super()._filter(x, *args, **kwargs)
         if x is self.state:
             x[:] = before + self.factor * (x - before)
 
@@ -831,7 +957,7 @@ def test_residual_smoothing_error_falls_with_refinement(split):
     for shape in (SMALL, (25, 9, 9)):
         P = [
             converge(make_march(make_duct(shape, split=split), **conf), n_step)
-            for n_step, conf in ((3000, {"n_levels": 0, "sf_resid": 0.0}), (600, {}))
+            for n_step, conf in ((5000, {"n_levels": 0, "sf_resid": 0.0}), (1000, {}))
         ]
         shift.append(rms(P[1] - P[0]))
     assert shift[0] < 2.5e-2
@@ -878,9 +1004,9 @@ def test_hexahedra_match_structured():
     )
     P_out = float(np.mean(grid[0].patches["outlet"].P))
     hexes.bconds["i1"] = Outlet(P=P_out)
-    conf = {"n_step": 1500, "sf2": 0.002, "sf4": 0.008, "cfl": 2.0}
+    conf = {"n_step": 1500, "cfl": 2.0}
     assert not UnstructuredSolver(**conf).run(hexes).diverged
-    conf |= {"n_levels": 0, "sf_resid": 0.0, "adaptive_smoothing": False}
+    conf |= {"n_levels": 0, "sf_resid": 0.0}
     assert not Solver(inviscid=True, **conf).run(grid).diverged
     P = np.asarray(hexes.nodes.P).reshape(grid[0].shape, order="F")
     head = np.mean(np.asarray(grid[0].Po)) - P_out

@@ -8,6 +8,7 @@
  * addition. The vector types are those of GCC and clang, on any processor. Only
  * the edge fluxes, taken two at a time, have a version in AVX2.
  */
+#include <math.h>
 #include <stdint.h>
 
 #if defined(__GNUC__) && !defined(__clang__)
@@ -205,39 +206,68 @@ void ember_us_implicit_range(const float *restrict b, const float *restrict x,
     }
 }
 
-/* First pass of the filter. With L x the mean over the neighbours that count
- * less the value here, store in g the part of the fourth-order term that goes to
- * each of those neighbours, and in filt all but what this node will take from
- * others. */
+/* First pass of the filter. Store in the first five components of g the difference
+ * d L x, with L x the mean over the neighbours less the value here and d the gain on
+ * it, and in the sixth the second-order factor. Store in off the sum of the second
+ * differences straight off each boundary patch the node is on.
+ *
+ * With a sensor the factor is the larger of that on the pressure and that on the
+ * temperature, which are in components 6 and 7 of x. */
 void ember_us_second_diff_range(const float *restrict x, const int32_t *restrict start,
                                 const int32_t *restrict i_node,
-                                const int32_t *restrict n_free, float sf2, float sf4,
-                                float *restrict g, float *restrict filt, int32_t i0,
-                                int32_t i1)
+                                const float *restrict gain, float sf2_P, float sf2_T,
+                                float s2_max, int32_t adaptive, float *restrict g,
+                                float *restrict off, int32_t i0, int32_t i1)
 {
     for (int32_t i = i0 - 1; i < i1; i++) {
         const int32_t *at = start + 4 * (int64_t)i;
-        const int32_t count = at[2] - at[0];
-        const float w = 1.0f / (float)(count > 1 ? count : 1);
-        const float d = count ? (float)n_free[i] : 0.0f;
+        const float d = at[1] > at[0] ? gain[i] : 0.0f;
+        float *gi = g + 8 * (int64_t)i;
+        float s2 = sf2_P;
         vec8 t;
-        GATHER(t, x, i_node, at[0], at[2]);
-        t = w * t - AT(x, i);
-        PUT(g, i) = (sf4 * d * d * w / 1.5f) * t;
-        PUT(filt, i) = AT(x, i) + (sf2 * d + sf4 * d * d / 1.5f) * t;
+        GATHER(t, x, i_node, at[0], at[1]);
+        t = d * (t / fmaxf((float)(at[1] - at[0]), 1.0f) - AT(x, i));
+        if (adaptive) {
+            /* The sums are of values above zero in the structured smoother, but for a
+             * mean over neighbours need a floor. */
+            const float P = x[8 * (int64_t)i + 5], T = x[8 * (int64_t)i + 6];
+            s2 = fmaxf(sf2_P * fabsf(t[5]) / fmaxf(2.0f * P + t[5], P),
+                       sf2_T * fabsf(t[6]) / fmaxf(2.0f * T + t[6], T));
+            s2 = fminf(s2, s2_max);
+        }
+        PUT(gi, 0) = t;
+        gi[5] = s2;
+        if (at[3] < 0) continue;
+        t = (vec8){0};
+        for (int32_t k = at[1]; k < at[2]; k += 2)
+            t += AT(x, i) - 2.0f * AT(x, i_node[k]) + AT(x, i_node[k + 1]);
+        PUT(off, at[3]) = t;
     }
 }
 
-/* Second pass: take from every node this one is a neighbour of */
-void ember_us_fourth_diff_range(const float *restrict g, const float *restrict filt,
+/* Second pass: the second-order term, and the fourth-order one from the same
+ * difference of g. A node on a boundary has those off it too, and the sensor of the
+ * node straight off it if larger. The last three components of x end as zero. */
+void ember_us_fourth_diff_range(const float *restrict g, const float *restrict off,
                                 const int32_t *restrict start,
-                                const int32_t *restrict i_node, float *restrict x,
+                                const int32_t *restrict i_node,
+                                const float *restrict gain, const float *restrict rate,
+                                float sf4, int32_t adaptive, float *restrict x,
                                 int32_t i0, int32_t i1)
 {
+    const vec8 flow = {1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f};
     for (int32_t i = i0 - 1; i < i1; i++) {
         const int32_t *at = start + 4 * (int64_t)i;
+        const vec8 D = AT(g, i);
+        float s2 = D[5];
         vec8 t;
-        GATHER(t, g, i_node, at[1], at[3]);
-        PUT(x, i) = AT(filt, i) - t;
+        GATHER(t, g, i_node, at[0], at[1]);
+        t = gain[i] * (t / fmaxf((float)(at[1] - at[0]), 1.0f) - D);
+        for (int32_t k = at[1]; k < at[2]; k += 2)
+            s2 = fmaxf(s2, g[8 * (int64_t)i_node[k] + 5]);
+        const float s4 = (adaptive ? fmaxf(sf4 - s2, 0.0f) : sf4) / 1.5f;
+        t = s2 * D - s4 * t;
+        if (at[3] >= 0) t -= (s2 + 0.25f * s4) * AT(off, at[3]);
+        PUT(x, i) = (AT(x, i) + rate[i] * t) * flow;
     }
 }

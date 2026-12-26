@@ -28,7 +28,7 @@ gcc -Ofast -march=haswell -fopenmp-simd -shared -fPIC -o bench/implicit_trial/vi
 gcc -O3 -march=haswell -shared -fPIC -o bench/implicit_trial/setup.so bench/implicit_trial/setup.c -lm
 export OMP_NUM_THREADS=1
 uv run python bench/implicit_trial/check_visc.py
-uv run python bench/implicit_trial/duct_visc.py 17 40 "n=200,sf4=.0027,sf2=.00054" "solver='struct',n=3000,sf4=.008,sf2=.0016"
+uv run python bench/implicit_trial/duct_visc.py 17 40 "n=200" "solver='struct',n=3000"
 uv run python bench/implicit_trial/check_fast.py
 uv run python bench/implicit_trial/step.py "cls='K2',nc=1000000,n=16,sig=.3,builds=(0,)"
 uv run python bench/implicit_trial/mgl.py "nc=1,kind='ember',n=40"
@@ -37,6 +37,8 @@ uv run python bench/implicit_trial/geo.py "duct=dict(bump=.15,swirl=.3),om=.3,n=
 ```
 
 - Best settings for viscous flow: `gam=2,gam1=1,vevery=3,vstart=5,builds=(0,5)+tuple(range(20,2000,20))` with `duct_visc.py` or `ohv.py`.
+- Smoothing is by default that of the structured solver. For constant smoothing give `adaptive=False` with a small `sf2`, as `sf2=.0016`.
+  `shock.py "(97,9,9)" ""` runs a normal shock. `passage.tail_wdist` leaves the trailing edge out of the wall distance.
 - `kind` is `'ember'` for the groups of the package, `'pair'` for strongest links, `None` for
   `nc` plain passes. `ex=1` runs the explicit solver.
 - `SHUF=1` puts the nodes in random order. `GRID` is passed to `build_duct_grid`.

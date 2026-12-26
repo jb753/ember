@@ -16,6 +16,9 @@ class K(J):
         for l in range(1,len(s.L)-1): lib.galerkin(C.byref(s.La,l*C.sizeof(Lev)),C.byref(s.La,(l+1)*C.sizeof(Lev)))
     def viscous(s): return None,None
     def frun(s,R,out): lib.run(C.byref(s.Fi),s.La1,len(s.L),p(R),p(s.r),f(s.Omega),p(s.fb),p(out))
+def smoothing(m,kw):
+    """Give `m` the smoothing of a run: `sf4`, `sf2`, `sf2_T` and `adaptive`, by default those of the structured solver"""
+    import dataclasses; m.conf=dataclasses.replace(m.conf,**{b:kw[a] for a,b in (("sf4",)*2,("sf2",)*2,("sf2_T",)*2,("adaptive","adaptive_smoothing")) if a in kw})
 def mk(cls,g,cfl=1000.,kind="ember",sig=.1,every=5):
     m=cls(g,UnstructuredSolver(cfl=1.,sf_resid=0.,n_levels=0)); m.ef=.05; m.cf=0.; m.ts=0.; m.every=every; m.report=(); m.setup(cfl,1.,1,(1.,)); m.setmg(kind,1,1,1.,1,3,.25,60,0)
     if hasattr(m,"setfast"): m.setfast()

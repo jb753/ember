@@ -106,20 +106,24 @@ module unstructured_helpers
             real(c_float), intent(inout) :: y(*)
             integer(c_int32_t), value, intent(in) :: i0, i1
         end subroutine ember_us_implicit_range
-        subroutine ember_us_second_diff_range(x, start, i_node, n_free, sf2, sf4, &
-                g, filt, i0, i1) bind(C, name="ember_us_second_diff_range")
+        subroutine ember_us_second_diff_range(x, start, i_node, gain, sf2_P, sf2_T, &
+                s2_max, adaptive, g, off, i0, i1) &
+                bind(C, name="ember_us_second_diff_range")
             use iso_c_binding, only: c_int32_t, c_float
-            real(c_float), intent(in) :: x(*)
-            integer(c_int32_t), intent(in) :: start(*), i_node(*), n_free(*)
-            real(c_float), value, intent(in) :: sf2, sf4
-            real(c_float), intent(inout) :: g(*), filt(*)
+            real(c_float), intent(in) :: x(*), gain(*)
+            integer(c_int32_t), intent(in) :: start(*), i_node(*)
+            real(c_float), value, intent(in) :: sf2_P, sf2_T, s2_max
+            integer(c_int32_t), value, intent(in) :: adaptive
+            real(c_float), intent(inout) :: g(*), off(*)
             integer(c_int32_t), value, intent(in) :: i0, i1
         end subroutine ember_us_second_diff_range
-        subroutine ember_us_fourth_diff_range(g, filt, start, i_node, x, i0, i1) &
-                bind(C, name="ember_us_fourth_diff_range")
+        subroutine ember_us_fourth_diff_range(g, off, start, i_node, gain, rate, &
+                sf4, adaptive, x, i0, i1) bind(C, name="ember_us_fourth_diff_range")
             use iso_c_binding, only: c_int32_t, c_float
-            real(c_float), intent(in) :: g(*), filt(*)
+            real(c_float), intent(in) :: g(*), off(*), gain(*), rate(*)
             integer(c_int32_t), intent(in) :: start(*), i_node(*)
+            real(c_float), value, intent(in) :: sf4
+            integer(c_int32_t), value, intent(in) :: adaptive
             real(c_float), intent(inout) :: x(*)
             integer(c_int32_t), value, intent(in) :: i0, i1
         end subroutine ember_us_fourth_diff_range
@@ -999,35 +1003,58 @@ subroutine us_wall(cons, r, Omega, i_node, proj, n, nw)
 end subroutine us_wall
 
 
-! Second and fourth-order filter,
+! Second and fourth-order filter, which is that of smooth.f90 for a wave along one
+! direction of the mesh:
 !
-!     x <- x + sf2 * d * L x - (2/3) * sf4 * L^T d^2 L x
+!     x <- x + rate * ( sf2 * D - (2/3) * sf4 * d * L D ),    D = d * L x,
 !
-! with d = n_free the directions a node is free to move in, and L x the mean
-! over the neighbours on every boundary patch the node is on, less its own value.
-! Those neighbours of node i are entries start(1,i)+1 to start(3,i) of i_node.
-! Entries start(2,i)+1 to start(4,i) are the nodes that count i as a neighbour,
-! which is what the transpose of L sums over.
-subroutine us_smooth(x, start, i_node, n_free, sf2, sf4, g, filt, n, nnn)
+! with L x the mean over the neighbours on every boundary patch the node is on, less
+! its own value, and d = gain, which makes D half a second difference. Those
+! neighbours of node i are entries start(1,i)+1 to start(2,i) of i_node. Entries
+! start(2,i)+1 to start(3,i) are two for each patch that i is on: node j straight off
+! it and node k straight on from there, on all of its other patches. Such a pair takes
+! (sf2 + sf4 / 6) * (x_i - 2 x_j + x_k) from the change. off has a place for the sum of
+! those differences at each node with any, which start(4,i) numbers from 0. It is
+! negative at a node with none.
+! rate is the time step of the node over that of the structured solver.
+!
+! With adaptive over 0, sf2_P and sf2_T are weights on a sensor at each node,
+!
+!     sf2 = min(max(sf2_P * nu(P), sf2_T * nu(T)), s2_max),
+!     nu(Q) = |d L Q| / max(2 Q + d L Q, Q),
+!
+! or that of a node j if larger, and sf4 falls to max(sf4 - sf2, 0). There is one
+! sensor to a node and not one to each direction. Without, sf2 is sf2_P. Components 6
+! to 8 of x are not smoothed but end as zero.
+subroutine us_smooth(x, P, T, start, i_node, gain, rate, sf2_P, sf2_T, sf4, s2_max, &
+        adaptive, g, off, n, nnn, n_off)
     use unstructured_helpers
     implicit none
-    integer, intent(in) :: n, nnn
+    integer, intent(in) :: n, nnn, n_off, adaptive
     real, intent(inout) :: x(8, n)
-    integer, intent(in) :: start(4, n), i_node(nnn), n_free(n)
-    real, intent(in) :: sf2, sf4
-    real, intent(inout) :: g(8, n), filt(8, n)
+    integer, intent(in) :: start(4, n), i_node(nnn)
+    real, intent(in) :: P(n), T(n), gain(n), rate(n), sf2_P, sf2_T, sf4, s2_max
+    real, intent(inout) :: g(8, n), off(8, n_off)
     integer :: i
     !$omp parallel default(shared) if(n >= US_OMP_MIN)
+    if (adaptive > 0) then
+        !$omp do schedule(static)
+        do i = 1, n
+            x(6, i) = P(i)
+            x(7, i) = T(i)
+        end do
+        !$omp end do
+    end if
     !$omp do schedule(static)
     do i = 1, n, US_CHUNK
-        call ember_us_second_diff_range(x, start, i_node, n_free, sf2, sf4, g, filt, &
-            i, min(i + US_CHUNK - 1, n))
+        call ember_us_second_diff_range(x, start, i_node, gain, sf2_P, sf2_T, &
+            s2_max, adaptive, g, off, i, min(i + US_CHUNK - 1, n))
     end do
     !$omp end do
     !$omp do schedule(static)
     do i = 1, n, US_CHUNK
-        call ember_us_fourth_diff_range(g, filt, start, i_node, x, &
-            i, min(i + US_CHUNK - 1, n))
+        call ember_us_fourth_diff_range(g, off, start, i_node, gain, rate, sf4, &
+            adaptive, x, i, min(i + US_CHUNK - 1, n))
     end do
     !$omp end do
     !$omp end parallel

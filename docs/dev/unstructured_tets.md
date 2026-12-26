@@ -139,7 +139,7 @@ flow and acceleration, or stop.
 - Mixing planes, non-reflecting boundaries, the throttle, periodicity
 - More than one block, and joins to structured blocks
 - Prisms, pyramids and hexes
-- Shock-sensing (adaptive) smoothing, unless phase 5 shows a need for it
+- Shock-sensing (adaptive) smoothing, unless phase 5 shows a need for it (since added)
 
 The existing solver, `Grid` and structured kernels are not edited.
 
@@ -243,43 +243,70 @@ The safe CFL number will not be the structured one and has to be measured.
 
 ### Smoothing
 
-Still a filter on the conserved variables after each step, with factors
-`sf2*cfl` and `sf4*cfl`. Let `d_n` be the number of directions a node is free to
-move in: 3 inside, 2 on one boundary patch, 1 where two patches meet, 0 at a corner.
-An edge neighbour of `n` counts only if it lies on every boundary patch that `n`
-lies on. Define
+This is the filter as built. The first version was too strong on tets and wrong along
+walls: see the end of the section.
+
+Still a filter on the conserved variables after each step, with factors `sf2*cfl` and
+`sf4*cfl`, and made to be the structured one for a wave along any mesh direction. An
+edge neighbour of `n` counts only if it lies on every boundary patch that `n` lies on.
+Define
 
     (L x)_n = mean( x at the neighbours of n that count ) - x_n
+    D = d * L x                                      half a second difference
 
-and zero at corners. Then
+and zero at corners. Then, with sf already times cfl,
 
-    x <- x + sf2 * d * L x - (2/3) * sf4 * L^T d^2 L x      (sf already times cfl)
+    x <- x + rate * ( sf2 * D - (2/3) * sf4 * d * L D - (sf2 + sf4/6) * off )
 
-- Defaults are `sf4 = 0.008` and `sf2 = 0.002`, standard practice for constant
-  smoothing. Do not inherit the `sf2 = 1.0` of `Solver`: that is the weight on a
-  shock sensor, and as a constant factor it diverges at once.
-- One formula covers the interior, faces and ridges. The fourth-order term must act
-  along ridges too: with `L` zero on the boundary, some ridge nodes have no interior
-  neighbour and get no fourth-order damping at all.
-- `L^T d^2 L` copies `smooth3d_const`, which builds its fourth-order term as `S^T S`
-  from second differences taken only where they fit. It is symmetric and positive
-  semi-definite, so it cannot amplify below a known limit, and it needs no
-  invented stencil at the wall.
-- The factors of `d` make the operator equal to the structured one for a wave along
-  one index direction of a uniform hex mesh, on faces and ridges as well as inside.
-  On tets they are only a starting point: inside the mesh measured below, the same
-  wave is damped about 1.7 times as hard by the second-order term and 2.9 times by
-  the fourth.
-- Each term alone is stable up to `sf*cfl <= 2 / lambda_max` of its own operator.
-  That is `sf4*cfl <= 0.165` and `sf2*cfl <= 0.47` on the larger mesh below. The
-  defaults at a CFL of 3 give 0.024 and 0.006. The limits depend on the mesh, so
-  estimate `lambda_max` by power iteration when a mesh is built, and refuse factors
-  that exceed them.
-- A constant `sf2` adds an error of first order in cell size.
+- **`d`, the gain.** For hexes it is the number of directions a node is free to move in: 3
+  inside, 2 on one patch, 1 where two meet, 0 at a corner. For six tets cut from a hex it
+  is 1.75, 1.5, 1 and 0, as 8 of the 14 neighbours inside and 4 of the 6 on a patch are off
+  the row, where a hex has 2 of 6 and 2 of 4.
+- **`off`, across a boundary.** The sum over the patches `n` is on of
+  `x_n - 2 x_j + x_k`, with `j` the neighbour most nearly straight off the patch and `k` the one
+  straight on from it. This is what the structured smoother does at its ends.
+- **`rate`, the time step** over that of the structured solver at the same CFL, from the areas
+  alone. The filter acts once a step, and steps on tets are 0.55 to 0.65 as long, so without it they
+  would be smoothed about 1.6 times as much. It is 1 on hexes.
+- **The sensor** is that of the structured solver, `sf2 = min(max(sf2 * nu(P), sf2_T * nu(T)), 0.25)`
+  with `nu(Q) = |D(Q)| / (2 Q + D(Q))`, and `sf4` falls to `max(sf4 - sf2, 0)`. There is one to a
+  node, not one to each direction. A node on a boundary takes that of `j` if larger.
+- Defaults are those of `Solver`: `sf4 = 0.005`, `sf2 = 1`, sensor on. For constant smoothing
+  set `adaptive_smoothing=False` and `sf2` to about 0.002.
+- `test_smoother_matches_structured` holds both kinds of mesh to `Grid.smooth` at every node of a
+  block, corners included, and `test_smoothing_rate_is_that_of_structured` holds `rate`.
+- Each term alone is stable up to `sf*cfl <= 2 / lambda_max` of its own operator, which comes from
+  power iteration when a march is made. Factors beyond it are refused. On small ducts:
+
+| `lambda_max` | Tets | Hexes | Structured |
+|---|---|---|---|
+| Second order | 1.6 | 6.9 | 6.9 |
+| Fourth order | 2.1 | 21 | 7 |
+
+The fourth-order term on hexes is as strong as the structured one for a wave along one
+direction, but not for one along three at once.
+
+A normal shock at Mach 1.35 in a choked duct, 97 x 9 x 9, inviscid, explicit, all at defaults:
+
+| | Structured | Hexes | Tets |
+|---|---|---|---|
+| Width, cells | 2.6 | 2.3 | 2.2 |
+| Place against theory, cells | -1.9 | -1.9 | -1.8 |
+| Loss of stagnation pressure against theory | -28% | -27% | -26% |
+| Flow out over in | +0.66% | +0.65% | +0.64% |
+
+What was wrong with the first version, `x + sf2 * d * L x - (2/3) * sf4 * L^T d^2 L x` with the `d`
+of hexes:
+
+- On tets the second-order term was 1.71 times too strong and the fourth 2.94 times.
+- `L^T` gives a node on a wall the differences along the wall of the nodes above it. That is a
+  second-order term of about `sf4 / 3` along every wall, which the structured filter does not have.
+- Nothing smoothed a node on a wall across it in the second-order term.
 
 Two known weaknesses. The filter is not conservative, which is also true of the
 structured one. And `L` is not zero for a linear field on an irregular mesh.
-Relative to cell size, that error does not shrink as the mesh is refined.
+Relative to cell size, that error does not shrink as the mesh is refined. The gain for tets is
+that of hexes cut in six, and has not been checked on any other mesh.
 
 ## Measurements behind this plan
 
@@ -550,10 +577,9 @@ Gate:
 ### 4. Smoother
 
 Gate:
-- `(L x) . y` equals `x . (L^T y)` to round-off
-- The fourth-order term alone never grows a random field within the stated limit. The
-  second-order term is not symmetric, so with it on, allow slight growth in one step
-  and require only that no eigenvalue exceeds 1
+- Matches the structured filter for a wave along any mesh direction
+- Neither term is symmetric at boundaries, so allow slight growth in one step and
+  require only that no eigenvalue exceeds 1
 - Every node except corners is damped by the fourth-order term
 - A constant field is untouched
 - Error for a linear field is measured on regular and irregular meshes at three sizes.
