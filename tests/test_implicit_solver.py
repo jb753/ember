@@ -6,6 +6,7 @@ Test cases:
 - the same flow on any number of threads
 - cusps: links between the two sides that conserve, and a jump that is kept
 - a start on half the grid, and a march that stops once the flow has settled
+- a throttle that finds the exit pressure for its mass flow
 - settings, histories and restarts as the explicit solver has them
 - what it does not cover is refused, and a flow that is not valid stops it
 """
@@ -17,6 +18,7 @@ import ember.fortran
 import numpy as np
 import pytest
 
+import ember.average
 import ember.block
 import ember.grid
 import ember.patch
@@ -280,7 +282,7 @@ def test_a_first_march_starts_on_half_the_grid(monkeypatch):
     run_level = ImplicitSolver._run_level
 
     def spy(self, grid):
-        shapes.append((grid[0].shape, self.n_step, self.tol_settle))
+        shapes.append((grid[0].shape, self.n_step, self.tol_settle, self.n_step_ramp))
         return run_level(self, grid)
 
     monkeypatch.setattr(ImplicitSolver, "_run_level", spy)
@@ -288,10 +290,79 @@ def test_a_first_march_starts_on_half_the_grid(monkeypatch):
     ni, nj, nk = _duct()[0].shape
     half = ((ni + 1) // 2, (nj + 1) // 2, (nk + 1) // 2)
     conf.run(_duct())
-    assert shapes == [(half, 200, 0.0), ((ni, nj, nk), 5, 0.01)]
+    assert shapes == [(half, 200, 0.0, 40), ((ni, nj, nk), 5, 0.01, 0)]
     shapes.clear()
     conf.restart().run(_duct())
-    assert shapes == [((ni, nj, nk), 5, 0.01)]
+    assert shapes == [((ni, nj, nk), 5, 0.01, 0)]
+
+
+class _Exit:
+    """An outlet whose mass flow follows its pressure at once, along a line."""
+
+    mdot_target = 2.0
+
+    def __init__(self, slope):
+        self.block_view = SimpleNamespace(rho=np.ones(3), V=np.full(3, 100.0))
+        self.slope = slope  # Pressure over relative mass flow, of the estimate
+        self.held = 0.0
+
+    def hold_throttle(self, dP):
+        self.held = dP
+
+    def get_throttle_stats(self):
+        error = -0.02 - self.held / (self.slope * 1e4)
+        return {
+            "mdot_target": 2.0,
+            "mdot_throttle": 2.0 * (1.0 + error),
+            "dP_throttle": self.held,
+        }
+
+
+@pytest.mark.parametrize("slope", [0.5, 1.0, 5.0])
+def test_the_throttle_finds_the_pressure_of_its_target(slope):
+    outlet = _Exit(slope)
+    grid = SimpleNamespace(patches=SimpleNamespace(outlet=[outlet]))
+    throttle = implicit_solver._Throttle(grid, 1e-3)
+    on_target = []
+    for i_step in range(400):
+        throttle.step(i_step)
+        if (i_step + 1) % 50 == 0:
+            on_target.append(throttle.on_target())
+    assert on_target[0] is False and on_target[-1] is True
+    assert outlet.held == pytest.approx(-0.02 * slope * 1e4, rel=0.05)
+
+
+def test_no_throttle_is_always_on_target():
+    grid = SimpleNamespace(patches=SimpleNamespace(outlet=[]))
+    throttle = implicit_solver._Throttle(grid, 1e-3)
+    throttle.step(0)
+    assert throttle.on_target()
+
+
+@needs_kernels
+def test_a_throttled_march_ends_on_target_from_half_the_grid(monkeypatch):
+    """And the full grid begins from the pressure that the half one found."""
+    grid = _duct()
+    outlet = grid.patches.outlet[0]
+    mdot = float(ember.average.flow_mass(outlet.block_view.squeeze()))
+    outlet.set_throttle(0.97 * mdot)
+    held = []
+    run_level = ImplicitSolver._run_level
+
+    def spy(self, level):
+        patch = level.patches.outlet[0]
+        held.append(patch.get_throttle_stats()["dP_I"])
+        history = run_level(self, level)
+        held.append(patch.get_throttle_stats()["dP_I"])
+        return history
+
+    monkeypatch.setattr(ImplicitSolver, "_run_level", spy)
+    history = ImplicitSolver(n_step=1000).run(grid)
+    assert not history.diverged and history.i_step[-1] < 900
+    target, mdot, _ = np.asarray(history.throttle)[-1]
+    assert mdot == pytest.approx(target, rel=2e-3)
+    assert held[0] == 0.0 and held[1] != 0.0
+    assert held[2] == pytest.approx(held[1], rel=1e-5)
 
 
 @needs_kernels

@@ -116,6 +116,7 @@ class OutletPatch(NonReflectingPatch):
         # quantity reported by get_throttle_stats is derived from these two, so
         # neither the split correction terms nor a previous error is stored.
         self._eps_int = 0.0
+        self._dP_held_nd = 0.0
         self._mdot = 0.0
 
     def _convert_targets(self):
@@ -137,6 +138,7 @@ class OutletPatch(NonReflectingPatch):
         # to an operating point hands it to the copy, so a patch following its
         # block onto a finer multigrid level resumes rather than starts again.
         c._eps_int = self._eps_int
+        c._dP_held_nd = self._dP_held_nd
         c._mdot = self._mdot
         # _P_last_nd is derived from the solution, so it is rebuilt by
         # update_target on the new block rather than copied, as _ref is.
@@ -406,6 +408,7 @@ class OutletPatch(NonReflectingPatch):
         self._Kp = float(Kp)
         self._Ki = float(Ki)
         self._eps_int = 0.0
+        self._dP_held_nd = 0.0
         self._mdot = 0.0
 
     def get_throttle_stats(self):
@@ -445,7 +448,7 @@ class OutletPatch(NonReflectingPatch):
         P_ref = float(self.block.fluid.P_ref)
         eps = self._mdot / self._mdot_target - 1.0
         dP_P = self._Kp * eps * P_ref
-        dP_I = self._Ki * self._eps_int * P_ref
+        dP_I = (self._Ki * self._eps_int + self._dP_held_nd) * P_ref
         return {
             "mdot_target": self._mdot_target,
             "mdot_throttle": self._mdot,
@@ -516,6 +519,22 @@ class OutletPatch(NonReflectingPatch):
         # crash.
         return util.cumtrapz0(rhoVt_mean * Vt_mean / r_nd, r_nd)
 
+    def hold_throttle(self, dP):
+        r"""Set the part of the throttle correction that is not proportional.
+
+        For a solver that finds the pressure for the target mass flow in some way
+        other than by the integral of the error, which starts again from nothing.
+        Such a solver calls :meth:`update_target` with a CFL number of zero. Dropped by
+        :meth:`set_throttle`.
+
+        Parameters
+        ----------
+        dP : float
+            Correction to the prescribed static pressure at no error in mass flow [Pa].
+        """
+        self._dP_held_nd = float(dP) / self.block.fluid.P_ref
+        self._eps_int = 0.0
+
     def update_ref_scales(self):
         r"""Re-derive the prescribed pressure and drop the spanwise adjustment.
 
@@ -574,7 +593,7 @@ class OutletPatch(NonReflectingPatch):
             # covers the same ground in half the steps, so integrating per step
             # would make the same Ki twice as hot.
             self._eps_int += eps * cfl
-            dP_nd = self._Kp * eps + self._Ki * self._eps_int
+            dP_nd = self._Kp * eps + self._Ki * self._eps_int + self._dP_held_nd
 
         if not self._adjustment:
             self._target[..., 4] = self._P_level_nd + dP_nd

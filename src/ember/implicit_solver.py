@@ -35,6 +35,13 @@ of times to halve, as in :meth:`ember.solver.Solver.run_full_mgrid`, and
 
 A coarse grid is always marched 200 steps.
 
+**Throttle.** An outlet with a target mass flow answers an error in proportion at each
+step, as in :meth:`ember.patch.OutletPatch.set_throttle`, but there is no integral of the
+error and ``Ki`` is not used. Every 25 steps the pressure is moved to where the mass flow
+should be on target. That uses the change in mass flow that the last move made or, at
+first, an estimate from the dynamic head at the exit. The pressure found on half the
+grid is where the full one begins, and a flow off its target is not settled.
+
 **End.** The march of the grid given stops when it has settled, or after
 :attr:`~ImplicitSolver.n_step` steps. It goes by chunks of 50 steps. The flow has settled
 when the mean over a chunk of the mass flow, the work and the entropy rise of each row is
@@ -87,6 +94,9 @@ _N_CHUNK = 50  # Steps to average over. A swing can be flat for 60 where it turn
 _N_SAMPLE = 5  # Steps between the flows averaged
 _N_COARSE = 200  # Steps on each coarse grid, which need not settle, only be close
 _N_QUIET = 2  # Chunks in a row that are to be as the one before
+_N_THROTTLE = 25  # Steps between corrections, in which mass flow answers the last
+_N_THROTTLE_MEAN = 5  # And at the end of them to average over
+_FAC_SLOPE = (0.3, 10.0)  # Limits on a measured slope of the throttle, of the estimate
 _FAC_TOL_FLOW = 0.2  # Tighter one for mass flow and work than for entropy
 
 
@@ -121,7 +131,8 @@ class ImplicitSolver(BaseSolver):
     """CFL number of the first step, which rises to :attr:`cfl` in equal ratios."""
 
     n_step_ramp: int = 40
-    """Steps over which the CFL number rises, for a poor first guess; 0 for none."""
+    """Steps over which the CFL number rises, for a poor first guess; 0 for none. Only on
+    the coarsest grid, if there are any."""
 
     sf4: float = 0.005
     """Fourth-order smoothing factor. As :attr:`ember.solver.Solver.sf4`."""
@@ -169,11 +180,12 @@ class ImplicitSolver(BaseSolver):
     rf_outlet: float | None = 0.3
     """As :attr:`ember.solver.Solver.rf_outlet`."""
 
-    rf_mix: float | None = 0.3
-    """As :attr:`ember.solver.Solver.rf_mix`."""
+    rf_mix: float | None = 0.1
+    """As :attr:`ember.solver.Solver.rf_mix`. Larger can leave a slow swing between
+    rows, and it can diverge if much smaller than :attr:`rf_exchange`."""
 
-    rf_exchange: float | None = 0.6
-    """As :attr:`ember.solver.Solver.rf_exchange`."""
+    rf_exchange: float | None = 0.1
+    """As :attr:`ember.solver.Solver.rf_exchange`, but larger, as steps are fewer."""
 
     def __post_init__(self):
         """Reject settings that the march cannot honour."""
@@ -206,6 +218,7 @@ class ImplicitSolver(BaseSolver):
         history = ConvergenceHistory.from_grid(-(-self.n_step // self.n_step_log), grid)
         march = _March(grid, self)
         settling = _Settling(grid, self.tol_settle)
+        throttle = _Throttle(grid, _FAC_TOL_FLOW * self.tol_settle)
 
         for i_step in range(self.n_step):
             march.update_bconds(i_step)
@@ -235,9 +248,12 @@ class ImplicitSolver(BaseSolver):
             if sample:
                 grid.accumulate_avg(-(-n_chunk // _N_SAMPLE))
                 settling.add(conv)
-            if i_chunk == n_chunk - 1 and settling.end_chunk():
-                logger.info("Settled after %d steps", i_step + 1)
-                break
+            throttle.step(i_step)
+            if i_chunk == n_chunk - 1:
+                on_target = throttle.on_target()
+                if settling.end_chunk() and on_target:
+                    logger.info("Settled after %d steps", i_step + 1)
+                    break
         else:
             if self.tol_settle:
                 logger.info("Not settled after %d steps", self.n_step)
@@ -274,9 +290,13 @@ class ImplicitSolver(BaseSolver):
             level = chain.pop()
             if coarser is not None:
                 level.interp_from_grid(coarser)
+                _carry_throttle(coarser, level)
             if self.n_levels:
                 logger.info("Marching shape(s) %s", [block.shape for block in level])
-            history = (start if chain else self)._run_level(level)
+            conf = start if chain else self
+            if coarser is not None:
+                conf = replace(conf, n_step_ramp=0)
+            history = conf._run_level(level)
             if history.diverged:
                 break
             coarser = level
@@ -376,7 +396,7 @@ class _March:
                 if fresh:
                     patch.update_soln()
                 if patch in patches.outlet:
-                    patch.update_target(1.0)
+                    patch.update_target(0.0)  # Its integral is _Throttle's to replace
                 patch.advance()
         self.grid.apply_bconds()
 
@@ -400,6 +420,71 @@ class _March:
             grid.add_polar_source()
         grid.update_residual(sf=0.0)
         self.equations.update_rhs()
+
+
+class _Throttle:
+    """The exit pressure that gives a target mass flow.
+
+    The patch itself answers an error in proportion, at every step. That leaves a
+    pressure to hold, which is moved every few steps to where the mass flow should be
+    on target, from the slope that the last such move showed. The slope is not taken
+    over longer, or from a small move, as the flow drifts too.
+    """
+
+    def __init__(self, grid, tol):
+        self.tol = tol
+        patches = [p for p in grid.patches.outlet if p.mdot_target is not None]
+        self.patch = patches[0] if patches else None
+        self.errors = []
+        self.samples = []
+        self.last = None
+        self.fac_slope = 1.0
+
+    def _estimate_slope(self):
+        """Change in pressure with relative mass flow, at a fixed area downstream."""
+        exit_ = self.patch.block_view
+        return -float(np.mean(exit_.rho * exit_.V**2))
+
+    def _correct(self):
+        """Measure the slope, and move the pressure to hold."""
+        error, dP = np.mean(self.samples, axis=0, dtype="f8")
+        guess = self._estimate_slope()
+        if self.last is not None:
+            d_error, d_dP = error - self.last[0], dP - self.last[1]
+            if abs(d_dP) > 2 * self.tol * abs(self.fac_slope * guess):
+                fac = d_dP / d_error / guess if d_error else np.inf
+                # The wrong way round is a flow that hardly answers, or drifts
+                fac = np.clip(fac if fac > 0 else np.inf, *_FAC_SLOPE)
+                self.fac_slope = float(np.sqrt(self.fac_slope * fac))
+        self.last = error, dP
+        held = dP - self.fac_slope * guess * error
+        self.patch.hold_throttle(held)
+        logger.debug(
+            "Throttle: error %+.2f%%, slope %.2f of estimate, now holds %+.0f Pa",
+            100 * error,
+            self.fac_slope,
+            held,
+        )
+
+    def on_target(self):
+        """Close a chunk; true if its mean mass flow is the target."""
+        errors, self.errors = self.errors, []
+        return self.patch is None or bool(abs(np.mean(errors)) < self.tol)
+
+    def step(self, i_step):
+        """Take in the mass flow of a step."""
+        if self.patch is None:
+            return
+        stats = self.patch.get_throttle_stats()
+        error = stats["mdot_throttle"] / stats["mdot_target"] - 1.0
+        self.errors.append(error)
+        if i_step % _N_THROTTLE >= _N_THROTTLE - _N_THROTTLE_MEAN:
+            self.samples.append((error, stats["dP_throttle"]))
+        if (i_step + 1) % _N_THROTTLE == 0:
+            # Not while the start is still working its way out
+            if i_step + 1 >= _N_CHUNK:
+                self._correct()
+            self.samples.clear()
 
 
 class _Settling:
@@ -431,6 +516,13 @@ class _Settling:
         quiet = (np.abs(mean - last) < tol * np.abs(last)).all()
         self.n_quiet = self.n_quiet + 1 if quiet else 0
         return self.n_quiet >= _N_QUIET
+
+
+def _carry_throttle(coarse, fine):
+    """Begin a grid from the exit pressure that was found on a coarser one."""
+    for from_, to in zip(coarse.patches.outlet, fine.patches.outlet):
+        if from_.mdot_target is not None:
+            to.hold_throttle(from_.get_throttle_stats()["dP_I"])
 
 
 def _validate(grid):

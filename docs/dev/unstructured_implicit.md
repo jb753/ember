@@ -1168,9 +1168,44 @@ By `turbigen run` from the guess, with 8 threads, everything included:
 |---|---|---|---|---|---|
 | Axial turbine | 1.24M | 250 | 52 s | 0.0235, 0.0691 | 0.0230, 0.0684 |
 | Radial compressor | 1.27M | 200 | 45 s | 0.0735 | 0.0736 |
-| Fan stage, 18 blocks, throttled to a flow | 2.76M | 500 | 242 s | 0.0369, 0.0295 | not run |
+| Fan stage, 18 blocks, throttled to a flow, before the changes below | 2.76M | 500 | 242 s | 0.0369, 0.0295 | not run |
 
-The throttle of the fan may be what takes the time, which was not tested: flow is 0.8 per cent off its target until step 200 and within 0.1 from 360.
+### The throttle and the mixing planes
+
+Mass flow of the fan stayed 0.5 to 0.8 per cent off its target until step 200. The integral of the throttle is weighted by the CFL number, which was given as 1, and it began again from
+nothing on the full grid. It is gone from this solver: every 25 steps the pressure to hold is moved to where flow should be on target, by the slope that the last move showed. Tried on
+the fan with half the nodes each way, from the guess:
+
+| Throttle | `rf_mix` | `rf_exchange` | Settled at step | Error in flow there, per cent |
+|---|---|---|---|---|
+| Integral | 0.3 | 0.6 | 800 | -0.28 |
+| By slope over 50 steps, within 3 times the estimate | 0.3 | 0.6 | 900 | -0.02 |
+| By slope, every 10, 15, 25 or 50 | 0.3 | 0.6 | 800, 800, 750, 750 | up to 0.03 |
+| Every 25 | 1 | 1 | 800 | 0.00 |
+| | 0.3 | 0.1 | 750 | 0.01 |
+| | 0.3 | 0.03 | 600 | 0.01 |
+| | 0.15 | 0.15 | 450 | 0.02 |
+| **Kept** | **0.1** | **0.1** | **450** | **0.00** |
+| | 0.1 | 0.03 | 400 | 0.01 |
+| | 0.1 | 0.6 | diverged at 72 | |
+| Without the damping | 0.3 | 0.6 | 550 | -0.01 |
+
+- **The throttle was not what took the time.** On target from step 150, the fan still swung for 700, in the pressure that its flow needs. The mixing planes were too fast: at 0.1 most of
+  the swing goes. 0.1 with 0.03 is a little sooner, but flow is 2 per cent off on the way
+- **The slope is 3 to 4.5 times the estimate** of -rho V^2 for this fan. Over a whole chunk its drift hides it. Mass flow answers a move in about 30 steps
+- **The axial turbine does not care,** at half the nodes: 300 steps and the same losses with 0.1, 0.15 or 0.3 and 0.6
+- **No rise in CFL number after the start on half the grid.** It made no difference there to the turbine, and 50 steps to the compressor
+
+At full size, the march alone with 8 threads:
+
+| | Steps on half the grid | Settled at step | Time | Pressure held, Pa |
+|---|---|---|---|---|
+| Fan stage | 200 | 300 | 123 s | -293 |
+| Fan stage | 400 | 350 | 153 s | -455 |
+| Axial turbine | 200 | 250 | 44 s | |
+| Radial compressor | 200 | 200 | 39 s | -930 |
+
+So 200 it stays. The two ends of the fan have the same flow, but are 1 per cent apart in entropy rise and 0.3 in work, which is what this tolerance gives.
 
 **Jumping ahead from saved flows does not cure it.** Reduced rank extrapolation takes the blend of the last few flows that changes least, with weights that add to 1. Tried on flows
 saved every 10 steps of 900 on the axial turbine at 1.23M nodes, 4 to 8 of them, 10 to 40 steps apart, against each run's own end. It was not tried within a march.
