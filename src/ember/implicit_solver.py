@@ -21,6 +21,12 @@ first order, with the flux of each wave at its own speed, and only an approximat
 the derivative of :math:`R`. The converged flow has :math:`R = 0` and does not depend
 on it.
 
+Once a march is under way each step sweeps the grid one way only, forwards and backwards
+in turn, which saves a third of the time of the solve. The first
+:attr:`n_step_both <ImplicitSolver.n_step_both>` steps from a guess sweep both ways, and
+so do all of those on a coarser grid, as a flow that is still finding itself can diverge
+otherwise.
+
 Three costs are spread over steps. The matrix is built every :attr:`n_step_matrix
 <ImplicitSolver.n_step_matrix>` steps, viscous terms are updated every
 :attr:`n_step_visc <ImplicitSolver.n_step_visc>`, and the mean flow that the inlet,
@@ -134,6 +140,11 @@ class ImplicitSolver(BaseSolver):
     """Steps over which the CFL number rises, for a poor first guess; 0 for none. Only on
     the coarsest grid, if there are any."""
 
+    n_step_both: int = 50
+    """Steps at the start that sweep the grid both ways, for a poor first guess; after
+    them each sweeps one way, in turn. Coarser grids always sweep both ways, and the
+    grid given never does after one."""
+
     sf4: float = 0.005
     """Fourth-order smoothing factor. As :attr:`ember.solver.Solver.sf4`."""
 
@@ -196,7 +207,13 @@ class ImplicitSolver(BaseSolver):
         for name in ("n_step_visc", "n_step_ref"):
             if getattr(self, name) < 1:
                 raise ValueError(f"{name} must be >= 1, got {getattr(self, name)}.")
-        for name in ("n_levels", "tol_settle", "n_step_ramp", "gain_filt"):
+        for name in (
+            "n_levels",
+            "tol_settle",
+            "n_step_ramp",
+            "n_step_both",
+            "gain_filt",
+        ):
             if getattr(self, name) < 0:
                 raise ValueError(f"{name} must be >= 0, got {getattr(self, name)}.")
         for name in ("cfl", "cfl_start"):
@@ -264,9 +281,9 @@ class ImplicitSolver(BaseSolver):
     def restart(self):
         """Return a copy to go on from a solution.
 
-        It has no coarser grids and no rise in CFL number.
+        It has no coarser grids, no rise in CFL number and no steps that sweep both ways.
         """
-        return replace(self, n_levels=0, n_step_ramp=0)
+        return replace(self, n_levels=0, n_step_ramp=0, n_step_both=0)
 
     def run(self, grid, workdir=None):
         """March `grid` in place until it settles; return the history.
@@ -284,7 +301,7 @@ class ImplicitSolver(BaseSolver):
         for level in chain[1:]:
             _validate_nodes(level, hint=", or set n_levels=0")
 
-        start = replace(self, n_step=_N_COARSE, tol_settle=0.0)
+        start = replace(self, n_step=_N_COARSE, tol_settle=0.0, n_step_both=_N_COARSE)
         coarser = None
         while chain:
             level = chain.pop()
@@ -296,6 +313,8 @@ class ImplicitSolver(BaseSolver):
             conf = start if chain else self
             if coarser is not None:
                 conf = replace(conf, n_step_ramp=0)
+                if not chain:
+                    conf = replace(conf, n_step_both=0)
             history = conf._run_level(level)
             if history.diverged:
                 break
@@ -319,9 +338,11 @@ class ImplicitSolver(BaseSolver):
         ImplicitSolver
             A new robust configuration.
         """
+        n_step = self.n_step if n_step is None else n_step
         return replace(
             self,
-            n_step=self.n_step if n_step is None else n_step,
+            n_step=n_step,
+            n_step_both=n_step,
             cfl=50.0,
             cfl_start=2.0,
             n_step_ramp=80,
@@ -380,7 +401,8 @@ class _March:
         """Solve for the change of the flow, and make it."""
         if new_matrix:
             self.equations.update_matrix(cfl)
-        self.equations.solve()
+        one_way = ("forward", "backward")[i_step % 2]
+        self.equations.solve("both" if i_step < self.conf.n_step_both else one_way)
         self.equations.add()
         if self.conf.gain_filt:
             self._damp(i_step)

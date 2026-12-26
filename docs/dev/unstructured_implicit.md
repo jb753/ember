@@ -1207,6 +1207,36 @@ At full size, the march alone with 8 threads:
 
 So 200 it stays. The two ends of the fan have the same flow, but are 1 per cent apart in entropy rise and 0.3 in work, which is what this tolerance gives.
 
+### One sweep a step
+
+Every step swept the finest level forwards, went to the coarse levels and swept it back. One of the two is enough if they take turns: odd steps go to the coarse levels with all of the
+right-hand side and sweep back, even ones sweep forwards and end with the coarse levels. At full size with 8 threads, set-up and the start on half the grid included:
+
+| | Both ways | In turn | Solve, ms a step |
+|---|---|---|---|
+| Axial turbine | 43 s, 250 steps | 36 s, 250 steps | 85 to 59 |
+| Radial compressor | 37 s, 200 steps | 25 s, 150 steps | 101 to 65 |
+| Fan stage | 125 s, 300 steps | 105 s, 300 steps | 209 to 141 |
+
+Work, flow and entropy rise agree to 0.2 per cent, and entropy rise of each row to 0.6. The compressor took 200 steps and 30 s in another run, so its 150 is partly luck.
+
+- **They have to take turns.** The same way every step diverged on the turbine and the compressor at half the nodes, for either way
+- **Not from the guess.** The fan at half the nodes diverged at step 117 when they took turns from the first, at one node on the hub at a leading edge, and at 145 with 30 steps both ways
+  before. After 50 or 100 it settled, at step 550, and at 450 with both ways throughout. So the first `n_step_both=50` steps go both ways, as do all 200 on half the grid, and
+  a full grid that starts from half never does. 50 is not far from the edge: raise it for a case that diverges soon after
+- **Restarts take turns from the first step.** `turbigen iterate` at full size, 13 restarts on changed blades, none diverged:
+
+| | Both ways | In turn | March, ms a step |
+|---|---|---|---|
+| Axial turbine | 237 s, 6 iterations | 172 s, 5 iterations | 149 to 119 |
+| Radial compressor, stopped at 10 iterations | 331 s | 273 s | 153 to 123 |
+
+The compressor had the same errors in incidence at every iteration, and the same entropy rise to 0.1 per cent. An iteration fewer on the turbine is chance, from an inlet profile close to its
+tolerance.
+
+**Iterating at half the nodes first, then at full size, was not worth it.** 208 s against 237 on the turbine and 314 against 331 on the compressor, both with sweeps both ways. The blade angles
+that suit the coarse mesh are 1 degree off for the fine one, which then takes 4 to 8 iterations of its own. The fan's thin blocks cannot be halved twice.
+
 **Jumping ahead from saved flows does not cure it.** Reduced rank extrapolation takes the blend of the last few flows that changes least, with weights that add to 1. Tried on flows
 saved every 10 steps of 900 on the axial turbine at 1.23M nodes, 4 to 8 of them, 10 to 40 steps apart, against each run's own end. It was not tried within a march.
 

@@ -156,8 +156,9 @@ def test_the_right_hand_side_is_the_residual_and_the_smoothing():
 
 
 @needs_kernels
+@pytest.mark.parametrize("n_step_both", [0, 50])
 @pytest.mark.parametrize("build", [_duct, _cusped])
-def test_threads_do_not_change_the_flow(build):
+def test_threads_do_not_change_the_flow(build, n_step_both):
     pool = ember.fortran.omp_pool
     before = int(pool.pool_nthreads())
     flows = []
@@ -165,11 +166,61 @@ def test_threads_do_not_change_the_flow(build):
         for n in (1, 3):
             pool.pool_set_nthreads(n)
             grid = build()
-            ImplicitSolver(n_step=8).run(grid)
+            conf = ImplicitSolver(n_step=8, n_levels=0, n_step_both=n_step_both)
+            conf.run(grid)
             flows.append(_flow(grid))
     finally:
         pool.pool_set_nthreads(before)
     assert _off(*flows).max() < 1e-4
+
+
+def _solve(grid, sweep, before=0.0):
+    """The change by one cycle from the first residual; `before` is in its place."""
+    march = implicit_solver._March(grid, ImplicitSolver(n_step=1))
+    march.update_bconds(0)
+    march.update_residual(0, True)
+    march.equations.update_matrix(10.0)
+    march.equations.x[:] = before
+    march.equations.solve(sweep)
+    return np.array(march.equations.b).reshape(5, -1)
+
+
+@needs_kernels
+@pytest.mark.parametrize("build", [_duct, _cusped])
+def test_a_sweep_one_way_is_near_the_whole_cycle(build):
+    """At a low CFL number, as all solve the same equations."""
+    both = _solve(build(), "both")
+    size = np.linalg.norm(both, axis=1)
+    for sweep in ("forward", "backward"):
+        off = np.linalg.norm(_solve(build(), sweep) - both, axis=1)
+        assert (0 < off).any()
+        assert off.max() < 0.3 * size.max()
+
+
+@needs_kernels
+@pytest.mark.parametrize("sweep", ["both", "forward", "backward"])
+def test_no_solve_depends_on_the_change_before(sweep):
+    flows = [_solve(_cusped(), sweep, before) for before in (0.0, 1e3)]
+    assert np.array_equal(*flows)
+
+
+@needs_kernels
+def test_sweeps_alternate_after_the_first_steps(monkeypatch):
+    sweeps = []
+    solve = _implicit.Equations.solve
+
+    def spy(self, sweep="both"):
+        sweeps.append(sweep)
+        return solve(self, sweep)
+
+    monkeypatch.setattr(_implicit.Equations, "solve", spy)
+    conf = ImplicitSolver(n_step=6, n_levels=0, n_step_both=2)
+    conf.run(_duct())
+    turn = ["forward", "backward"]
+    assert sweeps == ["both"] * 2 + turn * 2
+    sweeps.clear()
+    conf.restart().run(_duct())
+    assert sweeps == turn * 3
 
 
 def test_links_across_a_cusp_conserve():
@@ -282,7 +333,8 @@ def test_a_first_march_starts_on_half_the_grid(monkeypatch):
     run_level = ImplicitSolver._run_level
 
     def spy(self, grid):
-        shapes.append((grid[0].shape, self.n_step, self.tol_settle, self.n_step_ramp))
+        conf = (self.n_step, self.tol_settle, self.n_step_ramp, self.n_step_both)
+        shapes.append((grid[0].shape, *conf))
         return run_level(self, grid)
 
     monkeypatch.setattr(ImplicitSolver, "_run_level", spy)
@@ -290,10 +342,10 @@ def test_a_first_march_starts_on_half_the_grid(monkeypatch):
     ni, nj, nk = _duct()[0].shape
     half = ((ni + 1) // 2, (nj + 1) // 2, (nk + 1) // 2)
     conf.run(_duct())
-    assert shapes == [(half, 200, 0.0, 40), ((ni, nj, nk), 5, 0.01, 0)]
+    assert shapes == [(half, 200, 0.0, 40, 200), ((ni, nj, nk), 5, 0.01, 0, 0)]
     shapes.clear()
     conf.restart().run(_duct())
-    assert shapes == [((ni, nj, nk), 5, 0.01, 0)]
+    assert shapes == [((ni, nj, nk), 5, 0.01, 0, 0)]
 
 
 class _Exit:
@@ -412,6 +464,7 @@ def test_without_the_kernels_a_run_says_so(monkeypatch):
         {"n_step_log": 0},
         {"n_step_visc": 0},
         {"n_step_ramp": -1},
+        {"n_step_both": -1},
         {"cfl": 0.0},
         {"wall_law": "none"},
     ],
@@ -430,7 +483,9 @@ def test_the_cfl_number_rises_and_then_holds():
     assert cfl[40:] == pytest.approx([conf.cfl] * 20)
     again = conf.restart()
     assert again._get_cfl(0) == (conf.cfl, True)
-    assert dataclasses.replace(again, n_step_ramp=40, n_levels=1) == conf
+    assert (
+        dataclasses.replace(again, n_step_ramp=40, n_step_both=50, n_levels=1) == conf
+    )
 
 
 def test_a_soft_start_is_gentler_and_as_long_as_asked():
@@ -439,4 +494,5 @@ def test_a_soft_start_is_gentler_and_as_long_as_asked():
     assert soft.n_step == 30 and soft.cfl < conf.cfl
     assert soft.tol_settle == 0 and soft.n_levels == 0
     assert soft.inviscid
-    assert conf.soft().n_step == 100
+    assert soft.n_step_both == 30
+    assert conf.soft().n_step == conf.soft().n_step_both == 100

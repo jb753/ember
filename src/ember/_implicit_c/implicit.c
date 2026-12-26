@@ -317,14 +317,15 @@ AI V left(V a){return _mm256_permutevar8x32_ps(a,_mm256_setr_epi32(7,0,1,2,3,4,5
 AI void put(G*L,const Ch*c,long q,const V*x,const int REG,const int last){ const long N=L->N; V see=lanes(255); if(last)for(int f=0;f<5;f++)_mm256_store_ps(L->b+8*q+f*8L*L->nc,x[f]); if(c->flag&2){int h=0;for(int z=0;z<c->m;z++)h|=(L->hide[8*q+z]==0)<<z;see=lanes(h);}
   if(REG){ F*o=L->x+c->pl; if(c->m==8)for(int f=0;f<7;f++)_mm256_storeu_ps(o+f*N,_mm256_and_ps(see,x[f]));else{const I8 k=_mm256_castps_si256(lanes((1<<c->m)-1));for(int f=0;f<7;f++)_mm256_maskstore_ps(o+f*N,k,_mm256_and_ps(see,x[f]));} }
   else { V T[8];for(int f=0;f<7;f++)T[f]=_mm256_and_ps(see,x[f]);T[7]=T[6];tr8(T);F*o=L->xj+64*(q-c->pl);for(int z=0;z<c->m;z++)_mm256_store_ps(o+8*z,T[z]); } }
-AI void sweep(G*L,long q,const int UP,const int REG){ const Ch*c=L->c+q; const long N=L->N,nb=8L*L->nc; V t[5],x[7]; for(int f=0;f<5;f++)t[f]=_mm256_load_ps(L->b+8*q+f*nb); const F*D=L->Di+DS*q; const long next=ahead(L,c,UP?-PF:PF); {const F*E=D+(UP?-DS:DS);for(int k=0;k<DS;k+=16)FETCH(E+k);} lower(L,c,t,REG,next); if(UP)upper(L,c,t,REG,aheadu(L,c,-PF));
-  if(!REG){solve(D,t,x);put(L,c,q,x,0,UP);return;}
+/* last: no sweep follows, so the change goes into b as well */
+AI void sweep(G*L,long q,const int UP,const int REG,const int last){ const Ch*c=L->c+q; const long N=L->N,nb=8L*L->nc; V t[5],x[7]; for(int f=0;f<5;f++)t[f]=_mm256_load_ps(L->b+8*q+f*nb); const F*D=L->Di+DS*q; const long next=ahead(L,c,UP?-PF:PF); {const F*E=D+(UP?-DS:DS);for(int k=0;k<DS;k+=16)FETCH(E+k);} lower(L,c,t,REG,next); if(UP)upper(L,c,t,REG,aheadu(L,c,-PF));
+  if(!REG){solve(D,t,x);put(L,c,q,x,0,last);return;}
   const int*o=L->off+c->off; const SF*S=L->S+32*c->e;const F*K=L->K+8L*c->k,*X=L->x+c->pl; const V Om=_mm256_load_ps(L->Om+8*q); const Co a=coef(L,Om,S,K,o,1),b=coef(L,Om,S+32,K+8,o+1,1); V s1[7],s2[7],see=lanes(255); if(c->flag&2){int h=0;for(int z=0;z<c->m;z++)h|=(L->hide[8*q+z]==0)<<z;see=lanes(h);}
   if(!UP){ const V odd=lanes(ODD),two=lanes(ODD&((1<<(c->m-1))-1)); if(c->flag&4){const V l0=lanes(1);for(int f=0;f<7;f++)s1[f]=_mm256_and_ps(l0,_mm256_loadu_ps(X+f*N-1));apply(&a,s1,t);}
     solve(D,t,x); for(int f=0;f<7;f++){V y=_mm256_and_ps(see,x[f]);s1[f]=_mm256_and_ps(odd,left(y));s2[f]=_mm256_and_ps(two,right(y));} }
   else { const V odd=lanes(ODD),even=lanes(EVEN),l0=lanes(1),lm=lanes(1<<(c->m-1)); V m1[7],m2[7]; for(int f=0;f<7;f++){m1[f]=_mm256_loadu_ps(X+f*N-1);m2[f]=_mm256_loadu_ps(X+f*N+1);s1[f]=_mm256_and_ps(odd,m1[f]);s2[f]=_mm256_and_ps(odd,m2[f]);} apply(&a,s1,t);apply(&b,s2,t);
     solve(D,t,x); for(int f=0;f<7;f++){V y=_mm256_and_ps(see,x[f]);s1[f]=_mm256_and_ps(even,_mm256_blendv_ps(left(y),m1[f],l0));s2[f]=_mm256_and_ps(even,_mm256_blendv_ps(right(y),m2[f],lm));} }
-  apply(&a,s1,t);apply(&b,s2,t);solve(D,t,x);put(L,c,q,x,1,UP); }
+  apply(&a,s1,t);apply(&b,s2,t);solve(D,t,x);put(L,c,q,x,1,last); }
 /* ---- coarse levels, of stored blocks. A sum for each column of the blocks, as one for all waits on itself ---- */
 AI void blocks(const int*nb,const H*M,const F*x,long k0,long k1,V*t,const int way){ nb+=k0;M+=25*k0; for(long k=k0;k<k1;k++,nb++,M+=25){const F*y=x+8L**nb;FETCH(M+way*400);
     #pragma GCC unroll 5
@@ -376,11 +377,15 @@ void coarser(const Lev*A,Lev*B){
     for(long I=a;I<b;I++)inv5(B->D+25*I,B->Di+25*I); } }
 enum{GAM=2,GAM1=1}; /* Visits of each coarse level from the one above, and of the first */
 AI void walls(const G*L,const Ch*c,long q,V*t){ for(int z=0;z<c->m;z++){int w=L->iw[8*q+z];if(w<0)continue;F o[8];_mm256_storeu_ps(o,t[z]);Pi(L->proj+9*w,L->r[8*q+z],L->Om[8*q+z],o);t[z]=_mm256_loadu_ps(o);} }
-/* What is left of a chunk after a sweep from zero, onto its groups; and the change of the groups onto it */
-AI void onto(G*L,Lev*C,long q){ const long N=L->N; const V z0=_mm256_setzero_ps(); const Ch*c=L->c+q; V t[8]={z0,z0,z0,z0,z0,z0,z0,z0};
+/* From the nodes of a chunk onto their groups */
+AI void bring(const G*L,Lev*C,const Ch*c,long q,V*t){ tr8(t); if(c->flag&1)walls(L,c,q,t); for(int z=0;z<c->m;z++){int I=L->g[8*q+z];if(I<0)continue;F*B=C->b+8L*I;_mm256_storeu_ps(B,ADD(_mm256_loadu_ps(B),t[z]));} }
+/* What is left of a chunk after a sweep from zero, or all of it if there was none, onto its groups; and the change of the groups onto it */
+AI void onto(G*L,Lev*C,long q,const int swept){ const long N=L->N; const V z0=_mm256_setzero_ps(); const Ch*c=L->c+q; V t[8]={z0,z0,z0,z0,z0,z0,z0,z0};
+    if(!swept){for(int f=0;f<5;f++)t[f]=_mm256_load_ps(L->b+8*q+f*8L*L->nc);bring(L,C,c,q,t);return;}
     if(c->reg){upper(L,c,t,1,aheadu(L,c,PF));const int*o=L->off+c->off;const SF*S=L->S+32*c->e;const F*K=L->K+8L*c->k,*X=L->x+c->pl;const V Om=_mm256_load_ps(L->Om+8*q); const Co a=coef(L,Om,S,K,o,1),b=coef(L,Om,S+32,K+8,o+1,1);V u1=lanes(c->up1),u2=lanes(c->up2),x[7];for(int f=0;f<7;f++)x[f]=_mm256_and_ps(u1,_mm256_loadu_ps(X+f*N-1));apply(&a,x,t);for(int f=0;f<7;f++)x[f]=_mm256_and_ps(u2,_mm256_loadu_ps(X+f*N+1));apply(&b,x,t);} else upper(L,c,t,0,aheadu(L,c,PF));
-    tr8(t); if(c->flag&1)walls(L,c,q,t); for(int z=0;z<c->m;z++){int I=L->g[8*q+z];if(I<0)continue;F*B=C->b+8L*I;_mm256_storeu_ps(B,ADD(_mm256_loadu_ps(B),t[z]));} }
-AI void back(G*L,Lev*C,long q){ const long N=L->N; const V z0=_mm256_setzero_ps(); const Ch*c=L->c+q; V t[8]; for(int z=0;z<8;z++){int I=L->g[8*q+z];t[z]=I<0?z0:_mm256_loadu_ps(C->x+8L*I);} if(c->flag&1)walls(L,c,q,t); tr8(t);
+    bring(L,C,c,q,t); }
+AI void back(G*L,Lev*C,long q,const int last){ const long N=L->N; const V z0=_mm256_setzero_ps(); const Ch*c=L->c+q; V t[8]; for(int z=0;z<8;z++){int I=L->g[8*q+z];t[z]=I<0?z0:_mm256_loadu_ps(C->x+8L*I);} if(c->flag&1)walls(L,c,q,t); tr8(t);
+    if(last)for(int f=0;f<5;f++){F*o=L->b+8*q+f*8L*L->nc;_mm256_store_ps(o,ADD(_mm256_load_ps(o),t[f]));}
 
     #define BACK(at) V d[7]={t[0],t[1],t[2],t[3],t[4],FMA(at(P0),t[0],MUL(S1(L->gm1),_mm256_fnmadd_ps(at(VX),t[1],_mm256_fnmadd_ps(at(VR),t[2],_mm256_fnmadd_ps(at(W_),t[3],t[4]))))),MUL(t[3],at(IR2))}
     #define AT(f) _mm256_loadu_ps(L->st+(f)*N+*o)
@@ -389,37 +394,42 @@ AI void back(G*L,Lev*C,long q){ const long N=L->N; const V z0=_mm256_setzero_ps(
     else{V s[8];for(int z=0;z<8;z++)s[z]=_mm256_load_ps(L->sj+64*(q-c->pl)+8*z);tr8(s);BACK(ATJ);V T[8];for(int f=0;f<7;f++)T[f]=d[f];T[7]=z0;tr8(T);F*o=L->xj+64*(q-c->pl);for(int z=0;z<c->m;z++)_mm256_store_ps(o+8*z,ADD(_mm256_load_ps(o+8*z),T[z]));} }
 /* The regular chunks, plane by plane, each thread the next one not taken yet. A line waits for the next one of the plane before, as its links reach no further, so the order is that of one thread */
 AI void await(const long*p,long*had,long v){ if(*had>=v)return; int n=0; while((*had=__atomic_load_n(p,__ATOMIC_ACQUIRE))<v){_mm_pause();if(++n>20000){sched_yield();n=0;}} }
-NOINL void regular(G*L,const int up,long ep){ const long nt=omp_get_num_threads(),nu=L->nu; const int*ls=L->ls; long*next=L->prog+16*nu+8*up; /* set to 0 before */
+NOINL void regular(G*L,const int up,const int last,long ep){ const long nt=omp_get_num_threads(),nu=L->nu; const int*ls=L->ls; long*next=L->prog+16*nu+8*up; /* set to 0 before */
   for(long v;(v=__atomic_fetch_add(next,1,__ATOMIC_RELAXED))<nu;){ const long u=up?nu-1-v:v,a=L->ul[u],n=L->ul[u+1]-a,o=up?u+1:u-1; const int wait=nt>1&&(up?u+1<nu&&!L->uf[u+1]:!L->uf[u]); long had=0;
-    for(long l=0;l<n;l++){ if(wait)await(L->prog+16*o,&had,ep+(l+2<n?l+2:n)); if(!up)for(long q=ls[a+l];q<ls[a+l+1];q++)sweep(L,q,0,1);else for(long q=ls[a+n-l]-1;q>=ls[a+n-l-1];q--)sweep(L,q,1,1); __atomic_store_n(L->prog+16*u,ep+l+1,__ATOMIC_RELEASE); } } }
+    for(long l=0;l<n;l++){ if(wait)await(L->prog+16*o,&had,ep+(l+2<n?l+2:n)); if(!up)for(long q=ls[a+l];q<ls[a+l+1];q++)sweep(L,q,0,1,last);else for(long q=ls[a+n-l]-1;q>=ls[a+n-l-1];q--)sweep(L,q,1,1,last); __atomic_store_n(L->prog+16*u,ep+l+1,__ATOMIC_RELEASE); } } }
 /* Rows of eight from node k0 on, of seven numbers by place and an eighth from A8 */
 NOINL void fetchj(const G*L,const F*A,const F*A8,F*o,long k0){ const long N=L->N,nj=L->nj; ROWS(i,k0/8,(nj+7)/8){ V t[8]; const I8 k=_mm256_loadu_si256((const I8*)(L->jpl+8*i)); for(int f=0;f<7;f++)t[f]=_mm256_i32gather_ps(A+f*N,k,4); t[7]=_mm256_i32gather_ps(A8,k,4); tr8(t); for(int z=0;z<8;z++)_mm256_store_ps(o+64*i+8*z,t[z]); } }
 /* The changes at joins from the rows to all their places */
 NOINL void tell(const G*L){ const long N=L->N; ROWS(i,0,L->ncpl){ const F*v=L->xj+8L*L->cid[i];F*x=L->x+L->cpl[i]; for(int f=0;f<7;f++)x[f*N]=v[f]; } }
 /* The rows of their own nodes hold from one pass to the next; those of others are read again */
-NOINL void joins(G*L,const int up){ fetchj(L,L->x,L->x,L->xj,8L*(L->nc-L->jc[0])); if(!up)for(int k=0;k<L->njc;k++){ROWS(q,L->jc[k],L->jc[k+1])sweep(L,q,0,0);}else for(int k=L->njc-1;k>=0;k--){ROWS(q,L->jc[k],L->jc[k+1])sweep(L,q,1,0);} tell(L); }
-NOINL void ontos(G*L,Lev*C){ const long nreg=L->jc[0]; ROWS(i,0,C->n)memset(C->b+8*i,0,32);
+NOINL void joins(G*L,const int up,const int last){ fetchj(L,L->x,L->x,L->xj,8L*(L->nc-L->jc[0])); if(!up)for(int k=0;k<L->njc;k++){ROWS(q,L->jc[k],L->jc[k+1])sweep(L,q,0,0,last);}else for(int k=L->njc-1;k>=0;k--){ROWS(q,L->jc[k],L->jc[k+1])sweep(L,q,1,0,last);} tell(L); }
+/* With no sweep before, the change is zero and the coarse levels take all of b */
+NOINL void ontos(G*L,Lev*C,const int swept){ const long nreg=L->jc[0]; ROWS(i,0,C->n)memset(C->b+8*i,0,32);
+  if(!swept){ROWS(i,0,7*L->N/16)memset(L->x+16*i,0,64); /* N is a multiple of 16 */ ROWS(q,0,L->nc-nreg)memset(L->xj+64*q,0,256);}
   for(int y=0;y<L->nrt;y++){
     #pragma omp for schedule(dynamic,1)
-    for(int e=L->rp[y];e<L->rp[y+1];e++)for(long q=L->sec[L->ro[e]];q<L->sec[L->ro[e]+1];q++)onto(L,C,q);
-  } for(int k=0;k<L->ntn;k++){ROWS(q,L->jp[k],L->jp[k+1])onto(L,C,nreg+L->jo[q]);} }
-NOINL void backs(G*L,Lev*C){ const long nreg=L->jc[0]; /* apart, as a join chunk takes far longer */
+    for(int e=L->rp[y];e<L->rp[y+1];e++)for(long q=L->sec[L->ro[e]];q<L->sec[L->ro[e]+1];q++)onto(L,C,q,swept);
+  } for(int k=0;k<L->ntn;k++){ROWS(q,L->jp[k],L->jp[k+1])onto(L,C,nreg+L->jo[q],swept);} }
+NOINL void backs(G*L,Lev*C,const int last){ const long nreg=L->jc[0]; /* apart, as a join chunk takes far longer */
   #pragma omp for schedule(static) nowait
-  for(long q=0;q<nreg;q++)back(L,C,q);
-  ROWS(q,nreg,L->nc)back(L,C,q); }
+  for(long q=0;q<nreg;q++)back(L,C,q,last);
+  ROWS(q,nreg,L->nc)back(L,C,q,last); }
 /* The nodes in the links of the nq join chunks, each once, by a place of theirs: their own, by lane, then the others in the order met. A link has a node by the copy in its own block, so two places may be one node: ids has the node of each place. off: from the first of those chunks on, n of it; mark: n0 numbers, one a node. Returns how many, made up to eights with the last */
 long compact(long nq,const Ch*restrict c,long n,const int*restrict off,const int*restrict ids,long n0,int*restrict mark,int*restrict jid,int*restrict jpl){ memset(mark,-1,4*n0); long m=8*nq;
   for(long q=0;q<nq;q++)for(int z=0;z<8;z++){const int o=off[c[q].off-c[0].off+(z<c[q].m?z:0)];jpl[8*q+z]=o;if(z<c[q].m)mark[ids[o]]=(int)(8*q+z);}
   for(long i=0;i<n;i++){const int o=ids[off[i]];int k=mark[o];if(k<0){k=mark[o]=(int)m;jpl[m++]=off[i];}jid[i]=k;} for(long k=m;k<(m+7)/8*8;k++)jpl[k]=m?jpl[m-1]:0; return m; }
 /* The places of their own in order, and the lane of each, from the lists of copies. mark: N numbers. Returns how many */
 long places(long nl,const int*restrict cs,const int*restrict cp,long N,int*restrict mark,int*restrict cpl,int*restrict cid){ memset(mark,-1,4*N); for(long l=0;l<nl;l++)for(int k=cs[l];k<cs[l+1];k++)mark[cp[k]]=(int)l; long m=0; for(long o=0;o<N;o++)if(mark[o]>=0){cpl[m]=(int)o;cid[m++]=mark[o];} return m; }
-void vcycle(G*L,Lev*C,int nl){ const long ep=L->ep+=1L<<21; L->prog[16*L->nu]=L->prog[16*L->nu+8]=0;
+/* A forward sweep, the coarse levels and a backward sweep; part: 1 to leave out the backward one, 2 the forward one */
+void vcycle(G*L,Lev*C,int nl,int part){ const long ep=L->ep+=1L<<21; const int fore=part!=2,aft=part!=1; L->prog[16*L->nu]=L->prog[16*L->nu+8]=0;
   #pragma omp parallel
-  { regular(L,0,ep);
+  { if(fore){regular(L,0,!aft,ep);
     #pragma omp barrier
-    joins(L,0); ontos(L,C); for(int k=0;k<GAM1;k++)pcycle(L,C,L->h,0,nl-1,GAM,k==0); backs(L,C); joins(L,1); regular(L,1,ep+(1L<<20)); } }
-/* One cycle from b, and the change into b, limited as the package limits it. n: nodes */
-void step(G*L,Lev*C,int nl,long n,F dampin){ vcycle(L,C,nl); const long nb=8L*L->nc; F m[5];F*b=L->b; for(int c=0;c<5;c++){const F*x=b+c*nb;double t=0;
+    joins(L,0,!aft);}
+    ontos(L,C,fore); for(int k=0;k<GAM1;k++)pcycle(L,C,L->h,0,nl-1,GAM,k==0); backs(L,C,!aft);
+    if(aft){joins(L,1,1); regular(L,1,1,ep+(1L<<20));} } }
+/* One cycle from b, and the change into b, limited as the package limits it. n: nodes; part: as above */
+void step(G*L,Lev*C,int nl,long n,F dampin,int part){ vcycle(L,C,nl,part); const long nb=8L*L->nc; F m[5];F*b=L->b; for(int c=0;c<5;c++){const F*x=b+c*nb;double t=0;
     #pragma omp parallel for reduction(+:t)
     for(long i=0;i<nb;i+=4096){F s=0;long e=i+4096<nb?i+4096:nb;for(long j=i;j<e;j++)s+=fabsf(x[j]);t+=s;}m[c]=dampin>0&&t>0?(F)(n/(t*dampin)):0;}
   if(dampin>0)

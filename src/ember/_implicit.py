@@ -52,6 +52,9 @@ def _fields(kind, names):
     return [(name, kind) for name in names.split()]
 
 
+_SWEEPS = ("both", "forward", "backward")  # By number in the C
+
+
 class _Level(ctypes.Structure):
     """``Lev`` of the C: a coarse level."""
 
@@ -774,10 +777,15 @@ class Equations:
         for block, mean in zip(self.blocks, means):
             _call("sfd", mean.size, gain, rate, block.conserved_nd, mean)
 
-    def solve(self):
-        """Find the change of every node, by one multigrid cycle."""
-        fine = ctypes.byref(self.c_fine)
-        _call("step", fine, self.c_levels, len(self.levels), self.n, self.dampin)
+    def solve(self, sweep="both"):
+        """Find the change of every node, by one multigrid cycle.
+
+        With `sweep` as "forward" or "backward" the other sweep of the finest level is
+        left out, for two thirds of the time. A march is stable only if they alternate.
+        """
+        fine, part = ctypes.byref(self.c_fine), _SWEEPS.index(sweep)
+        args = (fine, self.c_levels, len(self.levels), self.n, self.dampin)
+        _call("step", *args, part)
 
     def update_matrix(self, cfl):
         """Linearise about the flow as it is, for a CFL number."""
