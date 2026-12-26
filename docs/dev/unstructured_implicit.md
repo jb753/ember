@@ -1053,7 +1053,7 @@ The implicit step on threads (`OMP_NUM_THREADS`), with results that do not depen
 - **Regular chunks** go plane by plane, each thread every n-th plane of constant k. A line waits until the plane before has done the line after it. The order is that of one thread
 - **Chunks on joins** are by colour, eight nodes of one colour to a chunk, all chunks of a colour at once
 - **Coarse levels** of over 4,000 rows are numbered by colour; the rest are done by one thread. Steps did not grow
-- **Restriction and the matrix build** go by 64 runs of chunks, in turns within which no two runs share a group
+- **Restriction and the matrix build** go by 256 runs of chunks, in turns within which no two runs share a group
 
 Time of a step in ms, one socket, on the turbine of 456k nodes (30 steps from the start, matrix builds included) and the cusped turbine of 1.24M (without builds):
 
@@ -1064,17 +1064,33 @@ Time of a step in ms, one socket, on the turbine of 456k nodes (30 steps from th
 | 4 | 230 | 217 | | |
 | 8 | 155 | 203 | 167 | 210 |
 
-The rows for 2 and 4 threads, and the cusped turbine, are from before the filter had threads.
+These are from before the last three changes below, and the rows for 2 and 4 threads and the cusped turbine from before the filter had threads.
 
-On 8 threads the turbine with damping took 17.5, 18.7 and 20.2 s, set-up included, to the three ends that took 45, 49 and 53 s on one. The structured times on 8 threads were not
-run to the end: scaled by its time of a step they are 254, 364 and 475 s, so 15, 19 and 24 times, against 10, 13 and 16 on one thread.
+Seconds to the three ends on the turbine with damping, set-up included:
+
+| | Flow 1%, efficiency 0.5 | Flow 0.3%, efficiency 0.3 | Losses 2% |
+|---|---|---|---|
+| Before threads, one core | 45 | 49 | 53 |
+| Now, 1 thread | 48.5 | 52.4 | 57.0 |
+| 8 threads | 15.6 | 16.9 | 18.3 |
+| 16, both sockets, `numactl --interleave=all` | 14.5 | 15.6 | 16.9 |
+| Structured, 8 or 16 threads, scaled by its time of a step | 254 | 364 | 475 |
+
+So 16, 22 and 26 times on 8 threads. One thread is some 7 per cent slower than before there were any. The structured solver takes 0.203 s a step on 8 threads and on 16.
+
+- **The matrix is built every 40 steps** after step 40, and not every 20. Steps are the same on both turbines and both compressors
+- **Set-up on 8 threads is 0.7 s from 1.35** in the timing by parts, with threads in `rows`, `pack`, `targets`, `collect` and `remap`. The lists are those of one thread, to the bit
+- **A build is 128 ms from 196,** with threads in `halve` and `coarser`. The runs of chunks are 256 from 64, which brings restriction from 12 to 10.5 ms
+
+Tried and dropped: viscous terms every 6 steps diverge (4 is safe on the turbine, but near the edge); boundary conditions updated every 2 settle worse; telling other threads of lines
+less often in the sweeps is slower, 59 ms a solve at every line, 61 at every 6 chunks and 79 at 24.
 
 **The filter** is that of `smooth3d_adaptive`, which has no threads, written again as `smooth` in `gridin.c`. It gives the change alone, as that is all the step needs, plane by plane
 from the flow as it was, so no copy is smoothed and taken away again. It agrees with the package to 1e-9 of the flow (`check_smooth.py`), and took 4 ms on 8 threads to the package's 21,
 and 19 to 21 on one. The structured solver would gain from the same.
 
-The solve is 4.3 to 5.1 times faster on 8 threads. What is left is serial: the boundary conditions in Python (23 ms of 141 a step, over 130 steps), and the set-up (1.7 s).
-Not tried: both sockets, where memory should be placed by the thread that uses it.
+Of 132 ms a step on 8 threads the solve is 60, the boundary conditions 23 and the viscous terms 17. The last two are mostly the package's own Python, spread thin. `carve_view` calls
+`np.prod` on small tuples: `math.prod` there would take 10 ms off each call of `update_sources`, from 40. Not tried: placing memory by the thread that uses it.
 
 ## What it would take to match the structured solver
 

@@ -3,7 +3,7 @@ Only the linear equations are on nodes merged at joins, by `gridin.c`. `Implicit
 import os,sys,time,ctypes as C,numpy as np
 import ember.grid,ember.fortran
 from ember.grid import _SF2_MAX
-B=os.path.dirname(os.path.abspath(__file__)); lib=C.CDLL(B+"/"+os.environ.get("GRIDSO","gridkern.so")); ul=C.CDLL(B+"/setup.so"); ul.collapse.restype=C.c_long
+B=os.path.dirname(os.path.abspath(__file__)); lib=C.CDLL(B+"/"+os.environ.get("GRIDSO","gridkern.so")); ul=C.CDLL(B+"/setup.so"); lib.collect.restype=C.c_long
 for _k in "merge face project rows number lines apart stretches targets".split(): getattr(lib,_k).restype=C.c_long
 p=lambda a:None if a is None else a.ctypes.data_as(C.c_void_p); f=C.c_float; ln=C.c_long; ci=C.c_int
 class Lev(C.Structure): _fields_=[("n",ci)]+[(k,C.c_void_p) for k in "st nb M D Di g x b r em".split()]
@@ -26,7 +26,7 @@ def merge(g):
     m=int(n0[-1]); ids,first,many,cpy=(np.empty(m,"i4") for _ in range(4)); cst=np.empty(m+1,"i8"); n=lib.merge(ln(m),ln(u.size),p(u),p(v),p(ids),p(first),p(many),p(cst),p(cpy)); return ids,first[:n].copy(),many[:n].copy(),cst[:n+1].copy(),cpy
 def _by(a,on,sn,t,fill): o=al(sn.size,t,fill); o[on]=np.asarray(a)[sn[on]]; return o
 class Implicit:
-    builds=(0,5)+tuple(range(20,20000,20)); slope=2.; vevery=3; vstart=5; dampin=25.; sf4=.005; sf2=1.; gam=2; gam1=1; bycell=False; tilt=True; s2max=_SF2_MAX; keep_links=False; by_colour=True
+    builds=(0,5,20)+tuple(range(40,20000,40)); slope=2.; vevery=3; vstart=5; dampin=25.; sf4=.005; sf2=1.; gam=2; gam1=1; bycell=False; tilt=True; s2max=_SF2_MAX; keep_links=False; by_colour=True
     def __init__(s,grid,cfl=1000.,sig=.3,rf=.6,ef=.05,wc=1.,ws=1.,viscous=True,group="cell",sfd=.0125,sfdmax=.05,sfdw=30.,sfdat=40,ramp=None,**kw):
         """ramp=(c,n): CFL from c up to `cfl` in equal ratios over n steps, for a poor first guess, with the matrix built every 4 steps on the way.
         sfd: gain a step for each tenfold fall in the change per step after step `sfdat`, up to `sfdmax`; the mean is over `sfdw` steps. 0 for none"""
@@ -58,7 +58,7 @@ class Implicit:
         s.seg=[]; t=np.empty(3*(int(shp.prod(1).max())+1),"i4")  # Stretches with places and lanes both in a row
         for q,b in enumerate(bs): k=lib.stretches(ln(b.size),b.ni,p(s.ids[n0[q]:]),p(lane),p(t)); s.seg.append(t[:3*k+3].copy())
         s.wl=lane[s.wn]; s.wn=home[s.wn]; s.iw=by(s.iwn,"i4",-1); s.hide=by(s.hiden,"i4"); s.gi=by(g0,"i4",-1); gp=g0[s.ids]; s.wp=s.iwn[s.ids]; s.ts=np.empty(8*nc_+1,"i4"); te,tw=(np.empty(40*n,"i4") for _ in "ab"); e=lib.targets(ln(nc_),p(s.ch),p(s.off),p(s.sl),p(gp),p(s.wp),p(s.keep[1]["st"]),p(s.ts),p(te),p(tw)); s.te=te[:e+1].copy(); s.tw=tw[:e+1].copy(); s.r=by(r,fill=1); w=np.empty(n,"f4"); w[s.ids]=np.repeat(np.array(s.Om,"f4"),[b.size for b in bs]); s.om=by(w); s.many=by(s.many,fill=1); s.nround=by(s.nround,fill=1)
-        s.ul=np.concatenate([[0],np.cumsum(np.repeat(shp[:,1],shp[:,2]))]).astype("i4"); s.uf=np.concatenate([np.arange(k)==0 for k in shp[:,2]]).astype("i4"); s.prog=np.zeros(16*s.uf.size+16,"i8"); s.sec,s.runo,s.runp=(np.empty(65,"i4") for _ in range(3)); ng=ln(s.sizes[1]); s.nrt=lib.runs(ln(nreg),64,ng,p(s.gi),p(s.sec),p(s.runo),p(s.runp)); assert s.nrt>0; k=C.c_void_p(s.gi.ctypes.data+32*nreg); s.jo=np.empty(nc_-nreg+1,"i4"); s.jp=np.empty(129,"i4"); s.ntn=lib.turns(ln(nc_-nreg),ng,k,p(s.jo),p(s.jp)); assert s.ntn>=0
+        s.ul=np.concatenate([[0],np.cumsum(np.repeat(shp[:,1],shp[:,2]))]).astype("i4"); s.uf=np.concatenate([np.arange(k)==0 for k in shp[:,2]]).astype("i4"); s.prog=np.zeros(16*s.uf.size+16,"i8"); s.sec,s.runo,s.runp=(np.empty(257,"i4") for _ in range(3)); ng=ln(s.sizes[1]); s.nrt=lib.runs(ln(nreg),256,ng,p(s.gi),p(s.sec),p(s.runo),p(s.runp)); assert s.nrt>0; k=C.c_void_p(s.gi.ctypes.data+32*nreg); s.jo=np.empty(nc_-nreg+1,"i4"); s.jp=np.empty(129,"i4"); s.ntn=lib.turns(ln(nc_-nreg),ng,k,p(s.jo),p(s.jp)); assert s.ntn>=0
         s.sp=[np.searchsorted(t[:-3:3],np.arange(b.nk+1)*b.ni*b.nj).astype("i4") for b,t in zip(bs,s.seg)]; s.nreg8=ln(8*nreg)
         s.st=al(10*N,fill=1); s.x=al(7*N); s.b=al(5*8*nc_); s.Di=al(248*nc_); s.wd=al(8*nc_); s.dt=al(8*nc_,fill=1); s.wt=al(8*nc_); s.kc=al(3*nc+16) if viscous else None
         fl=bs[0].fluid; b=bs[0]; b.update_primitive(); s.gm1=float(np.mean(fl.get_gamma(b._rho_nd_uninit,b.u_nd)))-1; s.mu=float(fl._mu_nd)/b.L_ref if viscous else 0.
@@ -81,7 +81,7 @@ class Implicit:
                 if top: S1,N1=np.empty(n+1,"i4"),np.empty(nb.size+1,"i4"); lib.open_links(ln(n),p(S),p(nb),p(hide),p(S1),p(N1)); N1=N1[:S1[-1]]
                 g=np.empty(n,"i4"); ember.fortran.us_group(S1,N1,g); m=lib.number(ln(n),p(hide) if top else None,p(g))
             if m>.8*n: break
-            em=np.empty(nb.size,"i4"); S1=np.empty(m+1,"i4"); N1=np.empty(nb.size,"i4"); W1=np.empty(nb.size,"f4"); e=ul.collapse(ln(n),p(S),p(nb),p(w),p(g),ln(m),-2147483648,p(np.empty(m+1,"i4")),p(np.empty(n,"i4")),p(np.empty(m,"i4")),p(S1),p(N1),p(W1),p(em)); N1=N1[:e].copy()
+            em=np.empty(nb.size,"i4"); S1=np.empty(m+1,"i4"); N1=np.empty(nb.size,"i4"); W1=np.empty(nb.size,"f4"); e=lib.collect(ln(n),p(S),p(nb),p(w),p(g),ln(m),-2147483648,p(np.empty(m+1,"i4")),p(np.empty(n,"i4")),p(np.empty(m,"i4")),p(S1),p(N1),p(W1),p(em)); N1=N1[:e].copy()
             c=np.zeros(m,"i4"); k=lib.colour(ln(m),p(S1),p(N1),None,p(c)) if m>4000 and s.by_colour else 0; assert k>=0; Q=np.argsort(c,kind="stable").astype("i4"); P1=np.empty(m,"i4"); P1[Q]=np.arange(m,dtype="i4"); s.cols.append(np.concatenate([[0],np.cumsum(np.bincount(c,minlength=k))]).astype("i4") if k else np.zeros(1,"i4"))
             S2,N2,pm,em2=np.empty(m+1,"i4"),np.empty(e,"i4"),np.empty(e,"i4"),np.empty(nb.size,"i4"); lib.relabel(ln(m),p(S1),p(N1),p(P1),p(Q),p(S2),p(N2),p(pm)); lib.remap(ln(nb.size),p(em),p(pf),p(pm),p(P1),p(em2)); g2=np.where(g>=0,P1[g],-1).astype("i4")
             if P is not None: h=np.empty(n,"i4"); h[P]=g2; g2=h
@@ -128,7 +128,7 @@ class Implicit:
             b.fluid.get_a(b._rho_nd_uninit,b.u_nd,out=a); lib.state(ln(b.size),p(b.conserved_nd),p(b.P_nd),p(b.u_nd),p(a),p(b.r_nd),f(s.gm1),ln(s.N),C.c_void_p(s.st.ctypes.data+4*int(s.n0[q])))
             if s.viscous: mt=b._get_data_by_keys(("mu_turb",),raise_uninit=False); lib.strength(*b.shape,C.c_void_p(s.g.ctypes.data+12*int(s.c0[q])),p(mt),f(s.mu),f(s.slope),ln(s.ncell),C.c_void_p(s.kc.ctypes.data+4*int(s.c0[q])))
         s.wd[:]=0; lib.drag(ln(len(s.wn)),p(s.wn),p(s.wl),p(s.A),p(s.st),p(s.rp),ln(s.N),f(s.mu),f(s.slope),p(s.wd)); lib.build(C.byref(s.G),s.La,p(s.dt),f(s.now),p(s.kc),p(s.rp),p(s.wp))
-        for l in range(len(s.La)-1): lib.galerkin(C.byref(s.La,l*C.sizeof(Lev)),C.byref(s.La,(l+1)*C.sizeof(Lev)))
+        for l in range(len(s.La)-1): lib.coarser(C.byref(s.La,l*C.sizeof(Lev)),C.byref(s.La,(l+1)*C.sizeof(Lev)))
         for l in range(len(s.La)): lib.halve(C.byref(s.La,l*C.sizeof(Lev)),C.byref(s.half,l*C.sizeof(Half)))
     def advance(s):
         s.t0=time.perf_counter(); up=s.ramp and s.i<=s.ramp[1]; build=s.i%4==0 or s.i==s.ramp[1] if up else s.i in s.builds; s.now=s.ramp[0]*(s.cfl/s.ramp[0])**(s.i/s.ramp[1]) if up else s.cfl; s.residual(build)

@@ -83,10 +83,10 @@ long project(long n,int on,const double*restrict N6,int*restrict iwn,int*restric
     if(any){iwn[i]=(int)q;wi[q]=(int)i;for(int x=0;x<9;x++)proj[9*q+x]=(F)P[x/3][x%3];q++;} } return q; }
 /* Links of every node, lower first and ascending. ids: node of each place in the blocks, one block after another; cst, cpy: places of each node; bl: block of each place. L and nb, the other node of each, have room for 26 a node off the joins and NL on them.
    ax: cells round each link along the mesh, NA of them, or -1; along: how many such links; most: greatest area. Returns how many links */
-long rows(long n,const int*restrict ids,const int*restrict shp,const long*restrict n0,const long*restrict c0,const F*restrict B,const F*restrict r,const F*restrict ir2,const long*restrict cst,const int*restrict cpy,const unsigned short*restrict bl,long ncell,int*restrict st,Ln*restrict L,int*restrict nb,int*restrict ax,long*along,F*most){
-  struct{int h,dir,nw,d[3];double w[3];}tb[8][8]; long q=0,nx_=0; F top=0; st[0]=0; /* tb: from corner z of a cell to y, the place among the 27 round a node, direction if along the mesh or -1, and parts of the area */
+static long rowpart(long m0,long m1,const int*restrict ids,const int*restrict shp,const long*restrict n0,const long*restrict c0,const F*restrict B,const F*restrict r,const F*restrict ir2,const long*restrict cst,const int*restrict cpy,const unsigned short*restrict bl,long ncell,int*restrict st,Ln*restrict L,int*restrict nb,int*restrict ax,long*along,F*most){
+  struct{int h,dir,nw,d[3];double w[3];}tb[8][8]; long q=0,nx_=0; F top=*most; /* tb: from corner z of a cell to y, the place among the 27 round a node, direction if along the mesh or -1, and parts of the area */
   for(int z=0;z<8;z++)for(int y=0;y<8;y++){int h=0,k=0,dd=0;for(int d=0,m=1;d<3;d++,m*=3){int w=(z>>d&1)-(y>>d&1);h+=(1-w)*m;if(w){tb[z][y].d[k]=3*d;tb[z][y].w[k++]=.125*w;dd=d;}}tb[z][y].h=h;tb[z][y].nw=k;tb[z][y].dir=k==1?dd:-1;}
-  for(long m=0;m<n;m++){ int k=0,plain=cst[m+1]-cst[m]==1; Ln*l=L+q;
+  for(long m=m0;m<m1;m++){ int k=0,plain=cst[m+1]-cst[m]==1; Ln*l=L+q;
     if(plain){ const long at0=cpy[cst[m]]; const int b=bl[at0],*s=shp+3*b; const long at=at0-n0[b],sx=s[0],sy=sx*s[1],cx=sx-1,cy=cx*(s[1]-1); const int p[3]={(int)(at%sx),(int)(at/sx%s[1]),(int)(at/sy)}; const long ic0=c0[b]+p[0]+cx*p[1]+cy*p[2];
       __m128 S[27]; int nx[27]={0},cl[27][NA],seen=0,to[26]; for(int h=0;h<27;h++)S[h]=_mm_setzero_ps(); signed char o[26];
       for(int z=0;z<8;z++){ int ok=1; for(int d=0;d<3;d++){int c=p[d]-(z>>d&1);ok&=c>=0&&c<s[d]-1;} if(!ok)continue; const long ic=ic0-(z&1)-cx*(z>>1&1)-cy*(z>>2); const F*Bc=B+9*ic; __m128 e[8]; e[0]=_mm_setzero_ps(); /* parts of the area to the corner that differs from z in the directions of the bits of y */
@@ -105,7 +105,35 @@ long rows(long n,const int*restrict ids,const int*restrict shp,const long*restri
             if(tb[z][y].dir>=0){if(nx[h]==NA)return -2;cl[h][nx[h]++]=(int)(tb[z][y].dir*ncell+ic);} } } }
       for(int a=0;a<k;a++){ int u=0;for(int h=0;h<k;h++)u+=t[h]<t[a]; nb[q+u]=t[a];l[u].pl=pl[a];l[u].at=-1;if(nx[a]){l[u].at=(int)nx_;for(int x=0;x<NA;x++)ax[NA*nx_+x]=x<nx[a]?cl[a][x]:-1;nx_++;}l[u].S[0]=S[a][0];l[u].S[1]=S[a][1];l[u].S[2]=S[a][2]*.5*(r[m]+r[t[a]]); } }
     for(int a=0;a<k;a++){const F*S=l[a].S,A=S[0]*S[0]+S[1]*S[1]+S[2]*S[2]*ir2[nb[q+a]];top=A>top?A:top;}
-    q+=k; st[m+1]=(int)q; } *most=sqrtf(top); *along=nx_; return q; }
+    q+=k; st[m+1-m0]=(int)q; } *most=top; *along=nx_; return q; }
+/* Parts of a list by all threads, put one after another in order. Each part is made apart from its place, which is known once those before it are counted */
+#define BATCH 1024
+long rows(long n,const int*ids,const int*shp,const long*n0,const long*c0,const F*B,const F*r,const F*ir2,const long*cst,const int*cpy,const unsigned short*bl,long ncell,int*st,Ln*L,int*nb,int*ax,long*along,F*most){ long q=0,nx=0; F top=0; int bad=0; st[0]=0;
+  #pragma omp parallel reduction(max:top) reduction(|:bad)
+  { Ln*l=malloc(sizeof(Ln)*BATCH*NL); int*b=malloc(4L*BATCH*NL),*x=malloc(4L*NA*BATCH*NL),s1[BATCH+1];
+    #pragma omp for ordered schedule(static,1)
+    for(long m0=0;m0<n;m0+=BATCH){ const long m1=m0+BATCH<n?m0+BATCH:n; long a=0,q0,x0,k=rowpart(m0,m1,ids,shp,n0,c0,B,r,ir2,cst,cpy,bl,ncell,s1,l,b,x,&a,&top); if(k<0){bad=1;k=a=0;}
+      #pragma omp ordered
+      { q0=q;q+=k;x0=nx;nx+=a; }
+      if(!bad){ for(long h=0;h<k;h++)if(l[h].at>=0)l[h].at+=(int)x0; memcpy(L+q0,l,sizeof(Ln)*k);memcpy(nb+q0,b,4*k);memcpy(ax+NA*x0,x,4L*NA*a);for(long m=m0;m<m1;m++)st[m+1]=(int)(q0+s1[m+1-m0]); } }
+    free(l);free(b);free(x); } *most=sqrtf(top);*along=nx;return bad?-1:q; }
+/* `collapse` of setup.c by all threads. first, member: m+1 and n of scratch */
+long collect(long n,const int*restrict st,const int*restrict nb,const F*restrict w,const int*restrict g,long m,int DROP,int*restrict first,int*restrict member,int*restrict pos,int*S1,int*N1,F*W1,int*em){ long e=0; S1[0]=0;
+  memset(first,0,4*(m+1)); for(long i=0;i<n;i++)if(g[i]>=0)first[g[i]+1]++; for(long G=0;G<m;G++)first[G+1]+=first[G]; memcpy(pos,first,4*m); for(long i=0;i<n;i++)if(g[i]>=0)member[pos[g[i]]++]=(int)i;
+  #pragma omp parallel
+  { int*at=malloc(4*m); memset(at,-1,4*m); long room=1<<16,base=0; int*N=malloc(4*room); F*W=malloc(4*room); /* at: place in the row in hand, over base, which rises from part to part */
+    #pragma omp for schedule(static)
+    for(long i=0;i<n;i++)if(g[i]<0)for(int k=st[i];k<st[i+1];k++)em[k]=DROP;
+    #pragma omp for ordered schedule(static,1)
+    for(long G0=0;G0<m;G0+=BATCH){ const long G1=G0+BATCH<m?G0+BATCH:m; long c=0,most=0,e00; for(long l=first[G0];l<first[G1];l++)most+=st[member[l]+1]-st[member[l]]; if(most>room){room=most;free(N);free(W);N=malloc(4*room);W=malloc(4*room);}
+      if(base>1500000000L){memset(at,-1,4*m);base=0;}
+      for(long G=G0;G<G1;G++){ const long c0=c; for(int l=first[G];l<first[G+1];l++){int i=member[l];for(int k=st[i];k<st[i+1];k++){int H=g[nb[k]];if(H<0||H==G||at[H]>=base+c0)continue;at[H]=(int)(base+c0);long q=c++;while(q>c0&&N[q-1]>H){N[q]=N[q-1];q--;}N[q]=H;}}
+        for(long q=c0;q<c;q++){at[N[q]]=(int)(base+q);W[q]=0;}
+        for(int l=first[G];l<first[G+1];l++){int i=member[l];for(int k=st[i];k<st[i+1];k++){int H=g[nb[k]];if(H<0)em[k]=DROP;else if(H==G)em[k]=(int)(-1-G);else{long q=at[H]-base;em[k]=(int)q;W[q]+=w[k];}}} S1[G+1]=(int)c; }
+      #pragma omp ordered
+      { e00=e;e+=c; }
+      base+=c; memcpy(N1+e00,N,4*c);memcpy(W1+e00,W,4*c); for(long G=G0;G<G1;G++)S1[G+1]+=(int)e00; for(long l=first[G0];l<first[G1];l++){int i=member[l];for(int k=st[i];k<st[i+1];k++)if(em[k]>=0)em[k]+=(int)e00;} }
+    free(at);free(N);free(W); } return e; }
 /* Links with neither end hidden */
 void open_links(long n,const int*restrict st,const int*restrict nb,const int*restrict hide,int*restrict S,int*restrict N){ int q=0; S[0]=0; for(long i=0;i<n;i++){if(!hide[i])for(int k=st[i];k<st[i+1];k++){N[q]=nb[k];q+=!hide[nb[k]];}S[i+1]=q;} }
 /* Groups from 0 without gaps, and -1 for hidden nodes. Returns how many */
@@ -125,12 +153,14 @@ long apart(long n,int nc,const int*restrict c,int*restrict sn,int*restrict jc){ 
 void relabel(long m,const int*restrict S,const int*restrict N,const int*restrict P,const int*restrict Q,int*restrict S2,int*restrict N2,int*restrict pm){ int e=0; S2[0]=0; int from[512];
   for(long I=0;I<m;I++){ const int o=Q[I],e0=e; for(int k=S[o];k<S[o+1];k++){int J=P[N[k]],q=e++;while(q>e0&&N2[q-1]>J){N2[q]=N2[q-1];from[q-e0]=from[q-e0-1];q--;}N2[q]=J;from[q-e0]=k;} for(int q=e0;q<e;q++)pm[from[q-e0]]=q; S2[I+1]=e; } }
 /* The entries a finer level goes to, by those new numbers; pf: where its own went, or none */
-void remap(long ne,const int*restrict em,const int*restrict pf,const int*restrict pm,const int*restrict P,int*restrict out){ for(long k=0;k<ne;k++){const int v=em[k];out[pf?pf[k]:k]=v>=0?pm[v]:v>-2000000000?-1-P[-1-v]:v;} }
-/* Regular chunks cut evenly into ns runs, in an order by turns, in none of which two runs have a group in common. sec: the first chunk of each run; ro: the runs in order; rp: the first of each turn. Returns how many turns, or -1 */
-int runs(long nreg,int ns,long ng,const int*restrict gi,int*restrict sec,int*restrict ro,int*restrict rp){ if(ns>64)return -1; unsigned long long*w=calloc(ng,8),no[64]={0}; int t[64],n=0;
-  for(int h=0;h<=ns;h++)sec[h]=(int)(nreg*h/ns); for(int h=0;h<ns;h++)for(long z=8L*sec[h];z<8L*sec[h+1];z++)if(gi[z]>=0)w[gi[z]]|=1ULL<<h;
-  for(long I=0;I<ng;I++)for(unsigned long long v=w[I];v;v&=v-1)no[__builtin_ctzll(v)]|=w[I]; free(w);
-  for(int h=0;h<ns;h++){unsigned long long seen=0;for(int k=0;k<h;k++)if(no[h]>>k&1)seen|=1ULL<<t[k];t[h]=__builtin_ctzll(~seen);n=t[h]>=n?t[h]+1:n;}
+void remap(long ne,const int*restrict em,const int*restrict pf,const int*restrict pm,const int*restrict P,int*restrict out){
+  #pragma omp parallel for schedule(static)
+  for(long k=0;k<ne;k++){const int v=em[k];out[pf?pf[k]:k]=v>=0?pm[v]:v>-2000000000?-1-P[-1-v]:v;} }
+/* Regular chunks cut evenly into ns runs, up to 256, in an order by turns, in none of which two runs have a group in common. sec: the first chunk of each run; ro: the runs in order; rp: the first of each turn. Returns how many turns, or -1 */
+int runs(long nreg,int ns,long ng,const int*restrict gi,int*restrict sec,int*restrict ro,int*restrict rp){ if(ns>256)return -1; typedef unsigned long long U; U*w=calloc(4*ng,8),no[256][4]={{0}}; int t[256],n=0;
+  for(int h=0;h<=ns;h++)sec[h]=(int)(nreg*h/ns); for(int h=0;h<ns;h++)for(long z=8L*sec[h];z<8L*sec[h+1];z++)if(gi[z]>=0)w[4L*gi[z]+(h>>6)]|=1ULL<<(h&63);
+  for(long I=0;I<ng;I++)for(int y=0;y<4;y++)for(U v=w[4*I+y];v;v&=v-1)for(int x=0;x<4;x++)no[64*y+__builtin_ctzll(v)][x]|=w[4*I+x]; free(w);
+  for(int h=0;h<ns;h++){U seen=0;for(int k=0;k<h;k++)if(no[h][k>>6]>>(k&63)&1)seen|=1ULL<<t[k];if(!~seen)return -1;t[h]=__builtin_ctzll(~seen);n=t[h]>=n?t[h]+1:n;}
   int q=0;for(int k=0;k<n;k++){rp[k]=q;for(int h=0;h<ns;h++)if(t[h]==k)ro[q++]=h;} rp[n]=q; return n; }
 /* An order of the chunks on joins, by turns, in none of which two chunks have a group in common. gi from the first of them. jp: the first of each turn. Returns how many turns */
 int turns(long nj,long ng,const int*restrict gi,int*restrict jo,int*restrict jp){ unsigned long long*w=calloc(2*ng,8); int*t=malloc(4*nj+4),n=0; for(long q=0;q<nj;q++){unsigned long long a[2]={0,0};for(int z=0;z<8;z++){int I=gi[8*q+z];if(I>=0){a[0]|=w[2L*I];a[1]|=w[2L*I+1];}}
@@ -141,15 +171,15 @@ void copies(long nl,const int*restrict sn,const long*restrict cst,const int*rest
 /* Stretches of a block with places and lanes both in a row: place, lane and length of each, and -1 at the end. Returns how many */
 long stretches(long np,int ni,const int*restrict ids,const int*restrict lane,int*restrict seg){ long q=-1; int was=-9; for(long p=0;p<np;p++){int I=lane[ids[p]];if(I!=was+1||p%ni==0){q++;seg[3*q]=(int)p;seg[3*q+1]=I;seg[3*q+2]=0;}seg[3*q+2]++;was=I;} q++;seg[3*q]=-1;seg[3*q+1]=seg[3*q+2]=0; return q; }
 /* Columns of the chunks, whose nodes are sn. First without S, which finds the column of each link, col, and counts: out = columns, indices, lists of cells, viscous columns, lower columns. home: a place of each node; slot0: place in the row of its group of the way back of each link; zero: a place in the strengths of cells that is always 0; areas are over unit */
-void pack(long nc,long nreg,const int*restrict sn,const int*restrict rank,const int*restrict home,const int*restrict st,const int*restrict nb,const Ln*restrict L,const int*restrict ax,const unsigned char*restrict slot0,int zero,const int*restrict iwn,const int*restrict hide,const F*restrict ir2,F unit,unsigned char*restrict col,Ch*restrict c,long*out,SF*restrict S,int*restrict off,int*restrict kl,unsigned char*restrict slot){ long e=0,eu=S?out[4]:0,no=0,nk=0,nv=0; F buf[4*NL*32] __attribute__((aligned(32)));
-  for(long q=0;q<nc;q++){ const int*nd=sn+8*q,reg=q<nreg,f=reg?2:0; int*ct=c[q].n;
+NOINL void packpart(long qa,long qb,long nreg,const int*restrict sn,const int*restrict rank,const int*restrict home,const int*restrict st,const int*restrict nb,const Ln*restrict L,const int*restrict ax,const unsigned char*restrict slot0,int zero,const int*restrict iwn,const int*restrict hide,const F*restrict ir2,F unit,unsigned char*restrict col,Ch*restrict c,SF*restrict S,int*restrict off,int*restrict kl,unsigned char*restrict slot){ F buf[4*NL*32] __attribute__((aligned(32)));
+  for(long q=qa;q<qb;q++){ const int*nd=sn+8*q,reg=q<nreg,f=reg?2:0; int*ct=c[q].n;
     if(!S){ int m=0,of[4][NL],fl=0,up[2]={0,0}; ct[0]=ct[1]=ct[2]=ct[3]=0; while(m<8&&nd[m]>=0)m++;
       for(int z=0;z<m;z++){int k[4]={0},i=nd[z];fl|=(iwn[i]>=0)|(hide[i]>0)<<1; for(int h=st[i];h<st[i+1];h++){const Ln*l=L+h;int low=rank[nb[h]]<rank[i],o=l->pl-home[i],w=2*!low+(l->at<0),p;
           if(reg&&(o==1||o==-1)){p=o==1;if(low){if(!z&&!p)fl|=4;else if(p==0?z==0:z==m-1)abort();}else up[p]|=1<<z;col[h]=p;continue;}
           if(reg){p=k[w];if(p>=ct[w]||of[w][p]!=o){p=0;while(p<ct[w]&&of[w][p]!=o)p++;if(p==ct[w]){if(p==60)abort();of[w][ct[w]++]=o;}}k[w]=p+1;}else{p=k[w]++;if(k[w]>ct[w])ct[w]=k[w];} if(p>=60)abort(); col[h]=2+w+4*p;}}
-      c[q].reg=reg;c[q].m=m;c[q].flag=fl;c[q].up1=up[0];c[q].up2=up[1]; }
+      c[q].reg=reg;c[q].m=m;c[q].flag=fl;c[q].up1=up[0];c[q].up2=up[1]; continue; }
     const int m=c[q].m,s0[4]={f,f+ct[0],f+ct[0]+ct[1],f+ct[0]+ct[1]+ct[2]},nl=s0[3]+ct[3],nlo=s0[2],na=f+ct[0]+ct[2],lk=reg?2*NA:8*NA; /* regular: the cells of lane 0, were it to have them, and which lanes do */
-    if(S){ c[q].pl=reg?home[nd[0]]:(int)nreg;c[q].off=(int)no;c[q].kl=(int)nk;c[q].k=(int)nv;c[q].e=e;c[q].eu=eu; memset(buf,0,128L*nl);memset(slot+8*e,255,8L*nlo);memset(slot+8*eu,255,8L*(nl-nlo));int*of2=off+no,*kq=kl+nk;
+    { const long e=c[q].e,eu=c[q].eu,no=c[q].off,nk=c[q].kl; c[q].pl=reg?home[nd[0]]:(int)nreg; memset(buf,0,128L*nl);memset(slot+8*e,255,8L*nlo);memset(slot+8*eu,255,8L*(nl-nlo));int*of2=off+no,*kq=kl+nk;
       if(reg){of2[0]=home[nd[0]]-1;of2[1]=home[nd[0]]+1;}else{for(int z=0;z<8;z++)of2[z]=home[nd[z<m?z:0]];of2+=8;for(int k=0;k<nl;k++)for(int z=0;z<8;z++)of2[8*k+z]=home[nd[z<m?z:0]];}
       for(int k=0;k<na*lk;k+=NA)for(int y=0;y<NA;y++)kq[k+y]=reg&&k%lk?0:zero;
       for(int z=0;z<m;z++){int i=nd[z];for(int h=st[i];h<st[i+1];h++){const Ln*l=L+h;const int v=col[h],w=v<2?0:(v-2)%4,p=(v-2)/4,k=v<2?v:s0[w]+p,ka=v<2?v:w==0?k:f+ct[0]+p; F*o=buf+32*k+z;
@@ -157,12 +187,28 @@ void pack(long nc,long nreg,const int*restrict sn,const int*restrict rank,const 
           if(l->at>=0){const int*cl=ax+(long)NA*l->at;int*x=kq+ka*lk;if(reg){for(int y=0;y<NA;y++)if(cl[y]>=0){int g=0;while(g<NA&&x[NA+g]&&x[g]!=cl[y]-z)g++;if(g==NA)abort();x[g]=cl[y]-z;x[NA+g]|=1<<z;}}else for(int y=0;y<NA;y++)if(cl[y]>=0)x[8*y+z]=cl[y];}}}
       for(int k=0;k<nl;k++){const F*o=buf+32*k;SF*t=S+32*(k<nlo?e+k:eu+k-nlo);const V a=_mm256_load_ps(o),b=_mm256_load_ps(o+8),d=_mm256_load_ps(o+16),ir=_mm256_load_ps(o+24),A=ADD(_mm256_sqrt_ps(FMA(a,a,FMA(b,b,MUL(MUL(d,d),ir)))),S1(1e-30f)),iA=_mm256_div_ps(S1(1),A);
         SS(t,MUL(a,iA));SS(t+8,MUL(b,iA));SS(t+16,MUL(d,iA));SS(t+24,_mm256_and_ps(_mm256_cmp_ps(ir,_mm256_setzero_ps(),_CMP_GT_OQ),_mm256_div_ps(A,S1(unit))));} }
-    e+=nlo;eu+=nl-nlo;no+=reg?nl:8*nl+8;nk+=(long)na*lk;nv+=na; } if(!S){out[0]=e+eu;out[4]=e;}out[1]=no;out[2]=nk;out[3]=nv; }
+  } }
+/* First with no S, to count: out is then the columns, indices, cells, viscous columns, and lower columns in all */
+void pack(long nc,long nreg,const int*sn,const int*rank,const int*home,const int*st,const int*nb,const Ln*L,const int*ax,const unsigned char*slot0,int zero,const int*iwn,const int*hide,const F*ir2,F unit,unsigned char*col,Ch*c,long*out,SF*S,int*off,int*kl,unsigned char*slot){
+  #pragma omp parallel for schedule(static)
+  for(long q=0;q<nc;q+=64)packpart(q,q+64<nc?q+64:nc,nreg,sn,rank,home,st,nb,L,ax,slot0,zero,iwn,hide,ir2,unit,col,c,S,off,kl,slot);
+  if(S)return; long e=0,eu=0,no=0,nk=0,nv=0;
+  for(long q=0;q<nc;q++){ const int*n=c[q].n,reg=q<nreg,f=reg?2:0,nlo=f+n[0]+n[1],nu=n[2]+n[3],na=f+n[0]+n[2]; c[q].e=e;c[q].eu=eu;c[q].off=(int)no;c[q].kl=(int)nk;c[q].k=(int)nv; e+=nlo;eu+=nu;no+=reg?nlo+nu:8*(nlo+nu)+8;nk+=(long)na*(reg?2*NA:8*NA);nv+=na; }
+  for(long q=0;q<nc;q++)c[q].eu+=e; out[0]=e+eu;out[1]=no;out[2]=nk;out[3]=nv;out[4]=e; }
 
 /* What each link adds to of the coarse matrix, in place of its slot. gp: group and wp: wall node by place; gst: rows of the groups. te and tw have room for MT a lane. Returns how many */
-long targets(long nc,const Ch*restrict c,const int*restrict off,unsigned char*restrict slot,const int*restrict gp,const int*restrict wp,const int*restrict gst,int*restrict ts,int*restrict te,int*restrict tw){ long n=0;
-  for(long q=0;q<nc;q++,c++){ const int f=c->reg?2:0,nk=f+c->n[0]+c->n[1]+c->n[2]+c->n[3],*o=off+c->off+(c->reg?0:8); const long nlo=f+c->n[0]+c->n[1]; for(int z=0;z<8;z++){int*to=te+n,*w=tw+n,nt=0;ts[8*q+z]=(int)n;for(int k=0;k<nk;k++){unsigned char*sl=slot+8*(k<nlo?c->e+k:c->eu+k-nlo);int y=sl[z];if(y==255)continue;int i=c->reg?o[k]+z:o[8*k+z],I=gp[i],v=wp[i]>=0?i:-1,em=y==254?-1-I:gst[I]+y,h=0;while(h<nt&&(to[h]!=em||w[h]!=v))h++;if(h==nt){if(h==MT)abort();nt++;to[h]=em;w[h]=v;}sl[z]=h;}
-      n+=nt;} } ts[8*nc]=(int)n; return n; }
+static long targetpart(long qa,long qb,const Ch*restrict c,const int*restrict off,unsigned char*restrict slot,const int*restrict gp,const int*restrict wp,const int*restrict gst,int*restrict ts,int*restrict te,int*restrict tw){ long n=0; c+=qa;
+  for(long q=qa;q<qb;q++,c++){ const int f=c->reg?2:0,nk=f+c->n[0]+c->n[1]+c->n[2]+c->n[3],*o=off+c->off+(c->reg?0:8); const long nlo=f+c->n[0]+c->n[1]; for(int z=0;z<8;z++){int*to=te+n,*w=tw+n,nt=0;ts[8*(q-qa)+z]=(int)n;for(int k=0;k<nk;k++){unsigned char*sl=slot+8*(k<nlo?c->e+k:c->eu+k-nlo);int y=sl[z];if(y==255)continue;int i=c->reg?o[k]+z:o[8*k+z],I=gp[i],v=wp[i]>=0?i:-1,em=y==254?-1-I:gst[I]+y,h=0;while(h<nt&&(to[h]!=em||w[h]!=v))h++;if(h==nt){if(h==MT)abort();nt++;to[h]=em;w[h]=v;}sl[z]=h;}
+      n+=nt;} } return n; }
+long targets(long nc,const Ch*c,const int*off,unsigned char*slot,const int*gp,const int*wp,const int*gst,int*ts,int*te,int*tw){ long n=0;
+  #pragma omp parallel
+  { enum{B=256}; int*e=malloc(4L*8*B*MT),*w=malloc(4L*8*B*MT),t[8*B];
+    #pragma omp for ordered schedule(static,1)
+    for(long q=0;q<nc;q+=B){ const long qb=q+B<nc?q+B:nc,k=targetpart(q,qb,c,off,slot,gp,wp,gst,t,e,w); long n0;
+      #pragma omp ordered
+      { n0=n;n+=k; }
+      memcpy(te+n0,e,4*k);memcpy(tw+n0,w,4*k);for(long z=8*q;z<8*qb;z++)ts[z]=(int)(n0+t[z-8*q]); }
+    free(e);free(w); } ts[8*nc]=(int)n; return n; }
 
 /* ---- between blocks and nodes: seg holds place in the block, node, and length, of stretches in both ---- */
 #define P3(a,i,j,k) (a)[(i)+(long)ni*((j)+(long)nj*(k))]
@@ -286,8 +332,22 @@ static void pcycle(const G*T,Lev*L,const Half*h,int l,int nl,int gam,int zero){ 
   for(int k=0;k<gam;k++)pcycle(T,B,h+1,l+1,nl-1,gam,k==0);
   ROWS(i,0,L->n){int I=L->g[i];if(I>=0){F*x=L->x+8*i;_mm256_storeu_ps(x,ADD(_mm256_loadu_ps(x),_mm256_loadu_ps(B->x+8L*I)));}} psweep(L,h,0,T->cc[l],nc); }
 /* Blocks of a level into halves */
-void halve(const Lev*L,Half*h){ const long nb=25L*L->st[L->n]; F top=0; for(long k=0;k<nb;k++)top=fmaxf(top,fabsf(L->M[k])); h->unit=top/60000; const V u=S1(60000/top); H*l=h->Ml,*w=h->Mu;
-  for(long i=0;i<L->n;i++)for(long k=L->st[i];k<L->st[i+1];k++){H**o=L->nb[k]<i?&l:&w;const F*M=L->M+25*k;for(int c=0;c<3;c++)_mm_storeu_si128((__m128i*)(*o+8*c),_mm256_cvtps_ph(MUL(u,_mm256_loadu_ps(M+8*c)),0));(*o)[24]=_cvtss_sh(M[24]*(60000/top),0);*o+=25;} }
+void halve(const Lev*L,Half*h){ const long nb=25L*L->st[L->n]; F top=0;
+  #pragma omp parallel
+  {
+    #pragma omp for simd schedule(static) reduction(max:top)
+    for(long k=0;k<nb;k++)top=fmaxf(top,fabsf(L->M[k]));
+    const V u=S1(60000/top);
+    #pragma omp for schedule(static)
+    for(long i=0;i<L->n;i++){ H*l=h->Ml+25L*h->sl[i],*w=h->Mu+25L*h->su[i]; for(long k=L->st[i];k<L->st[i+1];k++){H**o=L->nb[k]<i?&l:&w;const F*M=L->M+25*k;for(int c=0;c<3;c++){const __m128i y=_mm256_cvtps_ph(MUL(u,_mm256_loadu_ps(M+8*c)),0);_mm_storeu_si128((__m128i*)(*o+8*c),y);}(*o)[24]=_cvtss_sh(M[24]*(60000/top),0);*o+=25;} }
+  } h->unit=top/60000; }
+/* `galerkin` of mgl.c by all threads: what a node adds is all to the row of its group, so each takes the groups of its own */
+void coarser(const Lev*A,Lev*B){
+  #pragma omp parallel
+  { const long nt=omp_get_num_threads(),me=omp_get_thread_num(),a=B->n*me/nt,b=B->n*(me+1)/nt; memset(B->D+25*a,0,100*(b-a));memset(B->M+25L*B->st[a],0,100L*(B->st[b]-B->st[a]));
+    for(int i=0;i<A->n;i++){const int I=A->g[i];if(I<a||I>=b)continue;F*D=B->D+25L*I;for(int m=0;m<25;m++)D[m]+=A->D[25L*i+m];
+      for(int k=A->st[i];k<A->st[i+1];k++){int e=A->em[k];const F*M=A->M+25L*k;if(e>=0){F*T=B->M+25L*e;for(int m=0;m<25;m++)T[m]+=M[m];}else if(e>-2000000000)for(int m=0;m<25;m++)D[m]-=M[m];}}
+    for(long I=a;I<b;I++)inv5(B->D+25*I,B->Di+25*I); } }
 extern int GAM,GAM1; int GAM=1,GAM1=0; /* 2 for a W-cycle; GAM1 visits of the first coarse level if not 0 */
 AI void walls(const G*L,const Ch*c,long q,V*t){ for(int z=0;z<c->m;z++){int w=L->iw[8*q+z];if(w<0)continue;F o[8];_mm256_storeu_ps(o,t[z]);Pi(L->proj+9*w,L->r[8*q+z],L->Om[8*q+z],o);t[z]=_mm256_loadu_ps(o);} }
 /* What is left of a chunk after a sweep from zero, onto its groups; and the change of the groups onto it */
@@ -300,10 +360,10 @@ AI void back(G*L,Lev*C,long q){ const long N=L->N; const V z0=_mm256_setzero_ps(
     if(REG){GO(1) F*x=L->x+c->pl;const I8 k=_mm256_castps_si256(lanes((1<<c->m)-1));for(int f=0;f<7;f++)_mm256_maskstore_ps(x+f*N,k,ADD(_mm256_loadu_ps(x+f*N),d[f]));}
     else{GO(0) V T[8];for(int f=0;f<7;f++)T[f]=ADD(d[f],get(L->x+f*N,o,0));T[7]=z0;tr8(T);const int*e=L->cs+8*(q-c->pl);for(int z=0;z<c->m;z++){F v[8] __attribute__((aligned(32)));_mm256_store_ps(v,T[z]);for(int h=e[z];h<e[z+1];h++)for(int f=0;f<7;f++)L->x[f*N+L->cp[h]]=v[f];}} }
 /* The regular chunks, plane by plane, each thread every nt-th. A line waits for the next one of the plane before, as its links reach no further, so the order is that of one thread */
-AI void await(const long*p,long v){ int n=0; while(__atomic_load_n(p,__ATOMIC_ACQUIRE)<v){_mm_pause();if(++n>20000){sched_yield();n=0;}} }
+AI void await(const long*p,long*had,long v){ if(*had>=v)return; int n=0; while((*had=__atomic_load_n(p,__ATOMIC_ACQUIRE))<v){_mm_pause();if(++n>20000){sched_yield();n=0;}} }
 NOINL void regular(G*L,const int up,long ep){ const long nt=omp_get_num_threads(),me=omp_get_thread_num(),nu=L->nu; const int*ls=L->ls;
-  if(!up)for(long u=me;u<nu;u+=nt){ const long a=L->ul[u],n=L->ul[u+1]-a; const int wait=nt>1&&!L->uf[u]; for(long j=0;j<n;j++){ if(wait)await(L->prog+16*(u-1),ep+(j+2<n?j+2:n)); for(long q=ls[a+j];q<ls[a+j+1];q++)sweep(L,q,0,1); __atomic_store_n(L->prog+16*u,ep+j+1,__ATOMIC_RELEASE); } }
-  else for(long u=me+(nu-1-me)/nt*nt;me<nu&&u>=0;u-=nt){ const long a=L->ul[u],n=L->ul[u+1]-a; const int wait=nt>1&&u+1<nu&&!L->uf[u+1]; for(long j=n-1;j>=0;j--){ if(wait)await(L->prog+16*(u+1),ep+(n-j+1<n?n-j+1:n)); for(long q=ls[a+j+1]-1;q>=ls[a+j];q--)sweep(L,q,1,1); __atomic_store_n(L->prog+16*u,ep+n-j,__ATOMIC_RELEASE); } } }
+  for(long v=me;v<nu;v+=nt){ const long u=up?nu-1-v:v,a=L->ul[u],n=L->ul[u+1]-a,o=up?u+1:u-1; const int wait=nt>1&&(up?u+1<nu&&!L->uf[u+1]:!L->uf[u]); long had=0;
+    for(long l=0;l<n;l++){ if(wait)await(L->prog+16*o,&had,ep+(l+2<n?l+2:n)); if(!up)for(long q=ls[a+l];q<ls[a+l+1];q++)sweep(L,q,0,1);else for(long q=ls[a+n-l]-1;q>=ls[a+n-l-1];q--)sweep(L,q,1,1); __atomic_store_n(L->prog+16*u,ep+l+1,__ATOMIC_RELEASE); } } }
 NOINL void joins(G*L,const int up){ if(!up)for(int k=0;k<L->njc;k++){ROWS(q,L->jc[k],L->jc[k+1])sweep(L,q,0,0);}else for(int k=L->njc-1;k>=0;k--){ROWS(q,L->jc[k],L->jc[k+1])sweep(L,q,1,0);} }
 NOINL void ontos(G*L,Lev*C){ const long nreg=L->jc[0]; ROWS(i,0,C->n)memset(C->b+8*i,0,32);
   for(int y=0;y<L->nrt;y++){
