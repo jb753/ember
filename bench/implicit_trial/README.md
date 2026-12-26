@@ -18,6 +18,7 @@ but for their paths. Dense, not linted, and to be replaced by kernels in the sol
 | `check_hvisc.py` | Those against the structured solver, node by node, on a duct and on a passage |
 | `gridin.c`, `gridin.py` | The implicit step in place on a multi-block `Grid` of hexahedra, by the package's own kernels but for the linear equations. `Implicit(grid).run(60)` |
 | `run_gridin.py` | That on the compressor: `run_gridin.py <pickle> <grid.emb> "n=70"`. The pickle is for the monitors alone. `GRIDSO=gridfull.so` for full precision |
+| `lisa.py` | That on the turbine of `examples/run_stage.py`: `lisa.py "n=180"` |
 | `check_gridin.py`, `check_gridin.c` | Its kernels against those of `fast.c`, on one flow: `check_gridin.py <pickle> <grid.emb>` |
 | `check_fast.py` | Tuned kernels against the plain ones |
 | `mgl.py` | The implicit march, and a driver on the straight duct |

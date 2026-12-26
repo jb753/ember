@@ -33,6 +33,8 @@ multigrid, described in `unstructured_tets.md`.
   this note before "Smoothing as the structured solver has it" is for the old filter.
 - **It works on hexes too,** in as many steps as on tets, if the matrix has the links across the cells and not only
   those along the edges. See "Hexes".
+- **On a turbine of one and a half stages** it takes 9 to 10 times less time than the structured solver, setting up included. A slow swing in the rotor is most of what is left.
+  See "A turbine of one and a half stages".
 - **On the viscous compressor hexes take 15 to 28 times less work than the structured solver,** with the trailing edge circle left out of the
   wall distance, and 11 to 25 times less with it in, serial, setting up not counted. See "Hexes on the compressor".
 - **It works in place on a multi-block `Grid`,** with the package's own kernels for everything but the linear equations, and almost no lists of
@@ -948,8 +950,39 @@ moves away from this solution, back to its own.
 - Not the limit on the shock sensor: at a quarter of it, 168.09 and 38.27
 - The rest is not explained. Without the condition at the walls this march diverges by step 50, as its matrix does not have the pressure on them
 
-**Not done:** threads, mixing planes and more than one frame of rotation (it stops if blocks turn at different speeds), cusps. Mixing planes, cooling and non-matching
-joins go through the package's `apply_bconds`, but only an inlet, an outlet and periodic joins have been run.
+**Not done:** threads and cusps. Cooling and non-matching joins go through the package's `apply_bconds`, but have not been run. Mixing planes and rows that turn have: see
+the next section.
+
+## A turbine of one and a half stages
+
+2026-12-26. The LISA turbine of `examples/run_stage.py`, by `lisa.py`: 26 blocks, 455 730 merged nodes, 4 mixing plane faces, a tip gap. Each node and wall face now has the speed
+of its own frame. The mixing planes relax by 0.6 a step in place of 0.01, and all the boundaries by `sig = 0.3`.
+
+It runs from the example's first guess at a CFL of 1000 with no soft start. The structured solver needs one, and with its default CFL of 4 it then went unstable in the rotor
+about 1260 steps later, twice, with no averaging. At 2.5 it settled. The example itself averages and stops sooner, and has not been shown to fail.
+
+Seconds on one core, setting up included, each against its own end. The structured times are its cost a step alone times the steps:
+
+| | Structured, CFL 2.5 | In place on the Grid | |
+|---|---|---|---|
+| Flow to 1%, efficiency to 0.5 points | 1200 steps, 454 s | 110 steps, 44 s | 10 times |
+| Flow to 0.3%, efficiency to 0.3 points | 1700 steps, 652 s | 180 steps, 71 s | 9 times |
+| Losses to 2% | 2200 steps, 849 s | 220 steps, 86 s | 10 times |
+| End: flow, stage loading, pressure ratio, efficiency | 11.84, 2.290, 1.355, 0.890 | 11.81, 2.286, 1.353, 0.893 | |
+
+Between steps 80 and 200 efficiency swings by 1.1 points about its end, with a period of 100 to 120 steps, and that is most of the time to settle.
+
+- **The same number of steps at a CFL of 300, 1000 and 10 000,** and with better coarse solves, viscous terms every step and faster relaxation of the exit or the mixing planes
+- **Not the trailing edge.** Flattening the round part toward a straight base, with corners of 35 to 60 degrees (`kinked=`), left it as it was. That moves flow by 0.1 to 0.5 per
+  cent and efficiency by 0.1 to 0.2 points
+- **Not one row acting on another.** With the mixing planes fixed at their end the rotor still swings by 1.2 points. The second stator then settles in 80 steps
+- **Not the tip gap.** Holding the flow there, or having no gap (`gap=False`), leaves it as it was. Without a gap it needs 20 steps at a CFL of 20 to start
+- **It is the rotor at mid-span.** Holding a third of the span there leaves 0.2 points. The rear half of the blade, its O-mesh, the wake or the rest of the passage alone each
+  leave 0.3 to 0.5, so it is of all of them together
+
+A rate that does not depend on the CFL points to the matrix, which is upwind to first order where the residual is not.
+
+It is near the edge of what is stable: it diverged with a CFL of 3000 or `gam1 = 2` from the first step, a build every 10 steps, `sig` and `rf` of 1, and groups by boxes.
 
 ## What it would take to match the structured solver
 

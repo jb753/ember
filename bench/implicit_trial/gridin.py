@@ -8,7 +8,7 @@ B=os.path.dirname(os.path.abspath(__file__)); lib=C.CDLL(B+"/"+os.environ.get("G
 for _k in "merge face project rows number lines apart stretches targets".split(): getattr(lib,_k).restype=C.c_long
 p=lambda a:None if a is None else a.ctypes.data_as(C.c_void_p); f=C.c_float; ln=C.c_long; ci=C.c_int
 class Lev(C.Structure): _fields_=[("n",ci)]+[(k,C.c_void_p) for k in "st nb M D Di g x b r em".split()]
-class G(C.Structure): _fields_=[("nc",ci),("N",ln),("h",C.c_void_p)]+[(k,C.c_void_p) for k in "c off kl S K slot g iw hide ts te tw cs cp proj st x b Di wd r".split()]+[("Om",f),("ef",f),("gm1",f),("unitA",f)]
+class G(C.Structure): _fields_=[("nc",ci),("N",ln),("h",C.c_void_p)]+[(k,C.c_void_p) for k in "c off kl S K slot g iw hide ts te tw cs cp proj st x b Di wd r Om".split()]+[("ef",f),("gm1",f),("unitA",f)]
 class Half(C.Structure): _fields_=[(k,C.c_void_p) for k in "sl nl su nu Ml Mu".split()]+[("unit",f)]
 CH=np.dtype([(k,"i4") for k in "reg m pl la lb ua ub off kl k flag up1 up2".split()]+[("e","i8"),("eu","i8")],align=True)
 LN=np.dtype([("pl","i4"),("at","i4"),("S","f4",3)])
@@ -22,16 +22,17 @@ def merge(g):
 def _by(a,on,sn,t,fill): o=al(sn.size,t,fill); o[on]=np.asarray(a)[sn[on]]; return o
 class Implicit:
     builds=(0,5)+tuple(range(20,20000,20)); slope=2.; vevery=3; vstart=5; dampin=25.; sf4=.005; sf2=1.; gam=2; gam1=1; bycell=False; tilt=True; s2max=_SF2_MAX; keep_links=False
-    def __init__(s,grid,cfl=1000.,sig=.3,ef=.05,viscous=True,group="cell",**kw):
+    def __init__(s,grid,cfl=1000.,sig=.3,rf=.6,ef=.05,viscous=True,group="cell",**kw):
         t0=time.perf_counter(); s.grid,s.cfl,s.viscous,s.i=grid,cfl,viscous,0; s.__dict__.update(kw); g=grid; s.tt={}; s.ids,s.first,s.many,cst,cpy=merge(g); n=s.n=s.first.size; bs=list(g); np_=s.ids.size; N=s.N=(np_+64+1023)//1024*1024+80
-        assert not any(b.i_cusp[0] for b in bs); Om=float(bs[0].Omega_nd); assert all(float(b.Omega_nd)==Om for b in bs)  # One frame, and no cusp
-        for q in (*g.patches.inlet,*g.patches.outlet): q.sigma=sig
+        assert not any(b.i_cusp[0] for b in bs); s.Om=[float(b.Omega_nd) for b in bs]
+        for q in (*g.patches.inlet,*g.patches.outlet,*g.patches.mixing): q.sigma=sig
+        for q in g.patches.mixing: q.rf_exchange=rf
         n0=s.n0=np.cumsum([0]+[b.size for b in bs]); c0=np.cumsum([0]+[b.vol_nd.size for b in bs]); s.c0=c0; nc=s.ncell=int(c0[-1]); s.rp=al(N,fill=1); s.rp[:np_]=np.concatenate([np.asarray(b.r_nd).ravel(order="F") for b in bs]); r=s.rn=s.rp[s.first]; ir2=(1/r**2).astype("f4"); shp=np.array([b.shape for b in bs],"i4"); fa=lambda x:p(np.asfortranarray(x,"f4"))
         # Areas across cells, and walls: normals by side of the block, taken off in turn; wall cells for the drag
-        BB=np.empty((nc+1,9),"f4"); s.g=np.empty((nc,3),"f4"); s.nround=np.zeros(n,"i4"); most=sum(2*(i*j+j*k+k*i) for i,j,k in (shp-1).tolist()); N6=np.zeros((min(n,4*most),18)); s.iwn=np.full(n,-1,"i4"); s.wn=np.empty((most,8),"i4"); s.A=np.empty((most,3),"f4"); nw=ln(0); e=0; one=np.ones(int(((shp-1).prod(1)).max()) if n else 1,"f4")
+        BB=np.empty((nc+1,9),"f4"); s.g=np.empty((nc,3),"f4"); s.nround=np.zeros(n,"i4"); most=sum(2*(i*j+j*k+k*i) for i,j,k in (shp-1).tolist()); N6=np.zeros((min(n,4*most),18)); s.iwn=np.full(n,-1,"i4"); s.wn=np.empty((most,8),"i4"); s.A=np.empty((most,4),"f4"); nw=ln(0); e=0; one=np.ones(int(((shp-1).prod(1)).max()) if n else 1,"f4")
         for q,b in enumerate(bs):
             I=C.c_void_p(s.ids.ctypes.data+4*int(n0[q])); lib.cells(p(shp[q]),fa(b.dAi_nd),fa(b.dAj_nd),fa(b.dAk_nd),fa(b.vol_nd),I,p(BB[c0[q]:]),p(s.g[c0[q]:]),p(s.nround))
-            for side,name in enumerate(("i1","ni","j1","nj","k1","nk")): e=lib.face(p(shp[q]),side,fa((b.dAi_nd,b.dAj_nd,b.dAk_nd)[side//2]),fa(b.vol_nd),I,fa(b.ijk_wall_conv["wall"+name]),fa(b.ijk_wall_visc["wall"+name]) if viscous else p(one),fa(b.Omega_wall_nd["omega_wall%s_nd"%name]),f(Om),p(s.iwn),C.byref(nw),p(N6),ln(e),p(s.wn),p(s.A))
+            for side,name in enumerate(("i1","ni","j1","nj","k1","nk")): e=lib.face(p(shp[q]),side,fa((b.dAi_nd,b.dAj_nd,b.dAk_nd)[side//2]),fa(b.vol_nd),I,fa(b.ijk_wall_conv["wall"+name]),fa(b.ijk_wall_visc["wall"+name]) if viscous else p(one),fa(b.Omega_wall_nd["omega_wall%s_nd"%name]),f(s.Om[q]),p(s.iwn),C.byref(nw),p(N6),ln(e),p(s.wn),p(s.A))
         s.wn=s.wn[:e].copy(); s.A=s.A[:e].copy(); s.wi=np.empty(nw.value,"i4"); s.proj=np.empty((nw.value,9),"f4"); k=lib.project(ln(n),int(s.tilt),p(N6),p(s.iwn),p(s.wi),p(s.proj)); s.wi=s.wi[:k]; s.proj=s.proj[:k].reshape(-1,3,3)
         ends=[s.ids[n0[q]+np.ravel_multi_index(tuple(e.get_ijk_node().reshape(-1,3).T),b.shape,order="F")] for q,b in enumerate(bs) for e in (*b.patches.inlet,*b.patches.outlet,*b.patches.mixing)]; e=np.unique(np.concatenate(ends)); s.hiden=np.zeros(n,"i4"); s.hiden[e]=1
         # Links, groups, and chunks
@@ -47,10 +48,10 @@ class Implicit:
         k=sn[8*nreg:]; s.cs=np.empty(k.size+1,"i4"); s.cp=np.empty(int(s.many[k[k>=0]].sum()),"i4"); lib.copies(ln(k.size),p(k),p(cst),p(cpy),p(s.cs),p(s.cp))
         s.seg=[]; t=np.empty(3*(int(shp.prod(1).max())+1),"i4")  # Stretches with places and lanes both in a row
         for q,b in enumerate(bs): k=lib.stretches(ln(b.size),b.ni,p(s.ids[n0[q]:]),p(lane),p(t)); s.seg.append(t[:3*k+3].copy())
-        s.wl=lane[s.wn]; s.wn=home[s.wn]; s.iw=by(s.iwn,"i4",-1); s.hide=by(s.hiden,"i4"); s.gi=by(g0,"i4",-1); gp=g0[s.ids]; s.wp=s.iwn[s.ids]; s.ts=np.empty(8*nc_+1,"i4"); te,tw=(np.empty(40*n,"i4") for _ in "ab"); e=lib.targets(ln(nc_),p(s.ch),p(s.off),p(s.sl),p(gp),p(s.wp),p(s.keep[1]["st"]),p(s.ts),p(te),p(tw)); s.te=te[:e+1].copy(); s.tw=tw[:e+1].copy(); s.r=by(r,fill=1); s.many=by(s.many,fill=1); s.nround=by(s.nround,fill=1)
+        s.wl=lane[s.wn]; s.wn=home[s.wn]; s.iw=by(s.iwn,"i4",-1); s.hide=by(s.hiden,"i4"); s.gi=by(g0,"i4",-1); gp=g0[s.ids]; s.wp=s.iwn[s.ids]; s.ts=np.empty(8*nc_+1,"i4"); te,tw=(np.empty(40*n,"i4") for _ in "ab"); e=lib.targets(ln(nc_),p(s.ch),p(s.off),p(s.sl),p(gp),p(s.wp),p(s.keep[1]["st"]),p(s.ts),p(te),p(tw)); s.te=te[:e+1].copy(); s.tw=tw[:e+1].copy(); s.r=by(r,fill=1); w=np.empty(n,"f4"); w[s.ids]=np.repeat(np.array(s.Om,"f4"),[b.size for b in bs]); s.om=by(w); s.many=by(s.many,fill=1); s.nround=by(s.nround,fill=1)
         s.st=al(10*N,fill=1); s.x=al(7*N); s.b=al(5*8*nc_); s.Di=al(248*nc_); s.wd=al(8*nc_); s.dt=al(8*nc_,fill=1); s.wt=al(8*nc_); s.kc=al(3*nc+16) if viscous else None
         fl=bs[0].fluid; b=bs[0]; b.update_primitive(); s.gm1=float(np.mean(fl.get_gamma(b._rho_nd_uninit,b.u_nd)))-1; s.mu=float(fl._mu_nd)/b.L_ref if viscous else 0.
-        s.G=G(nc_,N,C.addressof(s.half),*[p(x) for x in (s.ch,s.off,s.kl,s.S,s.K,s.sl,s.gi,s.iw,s.hide,s.ts,s.te,s.tw,s.cs,s.cp,s.proj,s.st,s.x,s.b,s.Di,s.wd,s.r)],Om,ef,s.gm1,unit); s.nb=ln(8*nc_); s.tmp=[np.empty(b.conserved_nd.shape,"f4",order="F") for b in bs]; s.a=[np.empty(b.shape,"f4",order="F") for b in bs]; s.Fr=[np.empty(b.vol_nd.shape,"f4",order="F") for b in bs]; s.tangent(); s.setup=time.perf_counter()-t0
+        s.G=G(nc_,N,C.addressof(s.half),*[p(x) for x in (s.ch,s.off,s.kl,s.S,s.K,s.sl,s.gi,s.iw,s.hide,s.ts,s.te,s.tw,s.cs,s.cp,s.proj,s.st,s.x,s.b,s.Di,s.wd,s.r,s.om)],ef,s.gm1,unit); s.nb=ln(8*nc_); s.tmp=[np.empty(b.conserved_nd.shape,"f4",order="F") for b in bs]; s.a=[np.empty(b.shape,"f4",order="F") for b in bs]; s.Fr=[np.empty(b.vol_nd.shape,"f4",order="F") for b in bs]; s.tangent(); s.setup=time.perf_counter()-t0
     def levels(s,st,nb,group):
         """Groups of nodes, by the package's grouping or by boxes of the blocks, down to under 60"""
         n=s.n; S=st; w=np.ones(nb.size,"f4"); hide=s.hiden; s.keep=[]; top=True
@@ -81,7 +82,7 @@ class Implicit:
     def tangent(s):
         """Take the flow through walls out of the first guess"""
         for q,b in enumerate(s.grid):
-            I=s.ids[s.n0[q]:s.n0[q+1]]; k=np.flatnonzero(s.iwn[I]>=0); c=b.conserved_nd.reshape(-1,5,order="F"); m=c[k].copy(); r=s.rn[I[k]]; wt=s.G.Om*m[:,0]*r; v=np.stack([m[:,1],m[:,2],m[:,3]/r-wt],1); v=np.einsum("nxy,ny->nx",s.proj[s.iwn[I[k]]],v); c[k,1]=v[:,0]; c[k,2]=v[:,1]; c[k,3]=r*(v[:,2]+wt)
+            I=s.ids[s.n0[q]:s.n0[q+1]]; k=np.flatnonzero(s.iwn[I]>=0); c=b.conserved_nd.reshape(-1,5,order="F"); m=c[k].copy(); r=s.rn[I[k]]; wt=s.Om[q]*m[:,0]*r; v=np.stack([m[:,1],m[:,2],m[:,3]/r-wt],1); v=np.einsum("nxy,ny->nx",s.proj[s.iwn[I[k]]],v); c[k,1]=v[:,0]; c[k,2]=v[:,1]; c[k,3]=r*(v[:,2]+wt)
         s.grid.update_cached_conserved()
     def tick(s,k): t=time.perf_counter(); s.tt[k]=s.tt.get(k,0.)+t-s.t0; s.t0=t
     def residual(s,build):
@@ -109,7 +110,7 @@ class Implicit:
         for q,(b,a) in enumerate(zip(s.grid,s.a)):
             b.fluid.get_a(b._rho_nd_uninit,b.u_nd,out=a); lib.state(ln(b.size),p(b.conserved_nd),p(b.P_nd),p(b.u_nd),p(a),p(b.r_nd),f(s.gm1),ln(s.N),C.c_void_p(s.st.ctypes.data+4*int(s.n0[q])))
             if s.viscous: mt=b._get_data_by_keys(("mu_turb",),raise_uninit=False); lib.strength(*b.shape,C.c_void_p(s.g.ctypes.data+12*int(s.c0[q])),p(mt),f(s.mu),f(s.slope),ln(s.ncell),C.c_void_p(s.kc.ctypes.data+4*int(s.c0[q])))
-        s.wd[:]=0; lib.drag(ln(len(s.wn)),p(s.wn),p(s.wl),p(s.A),p(s.st),p(s.rp),ln(s.N),f(s.G.Om),f(s.mu),f(s.slope),p(s.wd)); lib.build(C.byref(s.G),s.La,p(s.dt),f(s.cfl),p(s.kc),p(s.rp),p(s.wp))
+        s.wd[:]=0; lib.drag(ln(len(s.wn)),p(s.wn),p(s.wl),p(s.A),p(s.st),p(s.rp),ln(s.N),f(s.mu),f(s.slope),p(s.wd)); lib.build(C.byref(s.G),s.La,p(s.dt),f(s.cfl),p(s.kc),p(s.rp),p(s.wp))
         for l in range(len(s.La)-1): lib.galerkin(C.byref(s.La,l*C.sizeof(Lev)),C.byref(s.La,(l+1)*C.sizeof(Lev)))
         for l in range(len(s.La)): lib.halve(C.byref(s.La,l*C.sizeof(Lev)),C.byref(s.half,l*C.sizeof(Half)))
     def advance(s):
