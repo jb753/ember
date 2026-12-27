@@ -39,10 +39,11 @@ settling is then done where it is cheap. :attr:`~ImplicitSolver.n_levels` is the
 of times to halve, as in :meth:`ember.solver.Solver.run_full_mgrid`, and
 :meth:`~ImplicitSolver.restart` sets it to none.
 
-A coarse grid is marched until it has settled, by the same test as the grid given, or for
-1000 steps. One that is stopped sooner hands on the swing that it was in. With no test,
-:attr:`~ImplicitSolver.tol_settle` of 0, it is marched 200 steps. Each part of a block
-between patches keeps at least 4 cells.
+A coarse grid is marched until it has settled, by a looser test than the grid given, or
+for 1000 steps. The means of two chunks in a row are each to be within the tolerance of
+that of the chunk before. One that is stopped sooner hands on the swing that it was in.
+With no test, :attr:`~ImplicitSolver.tol_settle` of 0, it is marched 200 steps. Each part
+of a block between patches keeps at least 4 cells.
 
 **Throttle.** An outlet with a target mass flow answers an error in proportion at each
 step, as in :meth:`ember.patch.OutletPatch.set_throttle`, but there is no integral of the
@@ -52,10 +53,12 @@ first, an estimate from the dynamic head at the exit. The pressure found on half
 grid is where the full one begins, and a flow off its target is not settled.
 
 **End.** The march of the grid given stops when it has settled, or after
-:attr:`~ImplicitSolver.n_step` steps. It goes by chunks of :attr:`n_step_settle
-<ImplicitSolver.n_step_settle>` steps. The flow has settled when the mean over a chunk of the mass flow, the work and the entropy rise of each row is
-within a tolerance of that of the chunk before, twice in a row: once is not enough, as a
-swing is flat where it turns. The flow returned is that of the last step, not a mean.
+:attr:`~ImplicitSolver.n_step` steps. It has settled when the mass flow, the work and
+the entropy rise of each row have a small enough slope: their means over the last 50
+steps are within a tolerance of those of 100 steps before. That is tested every 25 steps,
+or as :attr:`n_step_settle <ImplicitSolver.n_step_settle>` has it. A slow drift shows over
+that many steps, and so does a swing, unless its period is near 100. The flow returned is
+that of the last step, not a mean.
 
 At a large CFL number a slow swing in the flow can be left, which each step barely
 damps. Selective frequency damping takes it out: once the start is over, the flow is
@@ -103,7 +106,10 @@ _N_SAMPLE = 5  # Steps between the monitors averaged
 _N_COARSE = 1000  # Most steps on each coarse grid, which stops when it has settled
 _N_COARSE_UNTESTED = 200  # And all of them with no test for that
 _MULT_COARSE = _MIN_NODES - 1  # Cells in each segment of a coarse grid go by this
-_N_QUIET = 2  # Chunks in a row that are to be as the one before
+# To tell if a grid has settled: chunks to average, chunks from one mean to the other,
+# and times in a row that they are to agree
+_SETTLE = (2, 4, 1)
+_SETTLE_COARSE = (1, 1, 2)
 _N_ADJUST = 10  # Steps between calls to alter the boundary conditions
 _N_THROTTLE = 25  # Steps between corrections, in which mass flow answers the last
 _N_THROTTLE_MEAN = 5  # And at the end of them to average over
@@ -125,15 +131,16 @@ class ImplicitSolver(BaseSolver):
     """Most steps to march the grid given. It stops sooner if the flow has settled."""
 
     tol_settle: float = 0.005
-    """Relative change in the entropy rise of a row, between means over
-    :attr:`n_step_settle` steps, that counts as settled; 0 to march every step. Mass flow
-    and work are held to a fifth of it."""
+    """Relative change in the entropy rise of a row, over 100 steps by default, that
+    counts as settled; 0 to march every step. Mass flow and work are held to a fifth of
+    it. On coarser grids the change is from one chunk of :attr:`n_step_settle` steps to
+    the next."""
 
     n_step_settle: int = 25
-    """Steps in each chunk that is compared with the one before to tell if the flow has
-    settled, a multiple of 5. A slow drift has more steps to show in over a longer one,
-    but a swing is averaged out more, so a march may stop later or sooner. It is of at
-    least three chunks. Coarser grids go by it too."""
+    """Steps in each chunk between tests of whether the flow has settled, a multiple of
+    5. The mean of the last two chunks is compared with that of the two that ended four
+    chunks before, so a march is of at least six. Coarser grids go by it too, and compare
+    each chunk with the one before."""
 
     n_levels: int = 1
     """Times to halve the grid for a first march to start from; 0 for none."""
@@ -243,12 +250,12 @@ class ImplicitSolver(BaseSolver):
         new = i_step in _FIRST_MATRICES or i_step % self.n_step_matrix == 0
         return self.cfl, new
 
-    def _run_level(self, grid, adjust=None):
+    def _run_level(self, grid, adjust=None, coarse=False):
         """March one grid until it settles; return the history."""
         _apply_bcond_relaxation(grid, self)
         history = ConvergenceHistory.from_grid(-(-self.n_step // self.n_step_log), grid)
         march = _March(grid, self)
-        settling = _Settling(grid, self.tol_settle)
+        settling = _Settling(grid, self.tol_settle, coarse)
         stations = grid.row_station_bid_pid
         throttle = _Throttle(grid, _FAC_TOL_FLOW * self.tol_settle)
         adjusted = True
@@ -333,7 +340,7 @@ class ImplicitSolver(BaseSolver):
                 conf = replace(conf, n_step_ramp=0)
                 if not chain:
                     conf = replace(conf, n_step_both=0)
-            history = conf._run_level(level, adjust)
+            history = conf._run_level(level, adjust, coarse=bool(chain))
             if history.diverged:
                 break
             coarser = level
@@ -531,12 +538,13 @@ class _Throttle:
 class _Settling:
     """Whether the means of the monitors have stopped changing."""
 
-    def __init__(self, grid, tol):
+    def __init__(self, grid, tol, coarse=False):
         self.tol = tol
+        self.n_mean, self.n_apart, self.n_times = _SETTLE_COARSE if coarse else _SETTLE
         # With nothing turning the work is nought, and has no relative change
         self.turns = any(np.any(block.Omega) for block in grid)
         self.samples = []
-        self.last = None
+        self.chunks = []  # The mean of each
         self.n_quiet = 0
 
     def add(self, conv):
@@ -547,16 +555,18 @@ class _Settling:
 
     def end_chunk(self):
         """Close a chunk; true if the flow has settled."""
-        mean = np.mean(self.samples, axis=0, dtype="f8")
+        self.chunks.append(np.mean(self.samples, axis=0, dtype="f8"))
         self.samples.clear()
-        last, self.last = self.last, mean
-        if last is None:
+        used = self.chunks[-(self.n_apart + self.n_mean) :]
+        if len(used) < self.n_apart + self.n_mean:
             return False
-        tol = np.full(mean.size, self.tol)
+        was = np.mean(used[: self.n_mean], axis=0)
+        now = np.mean(used[-self.n_mean :], axis=0)
+        tol = np.full(now.size, self.tol)
         tol[: 1 + self.turns] *= _FAC_TOL_FLOW
-        quiet = (np.abs(mean - last) < tol * np.abs(last)).all()
+        quiet = (np.abs(now - was) < tol * np.abs(was)).all()
         self.n_quiet = self.n_quiet + 1 if quiet else 0
-        return self.n_quiet >= _N_QUIET
+        return self.n_quiet >= self.n_times
 
 
 def _carry_throttle(coarse, fine):

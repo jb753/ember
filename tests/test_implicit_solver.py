@@ -345,7 +345,7 @@ def test_a_settled_march_stops(chunk):
     conf = ImplicitSolver(n_step=2000, n_step_log=1, n_step_settle=chunk)
     history = conf.run(_duct())
     n_step = int(history.i_step[-1]) + 1
-    assert 3 * chunk <= n_step < 2000 and n_step % chunk == 0
+    assert 6 * chunk <= n_step < 2000 and n_step % chunk == 0
     # And not if told to go on
     conf = ImplicitSolver(n_step=n_step + 50, n_step_log=1, tol_settle=0.0)
     assert conf.run(_duct()).i_step[-1] == n_step + 49
@@ -365,13 +365,31 @@ def _s(rise):
     return np.array([7.0, 7.0 + rise])
 
 
-def test_one_quiet_chunk_is_not_settled():
+def test_a_slope_over_four_chunks_tells_if_it_has_settled():
+    """Neither a slow drift nor the turn of a swing passes, as from chunk to chunk."""
+    grid = [SimpleNamespace(Omega=0.0)]
+
+    def settles(rises, coarse=False):
+        return _chunks(implicit_solver._Settling(grid, 0.005, coarse), rises)
+
+    assert settles([1.0] * 7) == [False] * 5 + [True] * 2
+    drift = 1 + 0.002 * np.arange(12)
+    assert not any(settles(drift)) and any(settles(drift, coarse=True))
+    assert all(settles(1 + 0.001 * np.arange(12))[5:])
+    turn = 1 - 0.001 * (np.arange(-6.0, 2.0)) ** 2
+    assert not any(settles(turn)) and any(settles(turn, coarse=True))
+    assert not any(settles([1.0] * 4 + [1.02] * 3))
+    never = _chunks(implicit_solver._Settling(grid, 0.0), [1.0] * 8)
+    assert never == [False] * 8
+
+
+def test_one_quiet_chunk_of_a_coarse_grid_is_not_settled():
     """A swing is flat where it turns, so it takes two in a row."""
     grid = [SimpleNamespace(Omega=0.0)]
     swing = [1.0, 1.1, 1.101, 1.05, 1.0, 1.001, 1.0, 1.0]
-    said = _chunks(implicit_solver._Settling(grid, 0.005), swing)
+    said = _chunks(implicit_solver._Settling(grid, 0.005, True), swing)
     assert said == [False] * 6 + [True] * 2
-    never = _chunks(implicit_solver._Settling(grid, 0.0), [1.0] * 5)
+    never = _chunks(implicit_solver._Settling(grid, 0.0, True), [1.0] * 5)
     assert never == [False] * 5
 
 
@@ -380,10 +398,10 @@ def test_a_first_march_starts_on_half_the_grid(monkeypatch):
     shapes = []
     run_level = ImplicitSolver._run_level
 
-    def spy(self, grid, adjust=None):
+    def spy(self, grid, adjust=None, coarse=False):
         conf = (self.n_step, self.tol_settle, self.n_step_ramp, self.n_step_both)
         shapes.append((grid[0].shape, *conf))
-        return run_level(self, grid, adjust)
+        return run_level(self, grid, adjust, coarse)
 
     monkeypatch.setattr(ImplicitSolver, "_run_level", spy)
     conf = ImplicitSolver(n_step=5, tol_settle=0.01)
@@ -480,10 +498,10 @@ def test_a_throttled_march_ends_on_target_from_half_the_grid(monkeypatch):
     held = []
     run_level = ImplicitSolver._run_level
 
-    def spy(self, level, adjust=None):
+    def spy(self, level, adjust=None, coarse=False):
         patch = level.patches.outlet[0]
         held.append(patch.get_throttle_stats()["dP_I"])
-        history = run_level(self, level, adjust)
+        history = run_level(self, level, adjust, coarse)
         held.append(patch.get_throttle_stats()["dP_I"])
         return history
 
@@ -503,9 +521,9 @@ def test_a_grid_too_thin_to_halve_starts_on_a_coarser_one(monkeypatch, nk):
     shapes = []
     run_level = ImplicitSolver._run_level
 
-    def spy(self, grid, adjust=None):
+    def spy(self, grid, adjust=None, coarse=False):
         shapes.append(grid[0].shape)
-        return run_level(self, grid, adjust)
+        return run_level(self, grid, adjust, coarse)
 
     monkeypatch.setattr(ImplicitSolver, "_run_level", spy)
     grid = build_duct_grid(25 * 17 * nk, nj=17, nk=nk, ER=1.2)
