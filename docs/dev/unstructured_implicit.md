@@ -1344,6 +1344,14 @@ regular chunk's list of indices counts from its own place, and each list is kept
 - **The coarse blocks do not bear 8 bits.** Tried with rounding alone: with links and blocks both rounded the axial turbine diverged at step 32, and the compressor took 400 steps for 150
 - Tried and dropped: fetching 3 or 4 chunks ahead, or the inverse of the diagonal 2 ahead, is no faster. Leaving the links to the processor to fetch is 2 to 13 per cent slower
 
+**What is left is not waiting for the flow.** By samples of slow loads on one thread, 87 per cent of the latency of the state and change in the sweeps and the restriction is of loads that
+find them in the first cache. So neither of these has much to gain:
+
+- Fetching rows further ahead in blocks with short lines, where a line ahead is a chunk ahead: up to 3 per cent slower
+- Fetching the state and change ahead for the corrections from the coarse levels: 0.5 per cent faster on 1 thread, nothing on 8
+- Other padding between the fields, as 5 per cent of loads share the low 12 bits of an address with a store before them: within the noise
+- The fields of each line of nodes kept together, in a copy for the regular chunks alone: not tried, for this reason
+
 ### A repeating stage's inlet, within the march
 
 `run(grid, adjust=f)` calls `f` with the grid every 10 steps, for it to alter the boundary conditions from the flow, and does not count the flow as settled until `f` returns true.
