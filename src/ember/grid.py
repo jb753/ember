@@ -2305,6 +2305,10 @@ class GridConnectivity:
         """Exchange boundary tau/q across periodic patches, face-buffer form."""
         return self._get_communicator().exchange_faces()
 
+    def exchange_step(self, fresh=True):
+        """Exchange across mixing planes how far each side is to go."""
+        return self._get_communicator().exchange_step(fresh)
+
     def pair(self, rtol=1e-5):
         """Pair patches of the specified type, caching the result.
 

@@ -1516,6 +1516,95 @@ steps: -1.4 per cent at 350, +2.5 at 1250, -0.6 at 1850, then within 0.1 from 23
 the losses were 1.2 and 0.7 per cent off where it stopped, no closer. Not looked at: if the fan at full density does this, or the
 structured solver.
 
+### The eddy viscosity in the matrix (2026-12-27)
+
+The matrix has one viscous strength a link, with twice the eddy viscosity, on all five numbers. The
+turbulence model is algebraic, so its derivative needs no more neighbours than that. It is 2 along the
+shear, about 1 across it, about 1.1 for heat and none for density. Error in momentum, rms per cent of
+that at step 1200 to 1500, on half the grid from the guess:
+
+| | Compressor, step 200, 400 | Axial turbine | LISA |
+|---|---|---|---|
+| As it is | 0.77, 0.33 | 1.00, 0.47 | 5.07, 2.38 |
+| None on density, 1.1 on heat, 2 on momentum | 0.76, 0.36 | 0.92, 0.49 | 5.00, 2.33 |
+| 1.5 on all | 0.63, 0.25 | 1.00, 0.42 | 4.89, 2.34 |
+| Floor on the upwinding, `ef`, of 0.03 and not 0.05 | 0.68, 0.29 | 0.96, 0.40 | 5.00, 2.35 |
+
+- **The right strength for each variable is no faster**, so was not kept. It takes the momentum of the
+  change of velocity and not of the whole change, as one more term of each link along the mesh. It was
+  checked against the derivative of the flux, and the sweeps against the coarse blocks. What is slow
+  must be momentum across the shear, whose 2 it keeps. One strength for each direction was not tried
+- **1 on all is not safe.** It is half of the true slope. Some marches diverge: the compressor, also at 80
+  per cent flow and at a CFL of 3000, and the cascade. A rise in CFL over 160 steps, a matrix every 10
+  steps up to 120, or 2 for the first 120 steps each save some of them and not all
+- **1.5, or the floor of 0.03, did not diverge** on those or the turbine, but marches stop at the same step,
+  with losses within 0.6 per cent of what they were
+- **Most of the diffusion in the matrix is not viscous.** In the half of the cells with most eddy viscosity
+  it is 0.2 to 0.6 of that of the upwinding across the span, and 0.05 to 0.5 across the pitch, at the
+  median
+
+### The fan at full density does not settle (2026-12-27)
+
+2.76M nodes, 2500 steps. The separation at the hub of the rotor grows for about 1000 steps, from 0.01 to
+0.07 per cent of the volume in reversed flow, and then collapses, at about steps 600 and 1600, and was
+about to again at the end. Loss of the rotor goes from 3 per cent below its mean over steps 1500 to 2000 to
+8 above. The march would have stopped at step 175, 2.4 per cent below the mean of a cycle.
+
+**It is not the march that makes it, but the march makes it larger.** From the flow just after a collapse:
+
+| | Reversed flow, per cent of volume | Loss of both rows, about its mean over a cycle |
+|---|---|---|
+| Implicit | 0.009 to 0.075 | -2.2 to 3.1 per cent |
+| Without damping | 0.009 to 0.094 | -2.6 to 3.9 |
+| Exit pressure held, no throttle | 0.010 to 0.091 | -2.1 to 2.9 |
+| Viscous terms and mean flow of the boundaries every step | 0.009 to 0.069 | -2.1 to 3.2 |
+| `sf4` of 0.0025, and of 0.01 | 0.009 to 0.064, 0.076 | -2.0 to 2.7, -2.5 to 3.3 |
+| Structured solver | 0.014 to 0.022 | -0.3 to 0.4 |
+| Cap on wall distance times 1.25 | 0.009 to 0.023 | -1.0 to 0.6, not a whole cycle |
+| Times 1.5 | 0.010 to 0.020 | -0.4 to 0.2, not a whole cycle, and a mean 2 per cent higher |
+
+- The structured solver comes to the same cycle from just before a collapse and just after one
+- Growth in 400 steps is slower at a CFL of 10 or 100, and the same at 1000 and 5000
+- **No gain or width of the damping settles it.** Constant gains of 0.0125 and 0.03 with means over 100 to 800 steps slow it, by about 1.8 (1 + gain x width), and it looks settled
+- Not known: if it is physical. Neither solver keeps time
+
+### Mixing planes with one relaxation (2026-12-27)
+
+LISA from the start on half the grid swung for as long as it was marched without damping, by 0.5 per cent of loss in the rotor and 1.1 in the row after. With the incoming waves of
+its mixing planes held as they end that died out. With those of the inlet and exit held it did not.
+
+A plane had two relaxations in series: a target that added up `rf_exchange` of the mismatch each step, and patches that went `rf_mix` of the way to it. By themselves they ring, at 0.1
+and 0.1 with a period of 73 steps, and 73 and 72 was seen. At 0.03 they would at 242, and about 200 was seen. `exchange_step` now gives each side the whole change that balances the fluxes,
+to make `rf_mix` of from its own mean, and no target is kept. The structured solver has 0.1 and 0.01, which do not ring, and is as it was.
+
+| | Before: steps on half the grid, and all of it | After |
+|---|---|---|
+| LISA | 725, 475 | 375, 225 |
+| Fan, half the nodes | 525, 475 | 250, 325 |
+| Axial turbine | 300, 125 | 325, 125 |
+
+- **LISA stops sooner, but further from its end:** losses 2.0, 2.8 and -2.8 per cent off, from 0.8, 0.9 and -1.3. At the same step it was as far off before. The swing had kept it from stopping,
+  and what is left is a drift that the test for settling lets by. The fan at a tolerance of 0.25 per cent takes 27 s, as before, and is within 0.2 per cent from 1.2
+- **A target for both sides has the wrong signs where the flow is reversed,** as the sides are then the other way round. It drives them apart, and in the test of one such station turns the flow
+  round. A step is towards the other side whichever way the flow runs, and that station settles as it is
+- **The matrix from flux to step is held for 8 steps,** as the mean flow of the other boundaries. The exchange takes 1.6 ms a step on LISA from 2.8. What is left is in pieces of 5 to 150 us, too small
+  for threads
+
+### Chunks of 50 steps to tell if it has settled (2026-12-27)
+
+`n_step_settle` sets it. Times with setting up, before the change to the mixing planes:
+
+| | 25 steps | 50 |
+|---|---|---|
+| Cascade | 1.8 s, loss -7.5 per cent off | 3.3 s, -6.8 |
+| Compressor | 15.5 s, -0.37 | 23.0 s, -0.37 |
+| Axial turbine | 18.5 s, 1.8 and 0.0 | 29.8 s, 1.2 and 0.0 |
+| Fan, half the nodes | 28 s, -1.2 and 0.7 | 30.0 s, -0.9 and 0.2 |
+| LISA | 45 s, 0.8, 0.9 and -1.3 | 37.3 s, 1.4, 2.0 and -2.2 |
+
+Damping on the full grid only slows its drift: without it the turbine is within 0.5 per cent of its end at step 355 and not 495. But marches stop at the same step, and the swing of LISA came back
+with the old mixing planes.
+
 ## What it would take to match the structured solver
 
 **Overtaken by the multigrid above.** Kept for the costs of a single pass.

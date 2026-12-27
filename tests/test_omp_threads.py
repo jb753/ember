@@ -142,7 +142,7 @@ def _advance(rng, inside, nh):
     enters = (rng((ns,)) > 1.0).astype("f4")
     line = [rng((ns, 5)), rng((ns, npitch)), rng((nh, npitch, npitch)), enters]
     line += [rng(s) for s in ((ns, 5, 5), (ns, 4, 4), (ns,), (ns, 10))]
-    fortran.nonreflecting_advance(*face, *line, inside, 0.1, 1, ns, *scratch, out)
+    fortran.nonreflecting_advance(*face, *line, inside, 0, 0.1, 1, ns, *scratch, out)
     return [out]
 
 

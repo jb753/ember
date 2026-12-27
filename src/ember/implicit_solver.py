@@ -52,8 +52,8 @@ first, an estimate from the dynamic head at the exit. The pressure found on half
 grid is where the full one begins, and a flow off its target is not settled.
 
 **End.** The march of the grid given stops when it has settled, or after
-:attr:`~ImplicitSolver.n_step` steps. It goes by chunks of 25 steps. The flow has settled
-when the mean over a chunk of the mass flow, the work and the entropy rise of each row is
+:attr:`~ImplicitSolver.n_step` steps. It goes by chunks of :attr:`n_step_settle
+<ImplicitSolver.n_step_settle>` steps. The flow has settled when the mean over a chunk of the mass flow, the work and the entropy rise of each row is
 within a tolerance of that of the chunk before, twice in a row: once is not enough, as a
 swing is flat where it turns. The flow returned is that of the last step, not a mean.
 
@@ -99,7 +99,6 @@ _N_START = 5  # Steps at the start with nothing held from the step before
 _N_RAMP_MATRIX = 4  # Steps between matrices while the CFL number rises
 _FIRST_MATRICES = (0, 5, 20)  # And without a rise, before the regular ones
 _MIN_NODES = 5  # Fewest across a block that the smoothing can take
-_N_CHUNK = 25  # Steps that the monitors are averaged over, to tell if they have settled
 _N_SAMPLE = 5  # Steps between the monitors averaged
 _N_COARSE = 1000  # Most steps on each coarse grid, which stops when it has settled
 _N_COARSE_UNTESTED = 200  # And all of them with no test for that
@@ -126,9 +125,15 @@ class ImplicitSolver(BaseSolver):
     """Most steps to march the grid given. It stops sooner if the flow has settled."""
 
     tol_settle: float = 0.005
-    """Relative change in the entropy rise of a row, between means over 25 steps, that
-    counts as settled; 0 to march every step. Mass flow and work are held to a fifth of
-    it."""
+    """Relative change in the entropy rise of a row, between means over
+    :attr:`n_step_settle` steps, that counts as settled; 0 to march every step. Mass flow
+    and work are held to a fifth of it."""
+
+    n_step_settle: int = 25
+    """Steps in each chunk that is compared with the one before to tell if the flow has
+    settled, a multiple of 5. A slow drift has more steps to show in over a longer one,
+    but a swing is averaged out more, so a march may stop later or sooner. It is of at
+    least three chunks. Coarser grids go by it too."""
 
     n_levels: int = 1
     """Times to halve the grid for a first march to start from; 0 for none."""
@@ -198,11 +203,9 @@ class ImplicitSolver(BaseSolver):
     """As :attr:`ember.solver.Solver.rf_outlet`."""
 
     rf_mix: float | None = 0.1
-    """As :attr:`ember.solver.Solver.rf_mix`. Larger can leave a slow swing between
-    rows, and it can diverge if much smaller than :attr:`rf_exchange`."""
-
-    rf_exchange: float | None = 0.1
-    """As :attr:`ember.solver.Solver.rf_exchange`, but larger, as steps are fewer."""
+    """The part of the change that would balance the fluxes across a mixing plane that
+    each side makes in a step. There is no ``rf_exchange`` as in
+    :class:`~ember.solver.Solver`: two relaxations in series can ring."""
 
     def __post_init__(self):
         """Reject settings that the march cannot honour."""
@@ -222,6 +225,11 @@ class ImplicitSolver(BaseSolver):
         ):
             if getattr(self, name) < 0:
                 raise ValueError(f"{name} must be >= 0, got {getattr(self, name)}.")
+        if self.n_step_settle < 1 or self.n_step_settle % _N_SAMPLE:
+            raise ValueError(
+                f"n_step_settle must be a positive multiple of {_N_SAMPLE}, "
+                f"got {self.n_step_settle}."
+            )
         for name in ("cfl", "cfl_start"):
             if not getattr(self, name) > 0:
                 raise ValueError(f"{name} must be positive, got {getattr(self, name)}.")
@@ -271,7 +279,7 @@ class ImplicitSolver(BaseSolver):
             if sample:
                 settling.add(conv)
             throttle.step(i_step)
-            if (i_step + 1) % _N_CHUNK == 0:
+            if (i_step + 1) % self.n_step_settle == 0:
                 on_target = throttle.on_target() and adjusted
                 if settling.end_chunk() and on_target:
                     logger.info("Settled after %d steps", i_step + 1)
@@ -417,7 +425,7 @@ class _March:
         """As :meth:`ember.grid.Grid.update_bconds`, but for the mean flow held."""
         self.grid.update_cached_conserved()
         fresh = i_step < _N_START or i_step % self.conf.n_step_ref == 0
-        self.grid.connectivity.mixing.exchange()
+        self.grid.connectivity.mixing.exchange_step(fresh)
         for block in self.grid:
             patches, outlets = block.patches, block.patches.outlet
             for patch in (*patches.inlet, *patches.mixing, *outlets):

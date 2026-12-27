@@ -229,11 +229,12 @@ end subroutine nonreflecting_recombine_bcast_k
 ! All other harmonics are driven to zero.
 subroutine nonreflecting_advance(dchic, prim, t1, t2, t3, t4, t5, target, weight, &
                                  hilbert, entering, c2p, inv_in, inv_out, coef, &
-                                 inside, sigma, ds, dp, line, work, prim_new, &
-                                 n, ns, np, nh)
+                                 inside, relative, sigma, ds, dp, line, work, &
+                                 prim_new, n, ns, np, nh)
     ! dchic, prim    : (n,5)       characteristic deviation and primitives of the face
     ! t1 ... t5      : (n)         target-space quantities of the same state
-    ! target         : (ns,5)      what is prescribed
+    ! target         : (ns,5)      what is prescribed, or with relative > 0 how far
+    !                              that is from the mean of t1 ... t5
     ! weight         : (ns,np)     pitchwise weights, which sum to one
     ! hilbert        : (nh,np,np)  pitchwise transform, to the second index from the
     !                              third; nh = 1 if all stations share one
@@ -247,7 +248,7 @@ subroutine nonreflecting_advance(dchic, prim, t1, t2, t3, t4, t5, target, weight
     !$ use omp_lib
     implicit none
 
-    integer, intent(in) :: n, ns, np, nh, inside, ds, dp
+    integer, intent(in) :: n, ns, np, nh, inside, relative, ds, dp
     real, intent(in) :: dchic(n,5), prim(n,5), t1(n), t2(n), t3(n), t4(n), t5(n)
     real, intent(in) :: target(ns,5), weight(ns,np), hilbert(nh,np,np)
     real, intent(in) :: entering(ns), c2p(ns,5,5), inv_in(ns,4,4), inv_out(ns)
@@ -279,6 +280,7 @@ subroutine nonreflecting_advance(dchic, prim, t1, t2, t3, t4, t5, target, weight
             line(s,12) = line(s,12) + w*t2(at)
         end do
     end do
+    if (relative > 0) line(:,6:10) = -target
 
     ! Mean mode, one modified Newton step: 13-16 where the flow enters, in the
     ! order acoustic, c_r, c_t, c_s, and 17 the acoustic where it leaves

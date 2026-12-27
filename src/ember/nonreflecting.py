@@ -274,6 +274,10 @@ class NonReflectingPatch(RevolutionPatch):
     # prescribed them; see _seed_target.
     _target_seeded = ()
 
+    # How far the pitchwise mean is to go, by span station and target row, in place of
+    # a target to go to. Only a mixing plane is given one; see MixingPatch.set_step.
+    _step = None
+
     # Prescribed target row -> the setter, or setters, that fill it. Rows absent
     # from this mapping are not required of the user, either because they are
     # seeded or because something else fills them.
@@ -1263,12 +1267,14 @@ class NonReflectingPatch(RevolutionPatch):
             # The kernel goes by span and pitch station, whichever axes those are
             stride = np.cumprod((1, *prim.shape[:2]))
             nspan = prim.shape[self.span_dim]
+            relative = self._step is not None
+            target = self._step if relative else self._target
             self._prim_prev = np.asfortranarray(self._prim_prev)
             ember.fortran.nonreflecting_advance(
                 dchic.reshape(-1, 5, order="F"),
                 prim.reshape(-1, 5, order="F"),
                 *(q.reshape(-1, order="F") for q in self._target_from_prim(prim)),
-                self._target.reshape(nspan, 5, order="F"),
+                target.reshape(nspan, 5, order="F"),
                 self._weight_kernel,
                 self._hilbert_kernel,
                 self._entering,
@@ -1277,6 +1283,7 @@ class NonReflectingPatch(RevolutionPatch):
                 self._ref["inv_leaving"].reshape(-1),
                 self._ref_coef_buf,
                 self._sign_interior,
+                relative,
                 self.sigma,
                 stride[self.span_dim],
                 stride[self.pitch_dim],

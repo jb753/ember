@@ -1045,10 +1045,12 @@ def _apply_bcond_relaxation(grid, conf):
                 patch.sigma = sigma
 
     # The communicator reads this from the patches at every exchange, so a
-    # cached communicator picks it up without being rebuilt.
-    if conf.rf_exchange is not None:
+    # cached communicator picks it up without being rebuilt. The implicit solver
+    # has none.
+    rf_exchange = getattr(conf, "rf_exchange", None)
+    if rf_exchange is not None:
         for patch in grid.patches.mixing:
-            patch.rf_exchange = conf.rf_exchange
+            patch.rf_exchange = rf_exchange
 
 
 def _validate_mg(grid, n_levels, strict=False):

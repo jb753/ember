@@ -340,10 +340,12 @@ def test_the_flow_returned_is_that_of_the_last_step():
 
 
 @needs_kernels
-def test_a_settled_march_stops():
-    history = ImplicitSolver(n_step=2000, n_step_log=1).run(_duct())
+@pytest.mark.parametrize("chunk", [25, 40])
+def test_a_settled_march_stops(chunk):
+    conf = ImplicitSolver(n_step=2000, n_step_log=1, n_step_settle=chunk)
+    history = conf.run(_duct())
     n_step = int(history.i_step[-1]) + 1
-    assert 75 <= n_step < 2000 and n_step % 25 == 0
+    assert 3 * chunk <= n_step < 2000 and n_step % chunk == 0
     # And not if told to go on
     conf = ImplicitSolver(n_step=n_step + 50, n_step_log=1, tol_settle=0.0)
     assert conf.run(_duct()).i_step[-1] == n_step + 49
@@ -572,6 +574,8 @@ def test_without_the_kernels_a_run_says_so(monkeypatch):
     [
         {"n_levels": -1},
         {"tol_settle": -0.1},
+        {"n_step_settle": 0},
+        {"n_step_settle": 12},
         {"n_step_log": 0},
         {"n_step_visc": 0},
         {"n_step_ramp": -1},
