@@ -1054,7 +1054,7 @@ The implicit step on threads (`OMP_NUM_THREADS`), with results that do not depen
 that of one thread
 - **Chunks on joins** are by colour, eight nodes of one colour to a chunk, all chunks of a colour at once. The change and the state of every node they read are packed, eight numbers a node
 - **The filter, the residual at the nodes, and the change added to the flow** go by planes of all blocks at once, the largest first
-- **Coarse levels** of over 4,000 rows are numbered by colour; the rest are done by one thread. Steps did not grow
+- **Coarse levels** of over 500 rows (4,000 at first) are numbered by colour; the rest are done by one thread. Steps did not grow
 - **Restriction and the matrix build** go by 256 runs of chunks, in turns within which no two runs share a group
 
 Seconds to the three ends on the turbine of 456k nodes with damping, set-up included:
@@ -1351,6 +1351,29 @@ find them in the first cache. So neither of these has much to gain:
 - Fetching the state and change ahead for the corrections from the coarse levels: 0.5 per cent faster on 1 thread, nothing on 8
 - Other padding between the fields, as 5 per cent of loads share the low 12 bits of an address with a store before them: within the noise
 - The fields of each line of nodes kept together, in a copy for the regular chunks alone: not tried, for this reason
+
+### What does not scale on threads (2026-12-27)
+
+Mean ms a step, on one socket of two Xeon E5-2640 v3 (8 cores), from a solution:
+
+| | 1 thread | 8 threads, before | After | Speedup |
+|---|---|---|---|---|
+| LISA, 508k nodes in 26 blocks | 225 | 56.2 | 54.1 | 4.0 to 4.2 |
+| Axial turbine, 1.24M nodes in 2 blocks | 452 | 86.6 | 81.7 | 5.2 to 5.5 |
+
+Pinning threads to cores makes no difference. The compiled loops over the volume scale by 5 to 8.
+What does not is what one thread did between them, and these now have threads or do less:
+
+- The step of the characteristics at a boundary, 1.05 to 0.41 ms on LISA. It is split by pitch. By span
+  each thread had some 7 of the 57 stations, too few to fill a vector, and it took 1.6 ms
+- Their recombination, the mean flow, the mean residual, and restriction from one coarse level to the next
+- Averages over the pitch along k. The innermost loop was of the one node across the face, so was not
+  vectorised
+- The monitors: the mass flow of each face was found twice, and the order of the rows at every call
+- Coarse levels from 500 rows are coloured, from 4000 before: 0.5 ms a solve on LISA
+
+What is left on LISA is about 10 ms of Python on one thread: half of it in the boundary conditions, and
+half in looking up arrays for each block and kernel. The turbine has little of the second.
 
 ### A repeating stage's inlet, within the march
 

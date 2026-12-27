@@ -121,3 +121,72 @@ def test_tiles_cover_the_block_and_feed_every_thread(njc, nkc, nt):
     # Rows enough for a panel of at least 4 a thread
     elif njc >= 8 * nt:
         assert npanel * nch >= nt
+
+
+def _recombine(rng, axis):
+    face, ref = (1, 40, 23), [1, 1, 1]
+    ref[axis] = face[axis]
+    out = [np.empty((*face, 5), "f4", order="F") for _ in range(2)]
+    name = "nonreflecting_recombine_bcast_" + "ijk"[axis]
+    shapes = ((*face, 5), face, face, (*face, 5), (*ref, 5), *((*ref, 5, 5),) * 2)
+    getattr(fortran, name)(*map(rng, shapes), rng((*ref, 5)), *out)
+    return out
+
+
+def _advance(rng, inside, nh):
+    ns, npitch = 23, 41
+    n = ns * npitch
+    out = np.empty((n, 5), "f4", order="F")
+    scratch = [np.empty(s, "f4", order="F") for s in ((ns, 18), (ns, npitch, 2))]
+    face = [rng((n, 5)), rng((n, 5)), *(rng((n,)) for _ in range(5))]
+    enters = (rng((ns,)) > 1.0).astype("f4")
+    line = [rng((ns, 5)), rng((ns, npitch)), rng((nh, npitch, npitch)), enters]
+    line += [rng(s) for s in ((ns, 5, 5), (ns, 4, 4), (ns,), (ns, 10))]
+    fortran.nonreflecting_advance(*face, *line, inside, 0.1, 1, ns, *scratch, out)
+    return [out]
+
+
+def _accumulate(rng):
+    out = rng((20, 19, 18, 5))
+    fortran.accumulate_avg(rng(out.shape), out, 3)
+    return [out]
+
+
+def _mean_abs(rng):
+    return [fortran.residual_mean_abs(rng((20, 19, 18, 5)))]
+
+
+@pytest.mark.parametrize(
+    "kernel, args",
+    [
+        (_recombine, (1,)),
+        (_recombine, (2,)),
+        *((_advance, (inside, nh)) for inside in (1, -1) for nh in (1, 23)),
+        (_accumulate, ()),
+        (_mean_abs, ()),
+    ],
+    # Not by address, which differs between the processes that share the tests out
+    ids=lambda arg: arg.__name__ if callable(arg) else str(arg),
+)
+def test_kernel_matches_across_thread_counts(kernel, args):
+    """Those a march of the duct does not reach, on arrays that threads split."""
+
+    def run(nt):
+        fortran.omp_pool.pool_set_nthreads(nt)
+        random = np.random.default_rng(0)
+        # Away from zero, as some are divided by
+
+        def rng(shape):
+            return np.asfortranarray(random.uniform(0.5, 1.5, shape), "f4")
+
+        return kernel(rng, *args)
+
+    nt0 = _nthreads()
+    try:
+        ref = run(1)
+        for nt in THREADS:
+            for got, want in zip(run(nt), ref, strict=True):
+                assert np.isfinite(want).all()
+                np.testing.assert_allclose(got, want, rtol=1e-4, atol=1e-5)
+    finally:
+        fortran.omp_pool.pool_set_nthreads(nt0)

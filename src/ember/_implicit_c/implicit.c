@@ -434,8 +434,9 @@ static void pcycle(const G*T,Lev*L,const Half*h,int l,int nl,int gam,int zero,in
     cycle(L,h,nl,gam,zero);
     return; }
   if(part==2){ROWS(i,0,L->n){_mm256_storeu_ps(L->x+8*i,_mm256_setzero_ps());_mm256_storeu_ps(L->r+8*i,_mm256_and_ps(five,_mm256_loadu_ps(L->b+8*i)));}} else {if(zero)psweep0(L,h,T->cc[l],nc);pleft(L,h,zero);}
-  #pragma omp single
-  { memset(B->b,0,32L*B->n); for(long i=0;i<L->n;i++){int I=L->g[i];if(I>=0){F*o=B->b+8L*I;_mm256_storeu_ps(o,ADD(_mm256_loadu_ps(o),_mm256_loadu_ps(L->r+8*i)));}} }
+  { const long nt=omp_get_num_threads(),me=omp_get_thread_num(),a=B->n*me/nt,b=B->n*(me+1)/nt; memset(B->b+8*a,0,32*(b-a)); /* each takes the groups of its own */
+    for(long i=0;i<L->n;i++){const long I=L->g[i];if(I>=a&&I<b){F*o=B->b+8*I;_mm256_storeu_ps(o,ADD(_mm256_loadu_ps(o),_mm256_loadu_ps(L->r+8*i)));}} }
+  #pragma omp barrier
   for(int k=0;k<gam;k++)pcycle(T,B,h+1,l+1,nl-1,gam,k==0,0);
   ROWS(i,0,L->n){int I=L->g[i];if(I>=0){F*x=L->x+8*i;_mm256_storeu_ps(x,ADD(_mm256_loadu_ps(x),_mm256_loadu_ps(B->x+8L*I)));}} if(part!=1)psweep(L,h,T->cc[l],nc); }
 /* Blocks of a level into halves, a row at a time while it is at hand */

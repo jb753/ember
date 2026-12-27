@@ -59,6 +59,10 @@ subroutine nonreflecting_recombine_bcast_j(cons, r, p, prim_prev, &
     ! j innermost: the face is one i-plane (ni = 1), so an i-inner loop is
     ! one trip long and nothing vectorises; along j every operand is unit
     ! stride (or, for the k-broadcast coefficients, invariant).
+    !$omp parallel do schedule(static) default(shared) if(ni*nj*nk >= 512) &
+    !$omp private(i, j, dp1, dp2, dp3, dp4, dp5, dm1, dm2, dm3, dm4, dm5) &
+    !$omp private(cp1, cp2, cp3, cp4, cp5, cm1, cm2, cm3, cm4, cm5) &
+    !$omp private(d1, d2, d3, d4, d5, rho)
     do k = 1, nk
         do i = 1, ni
             do j = 1, nj
@@ -112,6 +116,7 @@ subroutine nonreflecting_recombine_bcast_j(cons, r, p, prim_prev, &
             end do
         end do
     end do
+    !$omp end parallel do
 
 end subroutine nonreflecting_recombine_bcast_j
 
@@ -146,6 +151,10 @@ subroutine nonreflecting_recombine_bcast_k(cons, r, p, prim_prev, &
     ! j innermost: the face is one i-plane (ni = 1), so an i-inner loop is
     ! one trip long and nothing vectorises; along j every operand is unit
     ! stride (or, for the k-broadcast coefficients, invariant).
+    !$omp parallel do schedule(static) default(shared) if(ni*nj*nk >= 512) &
+    !$omp private(i, j, dp1, dp2, dp3, dp4, dp5, dm1, dm2, dm3, dm4, dm5) &
+    !$omp private(cp1, cp2, cp3, cp4, cp5, cm1, cm2, cm3, cm4, cm5) &
+    !$omp private(d1, d2, d3, d4, d5, rho)
     do k = 1, nk
         do i = 1, ni
             do j = 1, nj
@@ -199,6 +208,7 @@ subroutine nonreflecting_recombine_bcast_k(cons, r, p, prim_prev, &
             end do
         end do
     end do
+    !$omp end parallel do
 
 end subroutine nonreflecting_recombine_bcast_k
 
@@ -234,6 +244,7 @@ subroutine nonreflecting_advance(dchic, prim, t1, t2, t3, t4, t5, target, weight
     ! coef           : (ns,10)     see above
     ! line, work     : (ns,18), (ns,np,2)  scratch
     ! prim_new       : (n,5)       out: the state after the step
+    !$ use omp_lib
     implicit none
 
     integer, intent(in) :: n, ns, np, nh, inside, ds, dp
@@ -243,9 +254,9 @@ subroutine nonreflecting_advance(dchic, prim, t1, t2, t3, t4, t5, target, weight
     real, intent(in) :: coef(ns,10), sigma
     real, intent(inout) :: line(ns,18), work(ns,np,2), prim_new(n,5)
 
-    integer :: s, p, q, m, at, ia
-    logical :: any_live, enters
-    real :: w, r1, r2, dt, dr, d1, d2, d3, d4, d5, h
+    integer :: s, p, q, m, at, it, nt
+    logical :: any_live
+    real :: w, dt, h
 
     ! Pitchwise means: 1-5 of the characteristics, 6-10 of what is off target,
     ! 11-12 of ho and s
@@ -302,7 +313,46 @@ subroutine nonreflecting_advance(dchic, prim, t1, t2, t3, t4, t5, target, weight
                 end if
             end do
         end do
-        do p = 1, np
+    else
+        work(:,:,2) = 0.0
+    end if
+
+    ! By pitch and not by span, as the loops along the span are what vectorises
+    nt = 1
+    !$ nt = omp_get_max_threads()
+    !$omp parallel do schedule(static) default(shared) if(n >= 512)
+    do it = 1, nt
+        call nonreflecting_advance_pitch(dchic, prim, t1, t2, hilbert, entering, &
+            c2p, coef, inside, sigma, ds, dp, line, work, prim_new, n, ns, np, nh, &
+            any_live, 1 + (it-1)*np/nt, it*np/nt)
+    end do
+    !$omp end parallel do
+
+end subroutine nonreflecting_advance
+
+
+! The last part of nonreflecting_advance, for the pitch stations pa to pb: the
+! transform, and from it and the means the change of the state
+subroutine nonreflecting_advance_pitch(dchic, prim, t1, t2, hilbert, entering, &
+                                       c2p, coef, inside, sigma, ds, dp, line, &
+                                       work, prim_new, n, ns, np, nh, any_live, &
+                                       pa, pb)
+    implicit none
+    !GCC$ ATTRIBUTES noinline :: nonreflecting_advance_pitch
+
+    integer, intent(in) :: n, ns, np, nh, inside, ds, dp, pa, pb
+    logical, intent(in) :: any_live
+    real, intent(in) :: dchic(n,5), prim(n,5), t1(n), t2(n), hilbert(nh,np,np)
+    real, intent(in) :: entering(ns), c2p(ns,5,5), coef(ns,10), sigma
+    real, intent(in) :: line(ns,18)
+    real, intent(inout) :: work(ns,np,2), prim_new(n,5)
+
+    integer :: s, p, q, m, at, ia
+    logical :: enters
+    real :: r1, r2, dt, dr, d1, d2, d3, d4, d5, h
+
+    if (any_live) then
+        do p = pa, pb
             do q = 1, np
                 if (nh == 1) then
                     h = hilbert(1,p,q)
@@ -316,13 +366,11 @@ subroutine nonreflecting_advance(dchic, prim, t1, t2, t3, t4, t5, target, weight
                 end if
             end do
         end do
-    else
-        work(:,:,2) = 0.0
     end if
 
     ! The incoming acoustic is c_down with the interior on the +n side, else c_up
     ia = merge(2, 1, inside > 0)
-    do p = 1, np
+    do p = pa, pb
         do s = 1, ns
             at = 1 + (s-1)*ds + (p-1)*dp
             ! By merge and not by weights: angles need not be numbers where it leaves
@@ -353,4 +401,4 @@ subroutine nonreflecting_advance(dchic, prim, t1, t2, t3, t4, t5, target, weight
         end do
     end do
 
-end subroutine nonreflecting_advance
+end subroutine nonreflecting_advance_pitch

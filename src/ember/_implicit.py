@@ -40,7 +40,7 @@ if _lib is not None:
 
 _DROPPED = -(2**31)  # Mark of a link to a node that is in no group
 _N_RUN = 256  # Runs of regular chunks that threads take in turns
-_N_COLOUR = 4000  # Rows from which a coarse level is solved by all threads
+_N_COLOUR = 500  # Rows from which a coarse level is solved by all threads
 _N_COARSEST = 60  # Rows at which no coarser level is made
 _ORDER = np.array([0, 4, 1, 5, 2, 6, 3, 7])  # When each lane of a chunk is solved
 

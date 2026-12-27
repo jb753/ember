@@ -236,6 +236,7 @@ class ImplicitSolver(BaseSolver):
         history = ConvergenceHistory.from_grid(-(-self.n_step // self.n_step_log), grid)
         march = _March(grid, self)
         settling = _Settling(grid, self.tol_settle)
+        stations = grid.row_station_bid_pid
         throttle = _Throttle(grid, _FAC_TOL_FLOW * self.tol_settle)
         adjusted = True
 
@@ -258,7 +259,8 @@ class ImplicitSolver(BaseSolver):
             n_chunk = min(_N_CHUNK, self.n_step - i_step + i_chunk)
             sample = (n_chunk - 1 - i_chunk) % _N_SAMPLE == 0
             log = i_step % self.n_step_log == 0
-            conv = grid.get_convergence(residual=log) if sample or log else None
+            if sample or log:
+                conv = grid.get_convergence(residual=log, stations=stations)
             if log:
                 history.record_convergence(i_step, conv)
                 logger.info("%s", history.format_message(n_step=self.n_step))

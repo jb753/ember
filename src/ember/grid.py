@@ -410,12 +410,16 @@ class Grid(_LabelledList):
         for bid, pid in indices:
             p = self[bid].patches[pid]
             cut = p.block_view.squeeze()
-            m = ember.average.flow_mass(cut) * p.block.Nb
+            # The mass flow of each face once, for the sum and both averages
+            dm = ember.average._face_mass_flow(cut) * p.block.Nb
+            both = np.stack((cut.ho, cut.s), axis=-1)
+            ho, s = ember.average._node_to_face(both, cut).reshape(-1, 2).T
+            m = np.sum(dm)
+            gross = np.sum(np.abs(dm))
+            ember.average._check_net_flow(m, gross, "so it has no mass average.")
             mdot += m
-            both = np.stack((cut.ho, cut.s), axis=-1)  # In one pass over the faces
-            ho, s = ember.average.mass_average(both, cut)
-            ho_num += m * ho
-            s_num += m * s
+            ho_num += np.dot(dm.ravel(), ho)
+            s_num += np.dot(dm.ravel(), s)
         blk = self[indices[0][0]]
         fl = blk.fluid
         mdot_ref = fl.rhoV_ref * blk.L_ref**2
@@ -653,7 +657,7 @@ class Grid(_LabelledList):
             block.set_P_rho(primitive_cart[ind, 4], primitive_cart[ind, 0])
             block.set_Vxrt(Vxrt[ind])
 
-    def get_convergence(self, residual=True):
+    def get_convergence(self, residual=True, stations=None):
         """Grid-representative convergence monitors at one step, non-dimensional.
 
         Stations are taken from :attr:`row_station_bid_pid`, derived from the
@@ -664,6 +668,9 @@ class Grid(_LabelledList):
         residual : bool
             Take the mean residual, which reads the whole volume and not only the
             stations. It is nan if not.
+        stations : list, optional
+            What :attr:`row_station_bid_pid` gives, for a caller that comes here often
+            to find only once.
 
         Returns
         -------
@@ -674,10 +681,7 @@ class Grid(_LabelledList):
         """
 
         def _block_residual(b):
-            # abs into a cell-shaped view of block.scratch (free during logging,
-            # residual_nd already built) to avoid a full-field |residual| temp.
-            absres = _buffers.carve_view(b.scratch, b.residual_nd.shape)
-            res = np.abs(b.residual_nd, out=absres).mean(axis=(0, 1, 2))
+            res = ember.fortran.residual_mean_abs(b.residual_nd)
             res[3] /= b.r_mid_nd
             return res
 
@@ -687,7 +691,9 @@ class Grid(_LabelledList):
             residual = np.full(5, np.nan)
 
         mdot, ho, s = [], [], []
-        for up_idx, dn_idx in self.row_station_bid_pid:
+        if stations is None:
+            stations = self.row_station_bid_pid
+        for up_idx, dn_idx in stations:
             for indices in (up_idx, dn_idx):
                 m, h, se = self._station_stats(indices)
                 mdot.append(m)
