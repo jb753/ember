@@ -278,16 +278,19 @@ class MixingPatch(NonReflectingPatch):
             b = self.block_view
             cons = b.conserved_nd
             w = self._weight_pitch_face
+            P = b.P_nd
+            # As ho_nd, for any fluid, but from what is here already
+            ho = (cons[..., 4] + P) / cons[..., 0]
             ni, nj, nk = b.shape
             if self.pitch_dim == 0:
                 dest = self._flux_avg.reshape(nj, nk, 5)
-                ft.flux_avg_i(cons, b.P_nd, b.ho_nd, w, dest)
+                ft.flux_avg_i(cons, P, ho, w, dest)
             elif self.pitch_dim == 1:
                 dest = self._flux_avg.reshape(ni, nk, 5)
-                ft.flux_avg_j(cons, b.P_nd, b.ho_nd, w, dest)
+                ft.flux_avg_j(cons, P, ho, w, dest)
             else:
                 dest = self._flux_avg.reshape(ni, nj, 5)
-                ft.flux_avg_k(cons, b.P_nd, b.ho_nd, w, dest)
+                ft.flux_avg_k(cons, P, ho, w, dest)
 
     def set_target(self, target=None):
         """Set the exchanged target, from an explicit array or this side's own mean.

@@ -412,8 +412,10 @@ class Grid(_LabelledList):
             cut = p.block_view.squeeze()
             m = ember.average.flow_mass(cut) * p.block.Nb
             mdot += m
-            ho_num += m * ember.average.mass_average(cut.ho, cut)
-            s_num += m * ember.average.mass_average(cut.s, cut)
+            both = np.stack((cut.ho, cut.s), axis=-1)  # In one pass over the faces
+            ho, s = ember.average.mass_average(both, cut)
+            ho_num += m * ho
+            s_num += m * s
         blk = self[indices[0][0]]
         fl = blk.fluid
         mdot_ref = fl.rhoV_ref * blk.L_ref**2

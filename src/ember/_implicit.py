@@ -65,7 +65,7 @@ class _Level(ctypes.Structure):
 class _Halves(ctypes.Structure):
     """``Half`` of the C: the blocks of a coarse level in half precision."""
 
-    _fields_ = _fields(_PTR, "sl nl su nu Ml Mu") + _fields(_F32, "unit")
+    _fields_ = _fields(_PTR, "sl nl su nu Ml Mu unit")
 
 
 class _Fine(ctypes.Structure):
@@ -74,9 +74,9 @@ class _Fine(ctypes.Structure):
     _fields_ = (
         _fields(_INT, "nc")
         + _fields(ctypes.c_long, "N")
-        + _fields(_PTR, "h c off kl S K slot g iw hide ts te tw cs cp proj")
+        + _fields(_PTR, "h c off kl S A slot g iw hide ts te tw cs cp proj")
         + _fields(_PTR, "st x b Di wd r Om")
-        + _fields(_F32, "ef gm1 unitA wc ws")
+        + _fields(_F32, "ef gm1 unitA")
         + _fields(_INT, "nu njc nrt ntn")
         + _fields(_PTR, "ul ls uf jc sec ro rp jo jp cc ncc prog")
         + _fields(ctypes.c_long, "ep")
@@ -87,24 +87,9 @@ class _Fine(ctypes.Structure):
 
 
 _CHUNK = np.dtype(
-    [
-        (k, "i4")
-        for k in [
-            "reg",
-            "m",
-            "pl",
-            "la",
-            "lb",
-            "ua",
-            "ub",
-            "off",
-            "kl",
-            "k",
-            "flag",
-            "up1",
-            "up2",
-        ]
-    ]
+    [(k, "i4") for k in ("reg", "m", "pl", "la", "lb", "ua", "ub", "off", "kl")]
+    + [("unit", "f4")]
+    + [(k, "i4") for k in ("flag", "up1", "up2")]
     + [("e", "i8"), ("eu", "i8")],
     align=True,
 )
@@ -382,19 +367,20 @@ class Equations:
         n_cell = int(self.cell0[-1])
         half = bool(_call("half_areas"))
         self.unit = links["most"] / 6e4 if half else 1.0
-        size = np.zeros(5, "i8")
+        size = np.zeros(4, "i8")
         column = np.empty(nb.size, "u1")
         self.chunks = np.empty(self.n_chunk, _CHUNK)
         args = (self.n_chunk, n_reg, sn, rank, self.first, st, nb, link, axial)
         args += (self.way_back, 3 * n_cell, self.i_wall, self.hidden)
         args += (links["ir2"], self.unit, column, self.chunks, size)
-        _call("pack", *args, None, None, None, None)
-        self.S = _aligned(32 * int(size[0]), "f2" if half else "f4", None)
+        _call("pack", *args, None, None, None, None, None)
+        kind = "f2" if half else "f4"
+        self.S = _aligned(48 * int(size[0]), kind, 0)
+        self.A = _aligned(8 * int(size[0]), kind, None)
         self.off = np.empty(size[1] + 8, "i4")
         self.cells_of = np.empty(size[2] + 8, "i4")
-        self.K = _aligned(8 * size[3])
         self.slot = np.empty(8 * size[0], "u1")
-        _call("pack", *args, self.S, self.off, self.cells_of, self.slot)
+        _call("pack", *args, self.S, self.A, self.off, self.cells_of, self.slot)
 
         own = sn[8 * n_reg :]
         self.copy_at = np.empty(own.size + 1, "i4")
@@ -569,7 +555,7 @@ class Equations:
             _call("split", m, level["st"], level["nb"], lo, nb_lo, up, nb_up)
             nb_lo, nb_up = nb_lo[: lo[-1] + 8].copy(), nb_up[: up[-1] + 8].copy()
             blocks = (_aligned(25 * int(k[-1]) + 16, "u2") for k in (lo, up))
-            self.halves.append((lo, nb_lo, up, nb_up, *blocks))
+            self.halves.append((lo, nb_lo, up, nb_up, *blocks, np.zeros(m, "f4")))
 
     def _set_up_links(self, shape, copies_at, copies, twin, cusp_area):
         """The links of each node, with area and the cells round it if along a line."""
@@ -606,7 +592,7 @@ class Equations:
             ]
         )
         self.c_halves = (_Halves * len(levels))(
-            *[_Halves(*map(_convert, x), 1.0) for x in self.halves]
+            *[_Halves(*map(_convert, x)) for x in self.halves]
         )
         self.n_colour = np.array([x.size - 1 for x in self.colours] + [0], "i4")
         self.c_colours = (_PTR * (len(self.colours) + 1))(
@@ -618,7 +604,7 @@ class Equations:
             "off": self.off,
             "kl": self.cells_of,
             "S": self.S,
-            "K": self.K,
+            "A": self.A,
             "slot": self.slot,
             "g": self.group,
             "iw": self.wall_lane,
@@ -661,8 +647,6 @@ class Equations:
             ef=ef,
             gm1=self.gm1,
             unitA=self.unit,
-            wc=1.0,
-            ws=1.0,
             nu=self.plane_first.size,
             njc=self.colour_chunk.size - 1,
             nrt=self.n_run_turn,

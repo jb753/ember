@@ -12,6 +12,8 @@ import numbers
 
 logger = logging.getLogger(__name__)
 
+_IS_OF_TYPE = {}  # By the name of a type of patch, whether each type met is of it
+
 
 def _is_index(key):
     """Whether ``key`` is an integer index, Python or numpy; a bool is refused.
@@ -33,11 +35,13 @@ def _of_type(patches, name):
     # ember.block, so the lookup is made at call time.
     import ember.patch  # noqa: PLC0415
 
-    cls = getattr(ember.patch, name)
     # Asked once of each type and not of each patch, as this is called often in a step
     # and the test is slow with an abstract base class. Some names are of a tuple.
-    types = {t for t in set(map(type, patches)) if issubclass(t, cls)}
-    return [p for p in patches if type(p) in types]
+    is_one = _IS_OF_TYPE.setdefault(name, {})
+    for p in patches:
+        if type(p) not in is_one:
+            is_one[type(p)] = issubclass(type(p), getattr(ember.patch, name))
+    return [p for p in patches if is_one[type(p)]]
 
 
 class _LabelledList:

@@ -1274,6 +1274,54 @@ Tried and dropped:
 On LISA about 24 ms of a step are now the solve, 11 the boundary conditions, in many small numpy operations, and 8 the viscous terms. Not tried: a test for settling every 25 steps, not 50, which
 could save steps and not only time.
 
+### What the solve waits for, and where it is on the roofline
+
+Mean ms a step for LISA at 508k nodes on one socket of a Xeon E5-2640 v3, the matrix and viscous terms included. One pair of 80 steps on 1 thread, two pairs of 160 taken in turn on 8:
+
+| | 1 thread, before | After | 8 threads, before | After |
+|---|---|---|---|---|
+| Step | 247 | 218 | 65.8 | 56.4 |
+| Of that, solve | 117 | 94 | 24.8 | 20.5 |
+| Boundary conditions | 13.8 | 10.9 | 12.1 | 8.9 |
+
+Whole marches from the guess of turbigen on 8 threads, with set-up and the start on half the grid, one run each. All took the same number of steps, to the same flow, work and entropy rise
+in every digit printed (4 to 6):
+
+| | Nodes | Steps | Before | After |
+|---|---|---|---|---|
+| Axial turbine | 1.24M | 250 | 31.8 s | 28.8 s |
+| Radial compressor | 1.27M | 150 | 22.5 s | 19.6 s |
+| Fan stage at half the nodes, `n_levels=0` | 371k | 550 | 26.3 s | 22.6 s |
+
+The solve against the roofline. Traffic is misses of the last cache, so writes back to memory are left out. The roof is the measured read bandwidth, 10.0 GB/s on 1 thread and 36.6 on 8,
+times flops a byte. Peak flops are 83 and 662 Gflop/s, so memory sets the roof and not arithmetic:
+
+| | 1 thread, before | After | 8 threads, before | After |
+|---|---|---|---|---|
+| Gflop a solve | 1.35 | 1.04 | 1.35 | 1.04 |
+| MB a solve | 373 | 378 | 371 | 358 |
+| Flops a byte | 3.6 | 2.7 | 3.6 | 2.9 |
+| Gflop/s | 11.5 | 11.0 | 54 | 51 |
+| GB/s | 3.2 | 4.0 | 15 | 17 |
+| Part of the roof | 0.32 | 0.40 | 0.41 | 0.48 |
+
+Flops a second fell because there are fewer to do: time is the measure, not the rate. The solve is still not held by bandwidth. Over a third of its cycles wait on loads that miss the second
+cache, before and after.
+
+What changed:
+
+- **What a chunk is found by is fetched ahead, in stages.** Over half of those waits were not for the flow, but for the record of each chunk, then its lists, then the places in them, where
+  each has to arrive before the next can be asked for
+- **The coefficients of each link are stored with the matrix,** and not worked out in every sweep. So they are now of the flow that the matrix is of, up to 40 steps old, and not of the last
+  step. This is 23 per cent fewer flops, for 156 bytes a node more memory, from 269
+- **A solve differs by 2e-4 rms from before,** with a matrix of the same flow. The residual is as it was, so the settled flow should not depend on it, and did not in the marches above
+- **Coarse blocks in half precision have a unit for each row** and not each level, so that they are made in one pass
+- **The incoming waves of the non-reflecting boundaries are one Fortran kernel,** `nonreflecting_advance`. The numpy relations it replaces are in the tests, to check it against
+
+Tried and dropped: colouring small coarse levels, and other distances and levels of cache to fetch to. All within 1 per cent or slower.
+
+On 8 threads the boundary conditions are the largest part that does not thread: 11 ms on 1 thread and 9 on 8, still in many small numpy operations.
+
 ### A repeating stage's inlet, within the march
 
 `run(grid, adjust=f)` calls `f` with the grid every 10 steps, for it to alter the boundary conditions from the flow, and does not count the flow as settled until `f` returns true.

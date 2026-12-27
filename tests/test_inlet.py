@@ -35,6 +35,7 @@ from nonreflecting_util import (
     reference_state,
     seed_chic,
     span_stretch,
+    transform_pitch,
     turn,
 )
 
@@ -486,7 +487,7 @@ def test_harmonic_reflection_coefficient(mode, Vt):
 
     c_up = harmonic(patch, dchic[..., 0])
     expect = -Mt / (1.0 + Mn) * c_up + np.sqrt(1.0 - Msq) / (1.0 + Mn) * (
-        patch._transform_pitch(c_up)
+        transform_pitch(patch, c_up)
     )
     got = harmonic(patch, dchic[..., 3])
     assert np.abs(got - expect).max() < 1e-3 * np.abs(expect).max()
