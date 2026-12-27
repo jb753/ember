@@ -1237,6 +1237,43 @@ tolerance.
 **Iterating at half the nodes first, then at full size, was not worth it.** 208 s against 237 on the turbine and 314 against 331 on the compressor, both with sweeps both ways. The blade angles
 that suit the coarse mesh are 1 degree off for the fine one, which then takes 4 to 8 iterations of its own. The fan's thin blocks cannot be halved twice.
 
+### Another round on the time of a step
+
+Mean ms a step on 8 threads of one socket, the matrix and viscous terms included. The first two are of three pairs taken in turn, the last of one:
+
+| | Nodes | Steps | Before | After |
+|---|---|---|---|---|
+| LISA turbine, 26 blocks | 508k | 60 | 75.3 | 65.3 |
+| Two rows, half the nodes each way | 219k | 100 | 36.2 | 31.9 |
+| Two rows | 1.56M | 120 | 171 | 145 |
+
+Whole marches from the guess of turbigen, with set-up and the start on half the grid, one run each. All took the same number of steps, with flow, work and entropy rise the same to 0.4 per cent:
+
+| | Nodes | Steps | Before | After |
+|---|---|---|---|---|
+| Axial turbine | 1.24M | 250 | 36.4 s | 32.2 s |
+| Radial compressor | 1.27M | 150 | 24.8 s | 22.1 s |
+| Fan stage at half the nodes, `n_levels=0` | 371k | 550 | 30.4 s | 27.9 s |
+
+What changed:
+
+- **The first coarse level also sweeps one way when the finest does,** and the second visit to a level starts from the residual with no sweep before it
+- **The filter does all variables and directions in one pass, by eights.** With the residual put on the nodes, 35.9 to 23.3 ms on one thread for LISA. Adding the change went from 3.4 to 2.1
+- **The time step of each node, on threads and by eights:** 26 to 3 ms each time the matrix is built
+- **The flow is tested by the pressure in the filter's pass,** and in full only if that finds a bad node, before a new matrix and before `adjust`. The norm of the change comes from the solve
+- **In the package:** the boundary conditions do not work out twice a state that `advance` has just left, products of 5x5 matrices there use the Fortran kernels, and patches are found by type with
+  fewer tests
+
+Tried and dropped:
+
+- V-cycles: 5 to 6 ms a solve less on LISA, but the flow swings more
+- One visit to the lowest levels: 1 ms less, with slightly more swing
+- Fetching 1, 3 or 4 chunks ahead, and other compiler flags: within 2 per cent, or slower
+- Binding threads to cores by `OMP_PROC_BIND`: about 4 times slower on the machine used
+
+On LISA about 24 ms of a step are now the solve, 11 the boundary conditions, in many small numpy operations, and 8 the viscous terms. Not tried: a test for settling every 25 steps, not 50, which
+could save steps and not only time.
+
 ### A repeating stage's inlet, within the march
 
 `run(grid, adjust=f)` calls `f` with the grid every 10 steps, for it to alter the boundary conditions from the flow, and does not count the flow as settled until `f` returns true.

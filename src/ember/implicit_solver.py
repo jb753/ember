@@ -241,26 +241,24 @@ class ImplicitSolver(BaseSolver):
 
         for i_step in range(self.n_step):
             march.update_bconds(i_step)
+            cfl, new_matrix = self._get_cfl(i_step)
             try:
-                grid.check_nan()
+                # Not while the CFL number rises, as that is from a guess
+                if adjust and i_step >= self.n_step_ramp and i_step % _N_ADJUST == 0:
+                    grid.check_nan()
+                    adjusted = adjust(grid)
+                march.update_residual(i_step, new_matrix)
             except DivergenceError as err:
                 logger.error("Solver diverged at step %d: %s", i_step, err)
                 history.diverged = True
                 return history.trim()
-
-            # Not while the CFL number rises, as that is from a guess
-            if adjust and i_step >= self.n_step_ramp and i_step % _N_ADJUST == 0:
-                adjusted = adjust(grid)
-
-            cfl, new_matrix = self._get_cfl(i_step)
-            march.update_residual(i_step, new_matrix)
 
             # Counted back from the end of the chunk, so that it is always sampled
             i_chunk = i_step % _N_CHUNK
             n_chunk = min(_N_CHUNK, self.n_step - i_step + i_chunk)
             sample = (n_chunk - 1 - i_chunk) % _N_SAMPLE == 0
             log = i_step % self.n_step_log == 0
-            conv = grid.get_convergence() if sample or log else None
+            conv = grid.get_convergence(residual=log) if sample or log else None
             if log:
                 history.record_convergence(i_step, conv)
                 logger.info("%s", history.format_message(n_step=self.n_step))
@@ -386,10 +384,12 @@ class _March:
         self.mean = [np.empty_like(b.conserved_nd) for b in grid if conf.gain_filt]
         self.change = self.change_start = None
 
-    def _damp(self, i_step):
-        """Selective frequency damping by step, not by time as the swing is by step."""
-        conf, change = self.conf, self.equations.b
-        size = float(np.dot(change, change)) ** 0.5
+    def _damp(self, i_step, size):
+        """Selective frequency damping by step, not by time as the swing is by step.
+
+        `size` is the norm of the change of the flow in the step.
+        """
+        conf = self.conf
         if self.change is None:
             self.change = size
         self.change += 0.1 * (size - self.change)
@@ -414,10 +414,11 @@ class _March:
         if new_matrix:
             self.equations.update_matrix(cfl)
         one_way = ("forward", "backward")[i_step % 2]
-        self.equations.solve("both" if i_step < self.conf.n_step_both else one_way)
+        both = i_step < self.conf.n_step_both
+        size = self.equations.solve("both" if both else one_way)
         self.equations.add()
         if self.conf.gain_filt:
-            self._damp(i_step)
+            self._damp(i_step, size)
 
     def update_bconds(self, i_step):
         """As :meth:`ember.grid.Grid.update_bconds`, but for the mean flow held."""
@@ -425,18 +426,23 @@ class _March:
         fresh = i_step < _N_START or i_step % self.conf.n_step_ref == 0
         self.grid.connectivity.mixing.exchange()
         for block in self.grid:
-            patches = block.patches
-            for patch in (*patches.inlet, *patches.mixing, *patches.outlet):
+            patches, outlets = block.patches, block.patches.outlet
+            for patch in (*patches.inlet, *patches.mixing, *outlets):
                 if fresh:
                     patch.update_soln()
-                if patch in patches.outlet:
+                if patch in outlets:
                     patch.update_target(0.0)  # Its integral is _Throttle's to replace
                 patch.advance()
-        self.grid.apply_bconds()
+        self.grid.apply_bconds(advanced=True)
 
     def update_residual(self, i_step, new_matrix):
-        """The residual, with the viscous terms of up to a few steps ago."""
+        """The residual, with the viscous terms of up to a few steps ago.
+
+        Raises :class:`~ember.grid.DivergenceError` if the flow is not valid.
+        """
         grid, conf = self.grid, self.conf
+        if new_matrix:
+            grid.check_nan()  # Before the time step, which needs a speed of sound
         if i_step < _N_START or i_step % conf.n_step_visc == 0:
             grid.update_sources(conf.inviscid, conf.wall_law)
             for block, force in zip(grid, self.force):
@@ -453,7 +459,8 @@ class _March:
         else:
             grid.add_polar_source()
         grid.update_residual(sf=0.0)
-        self.equations.update_rhs()
+        if not self.equations.update_rhs():
+            grid.check_nan()  # To say where
 
 
 class _Throttle:

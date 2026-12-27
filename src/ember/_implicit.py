@@ -32,10 +32,11 @@ _NAME = "_implicit_kernels" + (sysconfig.get_config_var("EXT_SUFFIX") or ".so")
 _PATH = Path(__file__).with_name(_NAME)
 _lib = ctypes.CDLL(str(_PATH)) if _PATH.exists() else None
 
-_LONG = "collect merge face project rows number lines apart stretches targets"
+_LONG = "collect merge face project rows number lines apart stretches targets rhs"
 if _lib is not None:
     for _name in (_LONG + " compact places").split():
         getattr(_lib, _name).restype = ctypes.c_long
+    _lib.step.restype = ctypes.c_double
 
 _DROPPED = -(2**31)  # Mark of a link to a node that is in no group
 _N_RUN = 256  # Runs of regular chunks that threads take in turns
@@ -124,10 +125,11 @@ def available():
 def _aligned(shape, dtype="f4", fill=0):
     """New array that starts on a cache line. `fill` of None leaves it as it is."""
     n_byte = int(np.prod(shape)) * np.dtype(dtype).itemsize
-    raw = np.empty(n_byte + 128, "u1")
+    # Zeros come from the system as such, and are not written here on one thread
+    raw = (np.zeros if fill == 0 else np.empty)(n_byte + 128, "u1")
     start = -raw.ctypes.data % 64
     out = raw[start : start + n_byte].view(dtype)
-    if fill is not None:
+    if fill:
         out.fill(fill)
     return out.reshape(shape)
 
@@ -778,14 +780,15 @@ class Equations:
             _call("sfd", mean.size, gain, rate, block.conserved_nd, mean)
 
     def solve(self, sweep="both"):
-        """Find the change of every node, by one multigrid cycle.
+        """Find the change of every node, by one multigrid cycle; return its norm.
 
-        With `sweep` as "forward" or "backward" the other sweep of the finest level is
-        left out, for two thirds of the time. A march is stable only if they alternate.
+        With `sweep` as "forward" or "backward" the other sweep of the two finest levels
+        is left out, for two thirds of the time. A march is stable only if they
+        alternate.
         """
         fine, part = ctypes.byref(self.c_fine), _SWEEPS.index(sweep)
         args = (fine, self.c_levels, len(self.levels), self.n, self.dampin)
-        _call("step", *args, part)
+        return _call("step", *args, part)
 
     def update_matrix(self, cfl):
         """Linearise about the flow as it is, for a CFL number."""
@@ -813,7 +816,11 @@ class Equations:
             _call("halve", _part(self.c_levels, i), _part(self.c_halves, i))
 
     def update_rhs(self):
-        """Take the residual and the smoothing of the flow to the nodes."""
+        """Take the residual and the smoothing of the flow to the nodes.
+
+        Returns whether the pressure is above zero at every node, as it is not if the
+        density is not a number.
+        """
         for i, b in enumerate(self.blocks):
             row = self.table[i]
             fields = (b.conserved_nd, b.P_nd, b.T_nd, b.residual_nd)
@@ -821,13 +828,15 @@ class Equations:
         args = (self.table, self.planes, len(self.planes), self.scratch)
         args += (self.n_scratch, float(self.sf4), float(self.sf2), float(_SF2_MAX))
         args += (self.weight, 8 * self.n_chunk, 8 * self.n_reg, self.b, self.x)
-        _call("rhs", *args, self.n_stride)
+        n_bad = _call("rhs", *args, self.n_stride)
         _call("gather", ctypes.byref(self.c_fine), self.x)
+        return n_bad == 0
 
     def update_timestep(self):
         """Take the least time step of the cells round each node, at a CFL of one."""
         self.dt[self.sn >= 0] = 1e30
-        for b, stretch in zip(self.blocks, self.stretch):
-            _call("least", *b.shape, b.dt_vol_nd, stretch, self.dt)
+        steps = np.array([_address(b.dt_vol_nd) for b in self.blocks], "u8")
+        args = (self.table, self.planes, len(self.planes), steps, 8 * self.n_reg)
+        _call("least", *args, self.dt)
         self.dt /= self.n_cell_lane
         self.weight[:] = 1 / (self.dt * self.many_lane)

@@ -37,6 +37,26 @@ def _duct(**kwargs):
     return build_duct_grid(25 * 17 * 13, nj=17, nk=13, ER=1.2, **kwargs)
 
 
+def _length(ni):
+    """The first `ni` stations of the duct, with walls all round if not all of them."""
+    grid = _duct()
+    if ni == grid[0].ni:
+        return grid
+    old = grid[0][:ni]
+    block = ember.block.Block(shape=old.shape)
+    block.set_xrt(np.stack((old.x, old.r, old.t), axis=-1))
+    block.set_Nb(grid[0].Nb)
+    block.set_fluid(old.fluid)
+    block.set_Omega(0.0)
+    block.set_rho_u(old.rho, old.u)
+    for name in ("Vx", "Vr", "Vt"):
+        getattr(block, f"set_{name}")(np.asarray(getattr(old, name)))
+    grid = ember.grid.Grid([block])
+    grid.set_L_ref(0.1)
+    grid.calculate_wdist()
+    return grid
+
+
 def _cusped(slip=0.0):
     """The duct cut in pitch by a thin plate that ends in a cusp.
 
@@ -134,8 +154,9 @@ def test_no_neighbour_is_read_from_outside_the_arrays():
 
 
 @needs_kernels
-def test_the_right_hand_side_is_the_residual_and_the_smoothing():
-    grid, conf = _duct(), ImplicitSolver(n_step=1, sf4=0.01, sf2=1.0)
+@pytest.mark.parametrize("ni", [5, 7, 8, 9, 10, 12, 25])  # Rows go by eights
+def test_the_right_hand_side_is_the_residual_and_the_smoothing(ni):
+    grid, conf = _length(ni), ImplicitSolver(n_step=1, sf4=0.01, sf2=1.0)
     march = implicit_solver._March(grid, conf)
     march.update_bconds(0)
     march.update_residual(0, True)
@@ -154,6 +175,24 @@ def test_the_right_hand_side_is_the_residual_and_the_smoothing():
     scale = np.abs(want).max(axis=(0, 1, 2))
     # The change of the flow is a small difference of large numbers here
     assert (np.abs(got - want).max(axis=(0, 1, 2)) < 2e-2 * scale).all()
+
+
+@needs_kernels
+@pytest.mark.parametrize("ni", [5, 9, 25])
+def test_the_time_step_of_a_node_is_the_least_round_it(ni):
+    grid = _length(ni)
+    march = implicit_solver._March(grid, ImplicitSolver(n_step=1))
+    march.update_bconds(0)
+    march.update_residual(0, True)
+    eq, block = march.equations, grid[0]
+    dt = np.pad(block.dt_vol_nd, 1, constant_values=np.inf)
+    corners = [dt[i:, j:, k:] for i in (0, 1) for j in (0, 1) for k in (0, 1)]
+    ni, nj, nk = block.shape
+    least = np.min([c[:ni, :nj, :nk] for c in corners], axis=0).ravel(order="F")
+    want = np.full(eq.n, np.inf)
+    np.minimum.at(want, eq.ids, least)  # Over all places of a node on a join
+    got = eq.dt[eq.lane] * eq.n_cell_round
+    np.testing.assert_allclose(got, want, rtol=1e-6)
 
 
 @needs_kernels
@@ -451,12 +490,34 @@ def test_a_grid_too_thin_to_halve_is_refused():
 
 
 @needs_kernels
-def test_a_flow_that_is_not_valid_stops_the_march():
+@pytest.mark.parametrize("var, value", [(0, np.nan), (4, -100.0)])
+def test_a_flow_that_is_not_valid_stops_the_march(var, value):
     grid = _duct()
-    grid[0].conserved_nd[12, 8, 6, 0] = np.nan
+    grid[0].conserved_nd[12, 8, 6, var] = value
     history = ImplicitSolver(n_step=5).run(grid)
     assert history.diverged
-    assert np.isnan(grid[0].conserved_nd).any()
+    assert not (grid[0].P_nd > 0).all()
+
+
+@needs_kernels
+def test_the_boundary_state_is_not_worked_out_twice():
+    one, two = _duct(), _duct()
+    for grid, advanced in ((one, True), (two, False)):
+        march = implicit_solver._March(grid, ImplicitSolver(n_step=1))
+        march.update_bconds(0)
+        for patch in (*grid.patches.inlet, *grid.patches.outlet):
+            patch.advance()
+        grid.apply_bconds(advanced=advanced)
+    assert _off(_flow(one), _flow(two)).max() < 1e-5
+
+
+def test_monitors_can_leave_out_the_residual():
+    grid = _duct()
+    grid.update_residual(sf=0.0)
+    whole, part = grid.get_convergence(), grid.get_convergence(residual=False)
+    assert np.isfinite(whole.residual).all() and np.isnan(part.residual).all()
+    for name in ("mdot", "ho", "s"):
+        np.testing.assert_array_equal(getattr(whole, name), getattr(part, name))
 
 
 @needs_kernels

@@ -34,7 +34,10 @@ def _of_type(patches, name):
     import ember.patch  # noqa: PLC0415
 
     cls = getattr(ember.patch, name)
-    return [p for p in patches if isinstance(p, cls)]
+    # Asked once of each type and not of each patch, as this is called often in a step
+    # and the test is slow with an abstract base class. Some names are of a tuple.
+    types = {t for t in set(map(type, patches)) if issubclass(t, cls)}
+    return [p for p in patches if type(p) in types]
 
 
 class _LabelledList:

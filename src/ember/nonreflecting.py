@@ -386,7 +386,9 @@ class NonReflectingPatch(RevolutionPatch):
             + ref["couple_t"] * dchic_t[..., np.newaxis]
             + ref["couple_r"] * dchic_r[..., np.newaxis]
         )
-        dchic_local = -util.matvec(ref["inv_local"], resid_local)
+        dchic_local = -util.matvec(
+            ref["inv_local"], resid_local, out=np.empty_like(resid_local, order="F")
+        )
 
         dchic_new[..., 1] = dchic_mean[..., 0] + dchic_local[..., 0]
         dchic_new[..., 2] = dchic_mean[..., 1] + dchic_r
@@ -1424,12 +1426,15 @@ class NonReflectingPatch(RevolutionPatch):
                 self._calc_reference()
 
             dchic, prim = self._recombine()
-            self._prim_prev = prim + self.sigma * util.matvec(
-                self._ref["c2p"], self._calc_dchic(dchic, prim)
+            dprim = util.matvec(
+                self._ref["c2p"],
+                self._calc_dchic(dchic, prim),
+                out=np.empty_like(prim),
             )
+            self._prim_prev = prim + self.sigma * dprim
 
     @util.profile
-    def apply(self):
+    def apply(self, advanced=False):
         r"""Impose the non-reflecting condition on the patch.
 
         Called once per Runge-Kutta stage, and imposes only: the outgoing
@@ -1438,6 +1443,12 @@ class NonReflectingPatch(RevolutionPatch):
         incoming ones are the state :meth:`update_soln` last authored. The
         :attr:`sigma`-relaxed correction that advances that state is taken there,
         once per timestep, not here.
+
+        Parameters
+        ----------
+        advanced : bool
+            The flow on the face has not changed since :meth:`advance`. The state to
+            impose is then the one left there, and is not worked out again.
         """
         if not self._target_set[list(self._target_setters)].all():
             self._raise_unset()
@@ -1446,7 +1457,10 @@ class NonReflectingPatch(RevolutionPatch):
                 self._calc_reference()
 
             b = self.block_view
-            _, prim = self._recombine()
+            if advanced and self._prim_prev is not None:
+                prim = self._prim_prev
+            else:
+                _, prim = self._recombine()
             rho_nd, u_nd = b.fluid.set_P_rho(prim[..., 4], prim[..., 0])
             b.set_rho_u_Vxrt_nd(rho_nd, u_nd, prim[..., 1], prim[..., 2], prim[..., 3])
 

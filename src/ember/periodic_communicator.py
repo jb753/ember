@@ -180,7 +180,8 @@ class PeriodicCommunicator:
         gate for this is a two-block case.
         """
         # Carve each block's buffers once, not once for every pair it is in
-        faces = {bid: self._grid[bid].tau_q_faces for bid, _ in self.face_of}
+        blocks = {bid for bid, _ in self.face_of}
+        faces = {bid: self._grid[bid].tau_q_faces for bid in blocks}
         for key1, (key2, _) in self.pairs.items():
             f1 = faces[key1[0]][self.face_of[key1]]
             f2 = faces[key2[0]][self.face_of[key2]]

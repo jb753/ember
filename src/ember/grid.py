@@ -651,11 +651,17 @@ class Grid(_LabelledList):
             block.set_P_rho(primitive_cart[ind, 4], primitive_cart[ind, 0])
             block.set_Vxrt(Vxrt[ind])
 
-    def get_convergence(self):
+    def get_convergence(self, residual=True):
         """Grid-representative convergence monitors at one step, non-dimensional.
 
         Stations are taken from :attr:`row_station_bid_pid`, derived from the
         grid's own topology.
+
+        Parameters
+        ----------
+        residual : bool
+            Take the mean residual, which reads the whole volume and not only the
+            stations. It is nan if not.
 
         Returns
         -------
@@ -673,7 +679,10 @@ class Grid(_LabelledList):
             res[3] /= b.r_mid_nd
             return res
 
-        residual = sum(_block_residual(b) for b in self) / len(self)
+        if residual:
+            residual = sum(_block_residual(b) for b in self) / len(self)
+        else:
+            residual = np.full(5, np.nan)
 
         mdot, ho, s = [], [], []
         for up_idx, dn_idx in self.row_station_bid_pid:
@@ -875,13 +884,18 @@ class Grid(_LabelledList):
         raise ValueError("No valid coordinate transformation found within tolerance")
 
     @util.profile
-    def apply_bconds(self):
+    def apply_bconds(self, advanced=False):
         """Apply all boundary conditions across the grid once.
 
         Imposes the physical inlet, outlet, and mixing patch conditions on
         every block, interpolates the flow field across non-matching
         interfaces, then averages it across periodic boundaries.
 
+        Parameters
+        ----------
+        advanced : bool
+            The flow has not changed since the patches advanced; see
+            ``NonReflectingPatch.apply``.
         """
         # No mixing-plane exchange here: it is a target update, not a boundary
         # application, so it belongs once per outer step in update_bconds
@@ -892,11 +906,11 @@ class Grid(_LabelledList):
 
         for block in self:
             for patch in block.patches.inlet:
-                patch.apply()
+                patch.apply(advanced)
             for patch in block.patches.outlet:
-                patch.apply()
+                patch.apply(advanced)
             for patch in block.patches.mixing:
-                patch.apply()
+                patch.apply(advanced)
 
         # Non-matching interfaces before the periodic seams, so a node shared
         # by both ends up periodic-consistent.

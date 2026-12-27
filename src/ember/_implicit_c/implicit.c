@@ -59,6 +59,7 @@ static void inv5(const F*A,F*B){double M[5][10]={{0}};for(int m=0;m<5;m++){for(i
 AI void tr8(V*r){ V a0=_mm256_unpacklo_ps(r[0],r[1]),a1=_mm256_unpackhi_ps(r[0],r[1]),a2=_mm256_unpacklo_ps(r[2],r[3]),a3=_mm256_unpackhi_ps(r[2],r[3]),a4=_mm256_unpacklo_ps(r[4],r[5]),a5=_mm256_unpackhi_ps(r[4],r[5]),a6=_mm256_unpacklo_ps(r[6],r[7]),a7=_mm256_unpackhi_ps(r[6],r[7]);
   V b0=_mm256_shuffle_ps(a0,a2,0x44),b1=_mm256_shuffle_ps(a0,a2,0xEE),b2=_mm256_shuffle_ps(a1,a3,0x44),b3=_mm256_shuffle_ps(a1,a3,0xEE),b4=_mm256_shuffle_ps(a4,a6,0x44),b5=_mm256_shuffle_ps(a4,a6,0xEE),b6=_mm256_shuffle_ps(a5,a7,0x44),b7=_mm256_shuffle_ps(a5,a7,0xEE);
   r[0]=_mm256_permute2f128_ps(b0,b4,0x20);r[1]=_mm256_permute2f128_ps(b1,b5,0x20);r[2]=_mm256_permute2f128_ps(b2,b6,0x20);r[3]=_mm256_permute2f128_ps(b3,b7,0x20);r[4]=_mm256_permute2f128_ps(b0,b4,0x31);r[5]=_mm256_permute2f128_ps(b1,b5,0x31);r[6]=_mm256_permute2f128_ps(b2,b6,0x31);r[7]=_mm256_permute2f128_ps(b3,b7,0x31);}
+AI V lanes(int bits){ const I8 b=_mm256_setr_epi32(1,2,4,8,16,32,64,128); return _mm256_castsi256_ps(_mm256_cmpeq_epi32(_mm256_and_si256(_mm256_set1_epi32(bits),b),b)); }
 AI V Abs(V a){return _mm256_andnot_ps(S1(-0.f),a);}
 AI void Pi(const F*p,F r,F Om,F*o){F mw=Om*o[0]*r,x=o[1],y=o[2],z=o[3]/r-mw;o[1]=p[0]*x+p[1]*y+p[2]*z;o[2]=p[3]*x+p[4]*y+p[5]*z;o[3]=r*(mw+p[6]*x+p[7]*y+p[8]*z);}
 AI void PiT(const F*p,F r,F Om,F*v){ F a=v[1]*p[0]+v[2]*p[3]+v[3]*r*p[6],b=v[1]*p[1]+v[2]*p[4]+v[3]*r*p[7],c=v[1]*p[2]+v[2]*p[5]+v[3]*r*p[8]; v[0]+=Om*r*(v[3]*r-c);v[1]=a;v[2]=b;v[3]=c/r; } /* row times projection */
@@ -235,38 +236,64 @@ long targets(long nc,const Ch*c,const int*off,unsigned char*slot,const int*gp,co
 #define P3(a,i,j,k) (a)[(i)+(long)ni*((j)+(long)nj*(k))]
 /* Residual of the cells of a block and wt times the change by the filter, onto the nodes. With dt, each cell counts by its own time step, and wr is over that of the node */
 /* What `smooth3d_adaptive` of the package adds to the flow, by itself. a: half the second-order factor, b: a sixth of the fourth-order one, along a line. Rows at an end look inwards by s */
-AI void sense(int n,const F*restrict q,long l,long m,long h,F w,F*restrict a){ for(int i=0;i<n;i++)a[i]=fmaxf(a[i],w*fabsf(q[i+l]-2*q[i+m]+q[i+h])/(q[i+l]+2*q[i+m]+q[i+h])); }
-AI void factors(int n,F sf4,F s2max,F*restrict a,F*restrict b){ for(int i=0;i<n;i++){F v=fminf(a[i],s2max);a[i]=.5f*v;b[i]=fmaxf(sf4-v,0)*(1/6.f);} }
-AI void across(int n,const F*restrict q,int at,int end,long s,const F*restrict a,const F*restrict b,F*restrict o){ if(at>end-3)s=-s; const int e=at<end-1-at?at:end-1-at;
-  if(e==0)for(int i=0;i<n;i++)o[i]-=(2*a[i]+b[i])*(q[i]-2*q[i+s]+q[i+2*s]);
-  else if(e==1)for(int i=0;i<n;i++)o[i]+=a[i]*(q[i-s]-2*q[i]+q[i+s])-b[i]*(-2*q[i-s]+5*q[i]-4*q[i+s]+q[i+2*s]);
-  else for(int i=0;i<n;i++)o[i]+=a[i]*(q[i-s]-2*q[i]+q[i+s])-b[i]*(q[i-2*s]-4*q[i-s]+6*q[i]-4*q[i+s]+q[i+2*s]); }
+/* Rows go eight nodes at a time, the last eight again over some of those before. A row of fewer goes by a mask, k */
+#define EIGHTS(i,n) for(int i=0,more_=1;more_&&((i+8<=(n))||((i=(n)<8?0:(n)-8),1));more_=i+8<(n),i+=8)
+AI V some8(const F*p,I8 k,const int few){ return few?_mm256_maskload_ps(p,k):_mm256_loadu_ps(p); }
+/* Sensor of n nodes: the greater of those of pressure and temperature, from three nodes s apart of which the first is at P and T. By one division for both. o has room for seven more */
+AI void sense(int n,const F*restrict P,const F*restrict T,long s,V w,V s2max,F*restrict o){ const int few=n<8; const I8 k=_mm256_castps_si256(lanes((1<<(few?n:8))-1));
+  EIGHTS(i,n){ V d[2],e[2]; for(int h=0;h<2;h++){const F*q=(h?T:P)+i;const V m=some8(q+s,k,few),t=ADD(some8(q,k,few),some8(q+2*s,k,few)),u=ADD(m,m);d[h]=Abs(SUB(t,u));e[h]=ADD(t,u);}
+    _mm256_storeu_ps(o+i,_mm256_min_ps(_mm256_div_ps(MUL(w,_mm256_max_ps(MUL(d[0],e[1]),MUL(d[1],e[0]))),MUL(e[0],e[1])),s2max)); } }
+/* What the filter adds along a line is a D(i) - b (D(i-1) - 2 D(i) + D(i+1)), D the second difference, and there is none past an end: -(2 a + b) D(1) at a node on one, and (a + 2 b) D(1) - b D(2) at the next.
+   So with factors A and B by where a row is: AT, on an end that the nodes s apart lead away from; BY, next to one; IN, with A = a + 4 b and B = b. C: the sum of what the node itself is times, over directions */
+enum{AT,BY,IN};
+AI void factors(int n,const F*restrict v,F sf4,F*restrict A,F*restrict B,F*restrict C,const int at){ for(int i=0;i<n;i+=8){ const V x=_mm256_loadu_ps(v+i),a=MUL(S1(.5f),x),b=MUL(_mm256_max_ps(SUB(S1(sf4),x),_mm256_setzero_ps()),S1(1/6.f)),m=at==AT?SUB(_mm256_setzero_ps(),ADD(x,b)):at==BY?FMA(S1(2),b,a):FMA(S1(4),b,a),c=at==AT?m:at==BY?SUB(MUL(S1(-2),m),b):MUL(S1(2),SUB(b,m));
+    _mm256_storeu_ps(A+i,m);_mm256_storeu_ps(B+i,b);_mm256_storeu_ps(C+i,ADD(_mm256_loadu_ps(C+i),c)); } }
+/* All five variables of a row, nn apart in the flow q and no in o. A and B: by direction, w apart. Two nodes at each end of the row are to have none along it, but are read two past there. qx: q, or a copy of its row that has nodes there */
+AI void inside(int n,const F*restrict q,const F*restrict qx,long nx,long nn,long no,long sj,long sk,const F*restrict A,const F*restrict B,const F*restrict C,long w,F*restrict o,const int J,const int K){ const int few=n<8; const I8 k=_mm256_castps_si256(lanes((1<<(few?n:8))-1));
+  #define GET(s) some8(p+(s),k,few)
+  #define TURN(at,s,A,B) if(at==AT){t=FMA(A,_mm256_fnmadd_ps(S1(2),GET(s),GET(2*(s))),t);}else if(at==BY){const V u=GET(s);t=FMA(A,ADD(GET(-(s)),u),t);t=_mm256_fnmadd_ps(B,_mm256_fnmadd_ps(S1(2),u,GET(2*(s))),t);}else{t=FMA(A,ADD(GET(-(s)),GET(s)),t);t=_mm256_fnmadd_ps(B,ADD(GET(-2*(s)),GET(2*(s))),t);}
+  EIGHTS(i,n){ const V a0=_mm256_loadu_ps(A+i),b0=_mm256_loadu_ps(B+i),a1=_mm256_loadu_ps(A+w+i),b1=_mm256_loadu_ps(B+w+i),a2=_mm256_loadu_ps(A+2*w+i),b2=_mm256_loadu_ps(B+2*w+i),c0=_mm256_loadu_ps(C+i);
+    #pragma GCC unroll 5
+    for(int c=0;c<5;c++){ const F*p=q+c*nn+i,*r=qx+c*nx+i; V t=MUL(c0,GET(0)); t=FMA(a0,ADD(some8(r-1,k,few),some8(r+1,k,few)),t);t=_mm256_fnmadd_ps(b0,ADD(some8(r-2,k,few),some8(r+2,k,few)),t);
+      TURN(J,sj,a1,b1) TURN(K,sk,a2,b2) if(few)_mm256_maskstore_ps(o+c*no+i,k,t);else _mm256_storeu_ps(o+c*no+i,t); } } }
 /* Onto o, of the one plane */
-NOINL void fplane(int ni,int nj,int nk,int k,const F*restrict U,const F*restrict P,const F*restrict T,F sf4,F sf2,F s2max,F*restrict o){ const long nn=(long)ni*nj*nk,sj=ni,sk=(long)ni*nj; F a[3][ni+16],b[3][ni+16];
-  for(int j=0;j<nj;j++){ const long at=ni*(j+(long)nj*k); memset(a,0,sizeof a);
-    for(int h=0;h<2;h++){ const F*q=(h?T:P)+at; const long tj=j==0?sj:j==nj-1?-sj:0,tk=k==0?sk:k==nk-1?-sk:0; sense(ni-2,q+1,-1,0,1,sf2,a[0]+1); sense(1,q,0,1,2,sf2,a[0]); sense(1,q+ni-1,0,-1,-2,sf2,a[0]+ni-1); sense(ni,q,tj-sj,tj,tj+sj,sf2,a[1]); sense(ni,q,tk-sk,tk,tk+sk,sf2,a[2]); }
-    for(int d=0;d<3;d++)factors(ni,sf4,s2max,a[d],b[d]);
-    for(int c=0;c<5;c++){ const F*q=U+c*nn+at; F*y=o+c*sk+ni*j; memset(y,0,4*ni); across(ni-4,q+2,2,5,1,a[0]+2,b[0]+2,y+2); for(int e=0;e<2;e++){across(1,q+e,e,ni,1,a[0]+e,b[0]+e,y+e);across(1,q+ni-1-e,ni-1-e,ni,1,a[0]+ni-1-e,b[0]+ni-1-e,y+ni-1-e);}
-      across(ni,q,j,nj,sj,a[1],b[1],y); across(ni,q,k,nk,sk,a[2],b[2],y); } } }
+NOINL void fplane(int ni,int nj,int nk,int k,const F*restrict U,const F*restrict P,const F*restrict T,F sf4,F sf2,F s2max,F*restrict o){ const long nn=(long)ni*nj*nk,sj=ni,sk=(long)ni*nj,w=ni+16; F v[ni+16],A[3][ni+16],B[3][ni+16],C[ni+16],e_[5][ni+16]; const V vw=S1(sf2),vm=S1(s2max);
+  #define END(at,n) ((at)<(n)-1-(at)?(at):(n)-1-(at))
+  #define KIND(e) ((e)<2?(e):IN)
+  const long tk=k>nk-3?-sk:sk; const int K=KIND(END(k,nk));
+  for(int j=0;j<nj;j++){ const long at=ni*(j+(long)nj*k),tj=j>nj-3?-sj:sj; const int J=KIND(END(j,nj)); F ea[4],eb[4]; memset(C,0,sizeof C);
+    sense(ni-2,P+at,T+at,1,vw,vm,v+1);v[0]=v[1];v[ni-1]=v[ni-2]; for(int e=0;e<4;e++){const int i=e<2?e:ni-4+e;const F b=fmaxf(sf4-v[i],0)*(1/6.f);ea[e]=e==0||e==3?-(v[i]+b):.5f*v[i]+2*b;eb[e]=b;}
+    factors(ni,v,sf4,A[0],B[0],C,IN); for(int e=0;e<2;e++)A[0][e]=B[0][e]=C[e]=A[0][ni-1-e]=B[0][ni-1-e]=C[ni-1-e]=0;
+    #define ALONG(d,at_,t) { const long g=at+((at_)==AT?0:-(t)),h=(t)<0?g+2*(t):g; sense(ni,P+h,T+h,(t)<0?-(t):(t),vw,vm,v); if((at_)==AT)factors(ni,v,sf4,A[d],B[d],C,AT);else if((at_)==BY)factors(ni,v,sf4,A[d],B[d],C,BY);else factors(ni,v,sf4,A[d],B[d],C,IN); }
+    ALONG(1,J,tj) ALONG(2,K,tk)
+    const F*q=U+at,*qx=q; long nx=nn; F*y=o+ni*j; if((!j&&!k)||(j==nj-1&&k==nk-1)){qx=e_[0]+2;nx=w;for(int c=0;c<5;c++){memset(e_[c],0,sizeof e_[c]);memcpy(e_[c]+2,q+c*nn,4*ni);}} /* where past its ends is outside the block */
+    #define CASE(a,b) case 3*a+b:inside(ni,q,qx,nx,nn,sk,tj,tk,A[0],B[0],C,w,y,a,b);break;
+    switch(3*J+K){CASE(0,0)CASE(0,1)CASE(0,2)CASE(1,0)CASE(1,1)CASE(1,2)CASE(2,0)CASE(2,1)CASE(2,2)}
+    for(int c=0;c<5;c++){ const F*p=q+c*nn,*r=p+ni-1; F*z=y+c*sk; const F d1=p[0]-2*p[1]+p[2],d2=p[1]-2*p[2]+p[3],f1=r[0]-2*r[-1]+r[-2],f2=r[-1]-2*r[-2]+r[-3]; z[0]+=ea[0]*d1;z[1]+=ea[1]*d1-eb[1]*d2;z[ni-2]+=ea[2]*f1-eb[2]*f2;z[ni-1]+=ea[3]*f1; } } }
 /* sm: that of the filter, on this plane. sp: the first stretch of each plane. Nodes on joins, whose lanes start at nreg8, go to z by place, to be summed by `gather` */
-NOINL void rplane(int ni,int nj,int nk,int k,const F*restrict R,const F*restrict sm,const F*restrict wt,const int*restrict seg,long N,long nreg8,F*restrict b,F*restrict z,long Nz){ int mi=ni-1,mj=nj-1; long nn=(long)ni*nj*nk,ncl=(long)mi*mj*(nk-1); F ln[ni+16];
-  for(int j=0;j<nj;j++){ const int*s0=seg; for(int c=0;c<5;c++){ const F*q[4];int nq=0; for(int kk=k-1;kk<=k;kk++)for(int jj=j-1;jj<=j;jj++)if(kk>=0&&kk<nk-1&&jj>=0&&jj<mj){const long at=mi*(jj+(long)mj*kk);q[nq++]=R+c*ncl+at;}
-      F t[ni+16]; if(nq==4)for(int i=0;i<mi;i++)t[i]=q[0][i]+q[1][i]+q[2][i]+q[3][i];else if(nq==2)for(int i=0;i<mi;i++)t[i]=q[0][i]+q[1][i];else memcpy(t,q[0],4*mi);
-      ln[0]=t[0];ln[mi]=t[mi-1];for(int i=1;i<mi;i++)ln[i]=t[i-1]+t[i];
-      long at=ni*(j+(long)nj*k); const F*x=sm+c*(long)ni*nj-(long)ni*nj*k; const int*s=s0;
-      while(s[0]>=0&&s[0]<at+ni){const int p=s[0],q0=s[1],l=s[2];const F*li=ln+(p-at),*wq=wt+q0;F*o=q0<nreg8?b+c*N+q0:z+c*Nz+p;for(int i=0;i<l;i++)o[i]=li[i]+wq[i]*x[p+i];s+=3;} seg=s; } } }
+NOINL void rplane(int ni,int nj,int nk,int k,const F*restrict R,const F*restrict sm,const F*restrict wt,const int*restrict seg,long N,long nreg8,F*restrict b,F*restrict z,long Nz){ const int mi=ni-1,mj=nj-1,few=mi<8; const long ncl=(long)mi*mj*(nk-1),sk=(long)ni*nj; F t[5][ni+24]; const I8 kc=_mm256_castps_si256(lanes((1<<(few?mi:8))-1));
+  for(int j=0;j<nj;j++){ long to[4]; int nq=0; for(int kk=k-1;kk<=k;kk++)for(int jj=j-1;jj<=j;jj++)if(kk>=0&&kk<nk-1&&jj>=0&&jj<mj)to[nq++]=mi*(jj+(long)mj*kk);
+    for(int c=0;c<5;c++){ const F*q=R+c*ncl; EIGHTS(i,mi){V v=some8(q+to[0]+i,kc,few);for(int h=1;h<nq;h++)v=ADD(v,some8(q+to[h]+i,kc,few));_mm256_storeu_ps(t[c]+1+i,v);} t[c][0]=t[c][mi+1]=0; } /* the cells round a line of nodes, with none past its ends: a node has those at i and i+1 */
+    const long at=ni*(j+(long)nj*k),end=at+ni; const F*x=sm+ni*(long)j;
+    for(;seg[0]>=0&&seg[0]<end;seg+=3){ const long o=seg[0]-at,l=seg[1]; const int n=seg[2]; const F*w=wt+l;
+      if(l<nreg8)for(int i=0;i<n;i+=8){ const V m=lanes(n-i<8?(1<<(n-i))-1:255),wq=_mm256_load_ps(w+i); for(int c=0;c<5;c++){const F*y=t[c]+o+i;_mm256_store_ps(b+c*N+l+i,_mm256_and_ps(m,FMA(wq,_mm256_loadu_ps(x+c*sk+o+i),ADD(_mm256_loadu_ps(y),_mm256_loadu_ps(y+1)))));} } /* these start a chunk, and so are whole ones but for the lanes left over, which are 0 */
+      else for(int c=0;c<5;c++)for(int i=0;i<n;i++)z[c*Nz+seg[0]+i]=t[c][o+i]+t[c][o+i+1]+w[i]*x[c*sk+o+i]; } } }
 typedef struct{int ni,nj,nk;long n0;F*U;const F*P,*T,*R;const int*seg,*sp;}Bl; /* a block: its size, first place, flow, pressure and temperature, residual, and stretches */
 /* The planes of all blocks, dealt out as threads come free. z has room by place, for nodes on joins. pl: block and plane of each, the largest first; tmp: room for five numbers a node of the largest, step numbers for each thread */
 int threads(void){ return omp_get_max_threads(); }
-void rhs(const Bl*B,const int*pl,long npl,F*tmp,long step,F sf4,F sf2,F s2max,const F*wt,long N,long nreg8,F*b,F*z,long Nz){
-  #pragma omp parallel
+/* How many are not above zero, or not a number. By their bits, as -Ofast takes it that there are none */
+AI int invalid(int n,const F*restrict P){ int m=0; for(int i=0;i<n;i++){unsigned v;memcpy(&v,P+i,4);m+=v-1u>=0x7f800000u;} return m; }
+/* Returns the number of nodes without a valid pressure, which one without a valid density has not either */
+long rhs(const Bl*B,const int*pl,long npl,F*tmp,long step,F sf4,F sf2,F s2max,const F*wt,long N,long nreg8,F*b,F*z,long Nz){ long bad=0;
+  #pragma omp parallel reduction(+:bad)
   { F*t=tmp+step*omp_get_thread_num();
     #pragma omp for schedule(dynamic,1)
-    for(long i=0;i<npl;i++){const Bl*q=B+pl[2*i];const int k=pl[2*i+1];fplane(q->ni,q->nj,q->nk,k,q->U,q->P,q->T,sf4,sf2,s2max,t);rplane(q->ni,q->nj,q->nk,k,q->R,t,wt,q->seg+3*q->sp[k],N,nreg8,b,z+q->n0,Nz);} } }
+    for(long i=0;i<npl;i++){const Bl*q=B+pl[2*i];const int k=pl[2*i+1],nn=q->ni*q->nj;bad+=invalid(nn,q->P+(long)nn*k);fplane(q->ni,q->nj,q->nk,k,q->U,q->P,q->T,sf4,sf2,s2max,t);rplane(q->ni,q->nj,q->nk,k,q->R,t,wt,q->seg+3*q->sp[k],N,nreg8,b,z+q->n0,Nz);} } return bad; }
 void gather(const G*L,const F*z){ const long N=L->N,nb=8L*L->nc,at=8L*L->jc[0];
   #pragma omp parallel for schedule(static)
   for(long l=0;l<nb-at;l++)for(int c=0;c<5;c++){F v=0;for(int h=L->cs[l];h<L->cs[l+1];h++)v+=z[c*N+L->cp[h]];L->b[c*nb+at+l]=v;} }
-NOINL void aplane(long nn,const F*restrict x,const int*restrict seg,int n,long N,F*restrict U){ for(;n>0;n--,seg+=3)for(int c=0;c<5;c++){F*u=U+c*nn+seg[0];const F*y=x+c*N+seg[1];for(int i=0;i<seg[2];i++)u[i]+=y[i];} }
+NOINL void aplane(long nn,const F*restrict x,const int*restrict seg,int n,long N,F*restrict U){ for(;n>0;n--,seg+=3)if(seg[2]<4)for(int c=0;c<5;c++){F*u=U+c*nn+seg[0];const F*y=x+c*N+seg[1];for(int i=0;i<seg[2];i++)u[i]+=y[i];}
+  else for(int i=0;i<seg[2];i+=8){ const int few=seg[2]-i<8; const I8 k=_mm256_castps_si256(lanes(few?(1<<(seg[2]-i))-1:255)); for(int c=0;c<5;c++){F*u=U+c*nn+seg[0]+i;const V v=ADD(some8(u,k,few),some8(x+c*N+seg[1]+i,k,few));if(few)_mm256_maskstore_ps(u,k,v);else _mm256_storeu_ps(u,v);} } }
 void add(const Bl*B,const int*pl,long npl,const F*x,long N){
   #pragma omp parallel for schedule(dynamic,1)
   for(long i=0;i<npl;i++){const Bl*q=B+pl[2*i];const int k=pl[2*i+1];aplane((long)q->ni*q->nj*q->nk,x,q->seg+3*q->sp[k],q->sp[k+1]-q->sp[k],N,q->U);} }
@@ -275,12 +302,28 @@ void sfd(long n,F gain,F iw,F*restrict U,F*restrict M){
   #pragma omp parallel for simd schedule(static)
   for(long i=0;i<n;i++){const F d=U[i]-M[i];U[i]-=gain*d;M[i]+=iw*d;} }
 /* What the matrix takes from the flow, by place. st starts at the first of the block */
-void state(long nn,const F*restrict U,const F*restrict P,const F*restrict u,const F*restrict a,const F*restrict r,F gm1,long N,F*restrict st){
-  for(long i=0;i<nn;i++){ F ir=1/U[i],vx=U[nn+i]*ir,vr=U[2*nn+i]*ir,rv=U[3*nn+i]*ir,i2=1/(r[i]*r[i]); st[VX*N+i]=vx;st[VR*N+i]=vr;st[RVT*N+i]=rv;st[W_*N+i]=rv*i2;st[HO*N+i]=(U[4*nn+i]+P[i])*ir;st[IR2*N+i]=i2;st[SA*N+i]=a[i];st[IA*N+i]=1/a[i];
+NOINL void statepart(long i0,long i1,long nn,const F*restrict U,const F*restrict P,const F*restrict u,const F*restrict a,const F*restrict r,F gm1,long N,F*restrict st){
+  for(long i=i0;i<i1;i++){ F ir=1/U[i],vx=U[nn+i]*ir,vr=U[2*nn+i]*ir,rv=U[3*nn+i]*ir,i2=1/(r[i]*r[i]); st[VX*N+i]=vx;st[VR*N+i]=vr;st[RVT*N+i]=rv;st[W_*N+i]=rv*i2;st[HO*N+i]=(U[4*nn+i]+P[i])*ir;st[IR2*N+i]=i2;st[SA*N+i]=a[i];st[IA*N+i]=1/a[i];
     st[P0*N+i]=gm1*(.5f*(vx*vx+vr*vr+rv*rv*i2)-u[i])+P[i]*ir;st[IRHO*N+i]=ir;} }
-void least(int ni,int nj,int nk,const F*restrict dt,const int*restrict seg,F*restrict o){ int mi=ni-1; for(;seg[0]>=0;seg+=3)for(int l=0;l<seg[2];l++){long p=seg[0]+l;int i=p%ni,j=p/ni%nj,k=p/ni/nj;F m=o[seg[1]+l];
-  for(int c=0;c<8;c++){int a=i-(c&1),b=j-(c>>1&1),d=k-(c>>2);if(a>=0&&b>=0&&d>=0&&a<mi&&b<nj-1&&d<nk-1)m=fminf(m,dt[a+mi*(b+(nj-1L)*d)]);}o[seg[1]+l]=m;} }
-void strength(int ni,int nj,int nk,const F*restrict g,const F*restrict mt,F mu,F slope,long ncell,F*restrict kc){ int mi=ni-1; long c=0; for(int k=0;k<nk-1;k++)for(int j=0;j<nj-1;j++,c+=mi){const F*m=mt+ni*(j+(long)nj*k),*q=g+3*c;for(int i=0;i<mi;i++){F v=mu+slope*m[i];kc[c+i]=v*q[3*i];kc[c+i+ncell]=v*q[3*i+1];kc[c+i+2*ncell]=v*q[3*i+2];}} }
+void state(long nn,const F*U,const F*P,const F*u,const F*a,const F*r,F gm1,long N,F*st){
+  #pragma omp parallel for schedule(static) if(nn>20000)
+  for(long i=0;i<nn;i+=4096)statepart(i,i+4096<nn?i+4096:nn,nn,U,P,u,a,r,gm1,N,st); }
+/* The least of the cells round each node, of one plane, held to what is in o. Those of a node on a join are in several blocks, so may be at it at once */
+NOINL void leastplane(int ni,int nj,int nk,int k,const F*restrict dt,const int*restrict seg,long nreg8,F*restrict o){ const int mi=ni-1,mj=nj-1,few=mi<8; F t[ni+24]; const I8 kc=_mm256_castps_si256(lanes((1<<(few?mi:8))-1));
+  for(int j=0;j<nj;j++){ long to[4]; int nq=0; for(int kk=k-1;kk<=k;kk++)for(int jj=j-1;jj<=j;jj++)if(kk>=0&&kk<nk-1&&jj>=0&&jj<mj)to[nq++]=mi*(jj+(long)mj*kk);
+    EIGHTS(i,mi){V v=some8(dt+to[0]+i,kc,few);for(int h=1;h<nq;h++)v=_mm256_min_ps(v,some8(dt+to[h]+i,kc,few));_mm256_storeu_ps(t+1+i,v);} t[0]=t[mi+1]=1e30f;
+    const long at=ni*(j+(long)nj*k),end=at+ni;
+    for(;seg[0]>=0&&seg[0]<end;seg+=3){ const F*y=t+seg[0]-at; F*q=o+seg[1]; const int n=seg[2];
+      if(seg[1]<nreg8)for(int i=0;i<n;i+=8)_mm256_maskstore_ps(q+i,_mm256_castps_si256(lanes(n-i<8?(1<<(n-i))-1:255)),_mm256_min_ps(_mm256_load_ps(q+i),_mm256_min_ps(_mm256_loadu_ps(y+i),_mm256_loadu_ps(y+i+1))));
+      else for(int i=0;i<n;i++){ F v=fminf(y[i],y[i+1]),was; int bits,to_; memcpy(&to_,&v,4); __atomic_load((int*)(q+i),&bits,__ATOMIC_RELAXED); while(memcpy(&was,&bits,4),v<was)if(__atomic_compare_exchange_n((int*)(q+i),&bits,to_,0,__ATOMIC_RELAXED,__ATOMIC_RELAXED))break; } } } }
+/* The same by planes of all blocks; dt: of each block */
+void least(const Bl*B,const int*pl,long npl,const F*const*dt,long nreg8,F*o){
+  #pragma omp parallel for schedule(dynamic,1)
+  for(long i=0;i<npl;i++){const Bl*q=B+pl[2*i];const int k=pl[2*i+1];leastplane(q->ni,q->nj,q->nk,k,dt[pl[2*i]],q->seg+3*q->sp[k],nreg8,o);} }
+NOINL void strengthpart(int k,int ni,int nj,const F*restrict g,const F*restrict mt,F mu,F slope,long ncell,F*restrict kc){ int mi=ni-1; long c=(long)k*mi*(nj-1); for(int j=0;j<nj-1;j++,c+=mi){const F*m=mt+ni*(j+(long)nj*k),*q=g+3*c;for(int i=0;i<mi;i++){F v=mu+slope*m[i];kc[c+i]=v*q[3*i];kc[c+i+ncell]=v*q[3*i+1];kc[c+i+2*ncell]=v*q[3*i+2];}} }
+void strength(int ni,int nj,int nk,const F*g,const F*mt,F mu,F slope,long ncell,F*kc){
+  #pragma omp parallel for schedule(static) if((long)ni*nj*nk>20000)
+  for(int k=0;k<nk-1;k++)strengthpart(k,ni,nj,g,mt,mu,slope,ncell,kc); }
 static F cfit(F Re){ if(Re<127.53373025f)return 2/Re; F l=1/logf(Re); return fmaxf(-1.767e-3f+3.177e-2f*l+2.5614e-1f*l*l,0); }
 /* Drag of walls over speed, by the lanes ln of the eight nodes of each cell on one: places wn, four on the wall and four off it; A: area, height, and speed of the wall relative to the frame over radius */
 void drag(long nw,const int*restrict wn,const int*restrict lane,const F*restrict A,const F*restrict st,const F*restrict r,long N,F mu,F slope,F*restrict wd){ for(long f=0;f<nw;f++){const int*n=wn+8*f;F q[4]={0},ra=0;const F Om=A[4*f+3];for(int c=0;c<4;c++){int j=n[4+c];q[0]+=.25f*st[VX*N+j];q[1]+=.25f*st[VR*N+j];q[2]+=.25f*(st[RVT*N+j]/r[j]-Om*r[j]);q[3]+=.25f/st[IRHO*N+j];ra+=.25f*r[n[c]];}
@@ -294,7 +337,6 @@ void drag(long nw,const int*restrict wn,const int*restrict lane,const F*restrict
 AI long ahead(const G*L,const Ch*c,int d){ const long q=c-L->c+d; return q<0||q>=L->nc?0:32*(L->c[q].e-c->e); } /* from the lower columns of a chunk to those of another */
 AI long aheadu(const G*L,const Ch*c,int d){ const long q=c-L->c+d; return q<0||q>=L->nc?0:32*(L->c[q].eu-c->eu); }
 AI V get(const F*a,const int*o,const int REG){ return REG?_mm256_loadu_ps(a+*o):_mm256_i32gather_ps(a,_mm256_loadu_si256((const I8*)o),4); }
-AI V lanes(int bits){ const I8 b=_mm256_setr_epi32(1,2,4,8,16,32,64,128); return _mm256_castsi256_ps(_mm256_cmpeq_epi32(_mm256_and_si256(_mm256_set1_epi32(bits),b),b)); }
 typedef struct{V nx,nr,nR,vx,vr,rv,ho,un,al,Ae,Ag1,Ag2;}Co;
 /* Eight nodes of eight numbers each, by number */
 AI void rows8(const F*A,const int*o,V*r){ for(int h=0;h<8;h+=4){ V a[4]; for(int k=0;k<4;k++)a[k]=_mm256_insertf128_ps(_mm256_castps128_ps256(_mm_load_ps(A+8L*o[k]+h)),_mm_load_ps(A+8L*o[k+4]+h),1);
@@ -336,28 +378,29 @@ AI void dsolve(Lev*L,long i,V t){ F v[8] __attribute__((aligned(32)));_mm256_sto
 #define NIL {_mm256_setzero_ps(),_mm256_setzero_ps(),_mm256_setzero_ps(),_mm256_setzero_ps(),_mm256_setzero_ps()}
 AI V around(const Lev*L,const Half*h,long i,const int way){ V t[5]=NIL;blocks(h->nl,h->Ml,L->x,h->sl[i],h->sl[i+1],t,way);blocks(h->nu,h->Mu,L->x,h->su[i],h->su[i+1],t,way);return total(t,h->unit); }
 static void csweep(Lev*L,const Half*h,int up){ if(up)for(long i=0;i<L->n;i++)dsolve(L,i,ADD(_mm256_loadu_ps(L->b+8*i),around(L,h,i,1)));else for(long i=L->n-1;i>=0;i--)dsolve(L,i,ADD(_mm256_loadu_ps(L->b+8*i),around(L,h,i,-1))); }
+/* One visit. The first from the level above starts from zero, by a sweep forwards; one that goes on from there starts with what is left, as another sweep first gains nothing. Both end with a sweep back */
 static void cycle(Lev*L,const Half*h,int nl,int gam,int zero){ const long n=L->n; if(nl==1){memset(L->x,0,32*n);for(int k=0;k<10;k++){csweep(L,h,1);csweep(L,h,0);}return;} Lev*B=L+1; const V five=lanes(31);
-  if(zero)for(long i=0;i<n;i++){V t[5]=NIL;blocks(h->nl,h->Ml,L->x,h->sl[i],h->sl[i+1],t,1);dsolve(L,i,ADD(_mm256_loadu_ps(L->b+8*i),total(t,h->unit)));} else csweep(L,h,1);
+  if(zero)for(long i=0;i<n;i++){V t[5]=NIL;blocks(h->nl,h->Ml,L->x,h->sl[i],h->sl[i+1],t,1);dsolve(L,i,ADD(_mm256_loadu_ps(L->b+8*i),total(t,h->unit)));}
   memset(B->b,0,32L*B->n); for(long i=0;i<n;i++){ int I=L->g[i];V t; /* what is left; after a sweep from zero, that of the links ahead */
     if(zero){V a[5]=NIL;blocks(h->nu,h->Mu,L->x,h->su[i],h->su[i+1],a,1);t=total(a,h->unit);} else {t=ADD(_mm256_loadu_ps(L->b+8*i),around(L,h,i,1));const F*D=L->D+25*i,*x=L->x+8*i;for(int c=0;c<5;c++)t=_mm256_fnmadd_ps(_mm256_loadu_ps(D+5*c),_mm256_broadcast_ss(x+c),t);}
     if(I>=0){F*o=B->b+8L*I;_mm256_storeu_ps(o,ADD(_mm256_loadu_ps(o),_mm256_and_ps(five,t)));} }
   for(int k=0;k<gam;k++)cycle(B,h+1,nl-1,gam,k==0);
   for(long i=0;i<n;i++){int I=L->g[i];if(I>=0){F*x=L->x+8*i;_mm256_storeu_ps(x,ADD(_mm256_loadu_ps(x),_mm256_loadu_ps(B->x+8L*I)));}} csweep(L,h,0); }
-/* The same by all threads, each colour in parallel */
+/* The same by all threads, each colour in parallel. part: 1 to leave out the sweep back, 2 the one forwards, as `vcycle` has it */
 #define ROWS(i,a,b) _Pragma("omp for schedule(static)") for(long i=a;i<b;i++)
-NOINL void psweep(Lev*L,const Half*h,int up,const int*cc,int nc){ if(up)for(int k=0;k<nc;k++){ROWS(i,cc[k],cc[k+1])dsolve(L,i,ADD(_mm256_loadu_ps(L->b+8*i),around(L,h,i,1)));}else for(int k=nc-1;k>=0;k--){ROWS(i,cc[k],cc[k+1])dsolve(L,i,ADD(_mm256_loadu_ps(L->b+8*i),around(L,h,i,-1)));} }
+NOINL void psweep(Lev*L,const Half*h,const int*cc,int nc){ for(int k=nc-1;k>=0;k--){ROWS(i,cc[k],cc[k+1])dsolve(L,i,ADD(_mm256_loadu_ps(L->b+8*i),around(L,h,i,-1)));} }
 NOINL void psweep0(Lev*L,const Half*h,const int*cc,int nc){ for(int k=0;k<nc;k++){ROWS(i,cc[k],cc[k+1]){V t[5]=NIL;blocks(h->nl,h->Ml,L->x,h->sl[i],h->sl[i+1],t,1);dsolve(L,i,ADD(_mm256_loadu_ps(L->b+8*i),total(t,h->unit)));}} }
 NOINL void pleft(Lev*L,const Half*h,int zero){ const V five=lanes(31); ROWS(i,0,L->n){ V t; if(zero){V a[5]=NIL;blocks(h->nu,h->Mu,L->x,h->su[i],h->su[i+1],a,1);t=total(a,h->unit);} else {t=ADD(_mm256_loadu_ps(L->b+8*i),around(L,h,i,1));const F*D=L->D+25*i,*x=L->x+8*i;for(int c=0;c<5;c++)t=_mm256_fnmadd_ps(_mm256_loadu_ps(D+5*c),_mm256_broadcast_ss(x+c),t);} _mm256_storeu_ps(L->r+8*i,_mm256_and_ps(five,t)); } }
-static void pcycle(const G*T,Lev*L,const Half*h,int l,int nl,int gam,int zero){ const int nc=T->ncc[l];
+static void pcycle(const G*T,Lev*L,const Half*h,int l,int nl,int gam,int zero,int part){ const int nc=T->ncc[l]; const V five=lanes(31); Lev*B=L+1;
   if(!nc||nl==1){
     #pragma omp single
     cycle(L,h,nl,gam,zero);
     return; }
-  if(zero)psweep0(L,h,T->cc[l],nc);else psweep(L,h,1,T->cc[l],nc); pleft(L,h,zero); Lev*B=L+1;
+  if(part==2){ROWS(i,0,L->n){_mm256_storeu_ps(L->x+8*i,_mm256_setzero_ps());_mm256_storeu_ps(L->r+8*i,_mm256_and_ps(five,_mm256_loadu_ps(L->b+8*i)));}} else {if(zero)psweep0(L,h,T->cc[l],nc);pleft(L,h,zero);}
   #pragma omp single
   { memset(B->b,0,32L*B->n); for(long i=0;i<L->n;i++){int I=L->g[i];if(I>=0){F*o=B->b+8L*I;_mm256_storeu_ps(o,ADD(_mm256_loadu_ps(o),_mm256_loadu_ps(L->r+8*i)));}} }
-  for(int k=0;k<gam;k++)pcycle(T,B,h+1,l+1,nl-1,gam,k==0);
-  ROWS(i,0,L->n){int I=L->g[i];if(I>=0){F*x=L->x+8*i;_mm256_storeu_ps(x,ADD(_mm256_loadu_ps(x),_mm256_loadu_ps(B->x+8L*I)));}} psweep(L,h,0,T->cc[l],nc); }
+  for(int k=0;k<gam;k++)pcycle(T,B,h+1,l+1,nl-1,gam,k==0,0);
+  ROWS(i,0,L->n){int I=L->g[i];if(I>=0){F*x=L->x+8*i;_mm256_storeu_ps(x,ADD(_mm256_loadu_ps(x),_mm256_loadu_ps(B->x+8L*I)));}} if(part!=1)psweep(L,h,T->cc[l],nc); }
 /* Blocks of a level into halves */
 void halve(const Lev*L,Half*h){ const long nb=25L*L->st[L->n]; F top=0;
   #pragma omp parallel
@@ -420,21 +463,23 @@ long compact(long nq,const Ch*restrict c,long n,const int*restrict off,const int
   for(long i=0;i<n;i++){const int o=ids[off[i]];int k=mark[o];if(k<0){k=mark[o]=(int)m;jpl[m++]=off[i];}jid[i]=k;} for(long k=m;k<(m+7)/8*8;k++)jpl[k]=m?jpl[m-1]:0; return m; }
 /* The places of their own in order, and the lane of each, from the lists of copies. mark: N numbers. Returns how many */
 long places(long nl,const int*restrict cs,const int*restrict cp,long N,int*restrict mark,int*restrict cpl,int*restrict cid){ memset(mark,-1,4*N); for(long l=0;l<nl;l++)for(int k=cs[l];k<cs[l+1];k++)mark[cp[k]]=(int)l; long m=0; for(long o=0;o<N;o++)if(mark[o]>=0){cpl[m]=(int)o;cid[m++]=mark[o];} return m; }
-/* A forward sweep, the coarse levels and a backward sweep; part: 1 to leave out the backward one, 2 the forward one */
+/* A forward sweep, the coarse levels and a backward sweep; part: 1 to leave out the backward one, 2 the forward one, of this level and the first coarse one */
 void vcycle(G*L,Lev*C,int nl,int part){ const long ep=L->ep+=1L<<21; const int fore=part!=2,aft=part!=1; L->prog[16*L->nu]=L->prog[16*L->nu+8]=0;
   #pragma omp parallel
   { if(fore){regular(L,0,!aft,ep);
     #pragma omp barrier
     joins(L,0,!aft);}
-    ontos(L,C,fore); for(int k=0;k<GAM1;k++)pcycle(L,C,L->h,0,nl-1,GAM,k==0); backs(L,C,!aft);
+    ontos(L,C,fore); for(int k=0;k<GAM1;k++)pcycle(L,C,L->h,0,nl-1,GAM,k==0,part); backs(L,C,!aft);
     if(aft){joins(L,1,1); regular(L,1,1,ep+(1L<<20));} } }
-/* One cycle from b, and the change into b, limited as the package limits it. n: nodes; part: as above */
-void step(G*L,Lev*C,int nl,long n,F dampin,int part){ vcycle(L,C,nl,part); const long nb=8L*L->nc; F m[5];F*b=L->b; for(int c=0;c<5;c++){const F*x=b+c*nb;double t=0;
+/* One cycle from b, and the change into b, limited as the package limits it. n: nodes; part: as above. Returns the root of the sum of its squares */
+double step(G*L,Lev*C,int nl,long n,F dampin,int part){ vcycle(L,C,nl,part); const long nb=8L*L->nc; F m[5];F*b=L->b; for(int c=0;c<5;c++){const F*x=b+c*nb;double t=0;
     #pragma omp parallel for reduction(+:t)
     for(long i=0;i<nb;i+=4096){F s=0;long e=i+4096<nb?i+4096:nb;for(long j=i;j<e;j++)s+=fabsf(x[j]);t+=s;}m[c]=dampin>0&&t>0?(F)(n/(t*dampin)):0;}
-  if(dampin>0)
-    #pragma omp parallel for simd
-    for(long i=0;i<nb;i++){F a=fmaxf(fmaxf(fmaxf(fabsf(b[i])*m[0],fabsf(b[nb+i])*m[1]),fmaxf(fabsf(b[2*nb+i])*m[2],fabsf(b[3*nb+i])*m[3])),fabsf(b[4*nb+i])*m[4]),q=1/(1+a);for(int c=0;c<5;c++)b[c*nb+i]*=q;} }
+  double size=0;
+  #pragma omp parallel for reduction(+:size)
+  for(long k=0;k<nb;k+=4096){ const long e=k+4096<nb?k+4096:nb; F s=0;
+    for(long i=k;i<e;i++){F a=fmaxf(fmaxf(fmaxf(fabsf(b[i])*m[0],fabsf(b[nb+i])*m[1]),fmaxf(fabsf(b[2*nb+i])*m[2],fabsf(b[3*nb+i])*m[3])),fabsf(b[4*nb+i])*m[4]),q=1/(1+a);for(int c=0;c<5;c++){const F v=b[c*nb+i]*q;b[c*nb+i]=v;s+=v*v;}} size+=s; }
+  return sqrt(size); }
 
 /* ---- the matrix: inverse of the diagonal, and the blocks of the first coarse level ---- */
 AI void invert(V A[5][5],V B[5][5]){ for(int i=0;i<5;i++)for(int j=0;j<5;j++)B[i][j]=S1(i==j);
