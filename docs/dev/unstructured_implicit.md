@@ -1385,6 +1385,43 @@ saved every 10 steps of 900 on the axial turbine at 1.23M nodes, 4 to 8 of them,
 - **Damping still pays here, by less.** Efficiency stays within 0.3 points of its end from step 420, to 520 without, and flow within 0.1 per cent from 420, to 480
 - **Neither run had settled at 900.** They end 0.3 points and 0.12 per cent of flow apart, both drifting, so the distances are to a moving end
 
+### More from the coarse grids, and testing for settling more often (2026-12-27)
+
+None of these made the march shorter by enough to keep. The axial turbine and the compressor
+have 1.2 to 1.3M nodes and start from half the grid.
+
+**Less upwinding on the coarse levels only** (half the nodes each way): at 0.8 of it the steps
+were the same, and at 0.6 both machines diverged. Anderson acceleration with the damping off
+did no better than the damping does.
+
+**Visits to the half grid by the full approximation scheme.** The smoothed residual of the fine
+grid goes to the half grid by the transpose of the interpolation. A source there makes up the
+difference from the half grid's own, it is marched a while, and its change is interpolated back.
+What it took to make that right:
+
+- Take the wall reaction out of the fine residual by each wall node's own projection first, or it
+  leaks along curved walls.
+- Pass the coarse boundary conditions about 50 times before the start of the change is taken. With
+  5 a visit from no residual still changed the turbine by 1e-3 of the density; with 50, by 1e-4.
+- Damp the coarse march, or its own swing grows from visit to visit, at the blade walls first.
+
+Then it is stable, but hardly closer to the end than the usual march at the same step, and a
+visit of 15 steps, with its transfers in numpy, took as long as about 8 usual steps:
+
+| Error at step 180, per cent | Turbine: flow, work, rises | Compressor: flow, work, rise |
+|---|---|---|
+| No visits | -0.06, -0.03, +1.31, +0.06 | -0.00, -0.02, -0.38 |
+| 15 steps every 25 | -0.04, -0.02, +1.06, +0.18 | +0.00, -0.04, -0.24 |
+| 250 steps every 50, damped | -0.07, -0.05, +1.17, +0.72 | -0.04, -0.01, +0.34 |
+
+The last solves the half grid nearly in full, and so is about the most such visits can give. The
+likely reason is that the start on half the grid has already taken out what that grid can see.
+
+**A test for settling every 10 steps**, on means over the last 50, passed for 50 steps without a
+break. It can stop no sooner than the chunks do, at step 150. Steps to stop, before and after:
+turbine 250 and 240, compressor 150 and 150, fan at half density 550 and 590. To ask only for
+now and 50 steps ago is not safe: at a tolerance of 0.01 it would have stopped LISA in a swing.
+
 ## What it would take to match the structured solver
 
 **Overtaken by the multigrid above.** Kept for the costs of a single pass.
