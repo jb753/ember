@@ -140,7 +140,10 @@ def test_no_neighbour_is_read_from_outside_the_arrays():
     A chunk at the start of the first block reads places before it.
     """
     eq = implicit_solver._March(_duct(), ImplicitSolver(n_step=1)).equations
-    places = eq.off[: eq.join_off] if eq.n_join else eq.off[:-8]
+    chunks = eq.chunks[: eq.n_reg]
+    n_index = 2 + sum(chunks[k] for k in ("la", "lb", "ua", "ub"))
+    lists = zip(chunks["pl"], chunks["off"], n_index)
+    places = np.concatenate([pl + eq.off[at : at + n] for pl, at, n in lists])
     first = places.min()
     assert first < 0, "nothing is tested"
     for array in (eq.state, eq.x):

@@ -5,7 +5,7 @@
    A place is a node of a block, counted through one block after another. The state st that the matrix is of and the unknown x are kept by place, the same in every
    copy of a node, so that any node off a join has its neighbours at the offsets of its block. Nodes go in chunks of up to eight, and what belongs to a node alone
    (b, Di, dt, ...) by its lane, eight times the chunk plus where it is in it.
-   - Regular chunks: up to eight nodes in a row along i, off the joins. One index a column of links, for all eight
+   - Regular chunks: up to eight nodes in a row along i, off the joins. One index a column of links, for all eight, from the place of the first. Few lists of them differ, and each is kept once
    - Others: any eight nodes on joins, or on a cusp, of which no two are neighbours. An index a link
    The order of the Gauss-Seidel sweep is by chunk, and in a regular one lanes 0 2 4 6 and then 1 3 5 7.
    A link into node i has the unit normal n = (x, r, r theta) of its area, the area A, and if along the mesh a viscous strength K. For the state of the source j, with
@@ -41,16 +41,33 @@ static int omp_get_thread_num(void){return 0;}
 typedef struct{int n;const int*st,*nb;F*M,*D,*Di;const int*g;F*x,*b,*r;const int*em;}Lev; /* A level of the coarse equations (D - M) x = b, blocks by column. g: group of each node or -1; em: coarse block of each link, -1-group inside one, INT_MIN if dropped */
 typedef unsigned short H;
 typedef struct{const int*sl,*nl,*su,*nu;H*Ml,*Mu;F*unit;}Half; /* blocks to lower nodes and to upper, by row, over the unit of the row and in half precision */
-typedef struct{int reg,m,pl,n[4],off,kl;F unit;int flag,up1,up2;long e,eu;}Ch; /* pl: first place, or for the others the first chunk of their kind; n: columns of each kind after the first two; off, kl: first index, list of cells; unit: what its coefficients are over; e, eu: first column, and that of the upper kinds, which are apart as a pass over the links one way should read no others; flag 1: has a wall node, 2: a hidden one, 4: link to i-1 of lane 0 is lower; up1, up2: lanes whose link to i-1, i+1 is upper */
-#define RS 48 /* numbers in S of a column of links: the unit normal, and al, Ae, Ag2 of `apply` over the unit of the chunk. The last three are of the state that the matrix is, as is it all the sweeps need of them. A: areas over unitA, for the matrix alone */
-#ifdef HALFS /* all these in half precision */
+typedef struct{int reg,m,pl,n[4],off,kl;F unit,ur,ue,ug;int flag,up1,up2;long e,eu;}Ch; /* pl: first place, or for the others the first chunk of their kind; n: columns of each kind after the first two; off, kl: first index, list of cells; unit, ur, ue, ug: what its coefficients are over, see RS; e, eu: first column, and that of the upper kinds, which are apart as a pass over the links one way should read no others; flag 1: has a wall node, 2: a hidden one, 4: link to i-1 of lane 0 is lower; up1, up2: lanes whose link to i-1, i+1 is upper */
+#define RS 48 /* numbers in S of a column of links: the unit normal, and al, Ae, Ag2 of `apply` of the state that the matrix is of. Whole numbers of eight bits: the normal over 1/NN, but its third over ur, al over unit, and Ae and Ag2 over ue and ug of that. The coarse blocks do not bear so few bits. A: areas over unitA in half precision, for the matrix alone */
+#ifdef HALFS
 typedef unsigned short SF;
+typedef signed char SN;
+#define NN 127.f /* most of a number with a sign, and of one without */
+#define NP 255.f
 #define LS(p) _mm256_cvtph_ps(_mm_load_si128((const __m128i*)(p)))
+#define LN(p) _mm256_cvtepi32_ps(_mm256_cvtepi8_epi32(_mm_loadl_epi64((const __m128i*)(p))))
+#define LP(p) _mm256_cvtepi32_ps(_mm256_cvtepu8_epi32(_mm_loadl_epi64((const __m128i*)(p))))
+AI __m128i sixteens(V v){ const I8 k=_mm256_cvtps_epi32(v); return _mm_packs_epi32(_mm256_castsi256_si128(k),_mm256_extracti128_si256(k,1)); }
+#define SS(p,v) _mm_store_si128((__m128i*)(p),_mm256_cvtps_ph(v,0))
+#define SN_(p,v) {const __m128i k_=sixteens(v);_mm_storel_epi64((__m128i*)(p),_mm_packs_epi16(k_,k_));}
+#define SP_(p,v) {const __m128i k_=sixteens(v);_mm_storel_epi64((__m128i*)(p),_mm_packus_epi16(k_,k_));}
 #else
 typedef F SF;
+typedef F SN;
+#define NN 1.f
+#define NP 1.f
 #define LS(p) _mm256_load_ps(p)
+#define LN(p) _mm256_load_ps(p)
+#define LP(p) _mm256_load_ps(p)
+#define SS(p,v) _mm256_store_ps(p,v)
+#define SN_(p,v) _mm256_store_ps(p,v);
+#define SP_(p,v) _mm256_store_ps(p,v);
 #endif
-typedef struct{int nc;long N;Half*h;const Ch*c;const int*off,*kl;SF*S;const SF*A;const unsigned char*slot;const int*g,*iw,*hide,*ts,*te,*tw,*cs,*cp;const F*proj;F*st,*x,*b,*Di,*wd;const F*r,*Om;F ef,gm1,unitA;int nu,njc,nrt,ntn;const int*ul,*ls,*uf,*jc,*sec,*ro,*rp,*jo,*jp;const int*const*cc;const int*ncc;long*prog;long ep;const int*jid,*jpl,*cpl,*cid;long nj,joff,ncpl;F*xj,*sj;}G; /* jpl: the nodes that join chunks read, nj of them, each once, by a place: first their own, by lane; jid: which of those each index from joff on is; cpl, cid: the ncpl places of their own, in order, and which node each is; xj, sj: change and state there, eight numbers a node. For threads. ul: the first line of each plane, ls: the first chunk of each line, uf: 1 if a plane is the first of its block; jc: the first join chunk of each colour; sec: runs of regular chunks, and ro, rp: those by turns; jo, jp: the join chunks by turns; cc, ncc: the first row of each colour of the coarse levels, and how many, 0 for one thread; prog, ep: lines done of each plane */ /* g, iw, hide, r, Om by lane; slot: which target of its lane each link adds to, or 255; ts, te, tw: the targets of each lane, blocks of the coarse matrix or -1-group on its diagonal, and the place of the wall node if apart for one, or -1; cs, cp: places of the nodes of other chunks */
+typedef struct{int nc;long N;Half*h;const Ch*c;const int*off,*kl;SN*S;const SF*A;const unsigned char*slot;const int*g,*iw,*hide,*ts,*te,*tw,*cs,*cp;const F*proj;F*st,*x,*b,*Di,*wd;const F*r,*Om;F ef,gm1,unitA;int nu,njc,nrt,ntn;const int*ul,*ls,*uf,*jc,*sec,*ro,*rp,*jo,*jp;const int*const*cc;const int*ncc;long*prog;long ep;const int*jid,*jpl,*cpl,*cid;long nj,joff,ncpl;F*xj,*sj;}G; /* jpl: the nodes that join chunks read, nj of them, each once, by a place: first their own, by lane; jid: which of those each index from joff on is; cpl, cid: the ncpl places of their own, in order, and which node each is; xj, sj: change and state there, eight numbers a node. For threads. ul: the first line of each plane, ls: the first chunk of each line, uf: 1 if a plane is the first of its block; jc: the first join chunk of each colour; sec: runs of regular chunks, and ro, rp: those by turns; jo, jp: the join chunks by turns; cc, ncc: the first row of each colour of the coarse levels, and how many, 0 for one thread; prog, ep: lines done of each plane */ /* g, iw, hide, r, Om by lane; slot: which target of its lane each link adds to, or 255; ts, te, tw: the targets of each lane, blocks of the coarse matrix or -1-group on its diagonal, and the place of the wall node if apart for one, or -1; cs, cp: places of the nodes of other chunks */
 int half_areas(void){return sizeof(SF)==2;}
 enum{VX,VR,W_,RVT,HO,IA2,SA,IRHO,IR2,P0}; /* IA2: 1/a^2. The sweeps read the first six */ enum{D0,D1,D2,D3,D4,DP,D3R};
 /* Inverse of a block, by columns */
@@ -62,6 +79,7 @@ AI void tr8(V*r){ V a0=_mm256_unpacklo_ps(r[0],r[1]),a1=_mm256_unpackhi_ps(r[0],
   r[0]=_mm256_permute2f128_ps(b0,b4,0x20);r[1]=_mm256_permute2f128_ps(b1,b5,0x20);r[2]=_mm256_permute2f128_ps(b2,b6,0x20);r[3]=_mm256_permute2f128_ps(b3,b7,0x20);r[4]=_mm256_permute2f128_ps(b0,b4,0x31);r[5]=_mm256_permute2f128_ps(b1,b5,0x31);r[6]=_mm256_permute2f128_ps(b2,b6,0x31);r[7]=_mm256_permute2f128_ps(b3,b7,0x31);}
 AI V lanes(int bits){ const I8 b=_mm256_setr_epi32(1,2,4,8,16,32,64,128); return _mm256_castsi256_ps(_mm256_cmpeq_epi32(_mm256_and_si256(_mm256_set1_epi32(bits),b),b)); }
 AI V Abs(V a){return _mm256_andnot_ps(S1(-0.f),a);}
+AI F most8(V a){ F y[8],m=0;_mm256_storeu_ps(y,a);for(int z=0;z<8;z++)m=y[z]>m?y[z]:m; return m; }
 AI void Pi(const F*p,F r,F Om,F*o){F mw=Om*o[0]*r,x=o[1],y=o[2],z=o[3]/r-mw;o[1]=p[0]*x+p[1]*y+p[2]*z;o[2]=p[3]*x+p[4]*y+p[5]*z;o[3]=r*(mw+p[6]*x+p[7]*y+p[8]*z);}
 AI void PiT(const F*p,F r,F Om,F*v){ F a=v[1]*p[0]+v[2]*p[3]+v[3]*r*p[6],b=v[1]*p[1]+v[2]*p[4]+v[3]*r*p[7],c=v[1]*p[2]+v[2]*p[5]+v[3]*r*p[8]; v[0]+=Om*r*(v[3]*r-c);v[1]=a;v[2]=b;v[3]=c/r; } /* row times projection */
 
@@ -74,11 +92,6 @@ void reverse(long n,const int*restrict st,const int*restrict nb,int*restrict at,
 #define NA 6 /* most cells round an edge */
 #define NL 64 /* most links of a node on a join; one off them has 26 */
 typedef struct{int pl,at;F S[3];}Ln; /* pl: place of the other node, as seen from the first copy; at: where its cells are in the list of those, if it is along the mesh, or -1 */
-#ifdef HALFS
-#define SS(p,v) _mm_store_si128((__m128i*)(p),_mm256_cvtps_ph(v,0))
-#else
-#define SS(p,v) _mm256_store_ps(p,v)
-#endif
 /* Nodes, numbered as first met. u, v: pairs of places that are one. ids: node of each place; first: first place of each; cst, cpy: all its places. Returns how many */
 long merge(long np,long npair,const int*restrict u,const int*restrict v,int*restrict ids,int*restrict first,int*restrict many,long*restrict cst,int*restrict cpy){ long n=0;
   for(long p=0;p<np;p++)ids[p]=(int)p;
@@ -194,7 +207,7 @@ void copies(long nl,const int*restrict sn,const long*restrict cst,const int*rest
 /* Stretches of a block with places and lanes both in a row: place, lane and length of each, and -1 at the end. Returns how many */
 long stretches(long np,int ni,const int*restrict ids,const int*restrict lane,int*restrict seg){ long q=-1; int was=-9; for(long p=0;p<np;p++){int I=lane[ids[p]];if(I!=was+1||p%ni==0){q++;seg[3*q]=(int)p;seg[3*q+1]=I;seg[3*q+2]=0;}seg[3*q+2]++;was=I;} q++;seg[3*q]=-1;seg[3*q+1]=seg[3*q+2]=0; return q; }
 /* Columns of the chunks, whose nodes are sn. First without S, which finds the column of each link, col, and counts: out = columns, indices, lists of cells, lower columns. home: a place of each node; slot0: place in the row of its group of the way back of each link; zero: a place in the strengths of cells that is always 0; areas are over unit */
-NOINL void packpart(long qa,long qb,long nreg,const int*restrict sn,const int*restrict rank,const int*restrict home,const int*restrict st,const int*restrict nb,const Ln*restrict L,const int*restrict ax,const unsigned char*restrict slot0,int zero,const int*restrict iwn,const int*restrict hide,const F*restrict ir2,F unit,unsigned char*restrict col,Ch*restrict c,SF*restrict S,SF*restrict SA_,int*restrict off,int*restrict kl,unsigned char*restrict slot){ F buf[4*NL*32] __attribute__((aligned(32)));
+NOINL void packpart(long qa,long qb,long nreg,const int*restrict sn,const int*restrict rank,const int*restrict home,const int*restrict st,const int*restrict nb,const Ln*restrict L,const int*restrict ax,const unsigned char*restrict slot0,int zero,const int*restrict iwn,const int*restrict hide,const F*restrict ir2,F unit,unsigned char*restrict col,Ch*restrict c,SN*restrict S,SF*restrict SA_,int*restrict off,int*restrict kl,unsigned char*restrict slot){ F buf[4*NL*32] __attribute__((aligned(32)));
   for(long q=qa;q<qb;q++){ const int*nd=sn+8*q,reg=q<nreg,f=reg?2:0; int*ct=c[q].n;
     if(!S){ int m=0,of[4][NL],fl=0,up[2]={0,0}; ct[0]=ct[1]=ct[2]=ct[3]=0; while(m<8&&nd[m]>=0)m++;
       for(int z=0;z<m;z++){int k[4]={0},i=nd[z];fl|=(iwn[i]>=0)|(hide[i]>0)<<1; for(int h=st[i];h<st[i+1];h++){const Ln*l=L+h;int low=rank[nb[h]]<rank[i],o=l->pl-home[i],w=2*!low+(l->at<0),p;
@@ -203,25 +216,33 @@ NOINL void packpart(long qa,long qb,long nreg,const int*restrict sn,const int*re
       c[q].reg=reg;c[q].m=m;c[q].flag=fl;c[q].up1=up[0];c[q].up2=up[1]; continue; }
     const int m=c[q].m,s0[4]={f,f+ct[0],f+ct[0]+ct[1],f+ct[0]+ct[1]+ct[2]},nl=s0[3]+ct[3],nlo=s0[2],na=f+ct[0]+ct[2],lk=reg?2*NA:8*NA; /* regular: the cells of lane 0, were it to have them, and which lanes do */
     { const long e=c[q].e,eu=c[q].eu,no=c[q].off,nk=c[q].kl; c[q].pl=reg?home[nd[0]]:(int)nreg; memset(buf,0,128L*nl);memset(slot+8*e,255,8L*nlo);memset(slot+8*eu,255,8L*(nl-nlo));int*of2=off+no,*kq=kl+nk;
-      if(reg){of2[0]=home[nd[0]]-1;of2[1]=home[nd[0]]+1;}else{for(int z=0;z<8;z++)of2[z]=home[nd[z<m?z:0]];of2+=8;for(int k=0;k<nl;k++)for(int z=0;z<8;z++)of2[8*k+z]=home[nd[z<m?z:0]];}
+      if(reg){of2[0]=-1;of2[1]=1;}else{for(int z=0;z<8;z++)of2[z]=home[nd[z<m?z:0]];of2+=8;for(int k=0;k<nl;k++)for(int z=0;z<8;z++)of2[8*k+z]=home[nd[z<m?z:0]];}
       for(int k=0;k<na*lk;k+=NA)for(int y=0;y<NA;y++)kq[k+y]=reg&&k%lk?0:zero;
       for(int z=0;z<m;z++){int i=nd[z];for(int h=st[i];h<st[i+1];h++){const Ln*l=L+h;const int v=col[h],w=v<2?0:(v-2)%4,p=(v-2)/4,k=v<2?v:s0[w]+p,ka=v<2?v:w==0?k:f+ct[0]+p; F*o=buf+32*k+z;
-          o[0]=l->S[0];o[8]=l->S[1];o[16]=l->S[2];o[24]=ir2[nb[h]];slot[8*(k<nlo?e+k:eu+k-nlo)+z]=slot0[h]; if(!reg)of2[8*k+z]=l->pl;else if(v>=2)of2[k]=l->pl-z;
+          o[0]=l->S[0];o[8]=l->S[1];o[16]=l->S[2];o[24]=ir2[nb[h]];slot[8*(k<nlo?e+k:eu+k-nlo)+z]=slot0[h]; if(!reg)of2[8*k+z]=l->pl;else if(v>=2)of2[k]=l->pl-z-c[q].pl;
           if(l->at>=0){const int*cl=ax+(long)NA*l->at;int*x=kq+ka*lk;if(reg){for(int y=0;y<NA;y++)if(cl[y]>=0){int g=0;while(g<NA&&x[NA+g]&&x[g]!=cl[y]-z)g++;if(g==NA)abort();x[g]=cl[y]-z;x[NA+g]|=1<<z;}}else for(int y=0;y<NA;y++)if(cl[y]>=0)x[8*y+z]=cl[y];}}}
-      for(int k=0;k<nl;k++){const F*o=buf+32*k;const long at=k<nlo?e+k:eu+k-nlo;SF*t=S+RS*at;const V a=_mm256_load_ps(o),b=_mm256_load_ps(o+8),d=_mm256_load_ps(o+16),ir=_mm256_load_ps(o+24),A=ADD(_mm256_sqrt_ps(FMA(a,a,FMA(b,b,MUL(MUL(d,d),ir)))),S1(1e-30f)),iA=_mm256_div_ps(S1(1),A);
-        SS(t,MUL(a,iA));SS(t+8,MUL(b,iA));SS(t+16,MUL(d,iA));SS(SA_+8*at,_mm256_and_ps(_mm256_cmp_ps(ir,_mm256_setzero_ps(),_CMP_GT_OQ),_mm256_div_ps(A,S1(unit))));} }
+      V aR=S1(1e-30f); for(int k=0;k<nl;k++){F*o=buf+32*k;const V a=_mm256_load_ps(o),b=_mm256_load_ps(o+8),d=_mm256_load_ps(o+16),ir=_mm256_load_ps(o+24),A=ADD(_mm256_sqrt_ps(FMA(a,a,FMA(b,b,MUL(MUL(d,d),ir)))),S1(1e-30f)),iA=_mm256_div_ps(S1(1),A),nR=MUL(d,iA);
+        _mm256_store_ps(o,MUL(a,iA));_mm256_store_ps(o+8,MUL(b,iA));_mm256_store_ps(o+16,nR);aR=_mm256_max_ps(aR,Abs(nR));SS(SA_+8*(k<nlo?e+k:eu+k-nlo),_mm256_and_ps(_mm256_cmp_ps(ir,_mm256_setzero_ps(),_CMP_GT_OQ),_mm256_div_ps(A,S1(unit))));}
+      const F ur=c[q].ur=most8(aR)/NN; for(int k=0;k<nl;k++){const F*o=buf+32*k;SN*t=S+RS*(k<nlo?e+k:eu+k-nlo);SN_(t,MUL(_mm256_load_ps(o),S1(NN))) SN_(t+8,MUL(_mm256_load_ps(o+8),S1(NN))) SN_(t+16,MUL(_mm256_load_ps(o+16),S1(1/ur)))} }
   } }
 /* First with no S, to count: out is then the columns, indices, cells and lower columns in all */
-void pack(long nc,long nreg,const int*sn,const int*rank,const int*home,const int*st,const int*nb,const Ln*L,const int*ax,const unsigned char*slot0,int zero,const int*iwn,const int*hide,const F*ir2,F unit,unsigned char*col,Ch*c,long*out,SF*S,SF*A,int*off,int*kl,unsigned char*slot){
+void pack(long nc,long nreg,const int*sn,const int*rank,const int*home,const int*st,const int*nb,const Ln*L,const int*ax,const unsigned char*slot0,int zero,const int*iwn,const int*hide,const F*ir2,F unit,unsigned char*col,Ch*c,long*out,SN*S,SF*A,int*off,int*kl,unsigned char*slot){
   #pragma omp parallel for schedule(static)
   for(long q=0;q<nc;q+=64)packpart(q,q+64<nc?q+64:nc,nreg,sn,rank,home,st,nb,L,ax,slot0,zero,iwn,hide,ir2,unit,col,c,S,A,off,kl,slot);
   if(S)return; long e=0,eu=0,no=0,nk=0;
   for(long q=0;q<nc;q++){ const int*n=c[q].n,reg=q<nreg,f=reg?2:0,nlo=f+n[0]+n[1],nu=n[2]+n[3],na=f+n[0]+n[2]; c[q].e=e;c[q].eu=eu;c[q].off=(int)no;c[q].kl=(int)nk;e+=nlo;eu+=nu;no+=reg?nlo+nu:8*(nlo+nu)+8;nk+=(long)na*(reg?2*NA:8*NA);}
   for(long q=0;q<nc;q++)c[q].eu+=e; out[0]=e+eu;out[1]=no;out[2]=nk;out[3]=e; }
+/* Keep each list of indices of the regular chunks once. no: indices in all. Returns how many are left, those of the join chunks last */
+long share(long nc,long nreg,Ch*c,int*off,long no){ long cap=64,m=0; while(cap<2*nreg)cap*=2; int*tab=malloc(4*cap); memset(tab,-1,4*cap); const long j0=nreg<nc?c[nreg].off:no;
+  #define LEN(c) (2+(c).n[0]+(c).n[1]+(c).n[2]+(c).n[3])
+  for(long q=0;q<nreg;q++){ const int n=LEN(c[q]),*o=off+c[q].off; unsigned h=2166136261u; for(int k=0;k<n;k++)h=(h^(unsigned)o[k])*16777619u; h^=h>>15; long s=h&(cap-1); int p;
+    while((p=tab[s])>=0&&(LEN(c[p])!=n||memcmp(off+c[p].off,o,4*n)))s=(s+1)&(cap-1);
+    if(p>=0)c[q].off=c[p].off;else{tab[s]=(int)q;memmove(off+m,o,4*n);c[q].off=(int)m;m+=n;} } /* m is never past the list looked at */
+  memmove(off+m,off+j0,4*(no-j0)); for(long q=nreg;q<nc;q++)c[q].off+=(int)(m-j0); free(tab); return m+no-j0; }
 
 /* What each link adds to of the coarse matrix, in place of its slot. gp: group and wp: wall node by place; gst: rows of the groups. te and tw have room for MT a lane. Returns how many */
 static long targetpart(long qa,long qb,const Ch*restrict c,const int*restrict off,unsigned char*restrict slot,const int*restrict gp,const int*restrict wp,const int*restrict gst,int*restrict ts,int*restrict te,int*restrict tw){ long n=0; c+=qa;
-  for(long q=qa;q<qb;q++,c++){ const int f=c->reg?2:0,nk=f+c->n[0]+c->n[1]+c->n[2]+c->n[3],*o=off+c->off+(c->reg?0:8); const long nlo=f+c->n[0]+c->n[1]; for(int z=0;z<8;z++){int*to=te+n,*w=tw+n,nt=0;ts[8*(q-qa)+z]=(int)n;for(int k=0;k<nk;k++){unsigned char*sl=slot+8*(k<nlo?c->e+k:c->eu+k-nlo);int y=sl[z];if(y==255)continue;int i=c->reg?o[k]+z:o[8*k+z],I=gp[i],v=wp[i]>=0?i:-1,em=y==254?-1-I:gst[I]+y,h=0;while(h<nt&&(to[h]!=em||w[h]!=v))h++;if(h==nt){if(h==MT)abort();nt++;to[h]=em;w[h]=v;}sl[z]=h;}
+  for(long q=qa;q<qb;q++,c++){ const int f=c->reg?2:0,nk=f+c->n[0]+c->n[1]+c->n[2]+c->n[3],*o=off+c->off+(c->reg?0:8); const long nlo=f+c->n[0]+c->n[1]; for(int z=0;z<8;z++){int*to=te+n,*w=tw+n,nt=0;ts[8*(q-qa)+z]=(int)n;for(int k=0;k<nk;k++){unsigned char*sl=slot+8*(k<nlo?c->e+k:c->eu+k-nlo);int y=sl[z];if(y==255)continue;int i=c->reg?c->pl+o[k]+z:o[8*k+z],I=gp[i],v=wp[i]>=0?i:-1,em=y==254?-1-I:gst[I]+y,h=0;while(h<nt&&(to[h]!=em||w[h]!=v))h++;if(h==nt){if(h==MT)abort();nt++;to[h]=em;w[h]=v;}sl[z]=h;}
       n+=nt;} } return n; }
 long targets(long nc,const Ch*c,const int*off,unsigned char*slot,const int*gp,const int*wp,const int*gst,int*ts,int*te,int*tw){ long n=0;
   #pragma omp parallel
@@ -337,18 +358,18 @@ void drag(long nw,const int*restrict wn,const int*restrict lane,const F*restrict
 #define FETCH(a) _mm_prefetch((const char*)(a),_MM_HINT_T0)
 AI long ahead(const G*L,const Ch*c,int d){ const long q=c-L->c+d; return q<0||q>=L->nc?0:RS*(L->c[q].e-c->e); } /* from the lower columns of a chunk to those of another */
 AI long aheadu(const G*L,const Ch*c,int d){ const long q=c-L->c+d; return q<0||q>=L->nc?0:RS*(L->c[q].eu-c->eu); }
-#define COLUMNS(p,n) for(long y_=0;y_<(long)((n)*RS*sizeof(SF));y_+=64)FETCH((const char*)(p)+y_)
+#define COLUMNS(p,n) {FETCH(p);FETCH((p)+(n)*RS-1);if((n)*RS*sizeof(SN)>64)for(long y_=64;y_<(long)((n)*RS*sizeof(SN));y_+=64)FETCH((const char*)(p)+y_);}
 /* The two columns along the line of another chunk, which no pass over the others comes to */
-AI void axial(const G*L,const Ch*c,int d){ const long q=c-L->c+d; if(q>=0&&q<L->nc)COLUMNS(L->S+RS*L->c[q].e,2); }
+AI void axial(const G*L,const Ch*c,int d){ const long q=c-L->c+d; if(q>=0&&q<L->nc)COLUMNS(L->S+RS*L->c[q].e,2) }
 #define HINT(a) _mm_prefetch((const char*)(a),_MM_HINT_T1)
 /* State and change of the rows that the next line of nodes is the first to read, a line ahead: they are too many streams for the processor to follow by itself.
    Only for chunks with one node beyond along each of the two other directions, whose places give the strides. way: 1 forwards, of links to lower nodes; 2 the same to upper; 3 backwards, of all */
-AI void newrows(const G*L,const Ch*c,const int way){ if(c->n[2]!=2)return; const int*o=L->off+c->off+2+c->n[0]+c->n[1]; const long N=L->N,a=o[0]-c->pl,b=o[1]-c->pl,sj=a<b?a:b,sk=a<b?b:a; const F*s=L->st+c->pl,*x=L->x+c->pl;
+AI void newrows(const G*L,const Ch*c,const int way){ if(c->n[2]!=2)return; const int*o=L->off+c->off+2+c->n[0]+c->n[1]; const long N=L->N,a=o[0],b=o[1],sj=a<b?a:b,sk=a<b?b:a; const F*s=L->st+c->pl,*x=L->x+c->pl;
   #define ROW(at) {const long w=at;for(int f=0;f<6;f++)HINT(s+f*N+w);for(int f=0;f<7;f++)HINT(x+f*N+w);}
   if(way==1){ROW(2*sj-sk) ROW(sj)} else if(way==2){ROW(2*sj) ROW(2*sj+sk)} else {ROW(-2*sj) ROW(-2*sj-sk) ROW(-2*sj+sk)} }
-/* What a chunk is found by, ahead of time. Its own record, then the lists that says where are, and only then its neighbours: each is a wait for memory that the next cannot start before, and all are too many streams for the processor to follow */
+/* What a chunk is found by, ahead of time: its own record, and only then what is of its nodes, as the one is a wait for memory that the next cannot start before */
 AI void soon(const G*L,long q,int d){ const long far=q+8*d,near=q+3*d,nb=8L*L->nc; if(far>=0&&far<L->nc){FETCH(L->c+far);FETCH((const char*)(L->c+far+1)-1);}
-  if(near>=0&&near<L->nc){const Ch*c=L->c+near;const int*o=L->off+c->off;FETCH(o);FETCH(o+16);FETCH(o+28);for(int f=0;f<5;f++)FETCH(L->b+8*near+f*nb);} }
+  if(near>=0&&near<L->nc)for(int f=0;f<5;f++)FETCH(L->b+8*near+f*nb); }
 /* The same for the groups of its nodes, whose numbers are at A */
 AI void soong(const G*L,const F*A,long q,int d){ const long far=q+8*d,near=q+3*d; if(far>=0&&far<L->nc)FETCH(L->g+8*far); if(near>=0&&near<L->nc)for(int z=0;z<8;z++){const int I=L->g[8*near+z];if(I>=0)FETCH(A+8L*I);} }
 AI V get(const F*a,const int*o,const int REG){ return REG?_mm256_loadu_ps(a+*o):_mm256_i32gather_ps(a,_mm256_loadu_si256((const I8*)o),4); }
@@ -356,15 +377,17 @@ typedef struct{V nx,nr,nR,vx,vr,rv,ho,un,al,Ae,Ag1,Ag2;}Co;
 /* Eight nodes of eight numbers each, by number */
 AI void rows8(const F*A,const int*o,V*r){ for(int h=0;h<8;h+=4){ V a[4]; for(int k=0;k<4;k++)a[k]=_mm256_insertf128_ps(_mm256_castps128_ps256(_mm_load_ps(A+8L*o[k]+h)),_mm_load_ps(A+8L*o[k+4]+h),1);
     const V l=_mm256_unpacklo_ps(a[0],a[1]),m=_mm256_unpacklo_ps(a[2],a[3]),p=_mm256_unpackhi_ps(a[0],a[1]),q=_mm256_unpackhi_ps(a[2],a[3]); r[h]=_mm256_shuffle_ps(l,m,0x44);r[h+1]=_mm256_shuffle_ps(l,m,0xEE);r[h+2]=_mm256_shuffle_ps(p,q,0x44);r[h+3]=_mm256_shuffle_ps(p,q,0xEE); } }
-AI Co coef(const G*L,const SF*S,const int*o,const int REG){ const long N=L->N; Co c; V s[8]; if(REG)for(int f=0;f<6;f++)s[f]=_mm256_loadu_ps(L->st+f*N+*o);else rows8(L->sj,o,s);
-  c.nx=LS(S);c.nr=LS(S+8);c.nR=LS(S+16);c.al=LS(S+24);c.Ae=LS(S+32);c.Ag2=LS(S+40);c.Ag1=MUL(c.Ag2,s[IA2]); c.vx=s[VX];c.vr=s[VR];c.rv=s[RVT];c.ho=s[HO]; c.un=FMA(c.vx,c.nx,FMA(c.vr,c.nr,MUL(s[W_],c.nR))); return c; }
+typedef struct{V r,e,g;long pl;}Un; /* what the coefficients of a chunk are over, and its place */
+AI Un over(const Ch*c){ const Un u={S1(c->ur),S1(c->ue),S1(c->ug),c->pl}; return u; }
+AI Co coef(const G*L,const Un*u,const SN*S,const int*o,const int REG){ const long N=L->N; Co c; V s[8]; if(REG)for(int f=0;f<6;f++)s[f]=_mm256_loadu_ps(L->st+f*N+u->pl+*o);else rows8(L->sj,o,s);
+  c.nx=MUL(LN(S),S1(1/NN));c.nr=MUL(LN(S+8),S1(1/NN));c.nR=MUL(LN(S+16),u->r);c.al=LP(S+24);c.Ae=MUL(LP(S+32),u->e);c.Ag2=MUL(LP(S+40),u->g);c.Ag1=MUL(c.Ag2,s[IA2]); c.vx=s[VX];c.vr=s[VR];c.rv=s[RVT];c.ho=s[HO]; c.un=FMA(c.vx,c.nx,FMA(c.vr,c.nr,MUL(s[W_],c.nR))); return c; }
 AI Co times(Co c,V u){ c.al=MUL(c.al,u);c.Ae=MUL(c.Ae,u);c.Ag1=MUL(c.Ag1,u);c.Ag2=MUL(c.Ag2,u); return c; }
 AI void apply(const Co*q,const V*x,V*t){ const V u=FMA(q->nx,x[D1],FMA(q->nr,x[D2],_mm256_fmsub_ps(q->nR,x[D3R],MUL(q->un,x[D0])))),cx=FMA(q->Ae,u,MUL(q->Ag1,x[DP])),cy=FMA(q->Ae,x[DP],MUL(q->Ag2,u));
   t[0]=ADD(t[0],FMA(q->al,x[D0],cx));t[1]=FMA(q->al,x[D1],FMA(cx,q->vx,FMA(cy,q->nx,t[1])));t[2]=FMA(q->al,x[D2],FMA(cx,q->vr,FMA(cy,q->nr,t[2])));t[3]=FMA(q->al,x[D3],FMA(cx,q->rv,FMA(cy,q->nR,t[3])));t[4]=FMA(q->al,x[D4],FMA(cx,q->ho,FMA(cy,q->un,t[4]))); }
 /* Sum of M_ij x_j over n columns, over the unit of the chunk */
-AI void sum(const G*L,const SF*S,const int*o,int n,V*t,const int REG,const long next){ const long N=L->N; /* o: places, or for join chunks numbers in the lists of theirs */ for(int k=0;k<n;k++,o+=REG?1:8,S+=RS){ COLUMNS(S+next,1); Co q=coef(L,S,o,REG); V x[8]; if(REG)for(int f=0;f<7;f++)x[f]=_mm256_loadu_ps(L->x+f*N+*o);else rows8(L->xj,o,x); apply(&q,x,t);} }
-AI void lower(const G*L,const Ch*c,V*t,const int REG,const long next){ const int*o=REG?L->off+c->off+2:L->jid+(c->off-L->joff)+8; sum(L,L->S+RS*(c->e+(REG?2:0)),o,c->n[0]+c->n[1],t,REG,next); }
-AI void upper(const G*L,const Ch*c,V*t,const int REG,const long next){ const int f=(REG?2:0)+c->n[0]+c->n[1],*o=REG?L->off+c->off+f:L->jid+(c->off-L->joff)+8+8*f; sum(L,L->S+RS*c->eu,o,c->n[2]+c->n[3],t,REG,next); }
+AI void sum(const G*L,const Ch*c,const SN*S,const int*o,int n,V*t,const int REG,const long next){ const long N=L->N; const Un u=over(c); /* o: places from that of the chunk, or for join chunks numbers in the lists of theirs */ for(int k=0;k<n;k++,o+=REG?1:8,S+=RS){ COLUMNS(S+next,1) Co q=coef(L,&u,S,o,REG); V x[8]; if(REG)for(int f=0;f<7;f++)x[f]=_mm256_loadu_ps(L->x+f*N+c->pl+*o);else rows8(L->xj,o,x); apply(&q,x,t);} }
+AI void lower(const G*L,const Ch*c,V*t,const int REG,const long next){ const int*o=REG?L->off+c->off+2:L->jid+(c->off-L->joff)+8; sum(L,c,L->S+RS*(c->e+(REG?2:0)),o,c->n[0]+c->n[1],t,REG,next); }
+AI void upper(const G*L,const Ch*c,V*t,const int REG,const long next){ const int f=(REG?2:0)+c->n[0]+c->n[1],*o=REG?L->off+c->off+f:L->jid+(c->off-L->joff)+8+8*f; sum(L,c,L->S+RS*c->eu,o,c->n[2]+c->n[3],t,REG,next); }
 #define DS 248 /* floats a chunk of the inverse of the diagonal: six rows of five, and 1/r^2 */
 AI void solve(const F*D,const V*t,V*x){ for(int f=0;f<6;f++,D+=40)x[f]=FMA(_mm256_load_ps(D),t[0],FMA(_mm256_load_ps(D+8),t[1],FMA(_mm256_load_ps(D+16),t[2],FMA(_mm256_load_ps(D+24),t[3],MUL(_mm256_load_ps(D+32),t[4]))))); x[D3R]=MUL(x[D3],_mm256_load_ps(D)); }
 AI V left(V a){return _mm256_permutevar8x32_ps(a,_mm256_setr_epi32(7,0,1,2,3,4,5,6));} AI V right(V a){return _mm256_permutevar8x32_ps(a,_mm256_setr_epi32(1,2,3,4,5,6,7,0));} /* the lane before, the lane after */
@@ -376,7 +399,7 @@ AI void put(G*L,const Ch*c,long q,const V*x,const int REG,const int last){ const
 /* last: no sweep follows, so the change goes into b as well */
 AI void sweep(G*L,long q,const int UP,const int REG,const int last){ const Ch*c=L->c+q; const long N=L->N,nb=8L*L->nc; const V z0=_mm256_setzero_ps(),unit=S1(c->unit); V t[5]={z0,z0,z0,z0,z0},x[7]; const F*D=L->Di+DS*q; const long next=ahead(L,c,UP?-PF:PF); {const F*E=D+(UP?-DS:DS);for(int k=0;k<DS;k+=16)FETCH(E+k);} if(REG){soon(L,q,UP?-1:1);axial(L,c,UP?-PF:PF);newrows(L,c,UP?3:1);} lower(L,c,t,REG,next); if(UP)upper(L,c,t,REG,aheadu(L,c,-PF)); for(int f=0;f<5;f++)t[f]=FMA(unit,t[f],_mm256_load_ps(L->b+8*q+f*nb));
   if(!REG){solve(D,t,x);put(L,c,q,x,0,last);return;}
-  const int*o=L->off+c->off; const SF*S=L->S+RS*c->e;const F*X=L->x+c->pl; const Co a=times(coef(L,S,o,1),unit),b=times(coef(L,S+RS,o+1,1),unit); V s1[7],s2[7],see=lanes(255); if(c->flag&2){int h=0;for(int z=0;z<c->m;z++)h|=(L->hide[8*q+z]==0)<<z;see=lanes(h);}
+  const int*o=L->off+c->off; const SN*S=L->S+RS*c->e;const F*X=L->x+c->pl; const Un un=over(c); const Co a=times(coef(L,&un,S,o,1),unit),b=times(coef(L,&un,S+RS,o+1,1),unit); V s1[7],s2[7],see=lanes(255); if(c->flag&2){int h=0;for(int z=0;z<c->m;z++)h|=(L->hide[8*q+z]==0)<<z;see=lanes(h);}
   if(!UP){ const V odd=lanes(ODD),two=lanes(ODD&((1<<(c->m-1))-1)); if(c->flag&4){const V l0=lanes(1);for(int f=0;f<7;f++)s1[f]=_mm256_and_ps(l0,_mm256_loadu_ps(X+f*N-1));apply(&a,s1,t);}
     solve(D,t,x); for(int f=0;f<7;f++){V y=_mm256_and_ps(see,x[f]);s1[f]=_mm256_and_ps(odd,left(y));s2[f]=_mm256_and_ps(two,right(y));} }
   else { const V odd=lanes(ODD),even=lanes(EVEN),l0=lanes(1),lm=lanes(1<<(c->m-1)); V m1[7],m2[7]; for(int f=0;f<7;f++){m1[f]=_mm256_loadu_ps(X+f*N-1);m2[f]=_mm256_loadu_ps(X+f*N+1);s1[f]=_mm256_and_ps(odd,m1[f]);s2[f]=_mm256_and_ps(odd,m2[f]);} apply(&a,s1,t);apply(&b,s2,t);
@@ -435,7 +458,7 @@ AI void bring(const G*L,Lev*C,const Ch*c,long q,V*t){ tr8(t); if(c->flag&1)walls
 /* What is left of a chunk after a sweep from zero, or all of it if there was none, onto its groups; and the change of the groups onto it */
 AI void onto(G*L,Lev*C,long q,const int swept){ soong(L,C->b,q,1); const long N=L->N; const V z0=_mm256_setzero_ps(); const Ch*c=L->c+q; V t[8]={z0,z0,z0,z0,z0,z0,z0,z0};
     if(!swept){for(int f=0;f<5;f++)t[f]=_mm256_load_ps(L->b+8*q+f*8L*L->nc);bring(L,C,c,q,t);return;}
-    if(c->reg){soon(L,q,1);axial(L,c,PF);newrows(L,c,2);upper(L,c,t,1,aheadu(L,c,PF));const int*o=L->off+c->off;const SF*S=L->S+RS*c->e;const F*X=L->x+c->pl; const Co a=coef(L,S,o,1),b=coef(L,S+RS,o+1,1);V u1=lanes(c->up1),u2=lanes(c->up2),x[7];for(int f=0;f<7;f++)x[f]=_mm256_and_ps(u1,_mm256_loadu_ps(X+f*N-1));apply(&a,x,t);for(int f=0;f<7;f++)x[f]=_mm256_and_ps(u2,_mm256_loadu_ps(X+f*N+1));apply(&b,x,t);} else upper(L,c,t,0,aheadu(L,c,PF)); for(int f=0;f<5;f++)t[f]=MUL(t[f],S1(c->unit));
+    if(c->reg){soon(L,q,1);axial(L,c,PF);newrows(L,c,2);upper(L,c,t,1,aheadu(L,c,PF));const int*o=L->off+c->off;const SN*S=L->S+RS*c->e;const F*X=L->x+c->pl; const Un un=over(c); const Co a=coef(L,&un,S,o,1),b=coef(L,&un,S+RS,o+1,1);V u1=lanes(c->up1),u2=lanes(c->up2),x[7];for(int f=0;f<7;f++)x[f]=_mm256_and_ps(u1,_mm256_loadu_ps(X+f*N-1));apply(&a,x,t);for(int f=0;f<7;f++)x[f]=_mm256_and_ps(u2,_mm256_loadu_ps(X+f*N+1));apply(&b,x,t);} else upper(L,c,t,0,aheadu(L,c,PF)); for(int f=0;f<5;f++)t[f]=MUL(t[f],S1(c->unit));
     bring(L,C,c,q,t); }
 AI void back(G*L,Lev*C,long q,const int last){ soong(L,C->x,q,1); const long N=L->N; const V z0=_mm256_setzero_ps(); const Ch*c=L->c+q; V t[8]; for(int z=0;z<8;z++){int I=L->g[8*q+z];t[z]=I<0?z0:_mm256_loadu_ps(C->x+8L*I);} if(c->flag&1)walls(L,c,q,t); tr8(t);
     if(last)for(int f=0;f<5;f++){F*o=L->b+8*q+f*8L*L->nc;_mm256_store_ps(o,ADD(_mm256_load_ps(o),t[f]));}
@@ -501,15 +524,15 @@ AI void invert(V A[5][5],V B[5][5]){ for(int i=0;i<5;i++)for(int j=0;j<5;j++)B[i
 NOINL void some(G*L,Lev*C,const F*restrict dt,F cfl,const F*restrict kc,const F*restrict rp,const int*restrict wp,const long qa,const long qb,const int*list){ const long N=L->N; const F gm1=L->gm1,*r=L->r,*Om=L->Om;
   for(long qi=qa;qi<qb;qi++){ const long q0=list?L->jc[0]+list[qi]:qi; const Ch*c=L->c+q0; const int REG=c->reg,m=c->m,f0=REG?2:0,nk=f0+c->n[0]+c->n[1]+c->n[2]+c->n[3],na=f0+c->n[0]+c->n[2],*of=L->off+c->off+(REG?0:8),*own=REG?&c->pl:L->off+c->off; const long i0=8*q0; const V z0=_mm256_setzero_ps(),one1=S1(1),ng=S1(-gm1),here=lanes((1<<m)-1);
     #define COL(k) ((k)<f0+c->n[0]?(k):(k)+c->n[1]) /* column of a viscous one */
-    #define SRC(f,k) (REG?_mm256_loadu_ps(L->st+(f)*N+of[k]):_mm256_i32gather_ps(L->st+(f)*N,_mm256_loadu_si256((const I8*)(of+8*(k))),4))
+    #define SRC(f,k) (REG?_mm256_loadu_ps(L->st+(f)*N+c->pl+of[k]):_mm256_i32gather_ps(L->st+(f)*N,_mm256_loadu_si256((const I8*)(of+8*(k))),4))
     #define OWN(f) (REG?_mm256_loadu_ps(L->st+(f)*N+*own):_mm256_i32gather_ps(L->st+(f)*N,_mm256_loadu_si256((const I8*)own),4))
-    V kv[64],kf[64],al[64],Ae[64],Ag[64],top=z0; for(int k=0;k<nk;k++)kv[k]=kf[k]=z0;
+    V kv[64],kf[64],al[64],Ae[64],Ag[64],top[3]={z0,z0,z0}; for(int k=0;k<nk;k++)kv[k]=kf[k]=z0;
     if(kc){const int*l=L->kl+c->kl;for(int a=0;a<na;a++){V t=z0;if(REG){for(int y=0;y<NA;y++)if(l[NA+y])t=ADD(t,_mm256_and_ps(lanes(l[NA+y]),_mm256_loadu_ps(kc+l[y])));l+=2*NA;}else{for(int y=0;y<NA;y++)t=ADD(t,_mm256_i32gather_ps(kc,_mm256_loadu_si256((const I8*)(l+8*y)),4));l+=8*NA;} int k=COL(a);kv[k]=t;kf[k]=MUL(t,SRC(IRHO,k));}}
     const V vx=OWN(VX),vr=OWN(VR),rv=OWN(RVT),ho=OWN(HO),ir2=OWN(IR2),a=OWN(SA),ia=MUL(OWN(IA2),a),p0=OWN(P0),irho=OWN(IRHO),W=OWN(W_);
     V s1=z0,sg=z0,f3[3]={z0,z0,z0},Tm[6]={z0,z0,z0,z0,z0,z0}; F ac[8][MT][16] __attribute__((aligned(32))); const int*ts=L->ts+i0; if(q0+1<L->nc)for(int h=ts[8];h<ts[16];h++){const int e=L->te[h];if(e>=0){FETCH(C->M+25L*e);FETCH(C->M+25L*e+12);FETCH(C->M+25L*e+24);}} for(int z=0;z<m;z++)memset(ac[z],0,64L*(ts[z+1]-ts[z])); const int nlo=f0+c->n[0]+c->n[1]; const int*gj=L->g+i0;
-    for(int k=0;k<nk;k++){ const long at=k<nlo?c->e+k:c->eu+k-nlo; const unsigned char*sl=L->slot+8*at; const SF*Sk=L->S+RS*at; const V A0=MUL(S1(L->unitA),LS(L->A+8*at)),nx=LS(Sk),nr=LS(Sk+8),nR=LS(Sk+16),sx=MUL(A0,nx),sr=MUL(A0,nr),sR=MUL(A0,nR);
+    for(int k=0;k<nk;k++){ const long at=k<nlo?c->e+k:c->eu+k-nlo; const unsigned char*sl=L->slot+8*at; const SN*Sk=L->S+RS*at; const V A0=MUL(S1(L->unitA),LS(L->A+8*at)),nx=MUL(LN(Sk),S1(1/NN)),nr=MUL(LN(Sk+8),S1(1/NN)),nR=MUL(LN(Sk+16),S1(c->ur)),sx=MUL(A0,nx),sr=MUL(A0,nr),sR=MUL(A0,nR);
       { const V aj=SRC(SA,k),vn=FMA(SRC(VX,k),nx,FMA(SRC(VR,k),nr,MUL(SUB(SRC(W_,k),_mm256_load_ps(Om+i0)),nR))),av=Abs(vn),l1=_mm256_max_ps(av,MUL(S1(L->ef),ADD(av,aj))); /* for the sweeps, from the state of the source. As l1 >= av, there is no g2 where av > a */
-        al[k]=FMA(A0,ADD(l1,vn),kf[k]);Ae[k]=FMA(A0,_mm256_max_ps(_mm256_min_ps(MUL(vn,MUL(aj,SRC(IA2,k))),one1),S1(-1)),A0);Ag[k]=MUL(A0,_mm256_max_ps(SUB(aj,l1),z0)); top=_mm256_max_ps(top,_mm256_max_ps(al[k],_mm256_max_ps(Ae[k],Ag[k]))); }
+        al[k]=FMA(A0,ADD(l1,vn),kf[k]);Ae[k]=FMA(A0,_mm256_max_ps(_mm256_min_ps(MUL(vn,MUL(aj,SRC(IA2,k))),one1),S1(-1)),A0);Ag[k]=MUL(A0,_mm256_max_ps(SUB(aj,l1),z0)); top[0]=_mm256_max_ps(top[0],al[k]);top[1]=_mm256_max_ps(top[1],Ae[k]);top[2]=_mm256_max_ps(top[2],Ag[k]); }
       /* sx, sr, sR: area into this node, whose own state is the source for the link the other way */
       const V A=_mm256_sqrt_ps(FMA(sx,sx,FMA(sr,sr,FMA(MUL(sR,sR),ir2,S1(1e-30f))))),iA=_mm256_div_ps(one1,A),vS=FMA(vx,sx,FMA(vr,sr,MUL(sR,SUB(W,_mm256_load_ps(Om+i0))))),v=MUL(vS,iA),av=Abs(v),l1=_mm256_max_ps(av,MUL(S1(L->ef),ADD(av,a))),sm=_mm256_max_ps(SUB(a,l1),z0),df=_mm256_max_ps(_mm256_min_ps(MUL(v,ia),one1),S1(-1)),G1=MUL(MUL(sm,A),MUL(ia,ia)),G2=MUL(sm,iA),al1=MUL(A,l1),vi=MUL(kv[k],irho);
       s1=ADD(s1,ADD(al1,vi));sg=ADD(sg,G1);f3[0]=FMA(df,sx,f3[0]);f3[1]=FMA(df,sr,f3[1]);f3[2]=FMA(df,sR,f3[2]); const V qx=MUL(G2,sx),qr=MUL(G2,sr),xx=MUL(qx,sx),xr=MUL(qx,sr),xR=MUL(qx,sR),rr=MUL(qr,sr),rR=MUL(qr,sR),RR=MUL(MUL(G2,sR),sR);
@@ -517,7 +540,8 @@ NOINL void some(G*L,Lev*C,const F*restrict dt,F cfl,const F*restrict kc,const F*
       if(*(const long*)sl==-1)continue; const V eb=SUB(df,one1);
       V u[8]={ADD(SUB(al1,vS),vi),MUL(eb,sx),MUL(eb,sr),MUL(eb,sR),G1,xx,xr,xR},w8[8]={rr,rR,RR,z0,z0,z0,z0,z0}; tr8(u);tr8(w8);
       for(int z=0;z<m;z++){ if(sl[z]==255)continue; F*o=ac[z][sl[z]]; _mm256_store_ps(o,ADD(_mm256_load_ps(o),u[z]));_mm256_store_ps(o+8,ADD(_mm256_load_ps(o+8),w8[z])); } }
-    { F y[8],m8=1e-30f;_mm256_storeu_ps(y,top);for(int z=0;z<8;z++)m8=y[z]>m8?y[z]:m8; ((Ch*)c)->unit=m8/60000; const V u=S1(60000/m8); for(int k=0;k<nk;k++){SF*Sk=L->S+RS*(k<nlo?c->e+k:c->eu+k-nlo);SS(Sk+24,MUL(u,al[k]));SS(Sk+32,MUL(u,Ae[k]));SS(Sk+40,MUL(u,Ag[k]));} }
+    { F w[3]; for(int f=0;f<3;f++)w[f]=(most8(top[f])+1e-30f)/NP; Ch*d=(Ch*)c;d->unit=w[0];d->ue=w[1]/w[0];d->ug=w[2]/w[0]; const V u0=S1(1/w[0]),u1=S1(1/w[1]),u2=S1(1/w[2]);
+      for(int k=0;k<nk;k++){SN*Sk=L->S+RS*(k<nlo?c->e+k:c->eu+k-nlo);SP_(Sk+24,MUL(u0,al[k])) SP_(Sk+32,MUL(u1,Ae[k])) SP_(Sk+40,MUL(u2,Ag[k]))} }
     /* diagonal: s1 I + X (f.G + sg p) + H (f p + T G), G = rows of u by area, H = columns of Y */
     const V p[5]={p0,MUL(ng,vx),MUL(ng,vr),MUL(ng,W),S1(gm1)},w3[3]={vx,vr,W},X[5]={one1,vx,vr,rv,ho}; V R1[5],R3[3][5],D[5][5],B[5][5]; const V gd[3]={one1,one1,ir2}; static const int ti[3][3]={{0,1,2},{1,3,4},{2,4,5}};
     R1[0]=_mm256_fmsub_ps(sg,p[0],FMA(f3[0],vx,FMA(f3[1],vr,MUL(f3[2],W))));R1[4]=MUL(sg,p[4]);for(int h=0;h<3;h++)R1[h+1]=FMA(sg,p[h+1],MUL(f3[h],gd[h]));

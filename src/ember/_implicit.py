@@ -32,7 +32,7 @@ _NAME = "_implicit_kernels" + (sysconfig.get_config_var("EXT_SUFFIX") or ".so")
 _PATH = Path(__file__).with_name(_NAME)
 _lib = ctypes.CDLL(str(_PATH)) if _PATH.exists() else None
 
-_LONG = "collect merge face project rows number lines apart stretches targets rhs"
+_LONG = "collect merge face project rows number lines apart stretches targets rhs share"
 if _lib is not None:
     for _name in (_LONG + " compact places").split():
         getattr(_lib, _name).restype = ctypes.c_long
@@ -88,7 +88,7 @@ class _Fine(ctypes.Structure):
 
 _CHUNK = np.dtype(
     [(k, "i4") for k in ("reg", "m", "pl", "la", "lb", "ua", "ub", "off", "kl")]
-    + [("unit", "f4")]
+    + [(k, "f4") for k in ("unit", "ur", "ue", "ug")]
     + [(k, "i4") for k in ("flag", "up1", "up2")]
     + [("e", "i8"), ("eu", "i8")],
     align=True,
@@ -374,13 +374,14 @@ class Equations:
         args += (self.way_back, 3 * n_cell, self.i_wall, self.hidden)
         args += (links["ir2"], self.unit, column, self.chunks, size)
         _call("pack", *args, None, None, None, None, None)
-        kind = "f2" if half else "f4"
-        self.S = _aligned(48 * int(size[0]), kind, 0)
-        self.A = _aligned(8 * int(size[0]), kind, None)
-        self.off = np.empty(size[1] + 8, "i4")
+        self.S = _aligned(48 * int(size[0]), "i1" if half else "f4", 0)
+        self.A = _aligned(8 * int(size[0]), "f2" if half else "f4", None)
+        off = np.empty(size[1] + 8, "i4")
         self.cells_of = np.empty(size[2] + 8, "i4")
         self.slot = np.empty(8 * size[0], "u1")
-        _call("pack", *args, self.S, self.A, self.off, self.cells_of, self.slot)
+        _call("pack", *args, self.S, self.A, off, self.cells_of, self.slot)
+        n_index = _call("share", self.n_chunk, n_reg, self.chunks, off, int(size[1]))
+        self.off = off[: n_index + 8].copy()
 
         own = sn[8 * n_reg :]
         self.copy_at = np.empty(own.size + 1, "i4")
@@ -398,7 +399,7 @@ class Equations:
             self.plane_stretch.append(planes.astype("i4"))
 
         self._set_up_targets(rank)
-        self._set_up_join_rows(size[1])
+        self._set_up_join_rows(n_index)
 
     def _set_up_flow(self):
         """Room for the state, the change and the matrix, and constants of the gas."""

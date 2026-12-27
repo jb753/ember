@@ -1312,8 +1312,8 @@ What changed:
 
 - **What a chunk is found by is fetched ahead, in stages.** Over half of those waits were not for the flow, but for the record of each chunk, then its lists, then the places in them, where
   each has to arrive before the next can be asked for
-- **The coefficients of each link are stored with the matrix,** and not worked out in every sweep. So they are now of the flow that the matrix is of, up to 40 steps old, and not of the last
-  step. This is 23 per cent fewer flops, for 156 bytes a node more memory, from 269
+- **The coefficients of each link are stored with the matrix,** and not worked out in every sweep from the state kept with it. They are of the same flow as before, as that state
+  is only taken when the matrix is built. This is 23 per cent fewer flops, for 156 bytes a node more memory, from 269
 - **A solve differs by 2e-4 rms from before,** with a matrix of the same flow. The residual is as it was, so the settled flow should not depend on it, and did not in the marches above
 - **Coarse blocks in half precision have a unit for each row** and not each level, so that they are made in one pass
 - **The incoming waves of the non-reflecting boundaries are one Fortran kernel,** `nonreflecting_advance`. The numpy relations it replaces are in the tests, to check it against
@@ -1321,6 +1321,28 @@ What changed:
 Tried and dropped: colouring small coarse levels, and other distances and levels of cache to fetch to. All within 1 per cent or slower.
 
 On 8 threads the boundary conditions are the largest part that does not thread: 11 ms on 1 thread and 9 on 8, still in many small numpy operations.
+
+### Links in eight bits, and lists of indices shared
+
+The unit normal and coefficients of each link are now whole numbers of 8 bits, over units kept by chunk, and were in half precision. The matrix is built with the same rounded normals. A
+regular chunk's list of indices counts from its own place, and each list is kept once: LISA has 314 for 61,875 chunks. The same measures as above, against the version before:
+
+| | 1 thread, before | After | 8 threads, before | After |
+|---|---|---|---|---|
+| Solve, ms | 94.4 | 92.6 | 20.6 | 19.3 |
+| Step, ms | 218 | 215 | 56.5 | 55.7 |
+| MB a solve | 378 | 316 | 358 | 306 |
+| Part of the cycles that wait on loads past the second cache | 0.37 | 0.28 | 0.38 | 0.31 |
+| Instructions, over those before | | 1.14 | | 1.12 |
+| Part of the roof | 0.40 | 0.34 | 0.48 | 0.43 |
+
+- **Faster by little,** as the waits it saves are partly spent on turning whole numbers into reals and scaling them
+- **Links and indices take 254 bytes a node,** from 450, and so less than before the coefficients were stored
+- **Marches settle in the same steps,** with flow and work the same to 0.01 per cent and entropy rises to 0.1. On 8 threads, the mean of two runs each: axial turbine 27.7 s from 28.5, radial
+  compressor 19.3 from 19.8, fan stage at half the nodes 22.2 from 22.6
+- **A solve differs by 0.2 to 0.6 per cent** from that in full precision
+- **The coarse blocks do not bear 8 bits.** Tried with rounding alone: with links and blocks both rounded the axial turbine diverged at step 32, and the compressor took 400 steps for 150
+- Tried and dropped: fetching 3 or 4 chunks ahead, or the inverse of the diagonal 2 ahead, is no faster. Leaving the links to the processor to fetch is 2 to 13 per cent slower
 
 ### A repeating stage's inlet, within the march
 
