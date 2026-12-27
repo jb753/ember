@@ -39,7 +39,10 @@ settling is then done where it is cheap. :attr:`~ImplicitSolver.n_levels` is the
 of times to halve, as in :meth:`ember.solver.Solver.run_full_mgrid`, and
 :meth:`~ImplicitSolver.restart` sets it to none.
 
-A coarse grid is always marched 200 steps.
+A coarse grid is marched until it has settled, by the same test as the grid given, or for
+1000 steps. One that is stopped sooner hands on the swing that it was in. With no test,
+:attr:`~ImplicitSolver.tol_settle` of 0, it is marched 200 steps. Each part of a block
+between patches keeps at least 4 cells.
 
 **Throttle.** An outlet with a target mass flow answers an error in proportion at each
 step, as in :meth:`ember.patch.OutletPatch.set_throttle`, but there is no integral of the
@@ -49,10 +52,10 @@ first, an estimate from the dynamic head at the exit. The pressure found on half
 grid is where the full one begins, and a flow off its target is not settled.
 
 **End.** The march of the grid given stops when it has settled, or after
-:attr:`~ImplicitSolver.n_step` steps. It goes by chunks of 50 steps. The flow has settled
+:attr:`~ImplicitSolver.n_step` steps. It goes by chunks of 25 steps. The flow has settled
 when the mean over a chunk of the mass flow, the work and the entropy rise of each row is
 within a tolerance of that of the chunk before, twice in a row: once is not enough, as a
-swing is flat where it turns. The flow returned is the mean over the last chunk.
+swing is flat where it turns. The flow returned is that of the last step, not a mean.
 
 At a large CFL number a slow swing in the flow can be left, which each step barely
 damps. Selective frequency damping takes it out: once the start is over, the flow is
@@ -84,7 +87,7 @@ import ember.block_util
 from ember import _implicit
 from ember.convergence_history import ConvergenceHistory
 from ember.fluid import PerfectFluid
-from ember.grid import DivergenceError, _unlocked
+from ember.grid import DivergenceError
 from ember.patch import CoolingPatch, NonMatchPatch
 from ember.solver import BaseSolver, _apply_bcond_relaxation, _validate_throttle
 
@@ -96,13 +99,16 @@ _N_START = 5  # Steps at the start with nothing held from the step before
 _N_RAMP_MATRIX = 4  # Steps between matrices while the CFL number rises
 _FIRST_MATRICES = (0, 5, 20)  # And without a rise, before the regular ones
 _MIN_NODES = 5  # Fewest across a block that the smoothing can take
-_N_CHUNK = 50  # Steps to average over. A swing can be flat for 60 where it turns
-_N_SAMPLE = 5  # Steps between the flows averaged
-_N_COARSE = 200  # Steps on each coarse grid, which need not settle, only be close
+_N_CHUNK = 25  # Steps that the monitors are averaged over, to tell if they have settled
+_N_SAMPLE = 5  # Steps between the monitors averaged
+_N_COARSE = 1000  # Most steps on each coarse grid, which stops when it has settled
+_N_COARSE_UNTESTED = 200  # And all of them with no test for that
+_MULT_COARSE = _MIN_NODES - 1  # Cells in each segment of a coarse grid go by this
 _N_QUIET = 2  # Chunks in a row that are to be as the one before
 _N_ADJUST = 10  # Steps between calls to alter the boundary conditions
 _N_THROTTLE = 25  # Steps between corrections, in which mass flow answers the last
 _N_THROTTLE_MEAN = 5  # And at the end of them to average over
+_N_THROTTLE_WAIT = 50  # Steps before the first, for the start to work its way out
 _FAC_SLOPE = (0.3, 10.0)  # Limits on a measured slope of the throttle, of the estimate
 _FAC_TOL_FLOW = 0.2  # Tighter one for mass flow and work than for entropy
 
@@ -120,13 +126,12 @@ class ImplicitSolver(BaseSolver):
     """Most steps to march the grid given. It stops sooner if the flow has settled."""
 
     tol_settle: float = 0.005
-    """Relative change in the entropy rise of a row, between means over 50 steps, that
+    """Relative change in the entropy rise of a row, between means over 25 steps, that
     counts as settled; 0 to march every step. Mass flow and work are held to a fifth of
     it."""
 
     n_levels: int = 1
-    """Times to halve the grid for a first march to start from, at 200 steps each; 0 for
-    none."""
+    """Times to halve the grid for a first march to start from; 0 for none."""
 
     n_step_log: int = 10
     """Steps between records in the convergence history."""
@@ -254,10 +259,7 @@ class ImplicitSolver(BaseSolver):
                 history.diverged = True
                 return history.trim()
 
-            # Counted back from the end of the chunk, so that it is always sampled
-            i_chunk = i_step % _N_CHUNK
-            n_chunk = min(_N_CHUNK, self.n_step - i_step + i_chunk)
-            sample = (n_chunk - 1 - i_chunk) % _N_SAMPLE == 0
+            sample = (i_step + 1) % _N_SAMPLE == 0
             log = i_step % self.n_step_log == 0
             if sample or log:
                 conv = grid.get_convergence(residual=log, stations=stations)
@@ -266,13 +268,10 @@ class ImplicitSolver(BaseSolver):
                 logger.info("%s", history.format_message(n_step=self.n_step))
             march.step(i_step, cfl, new_matrix)
 
-            if i_chunk == 0:
-                march.clear_average()
             if sample:
-                grid.accumulate_avg(-(-n_chunk // _N_SAMPLE))
                 settling.add(conv)
             throttle.step(i_step)
-            if i_chunk == n_chunk - 1:
+            if (i_step + 1) % _N_CHUNK == 0:
                 on_target = throttle.on_target() and adjusted
                 if settling.end_chunk() and on_target:
                     logger.info("Settled after %d steps", i_step + 1)
@@ -281,7 +280,7 @@ class ImplicitSolver(BaseSolver):
             if self.tol_settle:
                 logger.info("Not settled after %d steps", self.n_step)
 
-        grid.finalise_average()
+        grid.update_cached_conserved()
         return history.trim()
 
     def restart(self):
@@ -309,11 +308,10 @@ class ImplicitSolver(BaseSolver):
         _validate(grid)
         chain = [grid]
         for _ in range(self.n_levels):
-            chain.append(chain[-1].resample(0.5))
-        for level in chain[1:]:
-            _validate_nodes(level, hint=", or set n_levels=0")
+            chain.append(chain[-1].resample(0.5, mult=_MULT_COARSE))
 
-        start = replace(self, n_step=_N_COARSE, tol_settle=0.0, n_step_both=_N_COARSE)
+        n_coarse = _N_COARSE if self.tol_settle else _N_COARSE_UNTESTED
+        start = replace(self, n_step=n_coarse, n_step_both=n_coarse)
         coarser = None
         while chain:
             level = chain.pop()
@@ -403,13 +401,6 @@ class _March:
             fall = np.log10(self.change_start / self.change)
             gain = float(np.clip(conf.gain_filt * fall, 0.0, conf.gain_filt_max))
             self.equations.damp(gain, 1 / conf.n_step_filt, self.mean)
-
-    def clear_average(self):
-        """Begin the mean flow of a chunk."""
-        for block in self.grid:
-            mean = block.conserved_avg_nd
-            with _unlocked(mean):
-                mean.fill(0.0)
 
     def step(self, i_step, cfl, new_matrix):
         """Solve for the change of the flow, and make it."""
@@ -524,8 +515,7 @@ class _Throttle:
         if i_step % _N_THROTTLE >= _N_THROTTLE - _N_THROTTLE_MEAN:
             self.samples.append((error, stats["dP_throttle"]))
         if (i_step + 1) % _N_THROTTLE == 0:
-            # Not while the start is still working its way out
-            if i_step + 1 >= _N_CHUNK:
+            if i_step + 1 >= _N_THROTTLE_WAIT:
                 self._correct()
             self.samples.clear()
 
@@ -588,14 +578,9 @@ def _validate(grid):
                 f"ImplicitSolver takes a perfect gas only, and block {i} has a "
                 f"{type(block.fluid).__name__}. Use ember.solver.Solver."
             )
-    _validate_nodes(grid)
-
-
-def _validate_nodes(grid, hint=""):
-    """Refuse blocks with too few nodes across for the smoothing."""
     for i, block in enumerate(grid):
         if min(block.shape) < _MIN_NODES:
             raise ValueError(
                 f"Block {i} has {block.shape} nodes, and ImplicitSolver needs at least "
-                f"{_MIN_NODES} each way{hint}."
+                f"{_MIN_NODES} each way."
             )

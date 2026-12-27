@@ -316,8 +316,7 @@ def test_the_history_has_a_record_a_log_step():
 
 
 @needs_kernels
-def test_the_flow_returned_is_the_mean_of_the_last_chunk():
-    """Of every fifth flow, back from the end."""
+def test_the_flow_returned_is_that_of_the_last_step():
     conf = ImplicitSolver(n_step=1, n_levels=0, tol_settle=0.0)
     flows = []
     for n_step in (4, 9):
@@ -333,14 +332,18 @@ def test_the_flow_returned_is_the_mean_of_the_last_chunk():
     grid = _duct()
     dataclasses.replace(conf, n_step=9).run(grid)
     assert _off(*flows).max() > 1e-3
-    assert _off(_flow(grid), 0.5 * (flows[0] + flows[1])).max() < 1e-5
+    assert _off(_flow(grid), flows[1]).max() < 1e-5
+    # As are the properties that are worked out from it
+    P = np.array(grid[0].P)
+    grid.update_cached_conserved()
+    np.testing.assert_allclose(P, grid[0].P, rtol=1e-6)
 
 
 @needs_kernels
 def test_a_settled_march_stops():
     history = ImplicitSolver(n_step=2000, n_step_log=1).run(_duct())
     n_step = int(history.i_step[-1]) + 1
-    assert 150 <= n_step < 2000 and n_step % 50 == 0
+    assert 75 <= n_step < 2000 and n_step % 25 == 0
     # And not if told to go on
     conf = ImplicitSolver(n_step=n_step + 50, n_step_log=1, tol_settle=0.0)
     assert conf.run(_duct()).i_step[-1] == n_step + 49
@@ -383,9 +386,14 @@ def test_a_first_march_starts_on_half_the_grid(monkeypatch):
     monkeypatch.setattr(ImplicitSolver, "_run_level", spy)
     conf = ImplicitSolver(n_step=5, tol_settle=0.01)
     ni, nj, nk = _duct()[0].shape
-    half = ((ni + 1) // 2, (nj + 1) // 2, (nk + 1) // 2)
+    # In fours, so 12 cells go to 8 and not 6
+    half = tuple(4 * -(-(n - 1) // 8) + 1 for n in (ni, nj, nk))
     conf.run(_duct())
-    assert shapes == [(half, 200, 0.0, 40, 200), ((ni, nj, nk), 5, 0.01, 0, 0)]
+    assert shapes == [(half, 1000, 0.01, 40, 1000), ((ni, nj, nk), 5, 0.01, 0, 0)]
+    shapes.clear()
+    # With no test for settling it is as close as 200 steps bring it
+    dataclasses.replace(conf, tol_settle=0.0).run(_duct())
+    assert shapes[0] == (half, 200, 0.0, 40, 200)
     shapes.clear()
     conf.restart().run(_duct())
     assert shapes == [((ni, nj, nk), 5, 0.01, 0, 0)]
@@ -393,25 +401,26 @@ def test_a_first_march_starts_on_half_the_grid(monkeypatch):
 
 @needs_kernels
 def test_boundary_conditions_can_be_altered_as_it_marches():
-    """On the coarse grid too, and it is not settled until they are."""
+    """On the coarse grid too, and neither is settled until they are."""
     calls = []
 
     def adjust(grid):
         calls.append(grid[0].shape)
         (patch,) = grid.patches.inlet
         patch.set_Po_To(Po, 1.02 * To)
-        return len(calls) > 45
+        return calls.count(grid[0].shape) > 45
 
     grid = _duct()
     fine = grid[0].shape
     (patch,) = grid.patches.inlet
     Po, To = float(patch.Po.mean()), float(patch.To.mean())
-    n_coarse = (200 - 40) // 10  # Not while the CFL number rises
     ImplicitSolver(n_step=1000, tol_settle=0.5).run(grid, adjust=adjust)
-    assert calls.count(fine) == len(calls) - n_coarse
-    assert calls[n_coarse:] == [fine] * (len(calls) - n_coarse)
+    n_fine = calls.count(fine)
+    n_coarse = len(calls) - n_fine
+    assert calls[n_coarse:] == [fine] * n_fine
     # Settled from the first two chunks otherwise
-    assert 45 < len(calls) <= 45 + 5
+    assert 45 < n_fine <= 45 + 5
+    assert 45 < n_coarse <= 45 + 5
     To_exit = np.mean(grid[0].To[-1, 4:-4, 4:-4])
     assert To_exit == pytest.approx(1.02 * To, rel=2e-3)
 
@@ -486,10 +495,22 @@ def test_a_throttled_march_ends_on_target_from_half_the_grid(monkeypatch):
 
 
 @needs_kernels
-def test_a_grid_too_thin_to_halve_is_refused():
-    grid = build_duct_grid(25 * 17 * 7, nj=17, nk=7, ER=1.2)
-    with pytest.raises(ValueError, match="n_levels=0"):
-        ImplicitSolver(n_step=5).run(grid)
+@pytest.mark.parametrize("nk", [5, 7])
+def test_a_grid_too_thin_to_halve_starts_on_a_coarser_one(monkeypatch, nk):
+    """One that keeps the four cells that the smoothing takes."""
+    shapes = []
+    run_level = ImplicitSolver._run_level
+
+    def spy(self, grid, adjust=None):
+        shapes.append(grid[0].shape)
+        return run_level(self, grid, adjust)
+
+    monkeypatch.setattr(ImplicitSolver, "_run_level", spy)
+    grid = build_duct_grid(25 * 17 * nk, nj=17, nk=nk, ER=1.2)
+    fine = grid[0].shape
+    assert not ImplicitSolver(n_step=5, tol_settle=0.0).run(grid).diverged
+    assert len(shapes) == 2 and shapes[1] == fine
+    assert shapes[0][2] == 5 and shapes[0][1] == 9
 
 
 @needs_kernels

@@ -1161,6 +1161,7 @@ always 200 in the package. Restarts in `turbigen iterate` do not take this start
 
 **When to stop.** The mean flow, work and entropy rise over 50 steps, against the 50 before, twice in a row. Replayed on the histories of these runs, once was fooled where the swing turns, with loss 5 to
 6 per cent off. So were chunks of 20 and 30 steps, and 80 or more only took longer.
+Chunks are of 25 steps since: see "The last flow, and chunks of 25 steps".
 
 By `turbigen run` from the guess, with 8 threads, everything included:
 
@@ -1444,6 +1445,76 @@ likely reason is that the start on half the grid has already taken out what that
 break. It can stop no sooner than the chunks do, at step 150. Steps to stop, before and after:
 turbine 250 and 240, compressor 150 and 150, fan at half density 550 and 590. To ask only for
 now and 50 steps ago is not safe: at a tolerance of 0.01 it would have stopped LISA in a swing.
+
+### The last flow, and chunks of 25 steps (2026-12-27)
+
+**The flow returned is that of the last step**, and was the mean of ten over the last 50. Where the
+march stopped the two were 0.02 to 0.5 per cent apart in momentum, rms, and up to 0.16 in the loss
+of a row. Against a march of 1000 to 1500 steps, 2500 for the fan, the last was the closer of the two
+on all but LISA and, just, the fan, as a flow that still drifts is ahead of its mean:
+
+| Off the long march, momentum, rms per cent | Last flow | Mean |
+|---|---|---|
+| Duct, cascade (examples) | 0.08, 0.70 | 0.10, 0.72 |
+| LISA (stage example) | 0.46 | 0.36 |
+| Axial turbine, radial compressor, fan at half density | 0.62, 0.86, 0.94 | 0.69, 1.00, 0.87 |
+
+LISA swings with a period of 80 steps, that halves in about 200. It has no start on half the grid,
+as some of its blocks would be 3 nodes across. From step 600 to 1000 the loss of its last row has a
+standard deviation of 1.0 per cent by the last flow, and 0.5 by the mean. No case was found that
+swings for ever. A coarse grid also hands over its last flow, which made no difference.
+
+**The test for settling is on chunks of 25 steps**, and was on 50, with the same tolerance from one
+to the next. So it lets through a drift twice as fast:
+
+| | Stopped at, 50 | Loss off the long march, per cent | Stops at, 25 | Loss off, per cent |
+|---|---|---|---|---|
+| Duct | 200 | 0.05 | 100 | 0.14 |
+| Cascade | 450 | 4.4 | 225 | 6.9 |
+| LISA | 950 | 0.4 | 1100 | 0.4 |
+| Axial turbine | 250 | 1.7 | 125 | 2.1 |
+| Radial compressor | 150 | 0.4 | 100 | 0.4 |
+| Fan at half density | 550 | 0.8 | 550 | 0.8 |
+
+Loss is of the worst row. LISA takes longer because 25 steps do not cover its swing. The throttle
+still makes no correction before step 50.
+
+### A coarse grid is marched until it settles (2026-12-27)
+
+It was marched 200 steps whatever its flow did, and handed on the swing it was in. On LISA, which had
+no start on half the grid at all, range of the loss of the last row on the grid given, per cent:
+
+| Steps on half the grid | At steps 200 to 300 | 400 to 500 |
+|---|---|---|
+| 200 | 5.5 | 4.3 |
+| 500 | 2.5 | 1.6 |
+| 1000 | 1.3 | 0.5 |
+| 2000 | 1.4 | 0.5 |
+
+So a coarse grid now stops by the same test as the grid given, or at 1000 steps. With 8 threads,
+set-up included:
+
+| | No start, or 200 steps | Time | Coarse steps, then fine | Time |
+|---|---|---|---|---|
+| LISA | none, 1100 | 60 s | 725, 475 | 45 s |
+| Axial turbine | 200, 125 | 17 s | 300, 125 | 18.5 s |
+| Radial compressor | 200, 100 | 14 s | 275, 100 | 15.5 s |
+| Fan at half density | none, 550 | 22 s | 525, 475 | 28 s |
+
+LISA then stops in a drift and not a swing, with losses 0.8 to 1.3 per cent off those at step 1000,
+that were 0.1 to 0.4 off.
+
+**Blocks 4 cells across no longer refuse a start.** The smoothing needs 5 nodes each way, so each
+segment of a coarse grid keeps a multiple of 4 cells. Those of LISA are from the `ohp` mesher of
+turbigen, whose counts are even at a `resolution_factor` of 0.5 but as low as 4. At least 8 there
+would do as well, for 11 per cent more nodes. The cascade, 4 cells across the span, has a start too.
+
+**The fan is slow where its rotor separates at the hub.** There is more reversed flow at the trailing
+edge there at step 1000 than at 550 or 2500. The loss of the rotor goes with it, over some 1500
+steps: -1.4 per cent at 350, +2.5 at 1250, -0.6 at 1850, then within 0.1 from 2300. No chunk of 25 or
+50 steps sees that, nor does the damping, whose mean follows over 30. With a coarse start
+the losses were 1.2 and 0.7 per cent off where it stopped, no closer. Not looked at: if the fan at full density does this, or the
+structured solver.
 
 ## What it would take to match the structured solver
 
