@@ -1404,13 +1404,15 @@ class Grid(_LabelledList):
             )
         if not a:
             return 0.0
-        a = np.concatenate(a)
-        b = np.concatenate(b)
+        # The paired nodes alone, few of the grid's, and each pair as places
+        # among them
+        nodes, place = np.unique(np.concatenate(a + b), return_inverse=True)
+        a, b = np.split(place, 2)
 
-        # Label every node with the least id joined to it, through any chain
+        # Label every node with the least place joined to it, through any chain
         # of pairs, by passing the least label across each pair until none
         # changes
-        label = np.arange(offset[-1])
+        label = np.arange(nodes.size)
         while True:
             least = np.minimum(label[a], label[b])
             new = label.copy()
@@ -1422,7 +1424,6 @@ class Grid(_LabelledList):
             label = new
 
         # Coordinates of every paired node, in double precision
-        nodes = np.unique(np.concatenate([a, b]))
         bid = np.searchsorted(offset, nodes, side="right") - 1
         xrt = np.empty((nodes.size, 3))
         pitch = np.empty(nodes.size)
@@ -1434,9 +1435,8 @@ class Grid(_LabelledList):
 
         # Each set's least node is its reference: move every member onto the
         # reference's pitch, average, and move each back by its own pitches
-        _, group = np.unique(label[nodes], return_inverse=True)
-        ref = np.searchsorted(nodes, label[nodes])
-        n_pitch = np.round((xrt[:, 2] - xrt[ref, 2]) / pitch)
+        _, group = np.unique(label, return_inverse=True)
+        n_pitch = np.round((xrt[:, 2] - xrt[label, 2]) / pitch)
         t_ref = xrt[:, 2] - n_pitch * pitch
         count = np.bincount(group)
         mean = np.column_stack(
@@ -2497,8 +2497,10 @@ def _calculate_wdist_row(grid, limit_pitch=np.inf, ignore_inviscid=False):
         xrt_block = block.xrt_nd.reshape(-1, 3).copy()
         xrt_block[:, 2] *= xrt_block[:, 1]
 
-        # Query KDTree for nearest wall distances
-        distances, _ = kdtree.query(xrt_block)
+        # Query KDTree for nearest wall distances, looking no further than just
+        # past the cap: a node with no wall that near comes back as infinity
+        bound = 1.001 * wdist_cap if np.isfinite(wdist_cap) else None
+        distances, _ = kdtree.query(xrt_block, distance_upper_bound=bound)
 
         # Cap at the mixing-length limit (no-op when limit_pitch is inf)
         np.minimum(distances, wdist_cap, out=distances)
