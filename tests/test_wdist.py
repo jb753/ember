@@ -46,7 +46,8 @@ calculate_wdist integration:
 - test_ignore_inviscid_leaves_other_walls_alone
 - test_rotating_keeps_wall
 - test_cooling_keeps_wall
-- test_cusp_removes_wall
+- test_cusp_keeps_wall
+- test_cusp_removes_wall_in_a_tip_gap
 - test_all_permeable_raises
 
 CuspPatch limits (validated in CuspPatch.attach_to_block):
@@ -305,12 +306,21 @@ def test_cooling_keeps_wall(block):
     assert np.all(block.wdist[0, :, :] < _WALL_THRESHOLD)
 
 
-def test_cusp_removes_wall(block):
-    """CuspPatch is permeable: interior nodes of the k-face are no longer nearest-wall."""
+def test_cusp_keeps_wall(block):
+    """The sides of a cusp count as walls, though flow crosses them."""
     block.patches.append(CuspPatch(k=0))
     Grid([block]).calculate_wdist()
-    assert np.all(block.wdist[1:-1, 1:-1, 0] > _WALL_THRESHOLD)
-    assert np.all(block.wdist[:, :, -1] < _WALL_THRESHOLD)
+    assert np.all(block.wdist[:, :, 0] < _WALL_THRESHOLD)
+
+
+def test_cusp_removes_wall_in_a_tip_gap(block):
+    """Where a periodic patch lies over the cusp there is no blade ahead of it,
+    and so no wall: the rest of the cusp stays one."""
+    block.patches.append(CuspPatch(k=0))
+    block.patches.append(PeriodicPatch(k=0, j=(1, -1)))
+    Grid([block]).calculate_wdist()
+    assert np.all(block.wdist[1:-1, 2, 0] > _WALL_THRESHOLD)
+    assert np.all(block.wdist[:, :2, 0] < _WALL_THRESHOLD)
 
 
 def test_cusp_invalid_on_i_face(block):

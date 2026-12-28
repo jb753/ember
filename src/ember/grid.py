@@ -1094,6 +1094,10 @@ class Grid(_LabelledList):
         nearest neighbor search, and calculates the distance from each node to the
         nearest wall surface.
 
+        The two sides of a cusp count as walls, though flow crosses them. Were they
+        not, the distance, and a mixing length with it, would go from nothing at the
+        trailing edge to its limit within the length of the cusp.
+
         Parameters
         ----------
         limit_pitch : float, optional
@@ -2461,7 +2465,8 @@ def _calculate_wdist_row(grid, limit_pitch=np.inf, ignore_inviscid=False):
 
     If ``limit_pitch`` is finite, the (nondimensional) wall distance is capped
     at ``limit_pitch`` times the row's reference blade pitch. With
-    ``ignore_inviscid``, slip walls are not walls to measure distance to.
+    ``ignore_inviscid``, slip walls are not walls to measure distance to. The
+    sides of a cusp always are.
     """
 
     # Reference pitch for this row, nondimensionalised by L_ref (shared per row)
@@ -2474,7 +2479,9 @@ def _calculate_wdist_row(grid, limit_pitch=np.inf, ignore_inviscid=False):
     # Collect nondim polar coordinates
     xrt_wall = []
     for block in grid:
-        non_wall = block.patches.slip if ignore_inviscid else None
+        non_wall = block.patches.slip if ignore_inviscid else block.patches.permeable
+        cusp = block.patches.cusp
+        non_wall = [patch for patch in non_wall if patch not in cusp]
         xrt_wall.append(block.xrt_nd[block._get_wall_nodes(non_wall), :])
 
     n_wall = sum(x.shape[0] for x in xrt_wall)

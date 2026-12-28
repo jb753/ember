@@ -26,6 +26,9 @@ Unreleased
   flow left the cusp on both sides they went from the colder side to the hotter, so
   the two could part until the pressure was negative, mostly in the implicit solver.
   Solutions with a healthy trailing edge hardly change
+* Count the two sides of a cusp as walls in ``Grid.calculate_wdist``. The mixing
+  length used to reach its limit within the length of the cusp, which could keep the
+  implicit solver from settling. Losses may change on any mesh with a cusp
 * Make ``Grid.calculate_wdist`` faster with a ``limit_pitch``, and
   ``Grid.snap_periodic``
 * Make the solver faster on grids of many blocks, and on several threads: the adaptive
