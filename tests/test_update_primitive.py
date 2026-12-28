@@ -598,7 +598,7 @@ def test_batched_getter_rejects_mismatched_memory_order(fluid_kind):
     else:
         fluid, rho, u = _real_fluid_and_state()
 
-    assert np.isfortran(rho), "the input has to be F-ordered for this to bite"
+    assert rho.flags.fnc, "the input has to be F-ordered for this to bite"
     outs = [np.zeros(SHAPE, np.float32, order="C") for _ in range(3)]
     P, h, T = fluid.get_P_h_T(rho, u, *outs)
 
@@ -629,7 +629,7 @@ def test_second_partial_getters_survive_fortran_ordered_input():
     """
     fluid, rho_f, u_f = _real_fluid_and_state(order="F")
     rho_c, u_c = np.ascontiguousarray(rho_f), np.ascontiguousarray(u_f)
-    assert np.isfortran(rho_f), "the input has to be F-ordered for this to bite"
+    assert rho_f.flags.fnc, "the input has to be F-ordered for this to bite"
 
     for name in ("a", "cp", "gamma", "dhdP_rho", "dsdrho_P", "dudP_rho"):
         getter = getattr(fluid, f"get_{name}")

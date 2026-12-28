@@ -29,6 +29,7 @@ Unreleased
 * Measure the distances of ``Grid.calculate_wdist`` to the wall faces and not to the
   wall nodes. Near a wall that grid lines meet at a slant they came out too large, by
   several times in places, and the eddy viscosity with them. Losses change
+* Fix deprecation warnings from the fluids under numpy 2.6
 * Make ``Grid.snap_periodic`` faster
 * Make the solver faster on grids of many blocks, and on several threads: the adaptive
   smoothing and periodic averaging are now threaded, and blocks with few cells in

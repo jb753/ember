@@ -148,7 +148,7 @@ def _kernel_ready(*arrs):
         and a.dtype == np.float32
         and a.shape == first.shape
         and (a.flags.f_contiguous or a.flags.c_contiguous)
-        and np.isfortran(a) == np.isfortran(first)
+        and a.flags.fnc == first.flags.fnc
         for a in arrs
     )
 
@@ -2364,7 +2364,7 @@ class RealFluid(Fluid):
             # kernel every call and fall back to numpy over arrays that suit
             # it perfectly well.
             buf = self._state_buffers(
-                np.empty(rho_b.shape, dtype, "F" if np.isfortran(rho_b) else "C")
+                np.empty(rho_b.shape, dtype, "F" if rho_b.flags.fnc else "C")
             )
         s, s_r, s_u, s_rr, s_ru, s_uu = (
             buf[k] for k in ("s", "s_r", "s_u", "s_rr", "s_ru", "s_uu")

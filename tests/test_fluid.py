@@ -1585,14 +1585,14 @@ def test_real_fluid_scalar_solve_holds_its_memory_order(method):
     rho, u = _span(fluid.rho_lim_nd), _span(fluid.u_lim_nd)
     prop = {"set_P_rho": "P", "set_rho_s": "s", "set_T_rho": "T"}[method]
     val = np.ascontiguousarray(getattr(fluid, f"get_{prop}")(rho, u))
-    assert not np.isfortran(val), "the target has to be C-ordered to bite"
+    assert not val.flags.fnc, "the target has to be C-ordered to bite"
 
     args = (rho, val) if method == "set_rho_s" else (val, rho)
     rho_got, u_got = getattr(fluid, method)(*args)
 
     assert np.allclose(u_got, u, atol=1e-4 * (fluid.u_lim_nd[1] - fluid.u_lim_nd[0]))
     assert np.allclose(rho_got, rho, rtol=1e-4)
-    assert np.isfortran(u_got), "the solve handed back a C-ordered state"
+    assert u_got.flags.fnc, "the solve handed back a C-ordered state"
 
 
 @pytest.mark.parametrize(
