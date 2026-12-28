@@ -35,7 +35,7 @@ _lib = ctypes.CDLL(str(_PATH)) if _PATH.exists() else None
 _LONG = "collect merge face project rows number lines apart stretches targets rhs share"
 if _lib is not None:
     for _name in (_LONG + " compact places").split():
-        getattr(_lib, _name).restype = ctypes.c_long
+        getattr(_lib, _name).restype = ctypes.c_int64
     _lib.step.restype = ctypes.c_double
 
 _DROPPED = -(2**31)  # Mark of a link to a node that is in no group
@@ -73,15 +73,15 @@ class _Fine(ctypes.Structure):
 
     _fields_ = (
         _fields(_INT, "nc")
-        + _fields(ctypes.c_long, "N")
+        + _fields(ctypes.c_int64, "N")
         + _fields(_PTR, "h c off kl S A slot g iw hide ts te tw cs cp proj")
         + _fields(_PTR, "st x b Di wd r Om")
         + _fields(_F32, "ef unitA")
         + _fields(_INT, "nu njc nrt ntn")
         + _fields(_PTR, "ul ls uf jc sec ro rp jo jp cc ncc prog")
-        + _fields(ctypes.c_long, "ep")
+        + _fields(ctypes.c_int64, "ep")
         + _fields(_PTR, "jid jpl cpl cid")
-        + _fields(ctypes.c_long, "nj joff ncpl")
+        + _fields(ctypes.c_int64, "nj joff ncpl")
         + _fields(_PTR, "xj sj")
     )
 
@@ -103,7 +103,7 @@ _LINK = np.dtype([("pl", "i4"), ("at", "i4"), ("S", "f4", 3)])
 
 
 def available():
-    """Whether the compiled code is there. It is built for x86-64 Linux alone."""
+    """Whether the compiled code is there. See `ImplicitExtension` in setup.py."""
     return _lib is not None
 
 
@@ -143,14 +143,14 @@ def _convert(arg):
     if isinstance(arg, np.ndarray):
         return arg.ctypes.data_as(_PTR)
     if isinstance(arg, (bool, int, np.integer)):
-        return ctypes.c_long(int(arg))
+        return ctypes.c_int64(int(arg))
     if isinstance(arg, (float, np.floating)):
         return _F32(arg)
     return arg
 
 
 def _call(name, *args):
-    """Call a function of the C, whose reals are single and whose integers are long."""
+    """Call a function of the C, whose reals are single and whose integers are 64-bit."""
     return getattr(_lib, name)(*map(_convert, args))
 
 
@@ -563,7 +563,7 @@ class Equations:
         room = 26 * n + 38 * int(self.off_line.sum())
         st, nb = np.empty(n + 1, "i4"), np.empty(room, "i4")
         link, axial = np.empty(room, _LINK), np.empty((room, 6), "i4")
-        most, n_axial = _F32(), ctypes.c_long()
+        most, n_axial = _F32(), ctypes.c_int64()
         i_block = np.repeat(np.arange(len(shape)), shape.prod(1)).astype("u2")
         args = (n, self.ids, shape, self.node0, self.cell0, self.across)
         args += (self.r_node, ir2, copies_at, copies, i_block, n_cell)
@@ -720,7 +720,7 @@ class Equations:
             np.empty((most, 8), "i4"),
             np.empty((most, 4), "f4"),
         )
-        n_wall, k = ctypes.c_long(0), 0
+        n_wall, k = ctypes.c_int64(0), 0
         for i, b in enumerate(self.blocks):
             node, cell = _at(self.ids, self.node0[i]), int(self.cell0[i])
             dA = [_fortran(x) for x in (b.dAi_nd, b.dAj_nd, b.dAk_nd)]

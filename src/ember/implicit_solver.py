@@ -77,8 +77,8 @@ Limits
 
 * Blocks of at least 5 nodes each way, and joins that match node for node.
   Non-matching and cooling patches are refused.
-* Compiled code for x86-64 processors with AVX2, on Linux. Elsewhere
-  :meth:`~ImplicitSolver.run` raises an error.
+* Compiled code for x86-64 processors with AVX2 on Linux and Windows, and for 64-bit
+  ARM ones on macOS and Linux. Elsewhere :meth:`~ImplicitSolver.run` raises an error.
 
 Threads are set by ``OMP_NUM_THREADS``, and memory is about 2.4 GB per million nodes.
 
@@ -586,7 +586,7 @@ def _validate(grid):
     """Refuse what the implicit equations do not cover."""
     if not _implicit.available():
         raise NotImplementedError(
-            "ImplicitSolver needs compiled code that is built for x86-64 Linux only. "
+            "ImplicitSolver needs compiled code that is not built for this machine. "
             "Use ember.solver.Solver."
         )
     _validate_throttle(grid)

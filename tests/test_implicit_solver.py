@@ -32,7 +32,7 @@ from ember.cases import build_duct_grid
 from ember.implicit_solver import ImplicitSolver
 
 needs_kernels = pytest.mark.skipif(
-    not _implicit.available(), reason="kernels are built for x86-64 Linux only"
+    not _implicit.available(), reason="kernels are not built for this machine"
 )
 
 
@@ -669,7 +669,7 @@ def test_a_thin_block_is_refused():
 
 def test_without_the_kernels_a_run_says_so(monkeypatch):
     monkeypatch.setattr(_implicit, "_lib", None)
-    with pytest.raises(NotImplementedError, match="x86-64 Linux"):
+    with pytest.raises(NotImplementedError, match="not built for this machine"):
         ImplicitSolver(n_step=1).run(None)
 
 

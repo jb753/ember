@@ -495,25 +495,49 @@ class ImplicitExtension(Extension):
     """
 
     SOURCE = "src/ember/_implicit_c/implicit.c"
+    X86 = ("x86_64", "AMD64")
+    ARM = ("arm64", "aarch64")
 
     def __init__(self, name):
         Extension.__init__(self, name, sources=[])
 
     @staticmethod
     def supported():
-        """Whether this machine is one it is written for: AVX2, and 64-bit longs."""
-        return sys.platform == "linux" and platform.machine() == "x86_64"
+        """Whether this machine is one it is written for and tested on."""
+        machines = {
+            "linux": ImplicitExtension.X86 + ImplicitExtension.ARM,
+            "win32": ImplicitExtension.X86,
+            "darwin": ImplicitExtension.ARM,
+        }
+        return platform.machine() in machines.get(sys.platform, ())
+
+    @staticmethod
+    def compiler():
+        """The C compiler. On macOS gcc is clang, without OpenMP, so find the real one."""
+        if sys.platform != "darwin":
+            return "gcc"
+        fortran = os.environ.get("FC", "gfortran")
+        cmd = [fortran, "-dumpversion"]
+        version = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        return "gcc-" + version.stdout.split(".")[0].strip()
 
 
 def _build_implicit_extension(self, ext):
     """Compile the kernels of the implicit solver with the C compiler alone."""
     output = Path(self.get_ext_fullpath(ext.name))
     output.parent.mkdir(parents=True, exist_ok=True)
-    # The flags after -march are what its intrinsics need, whatever that is
-    flags = ["-Ofast", *GFORTRAN_MARCH.split(), "-mavx2", "-mfma", "-mf16c"]
+    flags = ["-Ofast", *GFORTRAN_MARCH.split()]
+    if platform.machine() in ext.X86:
+        # What its intrinsics need, whatever -march is
+        flags += ["-mavx2", "-mfma", "-mf16c"]
+    if sys.platform == "win32":
+        # The stack is only aligned to 16 bytes there, and gcc may not allow for it
+        flags += ["-Wa,-muse-unaligned-vector-move"]
+    if sys.platform == "linux":
+        flags += ["-Wl,-Bsymbolic"]
     flags += ["-fopenmp"] if _OPENMP else []
-    cmd = [os.environ.get("EMBER_CC", "gcc"), *flags, "-shared", "-fPIC"]
-    cmd += ["-Wl,-Bsymbolic", "-o", str(output), ext.SOURCE, "-lm"]
+    cmd = [os.environ.get("EMBER_CC") or ext.compiler(), *flags, "-shared", "-fPIC"]
+    cmd += ["-o", str(output), ext.SOURCE, "-lm"]
     print(f"Running: {' '.join(cmd)}")
     subprocess.run(cmd, check=True)
 

@@ -1123,8 +1123,13 @@ threads of each core gain nothing: 964 an hour at 16 x 2 and 927 at 8 x 4. The i
 ## In the package
 
 2026-12-26. `ember.implicit_solver.ImplicitSolver` is the step in place on a `Grid`, with its linear equations in `_implicit.py` and `_implicit_c/implicit.c`. The C is that of the trial
-but for what follows, and gives the same flow to round-off after a step. It uses AVX2 directly, so it is built on x86-64 Linux alone, and refused elsewhere. The CFL number rises from 10
+but for what follows, and gives the same flow to round-off after a step. It uses AVX2 directly, which `_implicit_c/avx2_on_arm.h` gives in the terms
+of 64-bit ARM, and is refused where setup.py does not build it. The CFL number rises from 10
 over 40 steps by default. Cooling and non-matching joins are refused.
+
+**Other systems.** 2026-12-28. The header has only what the C uses, as pairs of registers of four. Every operation was run on x86 and on an emulated ARM processor with the same 600 sets
+of numbers, infinities and ties of rounding among them, and gave the same bits. A `long` is 32 bits on Windows, so every whole number from Python is an `int64_t`. ARM Macs pack
+arguments on the stack by size, so none may be declared an `int` either. `.github/workflows/ports.yml` builds and tests this part alone, on pushes to a branch called `ports`.
 
 **Any gas.** The matrix takes two numbers at each node from the fluid: dP/du at constant density over the density, which is gamma - 1 for a perfect gas, and dP/drho at constant
 energy. The viscosity is that of each node as well. Over the range fitted for `examples/run_sco2_cascade.py`,

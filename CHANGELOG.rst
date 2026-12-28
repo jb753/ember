@@ -10,7 +10,7 @@ Unreleased
 
 * Add ``ember.implicit_solver``, which takes a structured grid to a steady solution in
   some hundreds of steps at a CFL number of order 1000. It starts on a grid of half the
-  size and stops once the flow has settled. For matching joins, on x86-64 Linux
+  size and stops once the flow has settled. For matching joins
 * ``UnstructuredBlock`` can hold surfaces of quadrilaterals, from ``from_structured``
   with ``split=False``
 * Area vectors of an ``UnstructuredBlock`` measure theta from the centre of each
