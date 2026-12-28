@@ -432,10 +432,12 @@ class MeshExtension(Extension):
         "src/ember/_mesh/ohp_polish.f90",
         "src/ember/_mesh/ohp_gap.f90",
         "src/ember/_mesh/unstructured_setup.f90",
+        "src/ember/_mesh/wall_distance.f90",
     )
     INNER = ("winslow_sweeps", "space_wall", "even_corner", "stretch_lines")
     INNER += ("solve_ring", "near_line", "along")
     INNER += ("row_starts", "face_area", "outer")
+    INNER += ("near_edge", "near_triangle")
 
     def __init__(self, name):
         Extension.__init__(self, name, sources=[])

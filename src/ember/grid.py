@@ -187,7 +187,7 @@ import ember.fortran
 import ember.mixing_communicator
 import ember.nonmatch_communicator
 import ember.periodic_communicator
-from ember import _buffers, util
+from ember import _buffers, _meshfort, util
 from ember.collections import GridPatchCollection, _LabelledList
 from ember.patch import (
     CuspPatch,
@@ -216,6 +216,10 @@ included, and -2.25 on a long one. Less a tenth or so."""
 
 _PR_TURB = 1.0
 """Turbulent Prandtl number of the viscous kernels."""
+
+# Wall nodes nearest a node whose faces are searched for the nearest. With the faces of
+# only one, a node beside long thin faces can miss the one it is over.
+_N_NEAR = 8
 
 # Stand-in for conserved_filt_nd when SFD is off: set_timestep_sources takes the
 # filter state with its own extents and never touches it at zero gain, so a
@@ -1089,10 +1093,11 @@ class Grid(_LabelledList):
     def calculate_wdist(self, limit_pitch=np.inf, ignore_inviscid=False):
         """Calculate each node's distance to the nearest wall, row by row.
 
-        This method creates a pitchwise-repeated grid to include neighboring passages,
-        extracts all wall nodes from the repeated blocks, builds a KDTree for efficient
-        nearest neighbor search, and calculates the distance from each node to the
-        nearest wall surface.
+        The distance is a straight line to the nearest point of a wall face, not to
+        the nearest wall node, which is further where the grid lines meet the wall at
+        a slant. The walls of the passages either side count too. The faces looked at
+        are those that meet at the wall nodes nearest each node, so that beside faces
+        much longer than they are wide, a few distances come out somewhat large.
 
         The two sides of a cusp count as walls, though flow crosses them. Were they
         not, the distance, and a mixing length with it, would go from nothing at the
@@ -2476,44 +2481,68 @@ def _calculate_wdist_row(grid, limit_pitch=np.inf, ignore_inviscid=False):
     pitch_ref_nd = 2.0 * np.pi * r_ref_nd / grid[0].Nb
     wdist_cap = limit_pitch * pitch_ref_nd
 
-    # Collect nondim polar coordinates
-    xrt_wall = []
-    for block in grid:
+    # The nodes on wall faces, and the faces as four nodes in order round each
+    xyz = [_cartesian(block) for block in grid]
+    xyz_wall, face, n_wall = [], [], 0
+    for block, xyz_block in zip(grid, xyz):
         non_wall = block.patches.slip if ignore_inviscid else block.patches.permeable
         cusp = block.patches.cusp
         non_wall = [patch for patch in non_wall if patch not in cusp]
-        xrt_wall.append(block.xrt_nd[block._get_wall_nodes(non_wall), :])
-
-    n_wall = sum(x.shape[0] for x in xrt_wall)
+        node, face_block = np.unique(_wall_faces(block, non_wall), return_inverse=True)
+        xyz_wall.append(xyz_block[node])
+        face.append(face_block.reshape(-1, 4) + n_wall)
+        n_wall += len(node)
     if n_wall == 0:
         raise ValueError("No wall nodes found; all faces are permeable.")
 
     # Repeat +/- a pitch for periodicity
-    xrt_wall = np.tile(np.concatenate(xrt_wall, axis=0), (3, 1))
-    xrt_wall[:n_wall, 2] -= grid[0].pitch
-    xrt_wall[n_wall : 2 * n_wall, 2] += grid[0].pitch
+    xyz_wall, face = np.concatenate(xyz_wall), np.concatenate(face)
+    turned = []
+    for angle in (0.0, -2.0 * np.pi / grid[0].Nb, 2.0 * np.pi / grid[0].Nb):
+        x, y, z = xyz_wall.T
+        cos, sin = np.cos(angle), np.sin(angle)
+        turned.append(np.stack([x, y * cos - z * sin, y * sin + z * cos], axis=1))
+    xyz_wall = np.concatenate(turned)
+    face = np.concatenate([face, face + n_wall, face + 2 * n_wall]).astype(np.int32)
+    kdtree = KDTree(xyz_wall)
 
-    # Scale theta by r to get pseudo-Cartesian coordinates for KDTree
-    xrt_wall[:, 2] *= xrt_wall[:, 1]
-    kdtree = KDTree(xrt_wall)
+    # Look for wall nodes no further than the cap and the size of a face: any face
+    # nearer than the cap has a node nearer than that. A node without comes back as
+    # infinity, and an index past the last wall node.
+    bound = None
+    if np.isfinite(wdist_cap):
+        diagonal = xyz_wall[face[:, :2]] - xyz_wall[face[:, 2:]]
+        bound = 1.001 * wdist_cap + np.linalg.norm(diagonal, axis=2).max()
 
-    # Calculate distances for each block in the original grid
-    for block in grid:
-        #
-        # Get pseudo-Cartesian coordinates for block nodes
-        xrt_block = block.xrt_nd.reshape(-1, 3).copy()
-        xrt_block[:, 2] *= xrt_block[:, 1]
+    for block, xyz_block in zip(grid, xyz):
+        # Cap at the mixing-length limit first (no-op when limit_pitch is inf), which
+        # spares the faces further than that
+        distances, near = kdtree.query(xyz_block, _N_NEAR, distance_upper_bound=bound)
+        distances = np.minimum(distances[:, 0], wdist_cap)
+        _meshfort.wall_face_distance(
+            xyz_block.T, xyz_wall.T, face.T, near.astype(np.int32).T, distances
+        )
+        distances = distances.astype(np.float32).reshape(block.shape)
+        block._set_data_by_keys(("wdist",), distances)
 
-        # Query KDTree for nearest wall distances, looking no further than just
-        # past the cap: a node with no wall that near comes back as infinity
-        bound = 1.001 * wdist_cap if np.isfinite(wdist_cap) else None
-        distances, _ = kdtree.query(xrt_block, distance_upper_bound=bound)
 
-        # Cap at the mixing-length limit (no-op when limit_pitch is inf)
-        np.minimum(distances, wdist_cap, out=distances)
+def _cartesian(block):
+    """Nondimensional Cartesian coordinates of a block's nodes, one a row."""
+    x, r, t = block.xrt_nd.reshape(-1, 3).astype(np.float64).T
+    return np.stack([x, r * np.cos(t), r * np.sin(t)], axis=1)
 
-        # Reshape distances back to block shape and store
-        block._set_data_by_keys(("wdist",), distances.reshape(block.shape))
+
+def _wall_faces(block, non_wall):
+    """The four nodes of each wall face of a block, in order round it, as rows of
+    :func:`_cartesian`. The faces of the patches `non_wall` are left out."""
+    node = np.arange(np.prod(block.shape)).reshape(block.shape)
+    faces = []
+    for axis, free in enumerate(block._get_face_wall_arrays(non_wall)):
+        for end in (0, -1):
+            n = node.take(end, axis)
+            corners = [n[:-1, :-1], n[1:, :-1], n[1:, 1:], n[:-1, 1:]]
+            faces.append(np.stack(corners, axis=-1)[free.take(end, axis) == 0])
+    return np.concatenate(faces)
 
 
 class GridConnectivityManager:
