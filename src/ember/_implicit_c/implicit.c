@@ -67,9 +67,9 @@ typedef F SN;
 #define SN_(p,v) _mm256_store_ps(p,v);
 #define SP_(p,v) _mm256_store_ps(p,v);
 #endif
-typedef struct{int nc;long N;Half*h;const Ch*c;const int*off,*kl;SN*S;const SF*A;const unsigned char*slot;const int*g,*iw,*hide,*ts,*te,*tw,*cs,*cp;const F*proj;F*st,*x,*b,*Di,*wd;const F*r,*Om;F ef,gm1,unitA;int nu,njc,nrt,ntn;const int*ul,*ls,*uf,*jc,*sec,*ro,*rp,*jo,*jp;const int*const*cc;const int*ncc;long*prog;long ep;const int*jid,*jpl,*cpl,*cid;long nj,joff,ncpl;F*xj,*sj;}G; /* jpl: the nodes that join chunks read, nj of them, each once, by a place: first their own, by lane; jid: which of those each index from joff on is; cpl, cid: the ncpl places of their own, in order, and which node each is; xj, sj: change and state there, eight numbers a node. For threads. ul: the first line of each plane, ls: the first chunk of each line, uf: 1 if a plane is the first of its block; jc: the first join chunk of each colour; sec: runs of regular chunks, and ro, rp: those by turns; jo, jp: the join chunks by turns; cc, ncc: the first row of each colour of the coarse levels, and how many, 0 for one thread; prog, ep: lines done of each plane */ /* g, iw, hide, r, Om by lane; slot: which target of its lane each link adds to, or 255; ts, te, tw: the targets of each lane, blocks of the coarse matrix or -1-group on its diagonal, and the place of the wall node if apart for one, or -1; cs, cp: places of the nodes of other chunks */
+typedef struct{int nc;long N;Half*h;const Ch*c;const int*off,*kl;SN*S;const SF*A;const unsigned char*slot;const int*g,*iw,*hide,*ts,*te,*tw,*cs,*cp;const F*proj;F*st,*x,*b,*Di,*wd;const F*r,*Om;F ef,unitA;int nu,njc,nrt,ntn;const int*ul,*ls,*uf,*jc,*sec,*ro,*rp,*jo,*jp;const int*const*cc;const int*ncc;long*prog;long ep;const int*jid,*jpl,*cpl,*cid;long nj,joff,ncpl;F*xj,*sj;}G; /* jpl: the nodes that join chunks read, nj of them, each once, by a place: first their own, by lane; jid: which of those each index from joff on is; cpl, cid: the ncpl places of their own, in order, and which node each is; xj, sj: change and state there, eight numbers a node. For threads. ul: the first line of each plane, ls: the first chunk of each line, uf: 1 if a plane is the first of its block; jc: the first join chunk of each colour; sec: runs of regular chunks, and ro, rp: those by turns; jo, jp: the join chunks by turns; cc, ncc: the first row of each colour of the coarse levels, and how many, 0 for one thread; prog, ep: lines done of each plane */ /* g, iw, hide, r, Om by lane; slot: which target of its lane each link adds to, or 255; ts, te, tw: the targets of each lane, blocks of the coarse matrix or -1-group on its diagonal, and the place of the wall node if apart for one, or -1; cs, cp: places of the nodes of other chunks */
 int half_areas(void){return sizeof(SF)==2;}
-enum{VX,VR,W_,RVT,HO,IA2,SA,IRHO,IR2,P0}; /* IA2: 1/a^2. The sweeps read the first six */ enum{D0,D1,D2,D3,D4,DP,D3R};
+enum{VX,VR,W_,RVT,HO,IA2,GM,SA,IRHO,IR2,P0}; /* IA2: 1/a^2; GM: dP/du at constant density, over density, gamma - 1 of a perfect gas; P0: dP/drho at constant momentum and energy. The sweeps read the first six, and rows of joins hold GM as well */ enum{D0,D1,D2,D3,D4,DP,D3R};
 /* Inverse of a block, by columns */
 static void inv5(const F*A,F*B){double M[5][10]={{0}};for(int m=0;m<5;m++){for(int c=0;c<5;c++)M[m][c]=A[5*c+m];M[m][5+m]=1;}
   for(int c=0;c<5;c++){int b=c;for(int m=c+1;m<5;m++)if(fabs(M[m][c])>fabs(M[b][c]))b=m;if(b!=c)for(int k=0;k<10;k++){double t=M[c][k];M[c][k]=M[b][k];M[b][k]=t;}double v=1/M[c][c];for(int k=0;k<10;k++)M[c][k]*=v;for(int m=0;m<5;m++)if(m!=c){double g=M[m][c];for(int k=0;k<10;k++)M[m][k]-=g*M[c][k];}}
@@ -323,13 +323,13 @@ void add(const Bl*B,const int*pl,long npl,const F*x,long N){
 void sfd(long n,F gain,F iw,F*restrict U,F*restrict M){
   #pragma omp parallel for simd schedule(static)
   for(long i=0;i<n;i++){const F d=U[i]-M[i];U[i]-=gain*d;M[i]+=iw*d;} }
-/* What the matrix takes from the flow, by place. st starts at the first of the block */
-NOINL void statepart(long i0,long i1,long nn,const F*restrict U,const F*restrict P,const F*restrict u,const F*restrict a,const F*restrict r,F gm1,long N,F*restrict st){
+/* What the matrix takes from the flow, by place. st starts at the first of the block. uP, ur: du/dP at constant density and du/drho at constant pressure, for any gas */
+NOINL void statepart(long i0,long i1,long nn,const F*restrict U,const F*restrict P,const F*restrict u,const F*restrict a,const F*restrict r,const F*restrict uP,const F*restrict ur,long N,F*restrict st){
   for(long i=i0;i<i1;i++){ F ir=1/U[i],vx=U[nn+i]*ir,vr=U[2*nn+i]*ir,rv=U[3*nn+i]*ir,i2=1/(r[i]*r[i]); st[VX*N+i]=vx;st[VR*N+i]=vr;st[RVT*N+i]=rv;st[W_*N+i]=rv*i2;st[HO*N+i]=(U[4*nn+i]+P[i])*ir;st[IR2*N+i]=i2;st[SA*N+i]=a[i];st[IA2*N+i]=1/(a[i]*a[i]);
-    st[P0*N+i]=gm1*(.5f*(vx*vx+vr*vr+rv*rv*i2)-u[i])+P[i]*ir;st[IRHO*N+i]=ir;} }
-void state(long nn,const F*U,const F*P,const F*u,const F*a,const F*r,F gm1,long N,F*st){
+    const F Pu=1/uP[i],gm=Pu*ir; st[GM*N+i]=gm;st[P0*N+i]=gm*(.5f*(vx*vx+vr*vr+rv*rv*i2)-u[i])-ur[i]*Pu;st[IRHO*N+i]=ir;} }
+void state(long nn,const F*U,const F*P,const F*u,const F*a,const F*r,const F*uP,const F*ur,long N,F*st){
   #pragma omp parallel for schedule(static) if(nn>20000)
-  for(long i=0;i<nn;i+=4096)statepart(i,i+4096<nn?i+4096:nn,nn,U,P,u,a,r,gm1,N,st); }
+  for(long i=0;i<nn;i+=4096)statepart(i,i+4096<nn?i+4096:nn,nn,U,P,u,a,r,uP,ur,N,st); }
 /* The least of the cells round each node, of one plane, held to what is in o. Those of a node on a join are in several blocks, so may be at it at once */
 NOINL void leastplane(int ni,int nj,int nk,int k,const F*restrict dt,const int*restrict seg,long nreg8,F*restrict o){ const int mi=ni-1,mj=nj-1,few=mi<8; F t[ni+24]; const I8 kc=_mm256_castps_si256(lanes((1<<(few?mi:8))-1));
   for(int j=0;j<nj;j++){ long to[4]; int nq=0; for(int kk=k-1;kk<=k;kk++)for(int jj=j-1;jj<=j;jj++)if(kk>=0&&kk<nk-1&&jj>=0&&jj<mj)to[nq++]=mi*(jj+(long)mj*kk);
@@ -342,14 +342,14 @@ NOINL void leastplane(int ni,int nj,int nk,int k,const F*restrict dt,const int*r
 void least(const Bl*B,const int*pl,long npl,const F*const*dt,long nreg8,F*o){
   #pragma omp parallel for schedule(dynamic,1)
   for(long i=0;i<npl;i++){const Bl*q=B+pl[2*i];const int k=pl[2*i+1];leastplane(q->ni,q->nj,q->nk,k,dt[pl[2*i]],q->seg+3*q->sp[k],nreg8,o);} }
-NOINL void strengthpart(int k,int ni,int nj,const F*restrict g,const F*restrict mt,F mu,F slope,long ncell,F*restrict kc){ int mi=ni-1; long c=(long)k*mi*(nj-1); for(int j=0;j<nj-1;j++,c+=mi){const F*m=mt+ni*(j+(long)nj*k),*q=g+3*c;for(int i=0;i<mi;i++){F v=mu+slope*m[i];kc[c+i]=v*q[3*i];kc[c+i+ncell]=v*q[3*i+1];kc[c+i+2*ncell]=v*q[3*i+2];}} }
-void strength(int ni,int nj,int nk,const F*g,const F*mt,F mu,F slope,long ncell,F*kc){
+NOINL void strengthpart(int k,int ni,int nj,const F*restrict g,const F*restrict mt,const F*restrict mu,F slope,long ncell,F*restrict kc){ int mi=ni-1; long c=(long)k*mi*(nj-1); for(int j=0;j<nj-1;j++,c+=mi){const long at=ni*(j+(long)nj*k);const F*m=mt+at,*l=mu+at,*q=g+3*c;for(int i=0;i<mi;i++){F v=l[i]+slope*m[i];kc[c+i]=v*q[3*i];kc[c+i+ncell]=v*q[3*i+1];kc[c+i+2*ncell]=v*q[3*i+2];}} }
+void strength(int ni,int nj,int nk,const F*g,const F*mt,const F*mu,F slope,long ncell,F*kc){
   #pragma omp parallel for schedule(static) if((long)ni*nj*nk>20000)
   for(int k=0;k<nk-1;k++)strengthpart(k,ni,nj,g,mt,mu,slope,ncell,kc); }
 static F cfit(F Re){ if(Re<127.53373025f)return 2/Re; F l=1/logf(Re); return fmaxf(-1.767e-3f+3.177e-2f*l+2.5614e-1f*l*l,0); }
 /* Drag of walls over speed, by the lanes ln of the eight nodes of each cell on one: places wn, four on the wall and four off it; A: area, height, and speed of the wall relative to the frame over radius */
-void drag(long nw,const int*restrict wn,const int*restrict lane,const F*restrict A,const F*restrict st,const F*restrict r,long N,F mu,F slope,F*restrict wd){ for(long f=0;f<nw;f++){const int*n=wn+8*f;F q[4]={0},ra=0;const F Om=A[4*f+3];for(int c=0;c<4;c++){int j=n[4+c];q[0]+=.25f*st[VX*N+j];q[1]+=.25f*st[VR*N+j];q[2]+=.25f*(st[RVT*N+j]/r[j]-Om*r[j]);q[3]+=.25f/st[IRHO*N+j];ra+=.25f*r[n[c]];}
-  F t=q[2]-A[4*f+2]*ra,U=sqrtf(q[0]*q[0]+q[1]*q[1]+t*t+1e-9f),b=slope*.5f*cfit(q[3]*U*A[4*f+1]/mu)*q[3]*U*A[4*f];for(int c=0;c<8;c++)wd[lane[8*f+c]]+=b;} }
+void drag(long nw,const int*restrict wn,const int*restrict lane,const F*restrict A,const F*restrict st,const F*restrict r,long N,const F*restrict mu,F slope,F*restrict wd){ for(long f=0;f<nw;f++){const int*n=wn+8*f;F q[4]={0},ra=0,mf=0;const F Om=A[4*f+3];for(int c=0;c<4;c++){int j=n[4+c];q[0]+=.25f*st[VX*N+j];q[1]+=.25f*st[VR*N+j];q[2]+=.25f*(st[RVT*N+j]/r[j]-Om*r[j]);q[3]+=.25f/st[IRHO*N+j];mf+=.25f*mu[j];ra+=.25f*r[n[c]];}
+  F t=q[2]-A[4*f+2]*ra,U=sqrtf(q[0]*q[0]+q[1]*q[1]+t*t+1e-9f),b=slope*.5f*cfit(q[3]*U*A[4*f+1]/mf)*q[3]*U*A[4*f];for(int c=0;c<8;c++)wd[lane[8*f+c]]+=b;} }
 
 /* ---- links, eight nodes at a time ---- */
 #ifndef PF
@@ -464,7 +464,7 @@ AI void onto(G*L,Lev*C,long q,const int swept){ soong(L,C->b,q,1); const long N=
 AI void back(G*L,Lev*C,long q,const int last){ soong(L,C->x,q,1); const long N=L->N; const V z0=_mm256_setzero_ps(); const Ch*c=L->c+q; V t[8]; for(int z=0;z<8;z++){int I=L->g[8*q+z];t[z]=I<0?z0:_mm256_loadu_ps(C->x+8L*I);} if(c->flag&1)walls(L,c,q,t); tr8(t);
     if(last)for(int f=0;f<5;f++){F*o=L->b+8*q+f*8L*L->nc;_mm256_store_ps(o,ADD(_mm256_load_ps(o),t[f]));}
 
-    #define BACK(at) V d[7]={t[0],t[1],t[2],t[3],t[4],FMA(at(P0),t[0],MUL(S1(L->gm1),_mm256_fnmadd_ps(at(VX),t[1],_mm256_fnmadd_ps(at(VR),t[2],_mm256_fnmadd_ps(at(W_),t[3],t[4]))))),MUL(t[3],at(IR2))}
+    #define BACK(at) V d[7]={t[0],t[1],t[2],t[3],t[4],FMA(at(P0),t[0],MUL(at(GM),_mm256_fnmadd_ps(at(VX),t[1],_mm256_fnmadd_ps(at(VR),t[2],_mm256_fnmadd_ps(at(W_),t[3],t[4]))))),MUL(t[3],at(IR2))}
     #define AT(f) _mm256_loadu_ps(L->st+(f)*N+*o)
     #define ATJ(f) ((f)==P0?s[7]:(f)==IR2?_mm256_load_ps(L->Di+DS*q+240):s[f])
     if(c->reg){const int*o=&c->pl;BACK(AT);F*x=L->x+c->pl;const I8 k=_mm256_castps_si256(lanes((1<<c->m)-1));for(int f=0;f<7;f++)_mm256_maskstore_ps(x+f*N,k,ADD(_mm256_loadu_ps(x+f*N),d[f]));}
@@ -522,14 +522,14 @@ AI void invert(V A[5][5],V B[5][5]){ for(int i=0;i<5;i++)for(int j=0;j<5;j++)B[i
   #pragma GCC unroll 5
   for(int c=0;c<5;c++){V v=_mm256_div_ps(S1(1),A[c][c]);for(int k=c+1;k<5;k++)A[c][k]=MUL(A[c][k],v);for(int k=0;k<=c;k++)B[c][k]=MUL(B[c][k],v);
     for(int i=0;i<5;i++)if(i!=c){V g=A[i][c];for(int k=c+1;k<5;k++)A[i][k]=_mm256_fnmadd_ps(g,A[c][k],A[i][k]);for(int k=0;k<=c;k++)B[i][k]=_mm256_fnmadd_ps(g,B[c][k],B[i][k]);}} }
-NOINL void some(G*L,Lev*C,const F*restrict dt,F cfl,const F*restrict kc,const F*restrict rp,const int*restrict wp,const long qa,const long qb,const int*list){ const long N=L->N; const F gm1=L->gm1,*r=L->r,*Om=L->Om;
-  for(long qi=qa;qi<qb;qi++){ const long q0=list?L->jc[0]+list[qi]:qi; const Ch*c=L->c+q0; const int REG=c->reg,m=c->m,f0=REG?2:0,nk=f0+c->n[0]+c->n[1]+c->n[2]+c->n[3],na=f0+c->n[0]+c->n[2],*of=L->off+c->off+(REG?0:8),*own=REG?&c->pl:L->off+c->off; const long i0=8*q0; const V z0=_mm256_setzero_ps(),one1=S1(1),ng=S1(-gm1),here=lanes((1<<m)-1);
+NOINL void some(G*L,Lev*C,const F*restrict dt,F cfl,const F*restrict kc,const F*restrict rp,const int*restrict wp,const long qa,const long qb,const int*list){ const long N=L->N; const F*r=L->r,*Om=L->Om;
+  for(long qi=qa;qi<qb;qi++){ const long q0=list?L->jc[0]+list[qi]:qi; const Ch*c=L->c+q0; const int REG=c->reg,m=c->m,f0=REG?2:0,nk=f0+c->n[0]+c->n[1]+c->n[2]+c->n[3],na=f0+c->n[0]+c->n[2],*of=L->off+c->off+(REG?0:8),*own=REG?&c->pl:L->off+c->off; const long i0=8*q0; const V z0=_mm256_setzero_ps(),one1=S1(1),here=lanes((1<<m)-1);
     #define COL(k) ((k)<f0+c->n[0]?(k):(k)+c->n[1]) /* column of a viscous one */
     #define SRC(f,k) (REG?_mm256_loadu_ps(L->st+(f)*N+c->pl+of[k]):_mm256_i32gather_ps(L->st+(f)*N,_mm256_loadu_si256((const I8*)(of+8*(k))),4))
     #define OWN(f) (REG?_mm256_loadu_ps(L->st+(f)*N+*own):_mm256_i32gather_ps(L->st+(f)*N,_mm256_loadu_si256((const I8*)own),4))
     V kv[64],kf[64],al[64],Ae[64],Ag[64],top[3]={z0,z0,z0}; for(int k=0;k<nk;k++)kv[k]=kf[k]=z0;
     if(kc){const int*l=L->kl+c->kl;for(int a=0;a<na;a++){V t=z0;if(REG){for(int y=0;y<NA;y++)if(l[NA+y])t=ADD(t,_mm256_and_ps(lanes(l[NA+y]),_mm256_loadu_ps(kc+l[y])));l+=2*NA;}else{for(int y=0;y<NA;y++)t=ADD(t,_mm256_i32gather_ps(kc,_mm256_loadu_si256((const I8*)(l+8*y)),4));l+=8*NA;} int k=COL(a);kv[k]=t;kf[k]=MUL(t,SRC(IRHO,k));}}
-    const V vx=OWN(VX),vr=OWN(VR),rv=OWN(RVT),ho=OWN(HO),ir2=OWN(IR2),a=OWN(SA),ia=MUL(OWN(IA2),a),p0=OWN(P0),irho=OWN(IRHO),W=OWN(W_);
+    const V vx=OWN(VX),vr=OWN(VR),rv=OWN(RVT),ho=OWN(HO),ir2=OWN(IR2),a=OWN(SA),ia=MUL(OWN(IA2),a),p0=OWN(P0),irho=OWN(IRHO),W=OWN(W_),gm=OWN(GM),ng=SUB(z0,gm);
     V s1=z0,sg=z0,f3[3]={z0,z0,z0},Tm[6]={z0,z0,z0,z0,z0,z0}; F ac[8][MT][16] __attribute__((aligned(32))); const int*ts=L->ts+i0; if(q0+1<L->nc)for(int h=ts[8];h<ts[16];h++){const int e=L->te[h];if(e>=0){FETCH(C->M+25L*e);FETCH(C->M+25L*e+12);FETCH(C->M+25L*e+24);}} for(int z=0;z<m;z++)memset(ac[z],0,64L*(ts[z+1]-ts[z])); const int nlo=f0+c->n[0]+c->n[1]; const int*gj=L->g+i0;
     for(int k=0;k<nk;k++){ const long at=k<nlo?c->e+k:c->eu+k-nlo; const unsigned char*sl=L->slot+8*at; const SN*Sk=L->S+RS*at; const V A0=MUL(S1(L->unitA),LS(L->A+8*at)),nx=MUL(LN(Sk),S1(1/NN)),nr=MUL(LN(Sk+8),S1(1/NN)),nR=MUL(LN(Sk+16),S1(c->ur)),sx=MUL(A0,nx),sr=MUL(A0,nr),sR=MUL(A0,nR);
       { const V aj=SRC(SA,k),vn=FMA(SRC(VX,k),nx,FMA(SRC(VR,k),nr,MUL(SUB(SRC(W_,k),_mm256_load_ps(Om+i0)),nR))),av=Abs(vn),l1=_mm256_max_ps(av,MUL(S1(L->ef),ADD(av,aj))); /* for the sweeps, from the state of the source. As l1 >= av, there is no g2 where av > a */
@@ -544,7 +544,7 @@ NOINL void some(G*L,Lev*C,const F*restrict dt,F cfl,const F*restrict kc,const F*
     { F w[3]; for(int f=0;f<3;f++)w[f]=(most8(top[f])+1e-30f)/NP; Ch*d=(Ch*)c;d->unit=w[0];d->ue=w[1]/w[0];d->ug=w[2]/w[0]; const V u0=S1(1/w[0]),u1=S1(1/w[1]),u2=S1(1/w[2]);
       for(int k=0;k<nk;k++){SN*Sk=L->S+RS*(k<nlo?c->e+k:c->eu+k-nlo);SP_(Sk+24,MUL(u0,al[k])) SP_(Sk+32,MUL(u1,Ae[k])) SP_(Sk+40,MUL(u2,Ag[k]))} }
     /* diagonal: s1 I + X (f.G + sg p) + H (f p + T G), G = rows of u by area, H = columns of Y */
-    const V p[5]={p0,MUL(ng,vx),MUL(ng,vr),MUL(ng,W),S1(gm1)},w3[3]={vx,vr,W},X[5]={one1,vx,vr,rv,ho}; V R1[5],R3[3][5],D[5][5],B[5][5]; const V gd[3]={one1,one1,ir2}; static const int ti[3][3]={{0,1,2},{1,3,4},{2,4,5}};
+    const V p[5]={p0,MUL(ng,vx),MUL(ng,vr),MUL(ng,W),gm},w3[3]={vx,vr,W},X[5]={one1,vx,vr,rv,ho}; V R1[5],R3[3][5],D[5][5],B[5][5]; const V gd[3]={one1,one1,ir2}; static const int ti[3][3]={{0,1,2},{1,3,4},{2,4,5}};
     R1[0]=_mm256_fmsub_ps(sg,p[0],FMA(f3[0],vx,FMA(f3[1],vr,MUL(f3[2],W))));R1[4]=MUL(sg,p[4]);for(int h=0;h<3;h++)R1[h+1]=FMA(sg,p[h+1],MUL(f3[h],gd[h]));
     for(int h=0;h<3;h++){const V a0=Tm[ti[h][0]],a1=Tm[ti[h][1]],a2=Tm[ti[h][2]];R3[h][0]=_mm256_fmsub_ps(f3[h],p[0],FMA(a0,vx,FMA(a1,vr,MUL(a2,W))));R3[h][1]=FMA(f3[h],p[1],a0);R3[h][2]=FMA(f3[h],p[2],a1);R3[h][3]=FMA(f3[h],p[3],MUL(a2,ir2));R3[h][4]=MUL(f3[h],p[4]);}
     const V dg=ADD(s1,_mm256_div_ps(one1,MUL(S1(cfl),_mm256_load_ps(dt+i0)))),dw=ADD(dg,MUL(_mm256_load_ps(L->wd+i0),irho));

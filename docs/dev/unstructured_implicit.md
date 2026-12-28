@@ -1124,7 +1124,11 @@ threads of each core gain nothing: 964 an hour at 16 x 2 and 927 at 8 x 4. The i
 
 2026-12-26. `ember.implicit_solver.ImplicitSolver` is the step in place on a `Grid`, with its linear equations in `_implicit.py` and `_implicit_c/implicit.c`. The C is that of the trial
 but for what follows, and gives the same flow to round-off after a step. It uses AVX2 directly, so it is built on x86-64 Linux alone, and refused elsewhere. The CFL number rises from 10
-over 40 steps by default. Real gases, cooling and non-matching joins are refused.
+over 40 steps by default. Cooling and non-matching joins are refused.
+
+**Any gas.** The matrix takes two numbers at each node from the fluid: dP/du at constant density over the density, which is gamma - 1 for a perfect gas, and dP/drho at constant
+energy. The viscosity is that of each node as well. Over the range fitted for `examples/run_sco2_cascade.py`,
+gamma - 1 as `get_gamma` gives it has a mean of 0.36 where the first of those is 0.31 to 0.33, and P/rho in the second would be up to 9 per cent out. From the uniform guess of that example the default start leaves the fitted range within 15 steps. With `cfl_start=1` it settles in 240 steps at 275k nodes.
 
 **Cusps are two nodes again,** with a link between them in the matrix. Its area is a quarter of each face of the cusp round the node, as if the two were neighbours in the mesh, so what
 leaves one side enters the other. The change of a node on either side is solved for among those on joins, as its twin is not next to it in memory. The residual is untouched: the flux
@@ -1671,7 +1675,7 @@ Then, in order. Each is a point at which to stop if it fails.
      compiled code. In the scripts that takes about a minute at 1M
    - A numpy reference, and tests: blocks against differences of the residual, no growing modes, converged flow
      independent of CFL and cycles, any number of threads
-   - Take the pressure derivative from the fluid, for real gases
+   - Take the pressure derivative from the fluid, for real gases. Done: see "In the package"
 6. **Set-up time.** Done: see "Setting up".
 7. **Hexes.** Tried: see "Hexes", "Hexes on the compressor" and "In place on a Grid". Next is why the converged flow still differs from the structured one with
    the trailing edge circle in the wall distance.

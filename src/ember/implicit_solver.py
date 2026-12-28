@@ -45,6 +45,13 @@ that of the chunk before. One that is stopped sooner hands on the swing that it 
 With no test, :attr:`~ImplicitSolver.tol_settle` of 0, it is marched 200 steps. Each part
 of a block between patches keeps at least 4 cells.
 
+**Real gases.** The pressure derivatives and viscosity in the matrix are those of the
+fluid at each node, so any :class:`~ember.fluid.Fluid` will do. A
+:class:`~ember.fluid.RealFluid` means nothing outside the box it was fitted over, and a
+march from a crude guess can leave that in its first steps, where a perfect gas would
+recover. If so, start with a lower :attr:`~ImplicitSolver.cfl_start`, such as 1, or widen
+the box.
+
 **Throttle.** An outlet with a target mass flow answers an error in proportion at each
 step, as in :meth:`ember.patch.OutletPatch.set_throttle`, but there is no integral of the
 error and ``Ki`` is not used. Every 25 steps the pressure is moved to where the mass flow
@@ -68,7 +75,6 @@ mean and is not altered. See :attr:`gain_filt <ImplicitSolver.gain_filt>`.
 Limits
 ------
 
-* A perfect gas. Real gases are refused.
 * Blocks of at least 5 nodes each way, and joins that match node for node.
   Non-matching and cooling patches are refused.
 * Compiled code for x86-64 processors with AVX2, on Linux. Elsewhere
@@ -89,7 +95,6 @@ import numpy as np
 import ember.block_util
 from ember import _implicit
 from ember.convergence_history import ConvergenceHistory
-from ember.fluid import PerfectFluid
 from ember.grid import DivergenceError
 from ember.patch import CoolingPatch, NonMatchPatch
 from ember.solver import BaseSolver, _apply_bcond_relaxation, _validate_throttle
@@ -152,7 +157,8 @@ class ImplicitSolver(BaseSolver):
     """CFL number, once risen."""
 
     cfl_start: float = 10.0
-    """CFL number of the first step, which rises to :attr:`cfl` in equal ratios."""
+    """CFL number of the first step, which rises to :attr:`cfl` in equal ratios. A real gas
+    with a narrow fit may need less, such as 1."""
 
     n_step_ramp: int = 40
     """Steps over which the CFL number rises, for a poor first guess; 0 for none. Only on
@@ -591,11 +597,6 @@ def _validate(grid):
                     f"ImplicitSolver does not take a {type(patch).__name__}, which "
                     f"block {i} has. Use ember.solver.Solver."
                 )
-        if not isinstance(block.fluid, PerfectFluid):
-            raise NotImplementedError(
-                f"ImplicitSolver takes a perfect gas only, and block {i} has a "
-                f"{type(block.fluid).__name__}. Use ember.solver.Solver."
-            )
     for i, block in enumerate(grid):
         if min(block.shape) < _MIN_NODES:
             raise ValueError(

@@ -76,7 +76,7 @@ class _Fine(ctypes.Structure):
         + _fields(ctypes.c_long, "N")
         + _fields(_PTR, "h c off kl S A slot g iw hide ts te tw cs cp proj")
         + _fields(_PTR, "st x b Di wd r Om")
-        + _fields(_F32, "ef gm1 unitA")
+        + _fields(_F32, "ef unitA")
         + _fields(_INT, "nu njc nrt ntn")
         + _fields(_PTR, "ul ls uf jc sec ro rp jo jp cc ncc prog")
         + _fields(ctypes.c_long, "ep")
@@ -402,11 +402,11 @@ class Equations:
         self._set_up_join_rows(n_index)
 
     def _set_up_flow(self):
-        """Room for the state, the change and the matrix, and constants of the gas."""
+        """Room for the state, the change and the matrix, and properties of the gas."""
         nc, blocks = self.n_chunk, self.blocks
         # As far as a neighbour can be: a plane, a line and a chunk away
         guard = max(b.ni * (b.nj + 1) for b in blocks) + 16
-        self.state = _guarded(10 * self.n_stride, guard, fill=1)
+        self.state = _guarded(11 * self.n_stride, guard, fill=1)
         self.x = _guarded(7 * self.n_stride, guard, fill=0)
         self.b = _aligned(5 * 8 * nc)
         self.Di = _aligned(248 * nc)
@@ -415,13 +415,11 @@ class Equations:
         self.weight = _aligned(8 * nc)
         n_strength = 3 * int(self.cell0[-1]) + 16
         self.strength = _guarded(n_strength, 16, fill=0) if self.viscous else None
-        self.a = [np.empty(b.shape, "f4", order="F") for b in blocks]
-
-        block = blocks[0]
-        block.update_primitive()
-        gamma = block.fluid.get_gamma(block._rho_nd_uninit, block.u_nd)
-        self.gm1 = float(np.mean(gamma)) - 1
-        self.mu = float(block.fluid._mu_nd) / block.L_ref if self.viscous else 0.0
+        # Speed of sound, and du/dP and du/drho each with the other held, of one block
+        # at a time; and the viscosity by place
+        most = max(b.size for b in blocks)
+        self.gas = np.empty((3, most), "f4")
+        self.mu = _aligned(self.n_stride) if self.viscous else None
 
         self.table = np.zeros(len(blocks), _BLOCK)
         for i, b in enumerate(blocks):
@@ -646,7 +644,6 @@ class Equations:
             nc=self.n_chunk,
             N=self.n_stride,
             ef=ef,
-            gm1=self.gm1,
             unitA=self.unit,
             nu=self.plane_first.size,
             njc=self.colour_chunk.size - 1,
@@ -779,13 +776,22 @@ class Equations:
         """Linearise about the flow as it is, for a CFL number."""
         for i, b in enumerate(self.blocks):
             place, cell = int(self.node0[i]), int(self.cell0[i])
-            b.fluid.get_a(b._rho_nd_uninit, b.u_nd, out=self.a[i])
-            args = (b.size, b.conserved_nd, b.P_nd, b.u_nd, self.a[i], b.r_nd)
-            args += (self.gm1, self.n_stride, _at(self.state, place))
+            b.update_primitive()
+            a, dudP, dudrho = (
+                g[: b.size].reshape(b.shape, order="F") for g in self.gas
+            )
+            rho, u = b._rho_nd_uninit, b.u_nd
+            b.fluid.get_a(rho, u, out=a)
+            b.fluid.get_dudP_rho(rho, u, out=dudP)
+            b.fluid.get_dudrho_P(rho, u, out=dudrho)
+            args = (b.size, b.conserved_nd, b.P_nd, u, a, b.r_nd, dudP, dudrho)
+            args += (self.n_stride, _at(self.state, place))
             _call("state", *args)
             if self.viscous:
                 mu_turb = b._get_data_by_keys(("mu_turb",), raise_uninit=False)
-                args = (*b.shape, self.cell_shape[cell:], mu_turb, self.mu, self.slope)
+                mu = self.mu[place : place + b.size].reshape(b.shape, order="F")
+                b._fill_transport_nd(mu=mu)
+                args = (*b.shape, self.cell_shape[cell:], mu_turb, mu, self.slope)
                 args += (int(self.cell0[-1]), _at(self.strength, cell))
                 _call("strength", *args)
         self.drag[:] = 0

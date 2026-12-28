@@ -4,6 +4,7 @@ Test cases:
 - on a duct, the same converged flow as the explicit solver, in far fewer steps
 - the right-hand side is the residual and the smoothing of the package's own kernels
 - the same flow on any number of threads
+- a real gas: the pressure derivatives of the matrix, and the explicit solver's flow
 - cusps: links between the two sides that conserve, and a jump that is kept
 - a start on half the grid, and a march that stops once the flow has settled
 - a throttle that finds the exit pressure for its mass flow
@@ -22,6 +23,7 @@ import pytest
 
 import ember.average
 import ember.block
+import ember.fluid
 import ember.grid
 import ember.patch
 import ember.solver
@@ -93,6 +95,39 @@ def _cusped(slip=0.0):
     return grid
 
 
+def _real_gas_duct():
+    """The duct full of a dense gas, whose gamma - 1 is not dP/du over density."""
+    from conftest import VanDerWaals, fit_real_fluid
+
+    model = VanDerWaals()
+    fluid = fit_real_fluid(model, (20.0, 120.0), (3.0e5, 5.0e5))
+    Po, To = 1.0e6, 300.0
+    fluid = fluid.change_datum(Po, To)
+    rho_o, u_o = (float(v) for v in fluid.set_P_T(Po, To))
+    fluid = fluid.change_ref(rho_o, 40.0, model.Rgas)
+    old = _duct()[0]
+    block = ember.block.Block(shape=old.shape)
+    block.set_xrt(np.stack((old.x, old.r, old.t), axis=-1))
+    block.set_Nb(old.Nb)
+    block.set_fluid(fluid)
+    block.set_Omega(0.0)
+    V = 40.0
+    block.set_h_s(u_o + Po / rho_o - 0.5 * V**2, 0.0)
+    block.set_Vx(V)
+    block.set_Vr(0.0)
+    block.set_Vt(0.0)
+    inlet, outlet = ember.patch.InletPatch(i=0), ember.patch.OutletPatch(i=-1)
+    block.patches["inlet"], block.patches["outlet"] = inlet, outlet
+    inlet.set_Po_To(Po, To)
+    inlet.set_Alpha(0.0)
+    inlet.set_Beta(0.0)
+    outlet.set_P(float(block.P.mean()))
+    grid = ember.grid.Grid([block])
+    grid.set_L_ref(0.1)
+    grid.calculate_wdist()
+    return grid
+
+
 def _flow(grid):
     return np.array(grid[0].conserved_nd)
 
@@ -117,6 +152,56 @@ def test_the_flow_is_that_of_the_explicit_solver():
     assert mdot[1] == pytest.approx(mdot[0], rel=5e-3)
     rms = np.sqrt(((explicit[0].Vx - implicit[0].Vx) ** 2).mean())
     assert rms < 0.02 * float(explicit[0].Vx.mean())
+
+
+@needs_kernels
+def test_the_flow_of_a_real_gas_is_that_of_the_explicit_solver():
+    explicit, implicit = _real_gas_duct(), _real_gas_duct()
+    ember.solver.Solver(n_step=500, n_step_log=500).run(explicit)
+    history = ImplicitSolver(n_step=150).run(implicit)
+    assert not history.diverged
+    assert abs(history.err_mdot[-1]) < 1e-3
+    mdot = [float(g.get_convergence().mdot[0]) for g in (explicit, implicit)]
+    assert mdot[1] == pytest.approx(mdot[0], rel=5e-3)
+    rms = np.sqrt(((explicit[0].Vx - implicit[0].Vx) ** 2).mean())
+    assert rms < 0.02 * float(explicit[0].Vx.mean())
+
+
+@needs_kernels
+@pytest.mark.parametrize("build", [_duct, _real_gas_duct])
+def test_the_pressure_derivatives_are_those_of_the_gas(build):
+    """Against differences of the pressure, at states that differ from node to node."""
+    grid = build()
+    block = grid[0]
+    fluid = block.fluid
+    rng = np.random.default_rng(0)
+    block.set_rho_u(
+        np.asarray(block.rho) * rng.uniform(0.9, 1.1, block.shape),
+        np.asarray(block.u) + 0.1 * block.a**2 * rng.uniform(-1, 1, block.shape),
+    )
+    for name in ("Vx", "Vr", "Vt"):
+        getattr(block, f"set_{name}")(block.a * rng.uniform(0.1, 0.5, block.shape))
+    grid.update_cached_conserved()
+    equations = _implicit.Equations(grid, inviscid=True, sf4=0.005, sf2=1.0, dampin=0)
+    equations.update_matrix(1000.0)
+    state = equations.state.reshape(11, -1)[:, : block.size].astype("f8")
+    Vx, Vr, W, dP_drhoe, dP_drho = state[[0, 1, 2, 6, 10]]
+    r = np.asarray(block.r_nd).ravel(order="F").astype("f8")
+
+    def pressure(cons):
+        rho, rhoVx, rhoVr, rhorVt, rhoe = cons
+        kinetic = 0.5 * (rhoVx**2 + rhoVr**2 + (rhorVt / r) ** 2) / rho**2
+        return np.asarray(fluid.get_P(rho, rhoe / rho - kinetic), dtype="f8")
+
+    cons = np.asarray(block.conserved_nd).reshape(-1, 5, order="F").T.astype("f8")
+    ours = (dP_drho, -dP_drhoe * Vx, -dP_drhoe * Vr, -dP_drhoe * W, dP_drhoe)
+    for i, derivative in enumerate(ours):
+        change = np.zeros((5, 1))
+        change[i] = 1e-3 * np.abs(cons[i]).max()
+        differences = pressure(cons + change) - pressure(cons - change)
+        differences /= 2 * change[i]
+        scale = np.abs(differences).max()
+        np.testing.assert_allclose(derivative, differences, atol=2e-3 * scale)
 
 
 @needs_kernels
