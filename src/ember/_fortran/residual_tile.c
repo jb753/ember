@@ -265,21 +265,22 @@ void ember_residual_tile(const float *P, float poff, const float *r, const float
 
 /* Unmasked pm1, pm2, pm5 of one k-face (corners node0 + {0, 1, ni, ni+1}),
  * for the seam averages. Nothing has to reproduce these exactly. */
-INLINE void face_pm(const fields_t *f, int64_t node0, int64_t ni,
-                    float *pm1, float *pm2, float *pm5)
+INLINE void face_pm(const fields_t *f, int64_t node0, int64_t ni, float pm[6])
 {
     const int64_t off[4] = {0, 1, ni, ni + 1};
-    float s1 = 0.0f, s2 = 0.0f, s5 = 0.0f;
+    float s[6] = {0.0f};
     for (int c = 0; c < 4; c++) {
         const int64_t n = node0 + off[c];
-        const float g = 1.0f / f->cons[n];
-        s1 += f->cons[n + f->ncell] * g;
-        s2 += f->cons[n + 2 * f->ncell] * g;
-        s5 += f->P[n] - f->poff;
+        const float g = 1.0f / f->cons[n], dp = f->P[n] - f->poff;
+        s[0] += f->cons[n + f->ncell] * g;
+        s[1] += f->cons[n + 2 * f->ncell] * g;
+        s[2] += f->cons[n + 3 * f->ncell] * g;
+        s[3] += (f->cons[n + 4 * f->ncell] + f->P[n]) * g;
+        s[4] += dp;
+        s[5] += f->r[n] * dp;
     }
-    *pm1 = 0.25f * s1;
-    *pm2 = 0.25f * s2;
-    *pm5 = 0.25f * s5;
+    for (int m = 0; m < 6; m++)
+        pm[m] = 0.25f * s[m];
 }
 
 /* Cusp k-face correction: drop-in for residual.f90's correct_cusp_kface_du
@@ -311,12 +312,15 @@ void ember_correct_cusp(const float *P, float poff, const float *r, const float 
         face_run(&f, node_hi, 1, ni, ni - 1, da_hi, 0, 1.0f, unm_hi, nf);
 
         for (int32_t i = ics - 1; i <= ice - 2; i++) {
-            float pm1l, pm2l, pm5l, pm1h, pm2h, pm5h;
-            face_pm(&f, node_lo + i, ni, &pm1l, &pm2l, &pm5l);
-            face_pm(&f, node_hi + i, ni, &pm1h, &pm2h, &pm5h);
-            const float vx = 0.5f * (pm1l + pm1h);
-            const float vr = 0.5f * (pm2l + pm2h);
-            const float pav = 0.5f * (pm5l + pm5h);
+            float pl[6], ph[6];
+            face_pm(&f, node_lo + i, ni, pl);
+            face_pm(&f, node_hi + i, ni, ph);
+            const float vx = 0.5f * (pl[0] + ph[0]);
+            const float vr = 0.5f * (pl[1] + ph[1]);
+            const float rvt = 0.5f * (pl[2] + ph[2]);
+            const float ho = 0.5f * (pl[3] + ph[3]);
+            const float pav = 0.5f * (pl[4] + ph[4]);
+            const float torque = 0.5f * (pl[5] * da_lo[3 * i + 2] + ph[5] * da_hi[3 * i + 2]);
             const float mdot = 0.5f * (unm_lo[i] + unm_hi[i]);
             float rl[5], rh[5], cl[5], ch[5];
             for (int m = 0; m < 5; m++) {
@@ -328,8 +332,8 @@ void ember_correct_cusp(const float *P, float poff, const float *r, const float 
             ch[1] = mdot * vx + pav * da_hi[3 * i];
             cl[2] = mdot * vr + pav * da_lo[3 * i + 1];
             ch[2] = mdot * vr + pav * da_hi[3 * i + 1];
-            cl[3] = ch[3] = 0.5f * (rl[3] + rh[3]);
-            cl[4] = ch[4] = 0.5f * (rl[4] + rh[4]);
+            cl[3] = ch[3] = mdot * rvt + torque;
+            cl[4] = ch[4] = mdot * ho + om * torque;
             /* k=1 cell reads face 1 with + sign, k=nk-1 cell face nk with -. */
             const int64_t c_lo = nf * j + i;
             const int64_t c_hi = c_lo + nf * (nj - 1) * (int64_t)(nk - 2);

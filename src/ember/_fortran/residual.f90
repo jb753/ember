@@ -551,9 +551,16 @@ contains
         ! rather than the full extent because a blade that stops short of the
         ! casing or hub leaves a gap with no trailing edge to cut, whose k
         ! faces are a periodic seam needing no correction.
-        ! Mass / angular momentum / energy: full TFLUX average across the seam.
+        ! Mass: full TFLUX average across the seam.
         ! Axial and radial momentum: rebuild both faces from seam-averaged
         ! mdot, velocity and pressure, with per-face dAk only.
+        ! Angular momentum and energy: seam-averaged mdot times seam-averaged
+        ! rVt and ho, and the mean moment of pressure, the same on both faces.
+        ! The mean of the two raw fluxes would add
+        ! 0.25*(mdot_lo - mdot_hi)*(ho_lo - ho_hi), which moves energy with no
+        ! net mass. Where the flow leaves the cusp on both sides that is from
+        ! the cold side to the hot, so a difference grows until the pressure
+        ! is negative.
         !
         ! Deferred form for the rolling-buffer sweep: the seam couples the
         ! k=1 and k=nk faces, whose flows are long retired from the rolling
@@ -587,7 +594,7 @@ contains
         real :: pm_hi(6), mf_hi(3), mdot_hi
         real :: pmd(6), mfm(3), mdm_lo, mdm_hi
         real :: raw_lo(5), raw_hi(5), corr_lo(5), corr_hi(5)
-        real :: Vx_avg, Vr_avg, P_avg, mdot_avg
+        real :: Vx_avg, Vr_avg, rVt_avg, ho_avg, P_avg, mdot_avg, torque
 
         do j = j_cusp_start, j_cusp_end-1
         do i = i_cusp_start, i_cusp_end-1
@@ -638,11 +645,15 @@ contains
             raw_hi(4) = pm_hi(3)*mdm_hi + pm_hi(6)*dAk(3,i,j,nk)
             raw_hi(5) = pm_hi(4)*mdm_hi + Omega*pm_hi(6)*dAk(3,i,j,nk)
 
-            ! Seam-averaged primitives (Vx, Vr, P) and (unmasked) mdot.
+            ! Seam-averaged Vx, Vr, rVt, ho and P, (unmasked) mdot, and the
+            ! moment of pressure.
             Vx_avg   = 0.5e0*(pm_lo(1) + pm_hi(1))
             Vr_avg   = 0.5e0*(pm_lo(2) + pm_hi(2))
+            rVt_avg  = 0.5e0*(pm_lo(3) + pm_hi(3))
+            ho_avg   = 0.5e0*(pm_lo(4) + pm_hi(4))
             P_avg    = 0.5e0*(pm_lo(5) + pm_hi(5))
             mdot_avg = 0.5e0*(mdot_lo + mdot_hi)
+            torque   = 0.5e0*(pm_lo(6)*dAk(3,i,j,1) + pm_hi(6)*dAk(3,i,j,nk))
 
             ! Corrected seam fluxes. Mass (m=1): full TFLUX average of the
             ! raw fluxes, shared by both faces.
@@ -658,10 +669,11 @@ contains
             corr_lo(3) = mdot_avg*Vr_avg + P_avg*dAk(2,i,j,1)
             corr_hi(3) = mdot_avg*Vr_avg + P_avg*dAk(2,i,j,nk)
 
-            ! Angular momentum (m=4) and energy (m=5): full TFLUX average.
-            corr_lo(4) = 0.5e0*(raw_lo(4) + raw_hi(4))
+            ! Angular momentum (m=4) and energy (m=5): rebuilt from the same
+            ! averages, one flux for both faces.
+            corr_lo(4) = mdot_avg*rVt_avg + torque
             corr_hi(4) = corr_lo(4)
-            corr_lo(5) = 0.5e0*(raw_lo(5) + raw_hi(5))
+            corr_lo(5) = mdot_avg*ho_avg + Omega*torque
             corr_hi(5) = corr_lo(5)
 
             ! Apply to the residual: the k=1 cell reads face 1 with + sign,
