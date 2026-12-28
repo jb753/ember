@@ -12,11 +12,8 @@ Unreleased
   some hundreds of steps at a CFL number of order 1000. It starts on a grid of half the
   size and stops once the flow has settled. For a perfect gas and matching joins, on
   x86-64 Linux
-* Add ``ember.unstructured_solver``, a prototype inviscid solver on tetrahedra or
-  hexahedra, with residual smoothing and multigrid over groups of nodes
-* ``UnstructuredBlock`` can hold a volume of tetrahedra or hexahedra, from
-  ``from_cells`` or ``from_structured`` of a 3D block, and surfaces of
-  quadrilaterals, from ``from_structured`` with ``split=False``
+* ``UnstructuredBlock`` can hold surfaces of quadrilaterals, from ``from_structured``
+  with ``split=False``
 * Area vectors of an ``UnstructuredBlock`` measure theta from the centre of each
   face, as those of a structured block do, and not from the origin of theta. Their
   radial component changes on any face with area in the theta direction, and with it

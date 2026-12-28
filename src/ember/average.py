@@ -52,24 +52,13 @@ def _get_axes(axes, block):
     return axes
 
 
-def _check_surface(block):
-    """Refuse a volume of tetrahedra, whose faces are no one surface."""
-    if isinstance(block, UnstructuredBlock) and block.n_cell:
-        raise ValueError(
-            "Need a surface, but this UnstructuredBlock has cells. Take one of its "
-            "patches with UnstructuredBlock.boundary."
-        )
-
-
 def _get_dA(block):
     """Face area vectors, quads of a structured block or triangles otherwise."""
-    _check_surface(block)
     return block.dA if isinstance(block, UnstructuredBlock) else block.dA_quad
 
 
 def _get_dA_nd(block):
     """Nondimensional counterpart of :func:`_get_dA`."""
-    _check_surface(block)
     return block.dA_nd if isinstance(block, UnstructuredBlock) else block.dA_quad_nd
 
 

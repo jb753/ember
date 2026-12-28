@@ -420,7 +420,7 @@ class F2PyBuildExt(build_ext):
 
 
 class MeshExtension(Extension):
-    """The mesher and mesh set-up kernels, built apart from the solver.
+    """The mesher and wall distance kernels, built apart from the solver.
 
     A module of its own, `ember._meshfort`, so that the solver's whole-program
     build, whose codegen its inline budgets tie to everything in it, is not
@@ -431,12 +431,10 @@ class MeshExtension(Extension):
         "src/ember/_mesh/ohp_settle.f90",
         "src/ember/_mesh/ohp_polish.f90",
         "src/ember/_mesh/ohp_gap.f90",
-        "src/ember/_mesh/unstructured_setup.f90",
         "src/ember/_mesh/wall_distance.f90",
     )
     INNER = ("winslow_sweeps", "space_wall", "even_corner", "stretch_lines")
     INNER += ("solve_ring", "near_line", "along")
-    INNER += ("row_starts", "face_area", "outer")
     INNER += ("near_edge", "near_triangle")
 
     def __init__(self, name):

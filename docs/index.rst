@@ -50,7 +50,6 @@ interface, while the heavy computations run through compiled Fortran for speed.
    api/average
    api/cut
    api/unstructured
-   api/unstructured_solver
    api/solver
    api/implicit_solver
    api/convergence_history

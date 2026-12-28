@@ -4,6 +4,8 @@ The throwaway scripts behind `docs/dev/unstructured_implicit.md`, as they were r
 but for their paths. `gridin.c` and `gridin.py` are now `src/ember/_implicit_c/implicit.c` and
 `src/ember/_implicit.py`, which have moved on from here: cusps, and a fix to reads outside arrays. Dense, not linted, and to be replaced by kernels in the solver.
 
+Most need `ember.unstructured_solver`, which has been removed: run them at commit 3612ada.
+
 | File | Holds |
 |---|---|
 | `mgl.c` | Assembly of the 5x5 blocks, their sums over groups, sweeps, V-cycle, pairing of nodes; and the earlier single passes |

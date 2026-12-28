@@ -9,6 +9,7 @@ Test cases:
 - a throttle that finds the exit pressure for its mass flow
 - boundary conditions altered by a function as it marches
 - settings, histories and restarts as the explicit solver has them
+- groups of nodes for its multigrid: each node in one, and joined within it
 - what it does not cover is refused, and a flow that is not valid stops it
 """
 
@@ -629,3 +630,35 @@ def test_a_soft_start_is_gentler_and_as_long_as_asked():
     assert soft.inviscid
     assert soft.n_step_both == 30
     assert conf.soft().n_step == conf.soft().n_step_both == 100
+
+
+@pytest.mark.parametrize("shuffle", [False, True])
+def test_groups_are_of_neighbours(shuffle):
+    """Every node is in one group, whose nodes are joined through one another."""
+    shape = (17, 9, 9)
+    n = int(np.prod(shape))
+    name = np.random.default_rng(9).permutation(n) if shuffle else np.arange(n)
+    node = name.reshape(shape)
+    pairs = [
+        np.stack((np.delete(node, -1, axis), np.delete(node, 0, axis)), -1)
+        for axis in range(3)
+    ]
+    pairs = np.concatenate([p.reshape(-1, 2) for p in pairs])
+    pairs = np.concatenate((pairs, pairs[:, ::-1]))
+    pairs = pairs[np.lexsort((pairs[:, 1], pairs[:, 0]))]
+    start = np.append(0, np.cumsum(np.bincount(pairs[:, 0]))).astype("i4")
+
+    group = np.empty(n, "i4")
+    n_group = ember.fortran.us_group(start, pairs[:, 1].astype("i4"), group)
+
+    np.testing.assert_array_equal(np.unique(group), np.arange(n_group))
+    assert 4.0 < n / n_group < 9.0
+    # Pass the least node of each group along the links inside it
+    reach = np.arange(n)
+    a, b = pairs[group[pairs[:, 0]] == group[pairs[:, 1]]].T
+    for _ in range(n):
+        before = reach.copy()
+        np.minimum.at(reach, a, reach[b])
+        if (reach == before).all():
+            break
+    assert np.unique(reach).size == n_group

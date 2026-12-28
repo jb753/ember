@@ -723,7 +723,7 @@ At 1M nodes, serial, from the structured grid to the first step: 69 s before and
 | The march and its multigrid levels | 24 | 8 |
 | Viscous terms | 21 | 1 |
 
-What belongs to any unstructured mesh is in `src/ember/_mesh/unstructured_setup.f90`, built apart from the solver so as not to change
+What belongs to any unstructured mesh was in `src/ember/_mesh/unstructured_setup.f90`, since removed, and built apart from the solver so as not to change
 how that compiles. What is only for the trial is in `bench/implicit_trial/setup.c`. Of the 8 s left in the march, 2 are the check
 that the smoothing is stable, which runs the filter 30 times.
 

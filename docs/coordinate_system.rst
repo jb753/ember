@@ -145,6 +145,3 @@ index direction.  The lower face contributions are subtracted because, by the
 convention of the previous section, every :math:`\delta\mathbf{A}` points along
 the increasing index direction and so the lower face vectors point into the
 cell rather than out of it.
-
-The volume of a cell of an unstructured block is the same sum over its faces, with
-each area taken out of the cell.
