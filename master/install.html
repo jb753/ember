@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Installation &#8212; ember 0.9.1 documentation</title>
+    <title>Installation &#8212; ember 0.10.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="_static/alabaster.css?v=f6a572b4" />
@@ -14,7 +14,7 @@
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="_static/documentation_options.js?v=9dc39874"></script>
+    <script src="_static/documentation_options.js?v=82662543"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/sg-tags.js?v=d80f6fa4"></script>
@@ -38,7 +38,7 @@
 
 
 
-<p class="blurb">Version 0.9.1</p>
+<p class="blurb">Version 0.10.0</p>
 
 
 
@@ -82,6 +82,7 @@
 <li class="toctree-l1"><a class="reference internal" href="api/cut.html">Cutting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/unstructured.html">Unstructured blocks</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/solver.html">Solver</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/implicit.html">Implicit solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/convergence_history.html">Convergence history</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/util.html">Array utilities</a></li>
@@ -187,8 +188,8 @@ versions.</p>
 </div>
 <p>ember follows <a class="reference external" href="https://scientific-python.org/specs/spec-0000/">SPEC 0</a> for
 its Python support window, currently Python 3.12 or newer. We test on, and
-provide precompiled wheels for, Linux (x86_64), macOS (arm64), and Windows
-(AMD64). The code may possibly be coerced to work on other platforms, with
+provide precompiled wheels for, Linux (x86_64 and arm64), macOS (arm64), and
+Windows (AMD64). The code may possibly be coerced to work on other platforms, with
 some modifications, but you will need a working Fortran toolchain to build it
 from source.</p>
 </section>
@@ -199,8 +200,8 @@ Ask for the distribution name <code class="docutils literal notranslate"><span c
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pip<span class="w"> </span>install<span class="w"> </span>ember-cfd
 </pre></div>
 </div>
-<p>We precompile and distribute wheels for Linux (x86_64), macOS (arm64), and
-Windows (AMD64), so if your system is one of these you should not need a
+<p>We precompile and distribute wheels for Linux (x86_64 and arm64), macOS
+(arm64), and Windows (AMD64), so if your system is one of these you should not need a
 Fortran compiler to install from PyPI. On other
 systems, pip will automatically attempt to build from source, which requires a
 Fortran toolchain. Install these packages from your distribution’s package

@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.mixing &#8212; ember 0.9.1 documentation</title>
+    <title>ember.mixing &#8212; ember 0.10.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=9dc39874"></script>
+    <script src="../../_static/documentation_options.js?v=82662543"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -35,7 +35,7 @@
 
 
 
-<p class="blurb">Version 0.9.1</p>
+<p class="blurb">Version 0.10.0</p>
 
 
 
@@ -72,6 +72,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../api/cut.html">Cutting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/unstructured.html">Unstructured blocks</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/solver.html">Solver</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/implicit.html">Implicit solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/convergence_history.html">Convergence history</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/util.html">Array utilities</a></li>
@@ -207,7 +208,9 @@
 <span class="sd">:func:`~ember.perturbation.chic_to_mix` -- exactly the space</span>
 <span class="sd">:class:`~ember.patch.NonReflectingPatch` stores its prescribed target</span>
 <span class="sd">in, so the exchange writes the patches' own target array and there is nothing to</span>
-<span class="sd">translate. Rows 0-3 are what a side the flow enters takes its pitchwise-mean</span>
+<span class="sd">translate. The implicit solver has the communicator write how far each side is to</span>
+<span class="sd">go from its own mean instead, and then no target is kept: see</span>
+<span class="sd">:meth:`MixingPatch.set_step`. Rows 0-3 are what a side the flow enters takes its pitchwise-mean</span>
 <span class="sd">residuals against, row 4 what a side the flow leaves does, which is Saxer's</span>
 <span class="sd">split by direction of propagation expressed in those variables.</span>
 
@@ -445,16 +448,40 @@
             <span class="n">b</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">block_view</span>
             <span class="n">cons</span> <span class="o">=</span> <span class="n">b</span><span class="o">.</span><span class="n">conserved_nd</span>
             <span class="n">w</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_weight_pitch_face</span>
+            <span class="n">P</span> <span class="o">=</span> <span class="n">b</span><span class="o">.</span><span class="n">P_nd</span>
+            <span class="c1"># As ho_nd, for any fluid, but from what is here already</span>
+            <span class="n">ho</span> <span class="o">=</span> <span class="p">(</span><span class="n">cons</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">4</span><span class="p">]</span> <span class="o">+</span> <span class="n">P</span><span class="p">)</span> <span class="o">/</span> <span class="n">cons</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
             <span class="n">ni</span><span class="p">,</span> <span class="n">nj</span><span class="p">,</span> <span class="n">nk</span> <span class="o">=</span> <span class="n">b</span><span class="o">.</span><span class="n">shape</span>
             <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">pitch_dim</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
                 <span class="n">dest</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_flux_avg</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">nj</span><span class="p">,</span> <span class="n">nk</span><span class="p">,</span> <span class="mi">5</span><span class="p">)</span>
-                <span class="n">ft</span><span class="o">.</span><span class="n">flux_avg_i</span><span class="p">(</span><span class="n">cons</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">P_nd</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">ho_nd</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">dest</span><span class="p">)</span>
+                <span class="n">ft</span><span class="o">.</span><span class="n">flux_avg_i</span><span class="p">(</span><span class="n">cons</span><span class="p">,</span> <span class="n">P</span><span class="p">,</span> <span class="n">ho</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">dest</span><span class="p">)</span>
             <span class="k">elif</span> <span class="bp">self</span><span class="o">.</span><span class="n">pitch_dim</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
                 <span class="n">dest</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_flux_avg</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">ni</span><span class="p">,</span> <span class="n">nk</span><span class="p">,</span> <span class="mi">5</span><span class="p">)</span>
-                <span class="n">ft</span><span class="o">.</span><span class="n">flux_avg_j</span><span class="p">(</span><span class="n">cons</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">P_nd</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">ho_nd</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">dest</span><span class="p">)</span>
+                <span class="n">ft</span><span class="o">.</span><span class="n">flux_avg_j</span><span class="p">(</span><span class="n">cons</span><span class="p">,</span> <span class="n">P</span><span class="p">,</span> <span class="n">ho</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">dest</span><span class="p">)</span>
             <span class="k">else</span><span class="p">:</span>
                 <span class="n">dest</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_flux_avg</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="n">ni</span><span class="p">,</span> <span class="n">nj</span><span class="p">,</span> <span class="mi">5</span><span class="p">)</span>
-                <span class="n">ft</span><span class="o">.</span><span class="n">flux_avg_k</span><span class="p">(</span><span class="n">cons</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">P_nd</span><span class="p">,</span> <span class="n">b</span><span class="o">.</span><span class="n">ho_nd</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">dest</span><span class="p">)</span></div>
+                <span class="n">ft</span><span class="o">.</span><span class="n">flux_avg_k</span><span class="p">(</span><span class="n">cons</span><span class="p">,</span> <span class="n">P</span><span class="p">,</span> <span class="n">ho</span><span class="p">,</span> <span class="n">w</span><span class="p">,</span> <span class="n">dest</span><span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="MixingPatch.set_step">
+<a class="viewcode-back" href="../../api/patch.html#ember.patch.MixingPatch.set_step">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">set_step</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">step</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Set how far this side's own mean is to go, in place of a target to go to.</span>
+
+<span class="sd">        Called by :meth:`~ember.mixing_communicator.MixingCommunicator.exchange_step`.</span>
+<span class="sd">        The next :meth:`advance` goes :attr:`sigma` of the way. The target is then out</span>
+<span class="sd">        of date, so it is seeded again from the flow when next wanted.</span>
+
+<span class="sd">        Parameters</span>
+<span class="sd">        ----------</span>
+<span class="sd">        step : array of shape ``(nspan, 5)``</span>
+<span class="sd">            Nondimensional change of ``[ho, s, Vr, Vt, P]``.</span>
+<span class="sd">        """</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_check_attached</span><span class="p">()</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_step</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_step</span> <span class="o">=</span> <span class="n">util</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">step</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_step</span><span class="p">[</span><span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="n">step</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_target_set</span><span class="p">[:]</span> <span class="o">=</span> <span class="kc">False</span></div>
 
 
 <div class="viewcode-block" id="MixingPatch.set_target">
@@ -479,7 +506,8 @@
             <span class="bp">self</span><span class="o">.</span><span class="n">_seed_target</span><span class="p">()</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_target</span><span class="p">[</span><span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="n">target</span><span class="o">.</span><span class="n">reshape</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_target_shape</span><span class="p">())</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_target_set</span><span class="p">[:]</span> <span class="o">=</span> <span class="kc">True</span></div>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_target_set</span><span class="p">[:]</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_step</span> <span class="o">=</span> <span class="kc">None</span></div>
 
 
 <div class="viewcode-block" id="MixingPatch.get_target">
@@ -509,6 +537,7 @@
 <span class="sd">        run and never let the flow correct it.</span>
 <span class="sd">        """</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_sign_settled</span> <span class="o">=</span> <span class="kc">False</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_step</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">attach_to_block</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>
 
         <span class="n">nspan</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_block_view</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">span_dim</span><span class="p">]</span>

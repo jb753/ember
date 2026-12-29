@@ -113,6 +113,8 @@ Note that the sign convention is index-aligned. For example,
 increasing :math:`i` direction.  The area vector is shared between cells and so
 is not outward with respect to any particular cell.
 
+The faces of an unstructured block are the same, with :math:`D = A` in a triangle.
+
 .. _cell-volumes:
 
 Cell volumes

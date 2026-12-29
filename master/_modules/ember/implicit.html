@@ -1,0 +1,800 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="../../">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ember.implicit &#8212; ember 0.10.0 documentation</title>
+    <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
+    <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
+    <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sphinx_autodoc_typehints.css?v=057ac668" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery.css?v=c83e6b79" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
+    <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
+    <script src="../../_static/documentation_options.js?v=82662543"></script>
+    <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
+    <link rel="index" title="Index" href="../../genindex.html" />
+    <link rel="search" title="Search" href="../../search.html" />
+   
+  <link rel="stylesheet" href="../../_static/custom.css" type="text/css" />
+  
+
+  
+  
+
+  </head><body>
+  <div class="document">
+    
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+<h1 class="logo"><a href="../../index.html">ember</a></h1>
+
+
+
+<p class="blurb">Version 0.10.0</p>
+
+
+
+
+
+
+
+<search id="searchbox" style="display: none" role="search">
+    <div class="searchformwrapper">
+    <form class="search" action="../../search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script><h3>Navigation</h3>
+<p class="caption" role="heading"><span class="caption-text">Getting started</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../install.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../auto_examples/index.html">Examples</a></li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Reference manual</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="../../coordinate_system.html">Geometry and indexing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/fluid.html">Fluid</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/realgas_fit.html">Tabulated property fitting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/block.html">Block</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/block_util.html">Block utilities</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/set_iterative.html">Iterative flow-field setters</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/grid.html">Grid</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/communicators.html">Communicators</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/patch.html">Patch</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/average.html">Averaging</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/cut.html">Cutting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/unstructured.html">Unstructured blocks</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/solver.html">Solver</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/implicit.html">Implicit solver</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/convergence_history.html">Convergence history</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/perturbation.html">Jacobians</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/util.html">Array utilities</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/yaml_util.html">YAML utilities</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../references.html">Bibliography</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../changelog.html">Version history</a></li>
+</ul>
+
+
+<hr />
+<ul>
+    
+    <li class="toctree-l1"><a href="https://github.com/jb753/ember">Source code repository</a></li>
+    
+</ul>
+
+<div id="ember-versions" hidden>
+    <h3>Versions</h3>
+    <select id="ember-version-select" aria-label="Documentation version"></select>
+</div>
+<script>
+(function () {
+    // pathto('', 1) is the relative path to this version's root, so one more
+    // level up is the site root holding versions.json and the version dirs.
+    var root = "../../" + "../";
+    var current = "master";
+    var page = "_modules/ember/implicit.html";
+    var box = document.getElementById("ember-versions");
+    var select = document.getElementById("ember-version-select");
+
+    function go() {
+        var base = root + select.value;
+        // Prefer the same page in the target version, but fall back to its
+        // index: pages come and go between releases.
+        fetch(base + page, {method: "HEAD"}).then(function (response) {
+            window.location.href = response.ok ? base + page : base;
+        }).catch(function () {
+            window.location.href = base;
+        });
+    }
+
+    fetch(root + "versions.json").then(function (response) {
+        if (!response.ok) {
+            throw new Error("versions.json: " + response.status);
+        }
+        return response.json();
+    }).then(function (data) {
+        data.versions.forEach(function (version) {
+            var option = document.createElement("option");
+            option.value = version.url;
+            option.textContent = version.name;
+            option.selected = version.name === current;
+            select.appendChild(option);
+        });
+        select.addEventListener("change", go);
+        box.hidden = false;
+    }).catch(function () {
+        // Single-version or local build; leave the picker hidden.
+    });
+})();
+</script><div class="relations">
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="../../index.html">Documentation overview</a><ul>
+  <li><a href="../index.html">Module code</a><ul>
+  </ul></li>
+  </ul></li>
+</ul>
+</div>
+
+
+
+
+
+
+
+
+        </div>
+      </div>
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          
+
+          <div class="body" role="main">
+            
+  <h1>Source code for ember.implicit</h1><div class="highlight"><pre>
+<span></span><span class="sa">r</span><span class="sd">"""Implicit solver for a structured multi-block grid.</span>
+
+<span class="sd">:class:`ImplicitSolver` marches a :class:`~ember.grid.Grid` in place to a steady</span>
+<span class="sd">solution, as :class:`~ember.solver.Solver` does, and to the same equations: the</span>
+<span class="sd">fluxes, viscous terms, smoothing and boundary conditions are those of that solver.</span>
+<span class="sd">What differs is the step. The change of the flow at every node is found together,</span>
+<span class="sd">from linear equations that hold how the residual at each node depends on the flow</span>
+<span class="sd">round it, so the CFL number can be of order 1000 and a solution takes some hundreds of</span>
+<span class="sd">steps and not thousands::</span>
+
+<span class="sd">    hist = ImplicitSolver(n_step=1000).run(grid)</span>
+
+<span class="sd">Each step solves</span>
+
+<span class="sd">.. math::</span>
+<span class="sd">    \left(\frac{1}{\mathit{CFL} \, \Delta t} - \frac{\partial R}{\partial U}\right)</span>
+<span class="sd">    \Delta U = R(U)</span>
+
+<span class="sd">by one multigrid cycle of Gauss-Seidel sweeps. The matrix on the left is upwind to</span>
+<span class="sd">first order, with the flux of each wave at its own speed, and only an approximation to</span>
+<span class="sd">the derivative of :math:`R`. The converged flow has :math:`R = 0` and does not depend</span>
+<span class="sd">on it.</span>
+
+<span class="sd">Once a march is under way each step sweeps the grid one way only, forwards and backwards</span>
+<span class="sd">in turn, which saves a third of the time of the solve. The first</span>
+<span class="sd">:attr:`n_step_both &lt;ImplicitSolver.n_step_both&gt;` steps from a guess sweep both ways, and</span>
+<span class="sd">so do all of those on a coarser grid, as a flow that is still finding itself can diverge</span>
+<span class="sd">otherwise.</span>
+
+<span class="sd">Three costs are spread over steps. The matrix is built every :attr:`n_step_matrix</span>
+<span class="sd">&lt;ImplicitSolver.n_step_matrix&gt;` steps, viscous terms are updated every</span>
+<span class="sd">:attr:`n_step_visc &lt;ImplicitSolver.n_step_visc&gt;`, and the mean flow that the inlet,</span>
+<span class="sd">outlet and mixing conditions are linear about every</span>
+<span class="sd">:attr:`n_step_ref &lt;ImplicitSolver.n_step_ref&gt;`.</span>
+
+<span class="sd">**Start.** A first march begins on a grid of half the nodes each way, at an eighth of the</span>
+<span class="sd">cost of a step, and its flow is interpolated onto the grid given. Most of the slow</span>
+<span class="sd">settling is then done where it is cheap. :attr:`~ImplicitSolver.n_levels` is the number</span>
+<span class="sd">of times to halve, as in :meth:`ember.solver.Solver.run_full_mgrid`, and</span>
+<span class="sd">:meth:`~ImplicitSolver.restart` sets it to none.</span>
+
+<span class="sd">A coarse grid is marched until it has settled, by a looser test than the grid given, or</span>
+<span class="sd">for 1000 steps. The means of two chunks in a row are each to be within the tolerance of</span>
+<span class="sd">that of the chunk before. One that is stopped sooner hands on the swing that it was in.</span>
+<span class="sd">With no test, :attr:`~ImplicitSolver.tol_settle` of 0, it is marched 200 steps. Each part</span>
+<span class="sd">of a block between patches keeps at least 4 cells.</span>
+
+<span class="sd">**Real gases.** The pressure derivatives and viscosity in the matrix are those of the</span>
+<span class="sd">fluid at each node, so any :class:`~ember.fluid.Fluid` will do. A</span>
+<span class="sd">:class:`~ember.fluid.RealFluid` means nothing outside the box it was fitted over, and a</span>
+<span class="sd">march from a crude guess can leave that in its first steps, where a perfect gas would</span>
+<span class="sd">recover. If so, start with a lower :attr:`~ImplicitSolver.cfl_start`, such as 1, or widen</span>
+<span class="sd">the box.</span>
+
+<span class="sd">**Throttle.** An outlet with a target mass flow answers an error in proportion at each</span>
+<span class="sd">step, as in :meth:`ember.patch.OutletPatch.set_throttle`, but there is no integral of the</span>
+<span class="sd">error and ``Ki`` is not used. Every 25 steps the pressure is moved to where the mass flow</span>
+<span class="sd">should be on target. That uses the change in mass flow that the last move made or, at</span>
+<span class="sd">first, an estimate from the dynamic head at the exit. The pressure found on half the</span>
+<span class="sd">grid is where the full one begins, and a flow off its target is not settled.</span>
+
+<span class="sd">**End.** The march of the grid given stops when it has settled, or after</span>
+<span class="sd">:attr:`~ImplicitSolver.n_step` steps. It has settled when the mass flow, the work and</span>
+<span class="sd">the entropy rise of each row have a small enough slope: their means over the last 50</span>
+<span class="sd">steps are within a tolerance of those of 100 steps before. That is tested every 25 steps,</span>
+<span class="sd">or as :attr:`n_step_settle &lt;ImplicitSolver.n_step_settle&gt;` has it. A slow drift shows over</span>
+<span class="sd">that many steps, and so does a swing, unless its period is near 100. The flow returned is</span>
+<span class="sd">that of the last step, not a mean.</span>
+
+<span class="sd">At a large CFL number a slow swing in the flow can be left, which each step barely</span>
+<span class="sd">damps. Selective frequency damping takes it out: once the start is over, the flow is</span>
+<span class="sd">drawn to its running mean, by more as the changes get smaller. A settled flow is its own</span>
+<span class="sd">mean and is not altered. See :attr:`gain_filt &lt;ImplicitSolver.gain_filt&gt;`.</span>
+
+<span class="sd">Limits</span>
+<span class="sd">------</span>
+
+<span class="sd">* Blocks of at least 5 nodes each way, and joins that match node for node.</span>
+<span class="sd">  Non-matching and cooling patches are refused.</span>
+<span class="sd">* Compiled code for x86-64 processors with AVX2 on Linux and Windows, and for 64-bit</span>
+<span class="sd">  ARM ones on macOS and Linux. Elsewhere :meth:`~ImplicitSolver.run` raises an error.</span>
+
+<span class="sd">Threads are set by ``OMP_NUM_THREADS``, and memory is about 2.4 GB per million nodes.</span>
+
+<span class="sd">.. autosummary::</span>
+
+<span class="sd">   ImplicitSolver</span>
+<span class="sd">"""</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span><span class="p">,</span> <span class="n">replace</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">ember.block_util</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">ember</span><span class="w"> </span><span class="kn">import</span> <span class="n">_implicit</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">ember.convergence_history</span><span class="w"> </span><span class="kn">import</span> <span class="n">ConvergenceHistory</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">ember.grid</span><span class="w"> </span><span class="kn">import</span> <span class="n">DivergenceError</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">ember.patch</span><span class="w"> </span><span class="kn">import</span> <span class="n">CoolingPatch</span><span class="p">,</span> <span class="n">NonMatchPatch</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">ember.solver</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseSolver</span><span class="p">,</span> <span class="n">_apply_bcond_relaxation</span><span class="p">,</span> <span class="n">_validate_throttle</span>
+
+<span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"ImplicitSolver"</span><span class="p">]</span>
+
+<span class="n">logger</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="vm">__name__</span><span class="p">)</span>
+
+<span class="n">_N_START</span> <span class="o">=</span> <span class="mi">5</span>  <span class="c1"># Steps at the start with nothing held from the step before</span>
+<span class="n">_N_RAMP_MATRIX</span> <span class="o">=</span> <span class="mi">4</span>  <span class="c1"># Steps between matrices while the CFL number rises</span>
+<span class="n">_FIRST_MATRICES</span> <span class="o">=</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">20</span><span class="p">)</span>  <span class="c1"># And without a rise, before the regular ones</span>
+<span class="n">_MIN_NODES</span> <span class="o">=</span> <span class="mi">5</span>  <span class="c1"># Fewest across a block that the smoothing can take</span>
+<span class="n">_N_SAMPLE</span> <span class="o">=</span> <span class="mi">5</span>  <span class="c1"># Steps between the monitors averaged</span>
+<span class="n">_N_COARSE</span> <span class="o">=</span> <span class="mi">1000</span>  <span class="c1"># Most steps on each coarse grid, which stops when it has settled</span>
+<span class="n">_N_COARSE_UNTESTED</span> <span class="o">=</span> <span class="mi">200</span>  <span class="c1"># And all of them with no test for that</span>
+<span class="n">_MULT_COARSE</span> <span class="o">=</span> <span class="n">_MIN_NODES</span> <span class="o">-</span> <span class="mi">1</span>  <span class="c1"># Cells in each segment of a coarse grid go by this</span>
+<span class="c1"># To tell if a grid has settled: chunks to average, chunks from one mean to the other,</span>
+<span class="c1"># and times in a row that they are to agree</span>
+<span class="n">_SETTLE</span> <span class="o">=</span> <span class="p">(</span><span class="mi">2</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+<span class="n">_SETTLE_COARSE</span> <span class="o">=</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
+<span class="n">_N_ADJUST</span> <span class="o">=</span> <span class="mi">10</span>  <span class="c1"># Steps between calls to alter the boundary conditions</span>
+<span class="n">_N_THROTTLE</span> <span class="o">=</span> <span class="mi">25</span>  <span class="c1"># Steps between corrections, in which mass flow answers the last</span>
+<span class="n">_N_THROTTLE_MEAN</span> <span class="o">=</span> <span class="mi">5</span>  <span class="c1"># And at the end of them to average over</span>
+<span class="n">_N_THROTTLE_WAIT</span> <span class="o">=</span> <span class="mi">50</span>  <span class="c1"># Steps before the first, for the start to work its way out</span>
+<span class="n">_FAC_SLOPE</span> <span class="o">=</span> <span class="p">(</span><span class="mf">0.3</span><span class="p">,</span> <span class="mf">10.0</span><span class="p">)</span>  <span class="c1"># Limits on a measured slope of the throttle, of the estimate</span>
+<span class="n">_FAC_TOL_FLOW</span> <span class="o">=</span> <span class="mf">0.2</span>  <span class="c1"># Tighter one for mass flow and work than for entropy</span>
+
+
+<div class="viewcode-block" id="ImplicitSolver">
+<a class="viewcode-back" href="../../api/implicit.html#ember.implicit.ImplicitSolver">[docs]</a>
+<span class="nd">@dataclass</span><span class="p">(</span><span class="n">frozen</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">ImplicitSolver</span><span class="p">(</span><span class="n">BaseSolver</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Configuration and driver of the implicit march.</span>
+
+<span class="sd">    The defaults have been tried on turbine and compressor stages and passages of up</span>
+<span class="sd">    to a million nodes. The CFL number, not the number of steps, is what to lower for</span>
+<span class="sd">    a case that diverges, or see :meth:`soft`.</span>
+<span class="sd">    """</span>
+
+    <span class="n">n_step</span><span class="p">:</span> <span class="nb">int</span>
+<span class="w">    </span><span class="sd">"""Most steps to march the grid given. It stops sooner if the flow has settled."""</span>
+
+    <span class="n">tol_settle</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.005</span>
+<span class="w">    </span><span class="sd">"""Relative change in the entropy rise of a row, over 100 steps by default, that</span>
+<span class="sd">    counts as settled; 0 to march every step. Mass flow and work are held to a fifth of</span>
+<span class="sd">    it. On coarser grids the change is from one chunk of :attr:`n_step_settle` steps to</span>
+<span class="sd">    the next."""</span>
+
+    <span class="n">n_step_settle</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">25</span>
+<span class="w">    </span><span class="sd">"""Steps in each chunk between tests of whether the flow has settled, a multiple of</span>
+<span class="sd">    5. The mean of the last two chunks is compared with that of the two that ended four</span>
+<span class="sd">    chunks before, so a march is of at least six. Coarser grids go by it too, and compare</span>
+<span class="sd">    each chunk with the one before."""</span>
+
+    <span class="n">n_levels</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span>
+<span class="w">    </span><span class="sd">"""Times to halve the grid for a first march to start from; 0 for none."""</span>
+
+    <span class="n">n_step_log</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10</span>
+<span class="w">    </span><span class="sd">"""Steps between records in the convergence history."""</span>
+
+    <span class="n">cfl</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1000.0</span>
+<span class="w">    </span><span class="sd">"""CFL number, once risen."""</span>
+
+    <span class="n">cfl_start</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">10.0</span>
+<span class="w">    </span><span class="sd">"""CFL number of the first step, which rises to :attr:`cfl` in equal ratios. A real gas</span>
+<span class="sd">    with a narrow fit may need less, such as 1."""</span>
+
+    <span class="n">n_step_ramp</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">40</span>
+<span class="w">    </span><span class="sd">"""Steps over which the CFL number rises, for a poor first guess; 0 for none. Only on</span>
+<span class="sd">    the coarsest grid, if there are any."""</span>
+
+    <span class="n">n_step_both</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">50</span>
+<span class="w">    </span><span class="sd">"""Steps at the start that sweep the grid both ways, for a poor first guess; after</span>
+<span class="sd">    them each sweeps one way, in turn. Coarser grids always sweep both ways, and the</span>
+<span class="sd">    grid given never does after one."""</span>
+
+    <span class="n">sf4</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.005</span>
+<span class="w">    </span><span class="sd">"""Fourth-order smoothing factor. As :attr:`ember.solver.Solver.sf4`."""</span>
+
+    <span class="n">sf2</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">1.0</span>
+<span class="w">    </span><span class="sd">"""Second-order smoothing factor, where the shock sensor asks for it. As</span>
+<span class="sd">    :attr:`ember.solver.Solver.sf2` with adaptive smoothing."""</span>
+
+    <span class="n">inviscid</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
+<span class="w">    </span><span class="sd">"""Skip viscous terms."""</span>
+
+    <span class="n">wall_law</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"fit"</span>
+<span class="w">    </span><span class="sd">"""Wall function. As :attr:`ember.solver.Solver.wall_law`."""</span>
+
+    <span class="n">dampin</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">25.0</span>
+<span class="w">    </span><span class="sd">"""Limit on changes far above the mean; 0 for none. As</span>
+<span class="sd">    :attr:`ember.solver.Solver.dampin`."""</span>
+
+    <span class="n">gain_filt</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0125</span>
+<span class="w">    </span><span class="sd">"""Damping of slow swings; 0 for none.</span>
+
+<span class="sd">    The part of the way to its running mean that the flow is moved each step, for each</span>
+<span class="sd">    tenfold fall in the change per step since the damping began, up to</span>
+<span class="sd">    :attr:`gain_filt_max`."""</span>
+
+    <span class="n">gain_filt_max</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.05</span>
+<span class="w">    </span><span class="sd">"""Most that the damping rises to."""</span>
+
+    <span class="n">n_step_filt</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>
+<span class="w">    </span><span class="sd">"""Steps over which the running mean follows the flow."""</span>
+
+    <span class="n">n_step_matrix</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">40</span>
+<span class="w">    </span><span class="sd">"""Steps between builds of the matrix."""</span>
+
+    <span class="n">n_step_visc</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">3</span>
+<span class="w">    </span><span class="sd">"""Steps between updates of the viscous terms. Above 4 it can diverge."""</span>
+
+    <span class="n">n_step_ref</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">8</span>
+<span class="w">    </span><span class="sd">"""Steps between updates of the mean flow that the inlet, outlet and mixing</span>
+<span class="sd">    conditions are linear about. The conditions themselves advance every step."""</span>
+
+    <span class="n">rf_inlet</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="mf">0.3</span>
+<span class="w">    </span><span class="sd">"""As :attr:`ember.solver.Solver.rf_inlet`, but larger, as steps are fewer."""</span>
+
+    <span class="n">rf_outlet</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="mf">0.3</span>
+<span class="w">    </span><span class="sd">"""As :attr:`ember.solver.Solver.rf_outlet`."""</span>
+
+    <span class="n">rf_mix</span><span class="p">:</span> <span class="nb">float</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="mf">0.1</span>
+<span class="w">    </span><span class="sd">"""The part of the change that would balance the fluxes across a mixing plane that</span>
+<span class="sd">    each side makes in a step. There is no ``rf_exchange`` as in</span>
+<span class="sd">    :class:`~ember.solver.Solver`: two relaxations in series can ring."""</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">__post_init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Reject settings that the march cannot honour."""</span>
+        <span class="n">ember</span><span class="o">.</span><span class="n">block_util</span><span class="o">.</span><span class="n">_wall_law_code</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">wall_law</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"n_step_log"</span><span class="p">,</span> <span class="s2">"n_step_filt"</span><span class="p">,</span> <span class="s2">"n_step_matrix"</span><span class="p">):</span>
+            <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must be &gt;= 1, got </span><span class="si">{</span><span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span><span class="w"> </span><span class="n">name</span><span class="p">)</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"n_step_visc"</span><span class="p">,</span> <span class="s2">"n_step_ref"</span><span class="p">):</span>
+            <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must be &gt;= 1, got </span><span class="si">{</span><span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span><span class="w"> </span><span class="n">name</span><span class="p">)</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span>
+            <span class="s2">"n_levels"</span><span class="p">,</span>
+            <span class="s2">"tol_settle"</span><span class="p">,</span>
+            <span class="s2">"n_step_ramp"</span><span class="p">,</span>
+            <span class="s2">"n_step_both"</span><span class="p">,</span>
+            <span class="s2">"gain_filt"</span><span class="p">,</span>
+        <span class="p">):</span>
+            <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must be &gt;= 0, got </span><span class="si">{</span><span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span><span class="w"> </span><span class="n">name</span><span class="p">)</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_step_settle</span> <span class="o">&lt;</span> <span class="mi">1</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_step_settle</span> <span class="o">%</span> <span class="n">_N_SAMPLE</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"n_step_settle must be a positive multiple of </span><span class="si">{</span><span class="n">_N_SAMPLE</span><span class="si">}</span><span class="s2">, "</span>
+                <span class="sa">f</span><span class="s2">"got </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">n_step_settle</span><span class="si">}</span><span class="s2">."</span>
+            <span class="p">)</span>
+        <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"cfl"</span><span class="p">,</span> <span class="s2">"cfl_start"</span><span class="p">):</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> must be positive, got </span><span class="si">{</span><span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span><span class="w"> </span><span class="n">name</span><span class="p">)</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_get_cfl</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">i_step</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""The CFL number of a step, and whether it is to have a new matrix."""</span>
+        <span class="n">n</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_step_ramp</span>
+        <span class="k">if</span> <span class="n">n</span> <span class="ow">and</span> <span class="n">i_step</span> <span class="o">&lt;=</span> <span class="n">n</span><span class="p">:</span>
+            <span class="n">cfl</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfl_start</span> <span class="o">*</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">cfl</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfl_start</span><span class="p">)</span> <span class="o">**</span> <span class="p">(</span><span class="n">i_step</span> <span class="o">/</span> <span class="n">n</span><span class="p">)</span>
+            <span class="k">return</span> <span class="n">cfl</span><span class="p">,</span> <span class="n">i_step</span> <span class="o">%</span> <span class="n">_N_RAMP_MATRIX</span> <span class="o">==</span> <span class="mi">0</span> <span class="ow">or</span> <span class="n">i_step</span> <span class="o">==</span> <span class="n">n</span>
+        <span class="n">new</span> <span class="o">=</span> <span class="n">i_step</span> <span class="ow">in</span> <span class="n">_FIRST_MATRICES</span> <span class="ow">or</span> <span class="n">i_step</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_step_matrix</span> <span class="o">==</span> <span class="mi">0</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfl</span><span class="p">,</span> <span class="n">new</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_run_level</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">grid</span><span class="p">,</span> <span class="n">adjust</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">coarse</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""March one grid until it settles; return the history."""</span>
+        <span class="n">_apply_bcond_relaxation</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="bp">self</span><span class="p">)</span>
+        <span class="n">history</span> <span class="o">=</span> <span class="n">ConvergenceHistory</span><span class="o">.</span><span class="n">from_grid</span><span class="p">(</span><span class="o">-</span><span class="p">(</span><span class="o">-</span><span class="bp">self</span><span class="o">.</span><span class="n">n_step</span> <span class="o">//</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_step_log</span><span class="p">),</span> <span class="n">grid</span><span class="p">)</span>
+        <span class="n">march</span> <span class="o">=</span> <span class="n">_March</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="bp">self</span><span class="p">)</span>
+        <span class="n">settling</span> <span class="o">=</span> <span class="n">_Settling</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">tol_settle</span><span class="p">,</span> <span class="n">coarse</span><span class="p">)</span>
+        <span class="n">stations</span> <span class="o">=</span> <span class="n">grid</span><span class="o">.</span><span class="n">row_station_bid_pid</span>
+        <span class="n">throttle</span> <span class="o">=</span> <span class="n">_Throttle</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="n">_FAC_TOL_FLOW</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">tol_settle</span><span class="p">)</span>
+        <span class="n">adjusted</span> <span class="o">=</span> <span class="kc">True</span>
+
+        <span class="k">for</span> <span class="n">i_step</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">n_step</span><span class="p">):</span>
+            <span class="n">march</span><span class="o">.</span><span class="n">update_bconds</span><span class="p">(</span><span class="n">i_step</span><span class="p">)</span>
+            <span class="n">cfl</span><span class="p">,</span> <span class="n">new_matrix</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_cfl</span><span class="p">(</span><span class="n">i_step</span><span class="p">)</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="c1"># Not while the CFL number rises, as that is from a guess</span>
+                <span class="k">if</span> <span class="n">adjust</span> <span class="ow">and</span> <span class="n">i_step</span> <span class="o">&gt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_step_ramp</span> <span class="ow">and</span> <span class="n">i_step</span> <span class="o">%</span> <span class="n">_N_ADJUST</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                    <span class="n">grid</span><span class="o">.</span><span class="n">check_nan</span><span class="p">()</span>
+                    <span class="n">adjusted</span> <span class="o">=</span> <span class="n">adjust</span><span class="p">(</span><span class="n">grid</span><span class="p">)</span>
+                <span class="n">march</span><span class="o">.</span><span class="n">update_residual</span><span class="p">(</span><span class="n">i_step</span><span class="p">,</span> <span class="n">new_matrix</span><span class="p">)</span>
+            <span class="k">except</span> <span class="n">DivergenceError</span> <span class="k">as</span> <span class="n">err</span><span class="p">:</span>
+                <span class="n">logger</span><span class="o">.</span><span class="n">error</span><span class="p">(</span><span class="s2">"Solver diverged at step </span><span class="si">%d</span><span class="s2">: </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">i_step</span><span class="p">,</span> <span class="n">err</span><span class="p">)</span>
+                <span class="n">history</span><span class="o">.</span><span class="n">diverged</span> <span class="o">=</span> <span class="kc">True</span>
+                <span class="k">return</span> <span class="n">history</span><span class="o">.</span><span class="n">trim</span><span class="p">()</span>
+
+            <span class="n">sample</span> <span class="o">=</span> <span class="p">(</span><span class="n">i_step</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">%</span> <span class="n">_N_SAMPLE</span> <span class="o">==</span> <span class="mi">0</span>
+            <span class="n">log</span> <span class="o">=</span> <span class="n">i_step</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_step_log</span> <span class="o">==</span> <span class="mi">0</span>
+            <span class="k">if</span> <span class="n">sample</span> <span class="ow">or</span> <span class="n">log</span><span class="p">:</span>
+                <span class="n">conv</span> <span class="o">=</span> <span class="n">grid</span><span class="o">.</span><span class="n">get_convergence</span><span class="p">(</span><span class="n">residual</span><span class="o">=</span><span class="n">log</span><span class="p">,</span> <span class="n">stations</span><span class="o">=</span><span class="n">stations</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">log</span><span class="p">:</span>
+                <span class="n">history</span><span class="o">.</span><span class="n">record_convergence</span><span class="p">(</span><span class="n">i_step</span><span class="p">,</span> <span class="n">conv</span><span class="p">)</span>
+                <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"</span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="n">history</span><span class="o">.</span><span class="n">format_message</span><span class="p">(</span><span class="n">n_step</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">n_step</span><span class="p">))</span>
+            <span class="n">march</span><span class="o">.</span><span class="n">step</span><span class="p">(</span><span class="n">i_step</span><span class="p">,</span> <span class="n">cfl</span><span class="p">,</span> <span class="n">new_matrix</span><span class="p">)</span>
+
+            <span class="k">if</span> <span class="n">sample</span><span class="p">:</span>
+                <span class="n">settling</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">conv</span><span class="p">)</span>
+            <span class="n">throttle</span><span class="o">.</span><span class="n">step</span><span class="p">(</span><span class="n">i_step</span><span class="p">)</span>
+            <span class="k">if</span> <span class="p">(</span><span class="n">i_step</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_step_settle</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="n">on_target</span> <span class="o">=</span> <span class="n">throttle</span><span class="o">.</span><span class="n">on_target</span><span class="p">()</span> <span class="ow">and</span> <span class="n">adjusted</span>
+                <span class="k">if</span> <span class="n">settling</span><span class="o">.</span><span class="n">end_chunk</span><span class="p">()</span> <span class="ow">and</span> <span class="n">on_target</span><span class="p">:</span>
+                    <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Settled after </span><span class="si">%d</span><span class="s2"> steps"</span><span class="p">,</span> <span class="n">i_step</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span>
+                    <span class="k">break</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">tol_settle</span><span class="p">:</span>
+                <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Not settled after </span><span class="si">%d</span><span class="s2"> steps"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_step</span><span class="p">)</span>
+
+        <span class="n">grid</span><span class="o">.</span><span class="n">update_cached_conserved</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">history</span><span class="o">.</span><span class="n">trim</span><span class="p">()</span>
+
+<div class="viewcode-block" id="ImplicitSolver.restart">
+<a class="viewcode-back" href="../../api/implicit.html#ember.implicit.ImplicitSolver.restart">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">restart</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Return a copy to go on from a solution.</span>
+
+<span class="sd">        It has no coarser grids, no rise in CFL number and no steps that sweep both ways.</span>
+<span class="sd">        """</span>
+        <span class="k">return</span> <span class="n">replace</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">n_levels</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">n_step_ramp</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">n_step_both</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="ImplicitSolver.run">
+<a class="viewcode-back" href="../../api/implicit.html#ember.implicit.ImplicitSolver.run">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">grid</span><span class="p">,</span> <span class="n">workdir</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">adjust</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""March `grid` in place until it settles; return the history.</span>
+
+<span class="sd">        The history is as :meth:`ember.solver.Solver.run` returns it, of the steps</span>
+<span class="sd">        logged on `grid` itself. It is marked as diverged if the march stopped on a flow</span>
+<span class="sd">        that is not valid, which is left in the grid. If that was on a coarser grid, the</span>
+<span class="sd">        history is of that one, and `grid` is as it was given. `workdir` is ignored.</span>
+
+<span class="sd">        `adjust` is a function to alter the boundary conditions from the flow, such as</span>
+<span class="sd">        an inlet profile that follows the one at the exit. It is called with the grid</span>
+<span class="sd">        every 10 steps, on coarser grids as well, and first when the flow of a coarser</span>
+<span class="sd">        one has just been put onto a finer. It is to return whether it has nothing</span>
+<span class="sd">        left to alter, without which the flow is not settled.</span>
+<span class="sd">        """</span>
+        <span class="k">del</span> <span class="n">workdir</span>
+        <span class="n">_validate</span><span class="p">(</span><span class="n">grid</span><span class="p">)</span>
+        <span class="n">chain</span> <span class="o">=</span> <span class="p">[</span><span class="n">grid</span><span class="p">]</span>
+        <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">n_levels</span><span class="p">):</span>
+            <span class="n">chain</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">chain</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">resample</span><span class="p">(</span><span class="mf">0.5</span><span class="p">,</span> <span class="n">mult</span><span class="o">=</span><span class="n">_MULT_COARSE</span><span class="p">))</span>
+
+        <span class="n">n_coarse</span> <span class="o">=</span> <span class="n">_N_COARSE</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">tol_settle</span> <span class="k">else</span> <span class="n">_N_COARSE_UNTESTED</span>
+        <span class="n">start</span> <span class="o">=</span> <span class="n">replace</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">n_step</span><span class="o">=</span><span class="n">n_coarse</span><span class="p">,</span> <span class="n">n_step_both</span><span class="o">=</span><span class="n">n_coarse</span><span class="p">)</span>
+        <span class="n">coarser</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">while</span> <span class="n">chain</span><span class="p">:</span>
+            <span class="n">level</span> <span class="o">=</span> <span class="n">chain</span><span class="o">.</span><span class="n">pop</span><span class="p">()</span>
+            <span class="k">if</span> <span class="n">coarser</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">level</span><span class="o">.</span><span class="n">interp_from_grid</span><span class="p">(</span><span class="n">coarser</span><span class="p">)</span>
+                <span class="n">_carry_throttle</span><span class="p">(</span><span class="n">coarser</span><span class="p">,</span> <span class="n">level</span><span class="p">)</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_levels</span><span class="p">:</span>
+                <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Marching shape(s) </span><span class="si">%s</span><span class="s2">"</span><span class="p">,</span> <span class="p">[</span><span class="n">block</span><span class="o">.</span><span class="n">shape</span> <span class="k">for</span> <span class="n">block</span> <span class="ow">in</span> <span class="n">level</span><span class="p">])</span>
+            <span class="n">conf</span> <span class="o">=</span> <span class="n">start</span> <span class="k">if</span> <span class="n">chain</span> <span class="k">else</span> <span class="bp">self</span>
+            <span class="k">if</span> <span class="n">coarser</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">conf</span> <span class="o">=</span> <span class="n">replace</span><span class="p">(</span><span class="n">conf</span><span class="p">,</span> <span class="n">n_step_ramp</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="n">chain</span><span class="p">:</span>
+                    <span class="n">conf</span> <span class="o">=</span> <span class="n">replace</span><span class="p">(</span><span class="n">conf</span><span class="p">,</span> <span class="n">n_step_both</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+            <span class="n">history</span> <span class="o">=</span> <span class="n">conf</span><span class="o">.</span><span class="n">_run_level</span><span class="p">(</span><span class="n">level</span><span class="p">,</span> <span class="n">adjust</span><span class="p">,</span> <span class="n">coarse</span><span class="o">=</span><span class="nb">bool</span><span class="p">(</span><span class="n">chain</span><span class="p">))</span>
+            <span class="k">if</span> <span class="n">history</span><span class="o">.</span><span class="n">diverged</span><span class="p">:</span>
+                <span class="k">break</span>
+            <span class="n">coarser</span> <span class="o">=</span> <span class="n">level</span>
+        <span class="k">return</span> <span class="n">history</span></div>
+
+
+<div class="viewcode-block" id="ImplicitSolver.soft">
+<a class="viewcode-back" href="../../api/implicit.html#ember.implicit.ImplicitSolver.soft">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">soft</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">n_step</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Return a copy detuned for a robust start; see :meth:`ember.solver.BaseSolver.soft`.</span>
+
+<span class="sd">        Its CFL number rises to 50 only, over twice as many steps. It marches every step</span>
+<span class="sd">        asked for, on the grid given only. The default march has a gentle start of its</span>
+<span class="sd">        own, so few cases should need this.</span>
+
+<span class="sd">        Parameters</span>
+<span class="sd">        ----------</span>
+<span class="sd">        n_step : int, optional</span>
+<span class="sd">            Length of the soft march. Defaults to this solver's own.</span>
+
+<span class="sd">        Returns</span>
+<span class="sd">        -------</span>
+<span class="sd">        ImplicitSolver</span>
+<span class="sd">            A new robust configuration.</span>
+<span class="sd">        """</span>
+        <span class="n">n_step</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_step</span> <span class="k">if</span> <span class="n">n_step</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">n_step</span>
+        <span class="k">return</span> <span class="n">replace</span><span class="p">(</span>
+            <span class="bp">self</span><span class="p">,</span>
+            <span class="n">n_step</span><span class="o">=</span><span class="n">n_step</span><span class="p">,</span>
+            <span class="n">n_step_both</span><span class="o">=</span><span class="n">n_step</span><span class="p">,</span>
+            <span class="n">cfl</span><span class="o">=</span><span class="mf">50.0</span><span class="p">,</span>
+            <span class="n">cfl_start</span><span class="o">=</span><span class="mf">2.0</span><span class="p">,</span>
+            <span class="n">n_step_ramp</span><span class="o">=</span><span class="mi">80</span><span class="p">,</span>
+            <span class="n">sf4</span><span class="o">=</span><span class="mf">0.01</span><span class="p">,</span>
+            <span class="n">dampin</span><span class="o">=</span><span class="mf">10.0</span><span class="p">,</span>
+            <span class="n">tol_settle</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span>
+            <span class="n">n_levels</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+            <span class="n">n_step_visc</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span>
+            <span class="n">n_step_matrix</span><span class="o">=</span><span class="mi">10</span><span class="p">,</span>
+        <span class="p">)</span></div>
+</div>
+
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">_March</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""What one march of a grid holds from step to step."""</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">grid</span><span class="p">,</span> <span class="n">conf</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">grid</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">conf</span> <span class="o">=</span> <span class="n">grid</span><span class="p">,</span> <span class="n">conf</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">equations</span> <span class="o">=</span> <span class="n">_implicit</span><span class="o">.</span><span class="n">Equations</span><span class="p">(</span>
+            <span class="n">grid</span><span class="p">,</span>
+            <span class="n">inviscid</span><span class="o">=</span><span class="n">conf</span><span class="o">.</span><span class="n">inviscid</span><span class="p">,</span>
+            <span class="n">sf4</span><span class="o">=</span><span class="n">conf</span><span class="o">.</span><span class="n">sf4</span><span class="p">,</span>
+            <span class="n">sf2</span><span class="o">=</span><span class="n">conf</span><span class="o">.</span><span class="n">sf2</span><span class="p">,</span>
+            <span class="n">dampin</span><span class="o">=</span><span class="n">conf</span><span class="o">.</span><span class="n">dampin</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="c1"># The viscous force that the polar source is added to, for steps that hold it</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">force</span> <span class="o">=</span> <span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">vol_nd</span><span class="o">.</span><span class="n">shape</span><span class="p">,</span> <span class="s2">"f4"</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s2">"F"</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">grid</span><span class="p">]</span>
+        <span class="c1"># Running mean of the flow, and size of the change, smoothed and at first</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">start_filt</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">conf</span><span class="o">.</span><span class="n">n_step_ramp</span><span class="p">,</span> <span class="mi">40</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">mean</span> <span class="o">=</span> <span class="p">[</span><span class="n">np</span><span class="o">.</span><span class="n">empty_like</span><span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="n">conserved_nd</span><span class="p">)</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="n">grid</span> <span class="k">if</span> <span class="n">conf</span><span class="o">.</span><span class="n">gain_filt</span><span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">change</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">change_start</span> <span class="o">=</span> <span class="kc">None</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_damp</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">i_step</span><span class="p">,</span> <span class="n">size</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Selective frequency damping by step, not by time as the swing is by step.</span>
+
+<span class="sd">        `size` is the norm of the change of the flow in the step.</span>
+<span class="sd">        """</span>
+        <span class="n">conf</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">conf</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">change</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">change</span> <span class="o">=</span> <span class="n">size</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">change</span> <span class="o">+=</span> <span class="mf">0.1</span> <span class="o">*</span> <span class="p">(</span><span class="n">size</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">change</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">i_step</span> <span class="o">+</span> <span class="mi">1</span> <span class="o">==</span> <span class="bp">self</span><span class="o">.</span><span class="n">start_filt</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">change_start</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">change</span>
+            <span class="k">for</span> <span class="n">block</span><span class="p">,</span> <span class="n">mean</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">grid</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">mean</span><span class="p">):</span>
+                <span class="n">mean</span><span class="p">[</span><span class="o">...</span><span class="p">]</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">conserved_nd</span>
+        <span class="k">elif</span> <span class="n">i_step</span> <span class="o">+</span> <span class="mi">1</span> <span class="o">&gt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">start_filt</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">change</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="n">fall</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">log10</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">change_start</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">change</span><span class="p">)</span>
+            <span class="n">gain</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">conf</span><span class="o">.</span><span class="n">gain_filt</span> <span class="o">*</span> <span class="n">fall</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="n">conf</span><span class="o">.</span><span class="n">gain_filt_max</span><span class="p">))</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">equations</span><span class="o">.</span><span class="n">damp</span><span class="p">(</span><span class="n">gain</span><span class="p">,</span> <span class="mi">1</span> <span class="o">/</span> <span class="n">conf</span><span class="o">.</span><span class="n">n_step_filt</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">mean</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">step</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">i_step</span><span class="p">,</span> <span class="n">cfl</span><span class="p">,</span> <span class="n">new_matrix</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Solve for the change of the flow, and make it."""</span>
+        <span class="k">if</span> <span class="n">new_matrix</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">equations</span><span class="o">.</span><span class="n">update_matrix</span><span class="p">(</span><span class="n">cfl</span><span class="p">)</span>
+        <span class="n">one_way</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"forward"</span><span class="p">,</span> <span class="s2">"backward"</span><span class="p">)[</span><span class="n">i_step</span> <span class="o">%</span> <span class="mi">2</span><span class="p">]</span>
+        <span class="n">both</span> <span class="o">=</span> <span class="n">i_step</span> <span class="o">&lt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">conf</span><span class="o">.</span><span class="n">n_step_both</span>
+        <span class="n">size</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">equations</span><span class="o">.</span><span class="n">solve</span><span class="p">(</span><span class="s2">"both"</span> <span class="k">if</span> <span class="n">both</span> <span class="k">else</span> <span class="n">one_way</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">equations</span><span class="o">.</span><span class="n">add</span><span class="p">()</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">conf</span><span class="o">.</span><span class="n">gain_filt</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_damp</span><span class="p">(</span><span class="n">i_step</span><span class="p">,</span> <span class="n">size</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">update_bconds</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">i_step</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""As :meth:`ember.grid.Grid.update_bconds`, but for the mean flow held."""</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">grid</span><span class="o">.</span><span class="n">update_cached_conserved</span><span class="p">()</span>
+        <span class="n">fresh</span> <span class="o">=</span> <span class="n">i_step</span> <span class="o">&lt;</span> <span class="n">_N_START</span> <span class="ow">or</span> <span class="n">i_step</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">conf</span><span class="o">.</span><span class="n">n_step_ref</span> <span class="o">==</span> <span class="mi">0</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">grid</span><span class="o">.</span><span class="n">connectivity</span><span class="o">.</span><span class="n">mixing</span><span class="o">.</span><span class="n">exchange_step</span><span class="p">(</span><span class="n">fresh</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">block</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">grid</span><span class="p">:</span>
+            <span class="n">patches</span><span class="p">,</span> <span class="n">outlets</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">patches</span><span class="p">,</span> <span class="n">block</span><span class="o">.</span><span class="n">patches</span><span class="o">.</span><span class="n">outlet</span>
+            <span class="k">for</span> <span class="n">patch</span> <span class="ow">in</span> <span class="p">(</span><span class="o">*</span><span class="n">patches</span><span class="o">.</span><span class="n">inlet</span><span class="p">,</span> <span class="o">*</span><span class="n">patches</span><span class="o">.</span><span class="n">mixing</span><span class="p">,</span> <span class="o">*</span><span class="n">outlets</span><span class="p">):</span>
+                <span class="k">if</span> <span class="n">fresh</span><span class="p">:</span>
+                    <span class="n">patch</span><span class="o">.</span><span class="n">update_soln</span><span class="p">()</span>
+                <span class="k">if</span> <span class="n">patch</span> <span class="ow">in</span> <span class="n">outlets</span><span class="p">:</span>
+                    <span class="n">patch</span><span class="o">.</span><span class="n">update_target</span><span class="p">(</span><span class="mf">0.0</span><span class="p">)</span>  <span class="c1"># Its integral is _Throttle's to replace</span>
+                <span class="n">patch</span><span class="o">.</span><span class="n">advance</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">grid</span><span class="o">.</span><span class="n">apply_bconds</span><span class="p">(</span><span class="n">advanced</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">update_residual</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">i_step</span><span class="p">,</span> <span class="n">new_matrix</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""The residual, with the viscous terms of up to a few steps ago.</span>
+
+<span class="sd">        Raises :class:`~ember.grid.DivergenceError` if the flow is not valid.</span>
+<span class="sd">        """</span>
+        <span class="n">grid</span><span class="p">,</span> <span class="n">conf</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">grid</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">conf</span>
+        <span class="k">if</span> <span class="n">new_matrix</span><span class="p">:</span>
+            <span class="n">grid</span><span class="o">.</span><span class="n">check_nan</span><span class="p">()</span>  <span class="c1"># Before the time step, which needs a speed of sound</span>
+        <span class="k">if</span> <span class="n">i_step</span> <span class="o">&lt;</span> <span class="n">_N_START</span> <span class="ow">or</span> <span class="n">i_step</span> <span class="o">%</span> <span class="n">conf</span><span class="o">.</span><span class="n">n_step_visc</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="n">grid</span><span class="o">.</span><span class="n">update_sources</span><span class="p">(</span><span class="n">conf</span><span class="o">.</span><span class="n">inviscid</span><span class="p">,</span> <span class="n">conf</span><span class="o">.</span><span class="n">wall_law</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">block</span><span class="p">,</span> <span class="n">force</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">force</span><span class="p">):</span>
+                <span class="n">force</span><span class="p">[:]</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">F_body_nd</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="k">for</span> <span class="n">block</span><span class="p">,</span> <span class="n">force</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">grid</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">force</span><span class="p">):</span>
+                <span class="n">source</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">F_body_nd</span>
+                <span class="n">source</span><span class="o">.</span><span class="n">flags</span><span class="o">.</span><span class="n">writeable</span> <span class="o">=</span> <span class="kc">True</span>
+                <span class="n">source</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span> <span class="o">=</span> <span class="n">force</span>
+                <span class="n">source</span><span class="o">.</span><span class="n">flags</span><span class="o">.</span><span class="n">writeable</span> <span class="o">=</span> <span class="kc">False</span>
+        <span class="k">if</span> <span class="n">new_matrix</span><span class="p">:</span>
+            <span class="n">grid</span><span class="o">.</span><span class="n">update_timestep</span><span class="p">(</span><span class="n">rf</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">add_sources</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">equations</span><span class="o">.</span><span class="n">update_timestep</span><span class="p">()</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">grid</span><span class="o">.</span><span class="n">add_polar_source</span><span class="p">()</span>
+        <span class="n">grid</span><span class="o">.</span><span class="n">update_residual</span><span class="p">(</span><span class="n">sf</span><span class="o">=</span><span class="mf">0.0</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">equations</span><span class="o">.</span><span class="n">update_rhs</span><span class="p">():</span>
+            <span class="n">grid</span><span class="o">.</span><span class="n">check_nan</span><span class="p">()</span>  <span class="c1"># To say where</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">_Throttle</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""The exit pressure that gives a target mass flow.</span>
+
+<span class="sd">    The patch itself answers an error in proportion, at every step. That leaves a</span>
+<span class="sd">    pressure to hold, which is moved every few steps to where the mass flow should be</span>
+<span class="sd">    on target, from the slope that the last such move showed. The slope is not taken</span>
+<span class="sd">    over longer, or from a small move, as the flow drifts too.</span>
+<span class="sd">    """</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">grid</span><span class="p">,</span> <span class="n">tol</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">tol</span> <span class="o">=</span> <span class="n">tol</span>
+        <span class="n">patches</span> <span class="o">=</span> <span class="p">[</span><span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">grid</span><span class="o">.</span><span class="n">patches</span><span class="o">.</span><span class="n">outlet</span> <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">mdot_target</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">patch</span> <span class="o">=</span> <span class="n">patches</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">if</span> <span class="n">patches</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">errors</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">samples</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">last</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">fac_slope</span> <span class="o">=</span> <span class="mf">1.0</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_estimate_slope</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Change in pressure with relative mass flow, at a fixed area downstream."""</span>
+        <span class="n">exit_</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">patch</span><span class="o">.</span><span class="n">block_view</span>
+        <span class="k">return</span> <span class="o">-</span><span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">exit_</span><span class="o">.</span><span class="n">rho</span> <span class="o">*</span> <span class="n">exit_</span><span class="o">.</span><span class="n">V</span><span class="o">**</span><span class="mi">2</span><span class="p">))</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_correct</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Measure the slope, and move the pressure to hold."""</span>
+        <span class="n">error</span><span class="p">,</span> <span class="n">dP</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">samples</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="s2">"f8"</span><span class="p">)</span>
+        <span class="n">guess</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_estimate_slope</span><span class="p">()</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">last</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">d_error</span><span class="p">,</span> <span class="n">d_dP</span> <span class="o">=</span> <span class="n">error</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">last</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">dP</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">last</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>
+            <span class="k">if</span> <span class="nb">abs</span><span class="p">(</span><span class="n">d_dP</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">2</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">tol</span> <span class="o">*</span> <span class="nb">abs</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">fac_slope</span> <span class="o">*</span> <span class="n">guess</span><span class="p">):</span>
+                <span class="n">fac</span> <span class="o">=</span> <span class="n">d_dP</span> <span class="o">/</span> <span class="n">d_error</span> <span class="o">/</span> <span class="n">guess</span> <span class="k">if</span> <span class="n">d_error</span> <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span>
+                <span class="c1"># The wrong way round is a flow that hardly answers, or drifts</span>
+                <span class="n">fac</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">clip</span><span class="p">(</span><span class="n">fac</span> <span class="k">if</span> <span class="n">fac</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">inf</span><span class="p">,</span> <span class="o">*</span><span class="n">_FAC_SLOPE</span><span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">fac_slope</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">sqrt</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">fac_slope</span> <span class="o">*</span> <span class="n">fac</span><span class="p">))</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">last</span> <span class="o">=</span> <span class="n">error</span><span class="p">,</span> <span class="n">dP</span>
+        <span class="n">held</span> <span class="o">=</span> <span class="n">dP</span> <span class="o">-</span> <span class="bp">self</span><span class="o">.</span><span class="n">fac_slope</span> <span class="o">*</span> <span class="n">guess</span> <span class="o">*</span> <span class="n">error</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">patch</span><span class="o">.</span><span class="n">hold_throttle</span><span class="p">(</span><span class="n">held</span><span class="p">)</span>
+        <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span>
+            <span class="s2">"Throttle: error </span><span class="si">%+.2f%%</span><span class="s2">, slope </span><span class="si">%.2f</span><span class="s2"> of estimate, now holds </span><span class="si">%+.0f</span><span class="s2"> Pa"</span><span class="p">,</span>
+            <span class="mi">100</span> <span class="o">*</span> <span class="n">error</span><span class="p">,</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">fac_slope</span><span class="p">,</span>
+            <span class="n">held</span><span class="p">,</span>
+        <span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">on_target</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Close a chunk; true if its mean mass flow is the target."""</span>
+        <span class="n">errors</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">errors</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">errors</span><span class="p">,</span> <span class="p">[]</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">patch</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="nb">bool</span><span class="p">(</span><span class="nb">abs</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">errors</span><span class="p">))</span> <span class="o">&lt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">tol</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">step</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">i_step</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Take in the mass flow of a step."""</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">patch</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span>
+        <span class="n">stats</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">patch</span><span class="o">.</span><span class="n">get_throttle_stats</span><span class="p">()</span>
+        <span class="n">error</span> <span class="o">=</span> <span class="n">stats</span><span class="p">[</span><span class="s2">"mdot_throttle"</span><span class="p">]</span> <span class="o">/</span> <span class="n">stats</span><span class="p">[</span><span class="s2">"mdot_target"</span><span class="p">]</span> <span class="o">-</span> <span class="mf">1.0</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">errors</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">error</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">i_step</span> <span class="o">%</span> <span class="n">_N_THROTTLE</span> <span class="o">&gt;=</span> <span class="n">_N_THROTTLE</span> <span class="o">-</span> <span class="n">_N_THROTTLE_MEAN</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">samples</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">error</span><span class="p">,</span> <span class="n">stats</span><span class="p">[</span><span class="s2">"dP_throttle"</span><span class="p">]))</span>
+        <span class="k">if</span> <span class="p">(</span><span class="n">i_step</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">%</span> <span class="n">_N_THROTTLE</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">i_step</span> <span class="o">+</span> <span class="mi">1</span> <span class="o">&gt;=</span> <span class="n">_N_THROTTLE_WAIT</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_correct</span><span class="p">()</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">samples</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span>
+
+
+<span class="k">class</span><span class="w"> </span><span class="nc">_Settling</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Whether the means of the monitors have stopped changing."""</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">grid</span><span class="p">,</span> <span class="n">tol</span><span class="p">,</span> <span class="n">coarse</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">tol</span> <span class="o">=</span> <span class="n">tol</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">n_mean</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_apart</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_times</span> <span class="o">=</span> <span class="n">_SETTLE_COARSE</span> <span class="k">if</span> <span class="n">coarse</span> <span class="k">else</span> <span class="n">_SETTLE</span>
+        <span class="c1"># With nothing turning the work is nought, and has no relative change</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">turns</span> <span class="o">=</span> <span class="nb">any</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">Omega</span><span class="p">)</span> <span class="k">for</span> <span class="n">block</span> <span class="ow">in</span> <span class="n">grid</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">samples</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">chunks</span> <span class="o">=</span> <span class="p">[]</span>  <span class="c1"># The mean of each</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">n_quiet</span> <span class="o">=</span> <span class="mi">0</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">add</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">conv</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Take in the monitors of one step."""</span>
+        <span class="n">rise</span> <span class="o">=</span> <span class="n">conv</span><span class="o">.</span><span class="n">s</span><span class="p">[</span><span class="mi">1</span><span class="p">::</span><span class="mi">2</span><span class="p">]</span> <span class="o">-</span> <span class="n">conv</span><span class="o">.</span><span class="n">s</span><span class="p">[::</span><span class="mi">2</span><span class="p">]</span>
+        <span class="n">work</span> <span class="o">=</span> <span class="p">[</span><span class="n">conv</span><span class="o">.</span><span class="n">ho</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">-</span> <span class="n">conv</span><span class="o">.</span><span class="n">ho</span><span class="p">[</span><span class="mi">0</span><span class="p">]]</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">turns</span> <span class="k">else</span> <span class="p">[]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">samples</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">(([</span><span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">conv</span><span class="o">.</span><span class="n">mdot</span><span class="p">)],</span> <span class="n">work</span><span class="p">,</span> <span class="n">rise</span><span class="p">)))</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">end_chunk</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Close a chunk; true if the flow has settled."""</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">chunks</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">samples</span><span class="p">,</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="s2">"f8"</span><span class="p">))</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">samples</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span>
+        <span class="n">used</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">chunks</span><span class="p">[</span><span class="o">-</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">n_apart</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_mean</span><span class="p">)</span> <span class="p">:]</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">used</span><span class="p">)</span> <span class="o">&lt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_apart</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_mean</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">False</span>
+        <span class="n">was</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">used</span><span class="p">[:</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_mean</span><span class="p">],</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+        <span class="n">now</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">mean</span><span class="p">(</span><span class="n">used</span><span class="p">[</span><span class="o">-</span><span class="bp">self</span><span class="o">.</span><span class="n">n_mean</span> <span class="p">:],</span> <span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+        <span class="n">tol</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">full</span><span class="p">(</span><span class="n">now</span><span class="o">.</span><span class="n">size</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">tol</span><span class="p">)</span>
+        <span class="n">tol</span><span class="p">[:</span> <span class="mi">1</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">turns</span><span class="p">]</span> <span class="o">*=</span> <span class="n">_FAC_TOL_FLOW</span>
+        <span class="n">quiet</span> <span class="o">=</span> <span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">now</span> <span class="o">-</span> <span class="n">was</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">tol</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">was</span><span class="p">))</span><span class="o">.</span><span class="n">all</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">n_quiet</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_quiet</span> <span class="o">+</span> <span class="mi">1</span> <span class="k">if</span> <span class="n">quiet</span> <span class="k">else</span> <span class="mi">0</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_quiet</span> <span class="o">&gt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">n_times</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_carry_throttle</span><span class="p">(</span><span class="n">coarse</span><span class="p">,</span> <span class="n">fine</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Begin a grid from the exit pressure that was found on a coarser one."""</span>
+    <span class="k">for</span> <span class="n">from_</span><span class="p">,</span> <span class="n">to</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">coarse</span><span class="o">.</span><span class="n">patches</span><span class="o">.</span><span class="n">outlet</span><span class="p">,</span> <span class="n">fine</span><span class="o">.</span><span class="n">patches</span><span class="o">.</span><span class="n">outlet</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">from_</span><span class="o">.</span><span class="n">mdot_target</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">to</span><span class="o">.</span><span class="n">hold_throttle</span><span class="p">(</span><span class="n">from_</span><span class="o">.</span><span class="n">get_throttle_stats</span><span class="p">()[</span><span class="s2">"dP_I"</span><span class="p">])</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_validate</span><span class="p">(</span><span class="n">grid</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Refuse what the implicit equations do not cover."""</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">_implicit</span><span class="o">.</span><span class="n">available</span><span class="p">():</span>
+        <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span>
+            <span class="s2">"ImplicitSolver needs compiled code that is not built for this machine. "</span>
+            <span class="s2">"Use ember.solver.Solver."</span>
+        <span class="p">)</span>
+    <span class="n">_validate_throttle</span><span class="p">(</span><span class="n">grid</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">block</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">grid</span><span class="p">):</span>
+        <span class="k">for</span> <span class="n">patch</span> <span class="ow">in</span> <span class="n">block</span><span class="o">.</span><span class="n">patches</span><span class="p">:</span>
+            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">patch</span><span class="p">,</span> <span class="p">(</span><span class="n">CoolingPatch</span><span class="p">,</span> <span class="n">NonMatchPatch</span><span class="p">)):</span>
+                <span class="k">raise</span> <span class="ne">NotImplementedError</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">"ImplicitSolver does not take a </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">patch</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">, which "</span>
+                    <span class="sa">f</span><span class="s2">"block </span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2"> has. Use ember.solver.Solver."</span>
+                <span class="p">)</span>
+    <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">block</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">grid</span><span class="p">):</span>
+        <span class="k">if</span> <span class="nb">min</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">_MIN_NODES</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"Block </span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2"> has </span><span class="si">{</span><span class="n">block</span><span class="o">.</span><span class="n">shape</span><span class="si">}</span><span class="s2"> nodes, and ImplicitSolver needs at least "</span>
+                <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">_MIN_NODES</span><span class="si">}</span><span class="s2"> each way."</span>
+            <span class="p">)</span>
+</pre></div>
+
+          </div>
+          
+        </div>
+      </div>
+    <div class="clearer"></div>
+  </div>
+    <div class="footer">
+      &#169;2023–2026, James Brind.
+      
+      |
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.2.0</a>
+      &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
+      
+    </div>
+
+    
+
+    
+  </body>
+</html>

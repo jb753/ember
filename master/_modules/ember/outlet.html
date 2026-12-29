@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.outlet &#8212; ember 0.9.1 documentation</title>
+    <title>ember.outlet &#8212; ember 0.10.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=9dc39874"></script>
+    <script src="../../_static/documentation_options.js?v=82662543"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -35,7 +35,7 @@
 
 
 
-<p class="blurb">Version 0.9.1</p>
+<p class="blurb">Version 0.10.0</p>
 
 
 
@@ -72,6 +72,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../api/cut.html">Cutting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/unstructured.html">Unstructured blocks</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/solver.html">Solver</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/implicit.html">Implicit solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/convergence_history.html">Convergence history</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/util.html">Array utilities</a></li>
@@ -278,6 +279,7 @@
         <span class="c1"># quantity reported by get_throttle_stats is derived from these two, so</span>
         <span class="c1"># neither the split correction terms nor a previous error is stored.</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_eps_int</span> <span class="o">=</span> <span class="mf">0.0</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_dP_held_nd</span> <span class="o">=</span> <span class="mf">0.0</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_mdot</span> <span class="o">=</span> <span class="mf">0.0</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_convert_targets</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
@@ -299,6 +301,7 @@
         <span class="c1"># to an operating point hands it to the copy, so a patch following its</span>
         <span class="c1"># block onto a finer multigrid level resumes rather than starts again.</span>
         <span class="n">c</span><span class="o">.</span><span class="n">_eps_int</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_eps_int</span>
+        <span class="n">c</span><span class="o">.</span><span class="n">_dP_held_nd</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_dP_held_nd</span>
         <span class="n">c</span><span class="o">.</span><span class="n">_mdot</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_mdot</span>
         <span class="c1"># _P_last_nd is derived from the solution, so it is rebuilt by</span>
         <span class="c1"># update_target on the new block rather than copied, as _ref is.</span>
@@ -585,6 +588,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_Kp</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">Kp</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_Ki</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">Ki</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_eps_int</span> <span class="o">=</span> <span class="mf">0.0</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_dP_held_nd</span> <span class="o">=</span> <span class="mf">0.0</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_mdot</span> <span class="o">=</span> <span class="mf">0.0</span></div>
 
 
@@ -627,7 +631,7 @@
         <span class="n">P_ref</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">block</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">P_ref</span><span class="p">)</span>
         <span class="n">eps</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_mdot</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">_mdot_target</span> <span class="o">-</span> <span class="mf">1.0</span>
         <span class="n">dP_P</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_Kp</span> <span class="o">*</span> <span class="n">eps</span> <span class="o">*</span> <span class="n">P_ref</span>
-        <span class="n">dP_I</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_Ki</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_eps_int</span> <span class="o">*</span> <span class="n">P_ref</span>
+        <span class="n">dP_I</span> <span class="o">=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_Ki</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_eps_int</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">_dP_held_nd</span><span class="p">)</span> <span class="o">*</span> <span class="n">P_ref</span>
         <span class="k">return</span> <span class="p">{</span>
             <span class="s2">"mdot_target"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_mdot_target</span><span class="p">,</span>
             <span class="s2">"mdot_throttle"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">_mdot</span><span class="p">,</span>
@@ -705,6 +709,25 @@
         <span class="k">return</span> <span class="n">util</span><span class="o">.</span><span class="n">cumtrapz0</span><span class="p">(</span><span class="n">rhoVt_mean</span> <span class="o">*</span> <span class="n">Vt_mean</span> <span class="o">/</span> <span class="n">r_nd</span><span class="p">,</span> <span class="n">r_nd</span><span class="p">)</span></div>
 
 
+<div class="viewcode-block" id="OutletPatch.hold_throttle">
+<a class="viewcode-back" href="../../api/patch.html#ember.patch.OutletPatch.hold_throttle">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">hold_throttle</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dP</span><span class="p">):</span>
+<span class="w">        </span><span class="sa">r</span><span class="sd">"""Set the part of the throttle correction that is not proportional.</span>
+
+<span class="sd">        For a solver that finds the pressure for the target mass flow in some way</span>
+<span class="sd">        other than by the integral of the error, which starts again from nothing.</span>
+<span class="sd">        Such a solver calls :meth:`update_target` with a CFL number of zero. Dropped by</span>
+<span class="sd">        :meth:`set_throttle`.</span>
+
+<span class="sd">        Parameters</span>
+<span class="sd">        ----------</span>
+<span class="sd">        dP : float</span>
+<span class="sd">            Correction to the prescribed static pressure at no error in mass flow [Pa].</span>
+<span class="sd">        """</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_dP_held_nd</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">dP</span><span class="p">)</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">block</span><span class="o">.</span><span class="n">fluid</span><span class="o">.</span><span class="n">P_ref</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_eps_int</span> <span class="o">=</span> <span class="mf">0.0</span></div>
+
+
 <div class="viewcode-block" id="OutletPatch.update_ref_scales">
 <a class="viewcode-back" href="../../api/patch.html#ember.patch.OutletPatch.update_ref_scales">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">update_ref_scales</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
@@ -768,7 +791,7 @@
             <span class="c1"># covers the same ground in half the steps, so integrating per step</span>
             <span class="c1"># would make the same Ki twice as hot.</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_eps_int</span> <span class="o">+=</span> <span class="n">eps</span> <span class="o">*</span> <span class="n">cfl</span>
-            <span class="n">dP_nd</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_Kp</span> <span class="o">*</span> <span class="n">eps</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">_Ki</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_eps_int</span>
+            <span class="n">dP_nd</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_Kp</span> <span class="o">*</span> <span class="n">eps</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">_Ki</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">_eps_int</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">_dP_held_nd</span>
 
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_adjustment</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_target</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">4</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_P_level_nd</span> <span class="o">+</span> <span class="n">dP_nd</span>

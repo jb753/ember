@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.block &#8212; ember 0.9.1 documentation</title>
+    <title>ember.block &#8212; ember 0.10.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=9dc39874"></script>
+    <script src="../../_static/documentation_options.js?v=82662543"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -35,7 +35,7 @@
 
 
 
-<p class="blurb">Version 0.9.1</p>
+<p class="blurb">Version 0.10.0</p>
 
 
 
@@ -72,6 +72,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../api/cut.html">Cutting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/unstructured.html">Unstructured blocks</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/solver.html">Solver</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../api/implicit.html">Implicit solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/convergence_history.html">Convergence history</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/util.html">Array utilities</a></li>
@@ -823,33 +824,41 @@
     <span class="k">return</span> <span class="n">result</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_get_da_tri</span><span class="p">(</span><span class="n">xrt</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-<span class="w">    </span><span class="sa">r</span><span class="sd">"""Area vectors of triangular faces, backing :attr:`UnstructuredBlock.dA &lt;ember.unstructured.UnstructuredBlock.dA&gt;`.</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_get_da_poly</span><span class="p">(</span><span class="n">xrt</span><span class="p">):</span>
+<span class="w">    </span><span class="sa">r</span><span class="sd">"""Area vectors of separate faces, backing :attr:`UnstructuredBlock.dA &lt;ember.unstructured.UnstructuredBlock.dA&gt;`.</span>
 
-<span class="sd">    For a triangle with vertices :math:`A, B, C` in pseudo-Cartesian space</span>
-<span class="sd">    :math:`(x, r, r\theta)`:</span>
+<span class="sd">    For a face with vertices :math:`A, B, C` or :math:`A, B, C, D` in pseudo-Cartesian</span>
+<span class="sd">    space :math:`(x, r, r\theta)`, with :math:`D = A` in a triangle:</span>
 
 <span class="sd">    .. math::</span>
 
-<span class="sd">        \delta\!\mathbf{A} = \tfrac{1}{2}\,\overrightarrow{AC} \times \overrightarrow{AB}</span>
+<span class="sd">        \delta\!\mathbf{A} = \tfrac{1}{2}\,\overrightarrow{BD} \times \overrightarrow{AC}</span>
+
+<span class="sd">    with :math:`\theta` measured from the mean angle of the vertices, as for the</span>
+<span class="sd">    faces of a structured block, so that turning a face about the axis leaves its</span>
+<span class="sd">    area vector alone. Worked out in double precision and returned in the precision</span>
+<span class="sd">    of `xrt`.</span>
 
 <span class="sd">    Parameters</span>
 <span class="sd">    ----------</span>
-<span class="sd">    xrt : Array, shape (n_face, 3, 3)</span>
-<span class="sd">        Polar coordinates :math:`(x, r, \theta)` at the three vertices of each triangle.</span>
-<span class="sd">    out : Array, optional</span>
-<span class="sd">        Output array to store results. Must have shape (n_face, 3).</span>
+<span class="sd">    xrt : Array, shape (n_face, 3 or 4, 3)</span>
+<span class="sd">        Polar coordinates :math:`(x, r, \theta)` at the vertices of each face, in</span>
+<span class="sd">        order round it.</span>
 
 <span class="sd">    Returns</span>
 <span class="sd">    -------</span>
 <span class="sd">    dA : Array, shape (n_face, 3)</span>
 <span class="sd">        Face area vectors in pseudo-Cartesian components :math:`(x, r, r\theta)`.</span>
 <span class="sd">    """</span>
-    <span class="n">xrrt</span> <span class="o">=</span> <span class="n">pol_to_pseudocart</span><span class="p">(</span><span class="n">xrt</span><span class="p">)</span>
-    <span class="n">qAB</span> <span class="o">=</span> <span class="n">xrrt</span><span class="p">[:,</span> <span class="mi">1</span><span class="p">,</span> <span class="p">:]</span> <span class="o">-</span> <span class="n">xrrt</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">,</span> <span class="p">:]</span>
-    <span class="n">qAC</span> <span class="o">=</span> <span class="n">xrrt</span><span class="p">[:,</span> <span class="mi">2</span><span class="p">,</span> <span class="p">:]</span> <span class="o">-</span> <span class="n">xrrt</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">,</span> <span class="p">:]</span>
-    <span class="c1"># Swap order to match structured area orientation</span>
-    <span class="k">return</span> <span class="n">_handle_output</span><span class="p">(</span><span class="mf">0.5</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">cross</span><span class="p">(</span><span class="n">qAC</span><span class="p">,</span> <span class="n">qAB</span><span class="p">,</span> <span class="n">axis</span><span class="o">=-</span><span class="mi">1</span><span class="p">),</span> <span class="n">out</span><span class="p">)</span>
+    <span class="n">xrrt</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">xrt</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
+    <span class="c1"># The mean written out, as numpy is slow to reduce over so short an axis</span>
+    <span class="n">n</span> <span class="o">=</span> <span class="n">xrrt</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>
+    <span class="n">t</span> <span class="o">=</span> <span class="n">xrrt</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">2</span><span class="p">]</span>
+    <span class="n">t</span> <span class="o">-=</span> <span class="p">(</span><span class="nb">sum</span><span class="p">(</span><span class="n">t</span><span class="p">[:,</span> <span class="n">i</span><span class="p">]</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">n</span><span class="p">))</span> <span class="o">/</span> <span class="n">n</span><span class="p">)[:,</span> <span class="kc">None</span><span class="p">]</span>
+    <span class="n">pol_to_pseudocart</span><span class="p">(</span><span class="n">xrrt</span><span class="p">,</span> <span class="n">inplace</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">AC</span> <span class="o">=</span> <span class="n">xrrt</span><span class="p">[:,</span> <span class="mi">2</span><span class="p">]</span> <span class="o">-</span> <span class="n">xrrt</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">]</span>
+    <span class="n">BD</span> <span class="o">=</span> <span class="n">xrrt</span><span class="p">[:,</span> <span class="mi">3</span> <span class="o">%</span> <span class="n">n</span><span class="p">]</span> <span class="o">-</span> <span class="n">xrrt</span><span class="p">[:,</span> <span class="mi">1</span><span class="p">]</span>
+    <span class="k">return</span> <span class="p">(</span><span class="mf">0.5</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">cross</span><span class="p">(</span><span class="n">BD</span><span class="p">,</span> <span class="n">AC</span><span class="p">))</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">xrt</span><span class="o">.</span><span class="n">dtype</span><span class="p">,</span> <span class="n">copy</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_get_da</span><span class="p">(</span><span class="n">xrt</span><span class="p">,</span> <span class="n">axis</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
@@ -2947,11 +2956,6 @@
 <span class="sd">        more often than necessary costs a handful of dict lookups.</span>
 
 <span class="sd">        """</span>
-        <span class="c1"># Raise on uninitialised state exactly as the public properties do:</span>
-        <span class="c1"># P_nd/T_nd need rho and rhoe, and the kinematic pass the momenta.</span>
-        <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"rho"</span><span class="p">,</span> <span class="s2">"rhoe"</span><span class="p">,</span> <span class="s2">"rhoVx"</span><span class="p">,</span> <span class="s2">"rhoVr"</span><span class="p">,</span> <span class="s2">"rhorVt"</span><span class="p">):</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_get_data_by_keys</span><span class="p">((</span><span class="n">key</span><span class="p">,))</span>
-
         <span class="c1"># Every cache filled here depends on the energy as well as the momenta;</span>
         <span class="c1"># the kinetic energy, which depended on the radius instead, is no</span>
         <span class="c1"># longer among them (it is borrowed below, not cached).</span>
@@ -2963,6 +2967,11 @@
         <span class="p">)</span>
         <span class="k">if</span> <span class="nb">all</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_store</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">k</span><span class="p">,</span> <span class="p">(</span><span class="kc">None</span><span class="p">,))[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="n">v</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">stamps</span><span class="p">):</span>
             <span class="k">return</span>
+
+        <span class="c1"># Raise on uninitialised state exactly as the public properties do:</span>
+        <span class="c1"># P_nd/T_nd need rho and rhoe, and the kinematic pass the momenta.</span>
+        <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"rho"</span><span class="p">,</span> <span class="s2">"rhoe"</span><span class="p">,</span> <span class="s2">"rhoVx"</span><span class="p">,</span> <span class="s2">"rhoVr"</span><span class="p">,</span> <span class="s2">"rhorVt"</span><span class="p">):</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_get_data_by_keys</span><span class="p">((</span><span class="n">key</span><span class="p">,))</span>
 
         <span class="n">shape</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">shape</span>
         <span class="c1"># One borrowed nodal buffer serves both passes in turn, their two</span>

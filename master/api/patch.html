@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Patch &#8212; ember 0.9.1 documentation</title>
+    <title>Patch &#8212; ember 0.10.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
@@ -14,7 +14,7 @@
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=9dc39874"></script>
+    <script src="../_static/documentation_options.js?v=82662543"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -39,7 +39,7 @@
 
 
 
-<p class="blurb">Version 0.9.1</p>
+<p class="blurb">Version 0.10.0</p>
 
 
 
@@ -107,6 +107,7 @@
 <li class="toctree-l1"><a class="reference internal" href="cut.html">Cutting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="unstructured.html">Unstructured blocks</a></li>
 <li class="toctree-l1"><a class="reference internal" href="solver.html">Solver</a></li>
+<li class="toctree-l1"><a class="reference internal" href="implicit.html">Implicit solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="convergence_history.html">Convergence history</a></li>
 <li class="toctree-l1"><a class="reference internal" href="perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="util.html">Array utilities</a></li>
@@ -941,13 +942,23 @@ explicit interior march moves it one cell. Giles’ <span class="math notranslat
 and it is a bound per timestep; taking the step once per stage
 multiplied the rate by the stage count and left <a class="reference internal" href="#ember.patch.NonReflectingPatch.sigma" title="ember.patch.NonReflectingPatch.sigma"><code class="xref py py-attr docutils literal notranslate"><span class="pre">sigma</span></code></a> dependent
 on the integrator.</p>
+<p><strong>Pitchwise mean.</strong> Each incoming characteristic moves by one modified Newton
+step on what is prescribed: the four quantities of rows 0-3 of the target
+where the flow enters (Giles Eq. 5.13-5.15, Saxer Eq. 9), and the static
+pressure of row 4 where it leaves (Giles Eq. 5.29-5.30, Saxer Eq. D.31). The
+residual is of the state about to be corrected and only the Jacobian is
+frozen, so successive timesteps converge on the target.</p>
+<p><strong>Harmonics.</strong> Where the flow runs along <span class="math notranslate nohighlight">\(+n\)</span> they follow Giles Eq. 5.17
+and 5.22-5.24 if it enters, and Eq. 5.32 if it leaves. At a station whose flow
+has reversed neither was derived, so all are driven to zero: what is imposed is
+uniform, and the waves still leaving are carried through untouched.</p>
 <p>A no-op until something has been prescribed, so that a patch missing a
 setter still reports it from <a class="reference internal" href="#ember.patch.NonReflectingPatch.apply" title="ember.patch.NonReflectingPatch.apply"><code class="xref py py-meth docutils literal notranslate"><span class="pre">apply()</span></code></a> rather than from here.</p>
 </dd></dl>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="ember.patch.NonReflectingPatch.apply">
-<span class="sig-name descname"><span class="pre">apply</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/nonreflecting.html#NonReflectingPatch.apply"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.patch.NonReflectingPatch.apply" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">apply</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">advanced</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/nonreflecting.html#NonReflectingPatch.apply"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.patch.NonReflectingPatch.apply" title="Link to this definition">¶</a></dt>
 <dd><p>Impose the non-reflecting condition on the patch.</p>
 <p>Called once per Runge-Kutta stage, and imposes only: the outgoing
 characteristics are re-read from the marched face every stage so a wave
@@ -955,6 +966,12 @@ reaching the boundary still passes through within the step, while the
 incoming ones are the state <a class="reference internal" href="#ember.patch.NonReflectingPatch.update_soln" title="ember.patch.NonReflectingPatch.update_soln"><code class="xref py py-meth docutils literal notranslate"><span class="pre">update_soln()</span></code></a> last authored. The
 <a class="reference internal" href="#ember.patch.NonReflectingPatch.sigma" title="ember.patch.NonReflectingPatch.sigma"><code class="xref py py-attr docutils literal notranslate"><span class="pre">sigma</span></code></a>-relaxed correction that advances that state is taken there,
 once per timestep, not here.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>advanced</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – The flow on the face has not changed since <a class="reference internal" href="#ember.patch.NonReflectingPatch.advance" title="ember.patch.NonReflectingPatch.advance"><code class="xref py py-meth docutils literal notranslate"><span class="pre">advance()</span></code></a>. The state to
+impose is then the one left there, and is not worked out again.</p>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py method">
@@ -1566,6 +1583,21 @@ pascals; broadcast over the patch shape to add it to a pressure.</p>
 </dd></dl>
 
 <dl class="py method">
+<dt class="sig sig-object py" id="ember.patch.OutletPatch.hold_throttle">
+<span class="sig-name descname"><span class="pre">hold_throttle</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">dP</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/outlet.html#OutletPatch.hold_throttle"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.patch.OutletPatch.hold_throttle" title="Link to this definition">¶</a></dt>
+<dd><p>Set the part of the throttle correction that is not proportional.</p>
+<p>For a solver that finds the pressure for the target mass flow in some way
+other than by the integral of the error, which starts again from nothing.
+Such a solver calls <a class="reference internal" href="#ember.patch.OutletPatch.update_target" title="ember.patch.OutletPatch.update_target"><code class="xref py py-meth docutils literal notranslate"><span class="pre">update_target()</span></code></a> with a CFL number of zero. Dropped by
+<a class="reference internal" href="#ember.patch.OutletPatch.set_throttle" title="ember.patch.OutletPatch.set_throttle"><code class="xref py py-meth docutils literal notranslate"><span class="pre">set_throttle()</span></code></a>.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>dP</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Correction to the prescribed static pressure at no error in mass flow [Pa].</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
 <dt class="sig sig-object py" id="ember.patch.OutletPatch.update_ref_scales">
 <span class="sig-name descname"><span class="pre">update_ref_scales</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/outlet.html#OutletPatch.update_ref_scales"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.patch.OutletPatch.update_ref_scales" title="Link to this definition">¶</a></dt>
 <dd><p>Re-derive the prescribed pressure and drop the spanwise adjustment.</p>
@@ -1726,6 +1758,20 @@ face’s orientation. The two sides of a plane share a meridional
 geometry and settle to opposite signs, so their frame axes coincide and
 the difference the communicator takes is between fluxes resolved the
 same way.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="ember.patch.MixingPatch.set_step">
+<span class="sig-name descname"><span class="pre">set_step</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">step</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/mixing.html#MixingPatch.set_step"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.patch.MixingPatch.set_step" title="Link to this definition">¶</a></dt>
+<dd><p>Set how far this side’s own mean is to go, in place of a target to go to.</p>
+<p>Called by <a class="reference internal" href="communicators.html#ember.mixing_communicator.MixingCommunicator.exchange_step" title="ember.mixing_communicator.MixingCommunicator.exchange_step"><code class="xref py py-meth docutils literal notranslate"><span class="pre">exchange_step()</span></code></a>.
+The next <code class="xref py py-meth docutils literal notranslate"><span class="pre">advance()</span></code> goes <code class="xref py py-attr docutils literal notranslate"><span class="pre">sigma</span></code> of the way. The target is then out
+of date, so it is seeded again from the flow when next wanted.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>step</strong> (array of shape <code class="docutils literal notranslate"><span class="pre">(nspan,</span> <span class="pre">5)</span></code>) – Nondimensional change of <code class="docutils literal notranslate"><span class="pre">[ho,</span> <span class="pre">s,</span> <span class="pre">Vr,</span> <span class="pre">Vt,</span> <span class="pre">P]</span></code>.</p>
+</dd>
+</dl>
 </dd></dl>
 
 <dl class="py method">
@@ -1923,9 +1969,10 @@ suppressed, for example on a symmetry plane or an inviscid endwall.</p>
 <dd><p>Bases: <a class="reference internal" href="#ember.patch.Patch" title="ember.basepatch.Patch"><code class="xref py py-class docutils literal notranslate"><span class="pre">Patch</span></code></a></p>
 <p>Cusp boundary at a modelled trailing edge.</p>
 <p>Marks the faces either side of a zero-thickness trailing edge where two
-block faces meet at a cusp. Each solver step the conserved variables at
-the cusp nodes (the axial range covered by the patch) are averaged across
-the two faces so that the solution remains continuous at the trailing edge.</p>
+block faces meet at a cusp. The two faces exchange flow as if they touched:
+each takes the mean mass flow of the two, carrying the mean velocity, angular
+momentum and stagnation enthalpy. The flow at the nodes is not averaged, so it
+may slip along the cusp.</p>
 <p>Must be on a constant-k face. The i and j extents are both arbitrary: a
 blade that does not run the full span leaves a hub or tip gap where there
 is no trailing edge to cut, and the k face there carries a different patch

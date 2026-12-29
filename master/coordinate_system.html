@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Geometry and indexing &#8212; ember 0.9.1 documentation</title>
+    <title>Geometry and indexing &#8212; ember 0.10.0 documentation</title>
     <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="_static/alabaster.css?v=f6a572b4" />
@@ -14,7 +14,7 @@
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="_static/documentation_options.js?v=9dc39874"></script>
+    <script src="_static/documentation_options.js?v=82662543"></script>
     <script src="_static/doctools.js?v=fd6eb6e6"></script>
     <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/sg-tags.js?v=d80f6fa4"></script>
@@ -39,7 +39,7 @@
 
 
 
-<p class="blurb">Version 0.9.1</p>
+<p class="blurb">Version 0.10.0</p>
 
 
 
@@ -82,6 +82,7 @@
 <li class="toctree-l1"><a class="reference internal" href="api/cut.html">Cutting</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/unstructured.html">Unstructured blocks</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/solver.html">Solver</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/implicit.html">Implicit solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/convergence_history.html">Convergence history</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="api/util.html">Array utilities</a></li>
@@ -285,6 +286,7 @@ coordinate system and use standard vector operations. Then, we cross the diagona
 <span class="math notranslate nohighlight">\(\delta\mathbf{A}_i\)</span> is positive when the face normal points in the
 increasing <span class="math notranslate nohighlight">\(i\)</span> direction.  The area vector is shared between cells and so
 is not outward with respect to any particular cell.</p>
+<p>The faces of an unstructured block are the same, with <span class="math notranslate nohighlight">\(D = A\)</span> in a triangle.</p>
 </section>
 <section id="cell-volumes">
 <span id="id3"></span><h2>Cell volumes<a class="headerlink" href="#cell-volumes" title="Link to this heading">¶</a></h2>
