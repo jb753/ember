@@ -19,8 +19,8 @@ under the distribution name `ember-cfd`, not the import name `ember`:
 pip install ember-cfd
 ```
 
-Precompiled wheels are published for Linux (x86_64), so no Fortran compiler is
-needed there. On other platforms pip falls back to building from source, which
+Precompiled wheels are published for Linux (x86_64 and arm64), macOS (arm64) and
+Windows (AMD64), so no Fortran compiler is needed there. On other platforms pip falls back to building from source, which
 requires a Fortran toolchain. See the
 [installation guide](https://ember-cfd.org/master/install.html) for more information on source builds and performance tuning the build for your CPU.
 

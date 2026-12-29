@@ -47,7 +47,9 @@ writes the target in the mix variables :math:`[h_0, s, V_s, V_\theta, p]` of
 :func:`~ember.perturbation.chic_to_mix` -- exactly the space
 :class:`~ember.patch.NonReflectingPatch` stores its prescribed target
 in, so the exchange writes the patches' own target array and there is nothing to
-translate. Rows 0-3 are what a side the flow enters takes its pitchwise-mean
+translate. The implicit solver has the communicator write how far each side is to
+go from its own mean instead, and then no target is kept: see
+:meth:`MixingPatch.set_step`. Rows 0-3 are what a side the flow enters takes its pitchwise-mean
 residuals against, row 4 what a side the flow leaves does, which is Saxer's
 split by direction of propagation expressed in those variables.
 
@@ -278,16 +280,37 @@ class MixingPatch(NonReflectingPatch):
             b = self.block_view
             cons = b.conserved_nd
             w = self._weight_pitch_face
+            P = b.P_nd
+            # As ho_nd, for any fluid, but from what is here already
+            ho = (cons[..., 4] + P) / cons[..., 0]
             ni, nj, nk = b.shape
             if self.pitch_dim == 0:
                 dest = self._flux_avg.reshape(nj, nk, 5)
-                ft.flux_avg_i(cons, b.P_nd, b.ho_nd, w, dest)
+                ft.flux_avg_i(cons, P, ho, w, dest)
             elif self.pitch_dim == 1:
                 dest = self._flux_avg.reshape(ni, nk, 5)
-                ft.flux_avg_j(cons, b.P_nd, b.ho_nd, w, dest)
+                ft.flux_avg_j(cons, P, ho, w, dest)
             else:
                 dest = self._flux_avg.reshape(ni, nj, 5)
-                ft.flux_avg_k(cons, b.P_nd, b.ho_nd, w, dest)
+                ft.flux_avg_k(cons, P, ho, w, dest)
+
+    def set_step(self, step):
+        """Set how far this side's own mean is to go, in place of a target to go to.
+
+        Called by :meth:`~ember.mixing_communicator.MixingCommunicator.exchange_step`.
+        The next :meth:`advance` goes :attr:`sigma` of the way. The target is then out
+        of date, so it is seeded again from the flow when next wanted.
+
+        Parameters
+        ----------
+        step : array of shape ``(nspan, 5)``
+            Nondimensional change of ``[ho, s, Vr, Vt, P]``.
+        """
+        self._check_attached()
+        if self._step is None:
+            self._step = util.zeros(step.shape)
+        self._step[...] = step
+        self._target_set[:] = False
 
     def set_target(self, target=None):
         """Set the exchanged target, from an explicit array or this side's own mean.
@@ -310,6 +333,7 @@ class MixingPatch(NonReflectingPatch):
         else:
             self._target[...] = target.reshape(self._target_shape())
             self._target_set[:] = True
+        self._step = None
 
     def get_target(self):
         """Return the exchanged target, a nondimensional ``(nspan, 5)`` array.
@@ -333,6 +357,7 @@ class MixingPatch(NonReflectingPatch):
         run and never let the flow correct it.
         """
         self._sign_settled = False
+        self._step = None
         super().attach_to_block(block)
 
         nspan = self._block_view.shape[self.span_dim]

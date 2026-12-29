@@ -187,7 +187,7 @@ import ember.fortran
 import ember.mixing_communicator
 import ember.nonmatch_communicator
 import ember.periodic_communicator
-from ember import _buffers, util
+from ember import _buffers, _meshfort, util
 from ember.collections import GridPatchCollection, _LabelledList
 from ember.patch import (
     CuspPatch,
@@ -216,6 +216,10 @@ included, and -2.25 on a long one. Less a tenth or so."""
 
 _PR_TURB = 1.0
 """Turbulent Prandtl number of the viscous kernels."""
+
+# Wall nodes nearest a node whose faces are searched for the nearest. With the faces of
+# only one, a node beside long thin faces can miss the one it is over.
+_N_NEAR = 8
 
 # Stand-in for conserved_filt_nd when SFD is off: set_timestep_sources takes the
 # filter state with its own extents and never touches it at zero gain, so a
@@ -410,10 +414,16 @@ class Grid(_LabelledList):
         for bid, pid in indices:
             p = self[bid].patches[pid]
             cut = p.block_view.squeeze()
-            m = ember.average.flow_mass(cut) * p.block.Nb
+            # The mass flow of each face once, for the sum and both averages
+            dm = ember.average._face_mass_flow(cut) * p.block.Nb
+            both = np.stack((cut.ho, cut.s), axis=-1)
+            ho, s = ember.average._node_to_face(both, cut).reshape(-1, 2).T
+            m = np.sum(dm)
+            gross = np.sum(np.abs(dm))
+            ember.average._check_net_flow(m, gross, "so it has no mass average.")
             mdot += m
-            ho_num += m * ember.average.mass_average(cut.ho, cut)
-            s_num += m * ember.average.mass_average(cut.s, cut)
+            ho_num += np.dot(dm.ravel(), ho)
+            s_num += np.dot(dm.ravel(), s)
         blk = self[indices[0][0]]
         fl = blk.fluid
         mdot_ref = fl.rhoV_ref * blk.L_ref**2
@@ -651,11 +661,20 @@ class Grid(_LabelledList):
             block.set_P_rho(primitive_cart[ind, 4], primitive_cart[ind, 0])
             block.set_Vxrt(Vxrt[ind])
 
-    def get_convergence(self):
+    def get_convergence(self, residual=True, stations=None):
         """Grid-representative convergence monitors at one step, non-dimensional.
 
         Stations are taken from :attr:`row_station_bid_pid`, derived from the
         grid's own topology.
+
+        Parameters
+        ----------
+        residual : bool
+            Take the mean residual, which reads the whole volume and not only the
+            stations. It is nan if not.
+        stations : list, optional
+            What :attr:`row_station_bid_pid` gives, for a caller that comes here often
+            to find only once.
 
         Returns
         -------
@@ -666,17 +685,19 @@ class Grid(_LabelledList):
         """
 
         def _block_residual(b):
-            # abs into a cell-shaped view of block.scratch (free during logging,
-            # residual_nd already built) to avoid a full-field |residual| temp.
-            absres = _buffers.carve_view(b.scratch, b.residual_nd.shape)
-            res = np.abs(b.residual_nd, out=absres).mean(axis=(0, 1, 2))
+            res = ember.fortran.residual_mean_abs(b.residual_nd)
             res[3] /= b.r_mid_nd
             return res
 
-        residual = sum(_block_residual(b) for b in self) / len(self)
+        if residual:
+            residual = sum(_block_residual(b) for b in self) / len(self)
+        else:
+            residual = np.full(5, np.nan)
 
         mdot, ho, s = [], [], []
-        for up_idx, dn_idx in self.row_station_bid_pid:
+        if stations is None:
+            stations = self.row_station_bid_pid
+        for up_idx, dn_idx in stations:
             for indices in (up_idx, dn_idx):
                 m, h, se = self._station_stats(indices)
                 mdot.append(m)
@@ -875,13 +896,18 @@ class Grid(_LabelledList):
         raise ValueError("No valid coordinate transformation found within tolerance")
 
     @util.profile
-    def apply_bconds(self):
+    def apply_bconds(self, advanced=False):
         """Apply all boundary conditions across the grid once.
 
         Imposes the physical inlet, outlet, and mixing patch conditions on
         every block, interpolates the flow field across non-matching
         interfaces, then averages it across periodic boundaries.
 
+        Parameters
+        ----------
+        advanced : bool
+            The flow has not changed since the patches advanced; see
+            ``NonReflectingPatch.apply``.
         """
         # No mixing-plane exchange here: it is a target update, not a boundary
         # application, so it belongs once per outer step in update_bconds
@@ -892,11 +918,11 @@ class Grid(_LabelledList):
 
         for block in self:
             for patch in block.patches.inlet:
-                patch.apply()
+                patch.apply(advanced)
             for patch in block.patches.outlet:
-                patch.apply()
+                patch.apply(advanced)
             for patch in block.patches.mixing:
-                patch.apply()
+                patch.apply(advanced)
 
         # Non-matching interfaces before the periodic seams, so a node shared
         # by both ends up periodic-consistent.
@@ -1067,10 +1093,15 @@ class Grid(_LabelledList):
     def calculate_wdist(self, limit_pitch=np.inf, ignore_inviscid=False):
         """Calculate each node's distance to the nearest wall, row by row.
 
-        This method creates a pitchwise-repeated grid to include neighboring passages,
-        extracts all wall nodes from the repeated blocks, builds a KDTree for efficient
-        nearest neighbor search, and calculates the distance from each node to the
-        nearest wall surface.
+        The distance is a straight line to the nearest point of a wall face, not to
+        the nearest wall node, which is further where the grid lines meet the wall at
+        a slant. The walls of the passages either side count too. The faces looked at
+        are those that meet at the wall nodes nearest each node, so that beside faces
+        much longer than they are wide, a few distances come out somewhat large.
+
+        The two sides of a cusp count as walls, though flow crosses them. Were they
+        not, the distance, and a mixing length with it, would go from nothing at the
+        trailing edge to its limit within the length of the cusp.
 
         Parameters
         ----------
@@ -1382,13 +1413,15 @@ class Grid(_LabelledList):
             )
         if not a:
             return 0.0
-        a = np.concatenate(a)
-        b = np.concatenate(b)
+        # The paired nodes alone, few of the grid's, and each pair as places
+        # among them
+        nodes, place = np.unique(np.concatenate(a + b), return_inverse=True)
+        a, b = np.split(place, 2)
 
-        # Label every node with the least id joined to it, through any chain
+        # Label every node with the least place joined to it, through any chain
         # of pairs, by passing the least label across each pair until none
         # changes
-        label = np.arange(offset[-1])
+        label = np.arange(nodes.size)
         while True:
             least = np.minimum(label[a], label[b])
             new = label.copy()
@@ -1400,7 +1433,6 @@ class Grid(_LabelledList):
             label = new
 
         # Coordinates of every paired node, in double precision
-        nodes = np.unique(np.concatenate([a, b]))
         bid = np.searchsorted(offset, nodes, side="right") - 1
         xrt = np.empty((nodes.size, 3))
         pitch = np.empty(nodes.size)
@@ -1412,9 +1444,8 @@ class Grid(_LabelledList):
 
         # Each set's least node is its reference: move every member onto the
         # reference's pitch, average, and move each back by its own pitches
-        _, group = np.unique(label[nodes], return_inverse=True)
-        ref = np.searchsorted(nodes, label[nodes])
-        n_pitch = np.round((xrt[:, 2] - xrt[ref, 2]) / pitch)
+        _, group = np.unique(label, return_inverse=True)
+        n_pitch = np.round((xrt[:, 2] - xrt[label, 2]) / pitch)
         t_ref = xrt[:, 2] - n_pitch * pitch
         count = np.bincount(group)
         mean = np.column_stack(
@@ -2283,6 +2314,10 @@ class GridConnectivity:
         """Exchange boundary tau/q across periodic patches, face-buffer form."""
         return self._get_communicator().exchange_faces()
 
+    def exchange_step(self, fresh=True):
+        """Exchange across mixing planes how far each side is to go."""
+        return self._get_communicator().exchange_step(fresh)
+
     def pair(self, rtol=1e-5):
         """Pair patches of the specified type, caching the result.
 
@@ -2435,7 +2470,8 @@ def _calculate_wdist_row(grid, limit_pitch=np.inf, ignore_inviscid=False):
 
     If ``limit_pitch`` is finite, the (nondimensional) wall distance is capped
     at ``limit_pitch`` times the row's reference blade pitch. With
-    ``ignore_inviscid``, slip walls are not walls to measure distance to.
+    ``ignore_inviscid``, slip walls are not walls to measure distance to. The
+    sides of a cusp always are.
     """
 
     # Reference pitch for this row, nondimensionalised by L_ref (shared per row)
@@ -2445,40 +2481,68 @@ def _calculate_wdist_row(grid, limit_pitch=np.inf, ignore_inviscid=False):
     pitch_ref_nd = 2.0 * np.pi * r_ref_nd / grid[0].Nb
     wdist_cap = limit_pitch * pitch_ref_nd
 
-    # Collect nondim polar coordinates
-    xrt_wall = []
-    for block in grid:
-        non_wall = block.patches.slip if ignore_inviscid else None
-        xrt_wall.append(block.xrt_nd[block._get_wall_nodes(non_wall), :])
-
-    n_wall = sum(x.shape[0] for x in xrt_wall)
+    # The nodes on wall faces, and the faces as four nodes in order round each
+    xyz = [_cartesian(block) for block in grid]
+    xyz_wall, face, n_wall = [], [], 0
+    for block, xyz_block in zip(grid, xyz):
+        non_wall = block.patches.slip if ignore_inviscid else block.patches.permeable
+        cusp = block.patches.cusp
+        non_wall = [patch for patch in non_wall if patch not in cusp]
+        node, face_block = np.unique(_wall_faces(block, non_wall), return_inverse=True)
+        xyz_wall.append(xyz_block[node])
+        face.append(face_block.reshape(-1, 4) + n_wall)
+        n_wall += len(node)
     if n_wall == 0:
         raise ValueError("No wall nodes found; all faces are permeable.")
 
     # Repeat +/- a pitch for periodicity
-    xrt_wall = np.tile(np.concatenate(xrt_wall, axis=0), (3, 1))
-    xrt_wall[:n_wall, 2] -= grid[0].pitch
-    xrt_wall[n_wall : 2 * n_wall, 2] += grid[0].pitch
+    xyz_wall, face = np.concatenate(xyz_wall), np.concatenate(face)
+    turned = []
+    for angle in (0.0, -2.0 * np.pi / grid[0].Nb, 2.0 * np.pi / grid[0].Nb):
+        x, y, z = xyz_wall.T
+        cos, sin = np.cos(angle), np.sin(angle)
+        turned.append(np.stack([x, y * cos - z * sin, y * sin + z * cos], axis=1))
+    xyz_wall = np.concatenate(turned)
+    face = np.concatenate([face, face + n_wall, face + 2 * n_wall]).astype(np.int32)
+    kdtree = KDTree(xyz_wall)
 
-    # Scale theta by r to get pseudo-Cartesian coordinates for KDTree
-    xrt_wall[:, 2] *= xrt_wall[:, 1]
-    kdtree = KDTree(xrt_wall)
+    # Look for wall nodes no further than the cap and the size of a face: any face
+    # nearer than the cap has a node nearer than that. A node without comes back as
+    # infinity, and an index past the last wall node.
+    bound = None
+    if np.isfinite(wdist_cap):
+        diagonal = xyz_wall[face[:, :2]] - xyz_wall[face[:, 2:]]
+        bound = 1.001 * wdist_cap + np.linalg.norm(diagonal, axis=2).max()
 
-    # Calculate distances for each block in the original grid
-    for block in grid:
-        #
-        # Get pseudo-Cartesian coordinates for block nodes
-        xrt_block = block.xrt_nd.reshape(-1, 3).copy()
-        xrt_block[:, 2] *= xrt_block[:, 1]
+    for block, xyz_block in zip(grid, xyz):
+        # Cap at the mixing-length limit first (no-op when limit_pitch is inf), which
+        # spares the faces further than that
+        distances, near = kdtree.query(xyz_block, _N_NEAR, distance_upper_bound=bound)
+        distances = np.minimum(distances[:, 0], wdist_cap)
+        _meshfort.wall_face_distance(
+            xyz_block.T, xyz_wall.T, face.T, near.astype(np.int32).T, distances
+        )
+        distances = distances.astype(np.float32).reshape(block.shape)
+        block._set_data_by_keys(("wdist",), distances)
 
-        # Query KDTree for nearest wall distances
-        distances, _ = kdtree.query(xrt_block)
 
-        # Cap at the mixing-length limit (no-op when limit_pitch is inf)
-        np.minimum(distances, wdist_cap, out=distances)
+def _cartesian(block):
+    """Nondimensional Cartesian coordinates of a block's nodes, one a row."""
+    x, r, t = block.xrt_nd.reshape(-1, 3).astype(np.float64).T
+    return np.stack([x, r * np.cos(t), r * np.sin(t)], axis=1)
 
-        # Reshape distances back to block shape and store
-        block._set_data_by_keys(("wdist",), distances.reshape(block.shape))
+
+def _wall_faces(block, non_wall):
+    """The four nodes of each wall face of a block, in order round it, as rows of
+    :func:`_cartesian`. The faces of the patches `non_wall` are left out."""
+    node = np.arange(np.prod(block.shape)).reshape(block.shape)
+    faces = []
+    for axis, free in enumerate(block._get_face_wall_arrays(non_wall)):
+        for end in (0, -1):
+            n = node.take(end, axis)
+            corners = [n[:-1, :-1], n[1:, :-1], n[1:, 1:], n[:-1, 1:]]
+            faces.append(np.stack(corners, axis=-1)[free.take(end, axis) == 0])
+    return np.concatenate(faces)
 
 
 class GridConnectivityManager:

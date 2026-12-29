@@ -179,12 +179,12 @@ class PeriodicCommunicator:
         regression here -- both ends are the same block -- which is why the
         gate for this is a two-block case.
         """
-        for (bid, pid), ((nxbid, nxpid), _) in self.pairs.items():
-            key1, key2 = (bid, pid), (nxbid, nxpid)
-            faces1 = self._grid[bid].tau_q_faces
-            faces2 = self._grid[nxbid].tau_q_faces
-            f1 = faces1[self.face_of[key1]]
-            f2 = faces2[self.face_of[key2]]
+        # Carve each block's buffers once, not once for every pair it is in
+        blocks = {bid for bid, _ in self.face_of}
+        faces = {bid: self._grid[bid].tau_q_faces for bid in blocks}
+        for key1, (key2, _) in self.pairs.items():
+            f1 = faces[key1[0]][self.face_of[key1]]
+            f2 = faces[key2[0]][self.face_of[key2]]
             idx1 = self.ij_face_flat[key1]
             idx2 = self.ij_face_flat[key2]
             ember.fortran.copy_faces_by_ij(f1, f2, idx1, idx2)

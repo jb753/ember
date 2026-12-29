@@ -1,0 +1,108 @@
+name: Ports of the implicit solver
+
+# A quick look at the implicit solver's C on every system it is built for: one
+# Python, no wheels, and only its own tests. ci.yml still does all of it.
+on:
+  push:
+    branches: [ports]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ports-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  implicit:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    env:
+      UV_PYTHON: "3.13"
+      UV_NO_SYNC: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Set up MinGW-w64 gfortran
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2.34.0
+        with:
+          msystem: MINGW64
+          install: mingw-w64-x86_64-gcc-fortran
+          path-type: inherit
+
+      - name: Set up gfortran
+        if: runner.os == 'macOS'
+        run: brew install gcc
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Python packages
+        run: |
+          uv venv
+          uv pip install numpy pykdtree pyyaml pytest pytest-xdist setuptools setuptools-scm meson ninja
+
+      # The Fortran is slow to compile and seldom changes. Not keyed on setup.py: after
+      # a change to the Fortran flags there, delete the caches
+      - name: Compiled Fortran of an earlier run
+        id: fortran
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            src/ember/fortran.*
+            src/ember/_meshfort.*
+          key: fortran-${{ matrix.os }}-${{ hashFiles('src/ember/_fortran/**', 'src/ember/_mesh/**') }}
+
+      - name: Build in place
+        env:
+          FORTRAN_CACHED: ${{ steps.fortran.outputs.cache-hit }}
+        run: |
+          uv run python -m setuptools_scm --force-write-version-files
+          uv run python - <<'EOF'
+          import os
+          import sys
+
+          sys.path.insert(0, os.getcwd())
+          import setup
+          from setuptools import Distribution
+
+          extensions = setup.build_extensions()
+          if os.environ["FORTRAN_CACHED"] == "true":
+              extensions = [e for e in extensions if "_implicit" in e.name]
+          assert any("_implicit" in e.name for e in extensions)
+          options = {"ext_modules": extensions, "package_dir": {"": "src"}}
+          build = setup.F2PyBuildExt(Distribution(options))
+          build.inplace = True
+          build.ensure_finalized()
+          build.run()
+          EOF
+
+      - name: Put the compiler's libraries by the extensions
+        # As delvewheel does in a wheel: Windows does not look for them on PATH
+        if: runner.os == 'Windows'
+        run: |
+          bin=$(dirname "$(command -v gfortran)")
+          cp "$bin"/lib{gfortran,gomp,gcc_s,quadmath,winpthread}*.dll src/ember/
+          ls src/ember/*.dll src/ember/*.pyd
+
+      - name: The kernels are there
+        env:
+          PYTHONPATH: src
+        run: uv run python -c "from ember import _implicit; assert _implicit.available()"
+
+      - name: Test
+        env:
+          PYTHONPATH: src
+          OMP_NUM_THREADS: "2"
+        run: uv run pytest tests/test_implicit.py -n auto --dist worksteal --durations 5

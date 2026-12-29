@@ -1,9 +1,9 @@
-r"""Flow data on an unstructured triangulated surface.
+r"""Flow data on an unstructured surface.
 
 An :class:`UnstructuredBlock` joins a one-dimensional
-:class:`~ember.block.Block` of flow data at a set of nodes to the triangular
-faces that connect them. It is what :func:`ember.cut.unstructured` returns,
-and it is accepted by the integrals and averages in :mod:`ember.average`
+:class:`~ember.block.Block` of flow data at a set of nodes to the triangular or
+quadrilateral faces that connect them. It is what :func:`ember.cut.unstructured`
+returns, and it is accepted by the integrals and averages in :mod:`ember.average`
 alongside a structured 2D cut.
 
 Each node is stored once, however many faces share it. The flow is set and
@@ -18,7 +18,7 @@ The nodes are built as any other block, and then joined by their faces::
     nodes.set_fluid(fluid)
     nodes.set_P_T(P, T)
     nodes.set_Vxrt(Vxrt)
-    u = UnstructuredBlock(nodes, i_face)  # int, shape (n_face, 3)
+    u = UnstructuredBlock(nodes, i_face)  # int, shape (n_face, 3 or 4)
 
 .. autosummary::
 
@@ -48,11 +48,11 @@ def _nodes_like(block, n_node):
 
 class UnstructuredBlock:
     def __init__(self, nodes, i_face):
-        r"""Join flow data at a set of nodes into a triangulated surface.
+        r"""Join flow data at a set of nodes into a surface.
 
-        Each face is a triple of node indices :math:`(A, B, C)`. Its area
-        vector, :attr:`dA`, follows the right-hand rule around
-        :math:`A \to B \to C` in the pseudo-Cartesian space
+        Each face is three node indices :math:`(A, B, C)` or four :math:`(A, B, C,
+        D)`, in order round it. Its area vector, :attr:`dA`, follows the
+        right-hand rule around :math:`A \to B \to C` in the pseudo-Cartesian space
         :math:`(x, r, r\theta)`, the same sense as the face areas of a
         structured cut.
 
@@ -61,16 +61,12 @@ class UnstructuredBlock:
         read-only; to change them, or the number of nodes, build a new
         :class:`UnstructuredBlock`.
 
-        A volume mesh would extend this class rather than replace it: each
-        face would also store the cells either side of it, and the cells,
-        their volumes and their node lists would be derived from those.
-
         Parameters
         ----------
         nodes : Block, shape (n_node,)
             Flow data at the nodes.
-        i_face : array_like of int, shape (n_face, 3)
-            Indices into `nodes` of the three nodes of each face, each in
+        i_face : array_like of int, shape (n_face, 3 or 4)
+            Indices into `nodes` of the nodes of each face, each in
             ``[0, n_node)``. Their order sets the direction of the face's
             area vector by the right-hand rule.
 
@@ -81,8 +77,10 @@ class UnstructuredBlock:
         i_face = np.asarray(i_face)
         if not np.issubdtype(i_face.dtype, np.integer):
             raise TypeError(f"Faces must be integer indices, got {i_face.dtype}.")
-        if i_face.ndim != 2 or i_face.shape[1] != 3:
-            raise ValueError(f"Faces must have shape (n_face, 3), got {i_face.shape}.")
+        if i_face.ndim != 2 or i_face.shape[1] not in (3, 4):
+            raise ValueError(
+                f"Faces must have shape (n_face, 3 or 4), got {i_face.shape}."
+            )
         if i_face.size and (i_face.min() < 0 or i_face.max() >= n_node):
             raise ValueError(
                 f"Face indices must lie in [0, {n_node}), got "
@@ -103,17 +101,19 @@ class UnstructuredBlock:
         return np.mean(np.asarray(nodal)[self._i_face], axis=1)
 
     @classmethod
-    def from_structured(cls, block):
-        """Triangulate a structured 2D cut.
+    def from_structured(cls, block, split=True):
+        """Take a structured 2D cut as a surface.
 
-        Every node of `block` becomes a node of the result, and every quad
+        Every node of `block` becomes a node of the result. By default every quad
         face is split into two triangles, giving ``n_face = 2 (ni - 1) (nj -
         1)`` faces. The metadata of `block` come across, but not its patches.
 
         Parameters
         ----------
         block : Block, shape (ni, nj)
-            2D structured block to triangulate.
+            2D structured block to convert.
+        split : bool, optional
+            Split the faces. If False, keep them as quadrilaterals.
 
         Returns
         -------
@@ -122,7 +122,7 @@ class UnstructuredBlock:
             ``(i, j)`` of `block` being node ``i + ni * j``.
         """
         if block.ndim != 2:
-            raise ValueError(f"Only a 2D block can be triangulated, got {block.ndim}D.")
+            raise ValueError(f"Only a 2D block can be a surface, got {block.ndim}D.")
 
         # Every structured quad becomes two triangles:
         #
@@ -145,6 +145,9 @@ class UnstructuredBlock:
         v01 = v00 + ni
         v11 = v00 + ni + 1
         v10 = v00 + 1
+
+        if not split:
+            return cls(nodes, np.column_stack([v00, v01, v11, v10]))
 
         # Triangle A is (i,j), (i,j+1), (i+1,j+1); B is (i,j), (i+1,j+1),
         # (i+1,j). Interleave A and B quad by quad.
@@ -184,11 +187,12 @@ class UnstructuredBlock:
 
         See :ref:`face-areas` for the calculation.
         """
-        return ember.block._get_da_tri(self._nodes._xrt_nd[self._i_face])
+        return ember.block._get_da_poly(self._nodes._xrt_nd[self._i_face])
 
     @property
     def i_face(self):
-        """Node indices of each face, read-only int32, shape ``(n_face, 3)``."""
+        """Node indices of each face in order round it, read-only int32, shape
+        ``(n_face, 3)`` or ``(n_face, 4)``."""
         return self._i_face
 
     @property

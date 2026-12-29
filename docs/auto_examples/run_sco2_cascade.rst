@@ -313,7 +313,7 @@ The solver's defaults suit this case as they did the perfect gas.
 
  .. code-block:: none
 
-    Mass flow error: -0.00%
+    Mass flow error: 0.07%
 
 
 
@@ -358,7 +358,7 @@ They will be wanted again once the cascade is throttled.
 
  .. code-block:: none
 
-    Pressure rise 0.410, loss 0.0053, mass flow 51.34 kg/s
+    Pressure rise 0.410, loss 0.0052, mass flow 51.35 kg/s
 
 
 
@@ -569,9 +569,9 @@ rise across the blade is much as it was, but the loss has grown.
  .. code-block:: none
 
     Outlet pressure 7.298 -> 7.348 MPa
-    Mass flow       51.34 -> 48.73 kg/s
+    Mass flow       51.35 -> 48.73 kg/s
     Pressure rise   0.410 -> 0.403
-    Loss            0.0053 -> 0.0080
+    Loss            0.0052 -> 0.0080
 
 
 
@@ -579,7 +579,7 @@ rise across the blade is much as it was, but the loss has grown.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (17 minutes 58.985 seconds)
+   **Total running time of the script:** (9 minutes 59.169 seconds)
 
 
 .. _sphx_glr_download_auto_examples_run_sco2_cascade.py:

@@ -4,6 +4,7 @@ Anything that calls a threaded kernel must import this module first, as it is wh
 holds ember to one thread when the user has not asked for more.
 """
 
+import math
 import os
 
 import numpy as np
@@ -123,7 +124,7 @@ def carve_view(buf, *shapes):
         If the packed views would not fit within `buf`.
     """
     flat = buf.reshape(-1, order="F")
-    counts = [int(np.prod(shape)) for shape in shapes]
+    counts = [math.prod(shape) for shape in shapes]
     if sum(counts) > flat.size:
         raise ValueError(
             f"carve_view: {sum(counts)} elements requested "

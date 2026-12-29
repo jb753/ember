@@ -12,6 +12,8 @@ import numbers
 
 logger = logging.getLogger(__name__)
 
+_IS_OF_TYPE = {}  # By the name of a type of patch, whether each type met is of it
+
 
 def _is_index(key):
     """Whether ``key`` is an integer index, Python or numpy; a bool is refused.
@@ -19,6 +21,9 @@ def _is_index(key):
     A bool is an int to Python, but nobody means ``True`` as item 1, and a list
     of them reads as a mask, so it raises rather than indexing quietly.
     """
+    # Settle the usual case first: the test against numbers.Integral is slow
+    if type(key) is int:
+        return True
     if isinstance(key, bool):
         raise TypeError(f"{key!r} is a bool, not an index")
     return isinstance(key, numbers.Integral)
@@ -30,8 +35,13 @@ def _of_type(patches, name):
     # ember.block, so the lookup is made at call time.
     import ember.patch  # noqa: PLC0415
 
-    cls = getattr(ember.patch, name)
-    return [p for p in patches if isinstance(p, cls)]
+    # Asked once of each type and not of each patch, as this is called often in a step
+    # and the test is slow with an abstract base class. Some names are of a tuple.
+    is_one = _IS_OF_TYPE.setdefault(name, {})
+    for p in patches:
+        if type(p) not in is_one:
+            is_one[type(p)] = issubclass(type(p), getattr(ember.patch, name))
+    return [p for p in patches if is_one[type(p)]]
 
 
 class _LabelledList:

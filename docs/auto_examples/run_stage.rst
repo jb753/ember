@@ -478,7 +478,7 @@ passages of each row. Each sheet carries the number of blades of its row.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (23 minutes 45.461 seconds)
+   **Total running time of the script:** (11 minutes 43.506 seconds)
 
 
 .. _sphx_glr_download_auto_examples_run_stage.py:

@@ -5,6 +5,24 @@ ember roughly follows `semantic versioning <https://semver.org/>`_ starting at
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.
 
+.. _v0.10.0:
+
+0.10.0 (2026-12-29)
+-------------------
+
+* Add ``ember.implicit``, which reaches a steady solution in hundreds of steps,
+  not thousands. Non-matching and cooling patches are not supported
+* Add ``split=False`` to ``UnstructuredBlock.from_structured``, to keep quadrilaterals
+* Measure theta from the centre of each face in the area vectors of an
+  ``UnstructuredBlock``. Flows and averages through some cuts change
+* Fix energy and angular momentum crossing a cusp with no net mass flow
+* Count the sides of a cusp as walls in ``Grid.calculate_wdist``. Losses may change
+* Measure ``Grid.calculate_wdist`` to wall faces, not wall nodes. Losses change on
+  meshes with grid lines at a slant to the wall
+* Fix deprecation warnings under numpy 2.6
+* Provide wheels for ARM Linux
+* Make ``Grid.snap_periodic`` faster, and the solver on many blocks or threads
+
 .. _v0.9.1:
 
 0.9.1 (2026-12-23)

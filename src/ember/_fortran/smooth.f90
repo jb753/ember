@@ -438,17 +438,23 @@ end subroutine smooth3d_const_plane
 ! is no longer symmetric and that proof does not carry over. Linear exactness
 ! is a per-row property and does survive; non-amplification is not claimed.
 !
-! Because L and CFL are gone the operator is exactly separable, so it is
-! assembled as three independent passes over the *original* field accumulated
-! into dx (pass I assigns, passes J and K add), then applied as x = x + dx.
+! Because L and CFL are gone the operator is exactly separable, so each k-plane
+! is assembled as three independent passes over the *original* field accumulated
+! into dx (pass I assigns, passes J and K add). Once every plane of a component
+! is assembled, it is applied as x = x + dx.
+!
+! Threads share out the k-planes of each phase: the sensor, and then for each
+! component dx and its addition to x. Every phase ends in a barrier, so x is
+! never written while a neighbouring plane still reads it, and the result is
+! bitwise the same at any thread count.
 !
 ! Working arrays (caller pre-allocates):
-!   sf2n(ni,nj,nk,3)   - nodal 2nd-order factors (P and T limbs max'd in place)
+!   sf2n(ni,nj,nk,3)   - nodal 2nd-order factors (the larger of the P and T sensors)
 !   dx(ni,nj,nk)       - accumulated delta per component
 !
-! The shared helper used by smooth3d_adaptive, below:
-!   accumulate_curvature_sensor -- weighted Jameson sensor on a scalar at nodes,
-!                                  max-accumulated over the 3 directions
+! The helpers used by smooth3d_adaptive, below, each doing one k-plane:
+!   smooth3d_adaptive_sensor -- the capped second-order factors sf2n
+!   smooth3d_adaptive_plane  -- the delta dx of one component
 !
 ! Requires ni,nj,nk >= 5.
 !
@@ -472,226 +478,245 @@ subroutine smooth3d_adaptive( &
     real,    intent(inout) :: sf2n(ni, nj, nk, 3)
     real,    intent(inout) :: dx(ni, nj, nk)
 
-    real, parameter :: c16 = 1e0 / 6e0
-
-    integer :: i, j, k, ip
-    real :: s2, s4
+    integer :: k, ip
 
     if (ni < 5 .or. nj < 5 .or. nk < 5) then
         stop 'smooth3d_adaptive: ni,nj,nk must be >= 5'
     end if
 
-    ! ================================================================
-    ! Step A: combined P/T sensor and blend
-    ! ================================================================
+    !$omp parallel default(shared) private(k, ip)
 
-    sf2n = 0e0
-    call accumulate_curvature_sensor(P, sf2P, sf2n, ni, nj, nk)
-    call accumulate_curvature_sensor(T, sf2T, sf2n, ni, nj, nk)
-    ! The sensor reaches 1 at a sharp enough feature, so sf2n can reach the
-    ! weight itself. A row amplifies a node-to-node wiggle once its factor
-    ! passes 0.5 at a block face (the m = 1 row multiplies it by 1 - 4 s2) or
-    ! once the three directions sum past 1 inside: cap it below both.
-    sf2n = min(sf2n, s2max)
-
-    ! ================================================================
-    ! Step B: three separable passes into dx, then apply
-    ! ================================================================
+    !$omp do schedule(static)
+    do k = 1, nk
+        call smooth3d_adaptive_sensor(P, T, sf2P, sf2T, s2max, sf2n, k, ni, nj, nk)
+    end do
+    !$omp end do
 
     do ip = 1, np
-
-        ! ------------------------------------------------------------
-        ! PASS I (assigns dx). The i interior vectorises; i=1,2,ni-1,ni
-        ! are four branch-free columns.
-        ! ------------------------------------------------------------
+        !$omp do schedule(static)
         do k = 1, nk
-            do j = 1, nj
-                do i = 3, ni-2
-                    s2 = sf2n(i,j,k,1)
-                    s4 = max(sf4 - s2, 0e0)
-                    dx(i,j,k) = &
-                        s2 * 0.5e0 * (x(i-1,j,k,ip) - 2e0*x(i,j,k,ip) + x(i+1,j,k,ip)) &
-                        - s4 * c16 * (x(i-2,j,k,ip) - 4e0*x(i-1,j,k,ip) &
-                            + 6e0*x(i,j,k,ip) - 4e0*x(i+1,j,k,ip) + x(i+2,j,k,ip))
-                end do
+            call smooth3d_adaptive_plane(x(1,1,1,ip), sf2n, dx, sf4, k, ni, nj, nk)
+        end do
+        !$omp end do
+        !$omp do schedule(static)
+        do k = 1, nk
+            x(:,:,k,ip) = x(:,:,k,ip) + dx(:,:,k)
+        end do
+        !$omp end do
+    end do
 
-                s2 = sf2n(1,j,k,1)
-                s4 = max(sf4 - s2, 0e0)
-                dx(1,j,k) = -(s2 + s4 * c16) &
-                    * (x(1,j,k,ip) - 2e0*x(2,j,k,ip) + x(3,j,k,ip))
+    !$omp end parallel
 
-                s2 = sf2n(2,j,k,1)
-                s4 = max(sf4 - s2, 0e0)
-                dx(2,j,k) = &
-                    s2 * 0.5e0 * (x(1,j,k,ip) - 2e0*x(2,j,k,ip) + x(3,j,k,ip)) &
-                    - s4 * c16 * (-2e0*x(1,j,k,ip) + 5e0*x(2,j,k,ip) &
-                        - 4e0*x(3,j,k,ip) + x(4,j,k,ip))
+end subroutine smooth3d_adaptive
 
-                s2 = sf2n(ni-1,j,k,1)
-                s4 = max(sf4 - s2, 0e0)
-                dx(ni-1,j,k) = &
-                    s2 * 0.5e0 * (x(ni-2,j,k,ip) - 2e0*x(ni-1,j,k,ip) + x(ni,j,k,ip)) &
-                    - s4 * c16 * (-2e0*x(ni,j,k,ip) + 5e0*x(ni-1,j,k,ip) &
-                        - 4e0*x(ni-2,j,k,ip) + x(ni-3,j,k,ip))
 
-                s2 = sf2n(ni,j,k,1)
-                s4 = max(sf4 - s2, 0e0)
-                dx(ni,j,k) = -(s2 + s4 * c16) &
-                    * (x(ni,j,k,ip) - 2e0*x(ni-1,j,k,ip) + x(ni-2,j,k,ip))
-            end do
+! The delta of one component on plane k, assigned to dx(:,:,k): three separable
+! passes that read only the original x.
+subroutine smooth3d_adaptive_plane(x, sf2n, dx, sf4, k, ni, nj, nk)
+    implicit none
+    !GCC$ ATTRIBUTES noinline :: smooth3d_adaptive_plane
+    integer, intent(in) :: k, ni, nj, nk
+    real,    intent(in) :: sf4
+    real,    intent(in) :: x(ni, nj, nk)
+    real,    intent(in) :: sf2n(ni, nj, nk, 3)
+    real,    intent(inout) :: dx(ni, nj, nk)
+
+    real, parameter :: c16 = 1e0 / 6e0
+
+    integer :: i, j
+    real :: s2, s4
+
+    ! ------------------------------------------------------------
+    ! PASS I (assigns dx). The i interior vectorises; i=1,2,ni-1,ni
+    ! are four branch-free columns.
+    ! ------------------------------------------------------------
+    do j = 1, nj
+        do i = 3, ni-2
+            s2 = sf2n(i,j,k,1)
+            s4 = max(sf4 - s2, 0e0)
+            dx(i,j,k) = &
+                s2 * 0.5e0 * (x(i-1,j,k) - 2e0*x(i,j,k) + x(i+1,j,k)) &
+                - s4 * c16 * (x(i-2,j,k) - 4e0*x(i-1,j,k) &
+                    + 6e0*x(i,j,k) - 4e0*x(i+1,j,k) + x(i+2,j,k))
         end do
 
-        ! ------------------------------------------------------------
-        ! PASS J (adds). The j-class branch is outside do i, so every
-        ! body vectorises over i.
-        ! ------------------------------------------------------------
-        do k = 1, nk
-            do i = 1, ni
-                s2 = sf2n(i,1,k,2)
-                s4 = max(sf4 - s2, 0e0)
-                dx(i,1,k) = dx(i,1,k) - (s2 + s4 * c16) &
-                    * (x(i,1,k,ip) - 2e0*x(i,2,k,ip) + x(i,3,k,ip))
-            end do
-            do i = 1, ni
-                s2 = sf2n(i,2,k,2)
-                s4 = max(sf4 - s2, 0e0)
-                dx(i,2,k) = dx(i,2,k) &
-                    + s2 * 0.5e0 * (x(i,1,k,ip) - 2e0*x(i,2,k,ip) + x(i,3,k,ip)) &
-                    - s4 * c16 * (-2e0*x(i,1,k,ip) + 5e0*x(i,2,k,ip) &
-                        - 4e0*x(i,3,k,ip) + x(i,4,k,ip))
-            end do
-            do j = 3, nj-2
-                do i = 1, ni
-                    s2 = sf2n(i,j,k,2)
-                    s4 = max(sf4 - s2, 0e0)
-                    dx(i,j,k) = dx(i,j,k) &
-                        + s2 * 0.5e0 * (x(i,j-1,k,ip) - 2e0*x(i,j,k,ip) + x(i,j+1,k,ip)) &
-                        - s4 * c16 * (x(i,j-2,k,ip) - 4e0*x(i,j-1,k,ip) &
-                            + 6e0*x(i,j,k,ip) - 4e0*x(i,j+1,k,ip) + x(i,j+2,k,ip))
-                end do
-            end do
-            do i = 1, ni
-                s2 = sf2n(i,nj-1,k,2)
-                s4 = max(sf4 - s2, 0e0)
-                dx(i,nj-1,k) = dx(i,nj-1,k) &
-                    + s2 * 0.5e0 * (x(i,nj-2,k,ip) - 2e0*x(i,nj-1,k,ip) + x(i,nj,k,ip)) &
-                    - s4 * c16 * (-2e0*x(i,nj,k,ip) + 5e0*x(i,nj-1,k,ip) &
-                        - 4e0*x(i,nj-2,k,ip) + x(i,nj-3,k,ip))
-            end do
-            do i = 1, ni
-                s2 = sf2n(i,nj,k,2)
-                s4 = max(sf4 - s2, 0e0)
-                dx(i,nj,k) = dx(i,nj,k) - (s2 + s4 * c16) &
-                    * (x(i,nj,k,ip) - 2e0*x(i,nj-1,k,ip) + x(i,nj-2,k,ip))
-            end do
-        end do
+        s2 = sf2n(1,j,k,1)
+        s4 = max(sf4 - s2, 0e0)
+        dx(1,j,k) = -(s2 + s4 * c16) &
+            * (x(1,j,k) - 2e0*x(2,j,k) + x(3,j,k))
 
-        ! ------------------------------------------------------------
-        ! PASS K (adds). The k-class branch is outside do j, do i.
-        ! ------------------------------------------------------------
+        s2 = sf2n(2,j,k,1)
+        s4 = max(sf4 - s2, 0e0)
+        dx(2,j,k) = &
+            s2 * 0.5e0 * (x(1,j,k) - 2e0*x(2,j,k) + x(3,j,k)) &
+            - s4 * c16 * (-2e0*x(1,j,k) + 5e0*x(2,j,k) &
+                - 4e0*x(3,j,k) + x(4,j,k))
+
+        s2 = sf2n(ni-1,j,k,1)
+        s4 = max(sf4 - s2, 0e0)
+        dx(ni-1,j,k) = &
+            s2 * 0.5e0 * (x(ni-2,j,k) - 2e0*x(ni-1,j,k) + x(ni,j,k)) &
+            - s4 * c16 * (-2e0*x(ni,j,k) + 5e0*x(ni-1,j,k) &
+                - 4e0*x(ni-2,j,k) + x(ni-3,j,k))
+
+        s2 = sf2n(ni,j,k,1)
+        s4 = max(sf4 - s2, 0e0)
+        dx(ni,j,k) = -(s2 + s4 * c16) &
+            * (x(ni,j,k) - 2e0*x(ni-1,j,k) + x(ni-2,j,k))
+    end do
+
+    ! ------------------------------------------------------------
+    ! PASS J (adds). The j-class branch is outside do i, so every
+    ! body vectorises over i.
+    ! ------------------------------------------------------------
+    do i = 1, ni
+        s2 = sf2n(i,1,k,2)
+        s4 = max(sf4 - s2, 0e0)
+        dx(i,1,k) = dx(i,1,k) - (s2 + s4 * c16) &
+            * (x(i,1,k) - 2e0*x(i,2,k) + x(i,3,k))
+    end do
+    do i = 1, ni
+        s2 = sf2n(i,2,k,2)
+        s4 = max(sf4 - s2, 0e0)
+        dx(i,2,k) = dx(i,2,k) &
+            + s2 * 0.5e0 * (x(i,1,k) - 2e0*x(i,2,k) + x(i,3,k)) &
+            - s4 * c16 * (-2e0*x(i,1,k) + 5e0*x(i,2,k) &
+                - 4e0*x(i,3,k) + x(i,4,k))
+    end do
+    do j = 3, nj-2
+        do i = 1, ni
+            s2 = sf2n(i,j,k,2)
+            s4 = max(sf4 - s2, 0e0)
+            dx(i,j,k) = dx(i,j,k) &
+                + s2 * 0.5e0 * (x(i,j-1,k) - 2e0*x(i,j,k) + x(i,j+1,k)) &
+                - s4 * c16 * (x(i,j-2,k) - 4e0*x(i,j-1,k) &
+                    + 6e0*x(i,j,k) - 4e0*x(i,j+1,k) + x(i,j+2,k))
+        end do
+    end do
+    do i = 1, ni
+        s2 = sf2n(i,nj-1,k,2)
+        s4 = max(sf4 - s2, 0e0)
+        dx(i,nj-1,k) = dx(i,nj-1,k) &
+            + s2 * 0.5e0 * (x(i,nj-2,k) - 2e0*x(i,nj-1,k) + x(i,nj,k)) &
+            - s4 * c16 * (-2e0*x(i,nj,k) + 5e0*x(i,nj-1,k) &
+                - 4e0*x(i,nj-2,k) + x(i,nj-3,k))
+    end do
+    do i = 1, ni
+        s2 = sf2n(i,nj,k,2)
+        s4 = max(sf4 - s2, 0e0)
+        dx(i,nj,k) = dx(i,nj,k) - (s2 + s4 * c16) &
+            * (x(i,nj,k) - 2e0*x(i,nj-1,k) + x(i,nj-2,k))
+    end do
+
+    ! ------------------------------------------------------------
+    ! PASS K (adds). The k-class branch is outside do j, do i.
+    ! ------------------------------------------------------------
+    if (k == 1) then
         do j = 1, nj
             do i = 1, ni
                 s2 = sf2n(i,j,1,3)
                 s4 = max(sf4 - s2, 0e0)
                 dx(i,j,1) = dx(i,j,1) - (s2 + s4 * c16) &
-                    * (x(i,j,1,ip) - 2e0*x(i,j,2,ip) + x(i,j,3,ip))
+                    * (x(i,j,1) - 2e0*x(i,j,2) + x(i,j,3))
             end do
         end do
+    else if (k == 2) then
         do j = 1, nj
             do i = 1, ni
                 s2 = sf2n(i,j,2,3)
                 s4 = max(sf4 - s2, 0e0)
                 dx(i,j,2) = dx(i,j,2) &
-                    + s2 * 0.5e0 * (x(i,j,1,ip) - 2e0*x(i,j,2,ip) + x(i,j,3,ip)) &
-                    - s4 * c16 * (-2e0*x(i,j,1,ip) + 5e0*x(i,j,2,ip) &
-                        - 4e0*x(i,j,3,ip) + x(i,j,4,ip))
+                    + s2 * 0.5e0 * (x(i,j,1) - 2e0*x(i,j,2) + x(i,j,3)) &
+                    - s4 * c16 * (-2e0*x(i,j,1) + 5e0*x(i,j,2) &
+                        - 4e0*x(i,j,3) + x(i,j,4))
             end do
         end do
-        do k = 3, nk-2
-            do j = 1, nj
-                do i = 1, ni
-                    s2 = sf2n(i,j,k,3)
-                    s4 = max(sf4 - s2, 0e0)
-                    dx(i,j,k) = dx(i,j,k) &
-                        + s2 * 0.5e0 * (x(i,j,k-1,ip) - 2e0*x(i,j,k,ip) + x(i,j,k+1,ip)) &
-                        - s4 * c16 * (x(i,j,k-2,ip) - 4e0*x(i,j,k-1,ip) &
-                            + 6e0*x(i,j,k,ip) - 4e0*x(i,j,k+1,ip) + x(i,j,k+2,ip))
-                end do
-            end do
-        end do
+    else if (k == nk-1) then
         do j = 1, nj
             do i = 1, ni
                 s2 = sf2n(i,j,nk-1,3)
                 s4 = max(sf4 - s2, 0e0)
                 dx(i,j,nk-1) = dx(i,j,nk-1) &
-                    + s2 * 0.5e0 * (x(i,j,nk-2,ip) - 2e0*x(i,j,nk-1,ip) + x(i,j,nk,ip)) &
-                    - s4 * c16 * (-2e0*x(i,j,nk,ip) + 5e0*x(i,j,nk-1,ip) &
-                        - 4e0*x(i,j,nk-2,ip) + x(i,j,nk-3,ip))
+                    + s2 * 0.5e0 * (x(i,j,nk-2) - 2e0*x(i,j,nk-1) + x(i,j,nk)) &
+                    - s4 * c16 * (-2e0*x(i,j,nk) + 5e0*x(i,j,nk-1) &
+                        - 4e0*x(i,j,nk-2) + x(i,j,nk-3))
             end do
         end do
+    else if (k == nk) then
         do j = 1, nj
             do i = 1, ni
                 s2 = sf2n(i,j,nk,3)
                 s4 = max(sf4 - s2, 0e0)
                 dx(i,j,nk) = dx(i,j,nk) - (s2 + s4 * c16) &
-                    * (x(i,j,nk,ip) - 2e0*x(i,j,nk-1,ip) + x(i,j,nk-2,ip))
+                    * (x(i,j,nk) - 2e0*x(i,j,nk-1) + x(i,j,nk-2))
             end do
         end do
+    else
+        do j = 1, nj
+            do i = 1, ni
+                s2 = sf2n(i,j,k,3)
+                s4 = max(sf4 - s2, 0e0)
+                dx(i,j,k) = dx(i,j,k) &
+                    + s2 * 0.5e0 * (x(i,j,k-1) - 2e0*x(i,j,k) + x(i,j,k+1)) &
+                    - s4 * c16 * (x(i,j,k-2) - 4e0*x(i,j,k-1) &
+                        + 6e0*x(i,j,k) - 4e0*x(i,j,k+1) + x(i,j,k+2))
+            end do
+        end do
+    end if
 
-        x(:,:,:,ip) = x(:,:,:,ip) + dx(:,:,:)
-
-    end do
-
-end subroutine smooth3d_adaptive
+end subroutine smooth3d_adaptive_plane
 
 
 ! ----------------------------------------------------------------------
-! Weighted nodal normalised-curvature sensor on a scalar field Q, accumulated
-! into sf2n as an elementwise max:
+! Second-order factors on plane k: the larger of the weighted normalised
+! curvatures of pressure and temperature, each
 !
-!   sf2n(:,:,:,d) = max(sf2n(:,:,:,d), w * |Q_-1 - 2 Q_0 + Q_+1|
-!                                        / (Q_-1 + 2 Q_0 + Q_+1))
+!   w * |Q_-1 - 2 Q_0 + Q_+1| / (Q_-1 + 2 Q_0 + Q_+1)
 !
-! along d. At domain boundaries the stencil is shifted (uses 1,2,3 or
-! n-2,n-1,n). Q must be strictly positive (pressure, temperature, density).
+! along each direction d, capped at s2max. At domain boundaries the stencil is
+! shifted inwards (nodes 1,2,3 or n-2,n-1,n), which makes the factor there
+! that of the node next to it. P and T must be strictly positive.
 !
-! Accumulating rather than assigning lets the P and T limbs of the blend share
-! one array: zero sf2n, then call once per scalar. The raw sensor is >= 0, so
-! for the non-negative weights this is called with, seeding from zero gives the
-! same result as an assign-then-max on two separate arrays.
-subroutine accumulate_curvature_sensor(Q, w, sf2n, ni, nj, nk)
-    integer, intent(in)    :: ni, nj, nk
-    real,    intent(in)    :: w
-    real,    intent(in)    :: Q(ni, nj, nk)
+! The curvature reaches 1 at a sharp enough feature, so a factor can reach the
+! weight itself. A row amplifies a node-to-node wiggle once its factor passes
+! 0.5 at a block face (the m = 1 row multiplies it by 1 - 4 s2) or once the
+! three directions sum past 1 inside: s2max caps it below both.
+subroutine smooth3d_adaptive_sensor(P, T, wP, wT, s2max, sf2n, k, ni, nj, nk)
+    implicit none
+    !GCC$ ATTRIBUTES noinline :: smooth3d_adaptive_sensor
+    integer, intent(in)    :: k, ni, nj, nk
+    real,    intent(in)    :: wP, wT, s2max
+    real,    intent(in)    :: P(ni, nj, nk)
+    real,    intent(in)    :: T(ni, nj, nk)
     real,    intent(inout) :: sf2n(ni, nj, nk, 3)
 
-    sf2n(2:ni-1, :, :, 1) = max(sf2n(2:ni-1, :, :, 1), w * &
-        abs(Q(1:ni-2, :, :) - 2e0*Q(2:ni-1, :, :) + Q(3:ni, :, :)) &
-        /  (Q(1:ni-2, :, :) + 2e0*Q(2:ni-1, :, :) + Q(3:ni, :, :)))
-    sf2n(1, :, :, 1) = max(sf2n(1, :, :, 1), w * &
-        abs(Q(1, :, :) - 2e0*Q(2, :, :) + Q(3, :, :)) &
-        /  (Q(1, :, :) + 2e0*Q(2, :, :) + Q(3, :, :)))
-    sf2n(ni, :, :, 1) = max(sf2n(ni, :, :, 1), w * &
-        abs(Q(ni, :, :) - 2e0*Q(ni-1, :, :) + Q(ni-2, :, :)) &
-        /  (Q(ni, :, :) + 2e0*Q(ni-1, :, :) + Q(ni-2, :, :)))
+    integer :: i, j, jc, kc
 
-    sf2n(:, 2:nj-1, :, 2) = max(sf2n(:, 2:nj-1, :, 2), w * &
-        abs(Q(:, 1:nj-2, :) - 2e0*Q(:, 2:nj-1, :) + Q(:, 3:nj, :)) &
-        /  (Q(:, 1:nj-2, :) + 2e0*Q(:, 2:nj-1, :) + Q(:, 3:nj, :)))
-    sf2n(:, 1, :, 2) = max(sf2n(:, 1, :, 2), w * &
-        abs(Q(:, 1, :) - 2e0*Q(:, 2, :) + Q(:, 3, :)) &
-        /  (Q(:, 1, :) + 2e0*Q(:, 2, :) + Q(:, 3, :)))
-    sf2n(:, nj, :, 2) = max(sf2n(:, nj, :, 2), w * &
-        abs(Q(:, nj, :) - 2e0*Q(:, nj-1, :) + Q(:, nj-2, :)) &
-        /  (Q(:, nj, :) + 2e0*Q(:, nj-1, :) + Q(:, nj-2, :)))
-
-    sf2n(:, :, 2:nk-1, 3) = max(sf2n(:, :, 2:nk-1, 3), w * &
-        abs(Q(:, :, 1:nk-2) - 2e0*Q(:, :, 2:nk-1) + Q(:, :, 3:nk)) &
-        /  (Q(:, :, 1:nk-2) + 2e0*Q(:, :, 2:nk-1) + Q(:, :, 3:nk)))
-    sf2n(:, :, 1, 3) = max(sf2n(:, :, 1, 3), w * &
-        abs(Q(:, :, 1) - 2e0*Q(:, :, 2) + Q(:, :, 3)) &
-        /  (Q(:, :, 1) + 2e0*Q(:, :, 2) + Q(:, :, 3)))
-    sf2n(:, :, nk, 3) = max(sf2n(:, :, nk, 3), w * &
-        abs(Q(:, :, nk) - 2e0*Q(:, :, nk-1) + Q(:, :, nk-2)) &
-        /  (Q(:, :, nk) + 2e0*Q(:, :, nk-1) + Q(:, :, nk-2)))
-end subroutine accumulate_curvature_sensor
+    kc = min(max(k, 2), nk-1)
+    do j = 1, nj
+        jc = min(max(j, 2), nj-1)
+        do i = 2, ni-1
+            sf2n(i,j,k,1) = min(s2max, max( &
+                wP * abs(P(i-1,j,k) - 2e0*P(i,j,k) + P(i+1,j,k)) &
+                    / (P(i-1,j,k) + 2e0*P(i,j,k) + P(i+1,j,k)), &
+                wT * abs(T(i-1,j,k) - 2e0*T(i,j,k) + T(i+1,j,k)) &
+                    / (T(i-1,j,k) + 2e0*T(i,j,k) + T(i+1,j,k))))
+        end do
+        sf2n(1,j,k,1) = sf2n(2,j,k,1)
+        sf2n(ni,j,k,1) = sf2n(ni-1,j,k,1)
+        do i = 1, ni
+            sf2n(i,j,k,2) = min(s2max, max( &
+                wP * abs(P(i,jc-1,k) - 2e0*P(i,jc,k) + P(i,jc+1,k)) &
+                    / (P(i,jc-1,k) + 2e0*P(i,jc,k) + P(i,jc+1,k)), &
+                wT * abs(T(i,jc-1,k) - 2e0*T(i,jc,k) + T(i,jc+1,k)) &
+                    / (T(i,jc-1,k) + 2e0*T(i,jc,k) + T(i,jc+1,k))))
+        end do
+        do i = 1, ni
+            sf2n(i,j,k,3) = min(s2max, max( &
+                wP * abs(P(i,j,kc-1) - 2e0*P(i,j,kc) + P(i,j,kc+1)) &
+                    / (P(i,j,kc-1) + 2e0*P(i,j,kc) + P(i,j,kc+1)), &
+                wT * abs(T(i,j,kc-1) - 2e0*T(i,j,kc) + T(i,j,kc+1)) &
+                    / (T(i,j,kc-1) + 2e0*T(i,j,kc) + T(i,j,kc+1))))
+        end do
+    end do
+end subroutine smooth3d_adaptive_sensor

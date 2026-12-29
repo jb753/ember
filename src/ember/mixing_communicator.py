@@ -36,6 +36,12 @@ class MixingCommunicator:
     the residual mismatch. A non-physical-state guard is the anti-windup this
     needs in return.
 
+    That target and the patch's own approach to it are two relaxations in series,
+    which ring if their factors are near each other. :meth:`exchange_step` has one: it
+    gives each side the whole change that would balance the fluxes, to make from its
+    own mean, and keeps nothing between steps but the matrices. It has the same fixed
+    point. The implicit solver uses it, and the explicit one :meth:`exchange`.
+
     The relaxation factor is read from the patches at every exchange, so it is
     per plane rather than per grid, and a solver run can retune it on a
     communicator that already exists. Both sides of a plane must agree on it.
@@ -116,13 +122,16 @@ class MixingCommunicator:
         self._vec2 = None
         self._jac_buf = None
         # The live symmetrised interface state in target space, measured by
-        # each _prepare_pair for the exchange that follows it
+        # each _share_average for the exchange that follows it
         self._baseline = None
 
         # Previous entering flag per (bid, pid, side), the hysteresis state for
         # _calc_shared_entering. Keyed per side because the two patches of a
         # pair have opposite _sign_interior and so, in general, opposite flags.
         self._entering_state = {}
+
+        # Per pair, what exchange_step holds between the steps that are to be fresh
+        self._linear = {}
 
     def _check_rf_exchange(self):
         """Raise if either side of a plane would relax the exchange differently.
@@ -176,14 +185,83 @@ class MixingCommunicator:
         """
         patch1, patch2 = self._get_pair(bid, pid)
 
-        b_avg, nspan = self._prepare_pair(patch1, patch2, flip)
+        b_avg, nspan = self._share_average(patch1, patch2, flip)
+        self._calc_mismatch(patch1, patch2, flip, b_avg, nspan)
         self._write_targets(patch1, patch2, flip, b_avg, nspan)
 
-    def _prepare_pair(self, patch1, patch2, flip):
-        """Symmetrise the cross-plane average and reduce the flux mismatch to chic space.
+    def _exchange_pair_step(self, bid, pid, flip, fresh):
+        """Give each side of a pair the change that would balance the fluxes."""
+        patch1, patch2 = self._get_pair(bid, pid)
+        # The frame may turn when it settles, and the matrices are in it
+        settled = patch1._sign_settled and patch2._sign_settled
+        if fresh or not settled or (bid, pid) not in self._linear:
+            self._linear[bid, pid] = self._linearise_pair(patch1, patch2, flip)
+        flux_to_step, baseline, gap, step = self._linear[bid, pid]
 
-        Leaves the characteristic mismatch ``dchic`` in the shared scratch
-        buffer ``self._vec1[:nspan]``, which :meth:`_write_targets` consumes.
+        self._calc_gap(patch1, patch2, flip, gap)
+        util.matvec(flux_to_step, gap, out=step)
+
+        # No step where it would lead either side to a state that is not physical
+        ends = np.stack((baseline + step, baseline - step))
+        step[self._find_unphysical(ends, patch1).any(axis=0)] = 0.0
+        # As _write_targets at the walls
+        step[0], step[-1] = step[1], step[-2]
+
+        # Each towards the other, whichever of them the flow enters. One target for
+        # both has the signs of a flow that runs forward, and drives them apart where
+        # it is reversed.
+        patch1.set_step(step)
+        patch2.set_step(-(step[::-1] if flip else step))
+
+    def _linearise_pair(self, patch1, patch2, flip):
+        """What takes a flux mismatch to a step at each span station, with room for both.
+
+        One matrix for the products in :meth:`_calc_mismatch` and
+        :meth:`_write_targets`, and the state that it is about. The step is that of the
+        first side, and the second's is the opposite.
+        """
+        b_avg, nspan = self._share_average(patch1, patch2, flip)
+        flux_to_chic = np.matmul(
+            perturbation.primitive_to_chic(b_avg).reshape(nspan, 5, 5),
+            perturbation.flux_to_primitive(b_avg).reshape(nspan, 5, 5),
+        )
+        to_target = self._chic_to_target(b_avg).reshape(nspan, 5, 5)
+
+        # Pressure answers the acoustic that runs upstream, and the rest the others
+        idx, p_row = np.arange(nspan), self._get_pressure_row(patch1, nspan)
+        pressure = to_target[idx, -1, p_row, None] * flux_to_chic[idx, p_row]
+        flux_to_chic[idx, p_row] = 0.0
+        flux_to_step = util.empty((nspan, 5, 5))
+        flux_to_step[...] = np.matmul(to_target, flux_to_chic)
+        flux_to_step[:, -1] = pressure
+        room = (util.empty((nspan, 5)) for _ in range(2))
+        return flux_to_step, self._baseline, *room
+
+    @staticmethod
+    def _calc_gap(patch1, patch2, flip, out):
+        """Write the flux of the second side less that of the first into ``out``."""
+        patch1.set_flux_avg()
+        patch2.set_flux_avg()
+        flux2 = patch2.flux_avg_nd
+        out[:] = flux2[::-1] if flip else flux2
+        out -= patch1.flux_avg_nd
+
+    @staticmethod
+    def _get_pressure_row(patch1, nspan):
+        """Which acoustic sets the pressure at each span station.
+
+        It is the one incoming to the pressure-reading side, and depends on the mean
+        throughflow direction -- row 0 (Vx - a) forward, row 1 (Vx + a)
+        reversed -- as each patch's own incoming-characteristic table does
+        (see ember.nonreflecting). That direction comes from patch1's shared,
+        hysteresis-damped entering flag, not the raw sign of the average, so
+        exchange and boundary condition agree on which is incoming.
+        """
+        forward = (patch1._sign_interior > 0) == patch1._entering_shared
+        return np.broadcast_to(np.where(forward, 0, 1), nspan)
+
+    def _share_average(self, patch1, patch2, flip):
+        """Give both sides the symmetrised cross-plane average, and one direction.
 
         Returns
         -------
@@ -205,19 +283,11 @@ class MixingCommunicator:
         cons1 = patch1.block_avg.conserved_nd
         cons2 = patch2.block_avg.conserved_nd
 
-        # Compute pitch-averages
-        patch1.set_flux_avg()
-        patch2.set_flux_avg()
-        flux1 = patch1.flux_avg_nd
-        flux2 = patch2.flux_avg_nd
-
         # The scratch buffers are shared by every plane, which may differ in
         # span count, so are sliced to this one's
         nspan = cons1.shape[0]
         self._ensure_buffers(nspan)
-        v1 = self._vec1[:nspan]
         v2 = self._vec2[:nspan]
-        J = self._jac_buf[:nspan]
 
         self._symmetrise(cons1, cons2, flip, v2)  # v2 = cons_avg
 
@@ -238,10 +308,6 @@ class MixingCommunicator:
             [b_avg.ho_nd, b_avg.s_nd, b_avg.Vr_nd, b_avg.Vt_nd, b_avg.P_nd], axis=-1
         ).reshape(nspan, 5)
 
-        # Store the flux difference in v1
-        v1[:] = flux2[::-1] if flip else flux2
-        v1 -= flux1
-
         # Clip b_avg axial Mach into [Ma_clip, Ma_clip_max] before evaluating
         # Jacobians. np.sign is not usable for the direction: it returns 0 at
         # Max == 0, so a stalled station would be clipped to exactly zero axial
@@ -260,12 +326,6 @@ class MixingCommunicator:
             )
             b_avg.update_cached_conserved()
 
-        # Convert flux difference to chic difference using sequential Jacobians
-        perturbation.flux_to_primitive(b_avg, out=J)
-        util.matvec(J, v1, out=v1)  # v1 = dprim
-        perturbation.primitive_to_chic(b_avg, out=J)
-        util.matvec(J, v1, out=v1)  # v1 = dchic
-
         # Stamp one shared entering direction per span station on both
         # patches, from the state they now both hold. Each patch's own
         # _calc_entering would otherwise read its own local interior, and a
@@ -277,6 +337,22 @@ class MixingCommunicator:
         patch2._entering_shared = self._calc_shared_entering(patch2, (*key, 2))
 
         return b_avg, nspan
+
+    def _calc_mismatch(self, patch1, patch2, flip, b_avg, nspan):
+        """Reduce the flux mismatch to characteristics.
+
+        Leaves ``dchic`` in the shared scratch buffer ``self._vec1[:nspan]``, which
+        :meth:`_write_targets` consumes.
+        """
+        v1 = self._vec1[:nspan]
+        J = self._jac_buf[:nspan]
+        self._calc_gap(patch1, patch2, flip, v1)
+
+        # Convert flux difference to chic difference using sequential Jacobians
+        perturbation.flux_to_primitive(b_avg, out=J)
+        util.matvec(J, v1, out=v1)  # v1 = dprim
+        perturbation.primitive_to_chic(b_avg, out=J)
+        util.matvec(J, v1, out=v1)  # v1 = dchic
 
     def _calc_shared_entering(self, patch, state_key):
         """One patch's entering flag from the shared symmetrised interface state.
@@ -322,7 +398,7 @@ class MixingCommunicator:
     def _write_targets(self, patch1, patch2, flip, b_avg, nspan):
         """Project the characteristic mismatch into target space and write both sides.
 
-        Reads ``dchic`` from the scratch buffer :meth:`_prepare_pair` left it
+        Reads ``dchic`` from the scratch buffer :meth:`_calc_mismatch` left it
         in, splits it by direction of propagation -- the upstream-running
         pressure characteristic against the four downstream-running ones, which
         is :cite:t:`Saxer1993` Eq. 5.66 -- and relaxes the resulting mismatch
@@ -337,16 +413,9 @@ class MixingCommunicator:
         v2 = self._vec2[:nspan]
         J = self._jac_buf[:nspan]
 
-        # Split into upstream/downstream contributions in chic space. Which
-        # acoustic is incoming to the pressure-reading side depends on the mean
-        # throughflow direction -- row 0 (Vx - a) forward, row 1 (Vx + a)
-        # reversed -- as each patch's own incoming-characteristic table does
-        # (see ember.nonreflecting); the convective rows always feed the inflow
-        # quantities. That direction comes from patch1's shared,
-        # hysteresis-damped entering flag, not the raw sign of b_avg.Max, so
-        # exchange and boundary condition agree on which is incoming.
-        idx = np.arange(nspan)
-        p_row = np.where((patch1._sign_interior > 0) == patch1._entering_shared, 0, 1)
+        # Split into upstream/downstream contributions in chic space. The
+        # convective rows always feed the inflow quantities.
+        idx, p_row = np.arange(nspan), self._get_pressure_row(patch1, nspan)
         v2[:] = v1  # copy dchic into v2
         acoustic = v2[idx, p_row].copy()  # the one acoustic bound for the P bucket
         v1[...] = 0.0
@@ -420,13 +489,19 @@ class MixingCommunicator:
         velocity so far past sonic that the mean-mode Newton solves of
         :class:`~ember.patch.NonReflectingPatch` were never going to
         recover it. Rejected stations fall back to :attr:`_baseline`, the live
-        symmetrised interface state :meth:`_prepare_pair` just measured --
+        symmetrised interface state :meth:`_share_average` just measured --
         physical by construction, unlike the wound-up target that failed the
         check.
 
         ``target`` is modified in place. Uses ``patch``'s fluid model; both
         sides of a plane share one, so either patch does.
         """
+        bad = self._find_unphysical(target, patch)
+        if bad.any():
+            target[bad] = self._baseline[bad]
+
+    def _find_unphysical(self, target, patch):
+        """Which stations of a target are of no state; see :meth:`_clamp_physical`."""
         fluid = patch.block_view.fluid
         ho, s, Vr, Vt, P = (target[..., i] for i in range(5))
 
@@ -445,17 +520,27 @@ class MixingCommunicator:
         # leave it oscillating. Only the upper Mach bound, which a negative
         # Max_sq satisfies automatically, gates this check; a negative Vx_sq
         # large enough to matter fails the rho or P checks above first.
-        bad = (
+        return (
             ~np.isfinite(rho)
             | (rho <= 0.0)
             | ~np.isfinite(P)
             | (P <= 0.0)
             | ~(Max_sq < self._clamp_Ma_max_sq)
         )
-        if bad.any():
-            target[bad] = self._baseline[bad]
 
     def exchange(self):
         """Compute and write targets for all pairs (no apply step)."""
         for (bid, pid), (_, flip) in self.pairs.items():
             self._exchange_pair(bid, pid, flip)
+
+    def exchange_step(self, fresh=True):
+        """Give every side the change of its own mean that would balance the fluxes.
+
+        Each side's next :meth:`~ember.patch.NonReflectingPatch.advance` makes
+        :attr:`~ember.patch.NonReflectingPatch.sigma` of it, and ``rf_exchange`` is not
+        used. With ``fresh`` false the matrices are those of an earlier call, but the
+        fluxes are always those of now, so that alters the way to a balance and not the
+        balance.
+        """
+        for (bid, pid), (_, flip) in self.pairs.items():
+            self._exchange_pair_step(bid, pid, flip, fresh)

@@ -251,3 +251,58 @@ def seed_chic(patch, wave):
 def harmonic(patch, field):
     """Pitchwise-varying part of a patch-shaped field."""
     return field - patch._pitch_mean(field)
+
+
+def transform_pitch(patch, field):
+    """Apply the Hilbert matrix of a patch along the pitch of a patch-shaped field."""
+    dims = (patch.span_dim, patch.pitch_dim)
+    f = np.moveaxis(field, dims, (-2, -1))
+    hilbert = np.broadcast_to(patch._hilbert, (f.shape[-2], *patch._hilbert.shape[-2:]))
+    return np.moveaxis(np.einsum("sab,...sb->...sa", hilbert, f), (-2, -1), dims)
+
+
+def advanced_prim(patch, dchic, prim):
+    """What ``NonReflectingPatch.advance`` makes of a face, worked out term by term.
+
+    A plain statement of the relations that the compiled kernel fuses, from the
+    characteristic deviation and the primitives of the state it starts from.
+    """
+    ref, inside = patch._ref, patch._sign_interior
+    target = patch._target_from_prim(prim)
+    mean = patch._pitch_mean
+
+    def newton(split, inv):
+        rows = split[1]
+        off = [mean(target[row] - patch._target[..., row]) for row in rows]
+        inv = patch._span_bcast(np.reshape(inv, (-1, len(rows), len(rows))))
+        return -util.matvec(inv, np.stack(off, axis=-1))
+
+    # Every incoming characteristic to its new mean, with no harmonics
+    enters, leaves = np.zeros_like(dchic), np.zeros_like(dchic)
+    for new, split, inv in (
+        (enters, patch._split_entering, ref["inv_entering"]),
+        (leaves, patch._split_leaving, ref["inv_leaving"]),
+    ):
+        change = newton(split, inv)
+        for k, col in enumerate(split[0]):
+            new[..., col] = change[..., k] - harmonic(patch, dchic[..., col])
+
+    if inside > 0:
+        c_up = harmonic(patch, dchic[..., 0])
+        enters[..., 3] += ref["coef_local"] * c_up
+        enters[..., 3] += ref["coef_hilbert"] * transform_pitch(patch, c_up)
+        d_r, d_t = (harmonic(patch, enters[..., col]) for col in (2, 3))
+        off = np.stack([harmonic(patch, target[row]) for row in (0, 1)], axis=-1)
+        off = off + ref["couple_t"] * d_t[..., None] + ref["couple_r"] * d_r[..., None]
+        local = -util.matvec(ref["inv_local"], off)
+        change = newton(patch._split_entering, ref["inv_entering"])
+        enters[..., 1] = change[..., 0] + local[..., 0]
+        enters[..., 4] = change[..., 3] + local[..., 1]
+    else:
+        c_t, c_down = (harmonic(patch, dchic[..., col]) for col in (3, 1))
+        leaves[..., 0] += ref["coef_t"] * c_t + ref["coef_down"] * c_down
+        leaves[..., 0] += ref["coef_t_hilbert"] * transform_pitch(patch, c_t)
+        leaves[..., 0] += ref["coef_down_hilbert"] * transform_pitch(patch, c_down)
+
+    new = np.where(patch._span_bcast(patch._entering)[..., None], enters, leaves)
+    return prim + patch.sigma * util.matvec(ref["c2p"], new)

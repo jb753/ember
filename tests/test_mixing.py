@@ -21,6 +21,10 @@ Test cases:
 - Stalled and reversed stations: a station whose cross-plane mean axial velocity
   is zero survives the exchange, and the clip on that mean bounds it in
   magnitude without turning a reversed station round
+- The exchange of the implicit solver, of steps and not targets: it relaxes to
+  matched mean fluxes from the same cases, its step is that of the target at a
+  factor of one, held matrices do not move the balance, it does not ring where
+  the two relaxations of the other do, and leaves no stale target behind
 - Chains: several planes in one grid stay independent of one another, with a
   middle block carrying an inflow side and an outflow side at once
 """
@@ -121,6 +125,11 @@ def exchanged(*args, rf_exchange=RF_EXCHANGE_FAST, sigma=SIGMA_FAST, **kwargs):
     return grid, patch_up, patch_dn, communicator(grid, rf_exchange, sigma)
 
 
+by_target_and_step = pytest.mark.parametrize(
+    "by_step", [False, True], ids=["target", "step"]
+)
+
+
 def exchange_increments(comm):
     """Exchange once and return the relaxation increment each pair took.
 
@@ -141,10 +150,17 @@ def exchange_increments(comm):
     }
 
 
-def relax(patches, comm, n_iter):
-    """Iterate the exchange and every boundary condition to the fixed point."""
-    for _ in range(n_iter):
-        comm.exchange()
+def relax(patches, comm, n_iter, by_step=False):
+    """Iterate the exchange and every boundary condition to the fixed point.
+
+    With `by_step` it is the exchange of the implicit solver, and holds its matrices
+    for as long as that does.
+    """
+    for i in range(n_iter):
+        if by_step:
+            comm.exchange_step(fresh=i % 8 == 0)
+        else:
+            comm.exchange()
         for patch in patches:
             patch.update_soln()
             patch.advance()
@@ -423,7 +439,7 @@ def test_exchange_survives_a_stalled_span_station():
     """A station whose cross-plane mean axial velocity is zero goes through exchange.
 
     The two reversal tests above reverse the flow and then only iterate the
-    patches, so the clip in _prepare_pair that holds the symmetrised mean axial
+    patches, so the clip in _share_average that holds the symmetrised mean axial
     Mach number away from zero is never reached with a stalled mean. It divides
     by that mean two lines later, so a station sitting exactly at zero is the
     case that has to stay finite.
@@ -475,7 +491,7 @@ def test_clip_bounds_the_mean_axial_mach_in_magnitude_only():
         Vx[:, 4, :] = 0.0
         block.set_Vx(Vx)
 
-    b_avg, _ = comm._prepare_pair(patch_up, patch_dn, flip=False)
+    b_avg, _ = comm._share_average(patch_up, patch_dn, flip=False)
 
     Ma_clip = MixingCommunicator.Ma_clip
     Max = np.asarray(b_avg.Max).ravel()
@@ -802,18 +818,20 @@ def test_the_frame_does_not_re_settle_when_a_station_reverses():
 # Physics
 
 
-def test_matched_flow_is_a_fixed_point():
+@by_target_and_step
+def test_matched_flow_is_a_fixed_point(by_step):
     """With the same state either side, the exchange and both conditions do nothing."""
     _, patch_up, patch_dn, comm = exchanged()
     before = [patch.block_view.conserved_nd.copy() for patch in (patch_up, patch_dn)]
 
-    relax((patch_up, patch_dn), comm, 20)
+    relax((patch_up, patch_dn), comm, 20, by_step)
 
     for patch, start in zip((patch_up, patch_dn), before):
         assert np.allclose(patch.block_view.conserved_nd, start, atol=1e-5, rtol=1e-4)
 
 
-def test_mismatch_relaxes_to_matched_mean_fluxes():
+@by_target_and_step
+def test_mismatch_relaxes_to_matched_mean_fluxes(by_step):
     """A cross-plane jump relaxes until the pitch-mean fluxes agree.
 
     This is the property Saxer Eq. 5.65 asserts: mass, momentum and energy
@@ -825,7 +843,7 @@ def test_mismatch_relaxes_to_matched_mean_fluxes():
     gap_before = flux_gap(patch_up, patch_dn)
     assert gap_before.max() > 1e-2
 
-    relax((patch_up, patch_dn), comm, 100)
+    relax((patch_up, patch_dn), comm, 100, by_step)
 
     # An 18 percent mass-flux jump converges to float32 round-off, a few times
     # 1e-6, well inside this.
@@ -870,7 +888,8 @@ def test_span_varying_pitch_flux_average():
     np.testing.assert_allclose(patch_up.flux_avg_nd, expect, rtol=1e-5, atol=1e-6)
 
 
-def test_span_varying_pitch_relaxes_to_matched_mean_fluxes():
+@by_target_and_step
+def test_span_varying_pitch_relaxes_to_matched_mean_fluxes(by_step):
     """The twin of the case above with each side's distribution varying in span.
 
     The two sides stretch oppositely, so no station has the same nodes either
@@ -884,13 +903,14 @@ def test_span_varying_pitch_relaxes_to_matched_mean_fluxes():
     gap_before = flux_gap(patch_up, patch_dn)
     assert gap_before.max() > 1e-2
 
-    relax((patch_up, patch_dn), comm, 100)
+    relax((patch_up, patch_dn), comm, 100, by_step)
 
     gap_after = flux_gap(patch_up, patch_dn)
     assert gap_after.max() < 1e-4, f"{gap_before} -> {gap_after}"
 
 
-def test_a_reversed_station_relaxes_like_any_other():
+@by_target_and_step
+def test_a_reversed_station_relaxes_like_any_other(by_step):
     """The plane converges with a span station reversed, as it does without one.
 
     The twin of :func:`test_mismatch_relaxes_to_matched_mean_fluxes`, differing
@@ -924,7 +944,7 @@ def test_a_reversed_station_relaxes_like_any_other():
         Vx[:, 3, :] = -20.0
         block.set_Vx(Vx)
 
-    relax((patch_up, patch_dn), comm, 350)
+    relax((patch_up, patch_dn), comm, 350, by_step)
 
     # The same limit the all-forward case converges to; that one reaches a few
     # times 1e-6, so this is not a tight ask.
@@ -932,6 +952,58 @@ def test_a_reversed_station_relaxes_like_any_other():
     assert gap.max() < 1e-4, f"flux gap {gap}"
     # And the target stays a physical state rather than integrating away.
     assert np.abs(patch_up.get_target()).max() < 30.0
+
+
+JUMP = {"up": {"P": 1.05e5, "Vx": 105.0}, "dn": {"P": 0.95e5, "Vx": 95.0}}
+
+
+def test_a_step_is_the_whole_increment_of_a_target():
+    """One matrix from flux to step is the chain of Jacobians of the other exchange.
+
+    In what each side takes where the flow runs forward: pressure or all the rest.
+    """
+    ((increment),) = exchange_increments(
+        exchanged(rf_exchange=1.0, **JUMP)[-1]
+    ).values()
+    _, patch_up, patch_dn, comm = exchanged(**JUMP)
+    comm.exchange_step()
+    for patch, rows in ((patch_up, slice(4, 5)), (patch_dn, slice(0, 4))):
+        got, want = patch._step[1:-1, rows], increment[:, rows]
+        # Round-off is of the target that the increment is the change of
+        np.testing.assert_allclose(got, want, rtol=1e-3, atol=3e-6)
+    np.testing.assert_array_equal(patch_up._step, -patch_dn._step)
+
+
+def test_one_relaxation_does_not_ring():
+    """At factors where a target and the approach to it overshoot, a step does not."""
+    most = {}
+    for by_step in (False, True):
+        _, patch_up, patch_dn, comm = exchanged(rf_exchange=0.1, sigma=0.1, **JUMP)
+        gaps = []
+        for _ in range(80):
+            relax((patch_up, patch_dn), comm, 1, by_step)
+            patch_up.set_flux_avg()
+            patch_dn.set_flux_avg()
+            gaps.append((patch_dn.flux_avg_nd - patch_up.flux_avg_nd)[3, 0])
+        # The mass flux gap past nought, over what it was
+        most[by_step] = -min(np.array(gaps) / gaps[0])
+    assert most[False] > 0.05
+    assert most[True] < 0.01
+
+
+def test_a_step_leaves_no_stale_target():
+    """The explicit solver goes on from the flow that the implicit one left."""
+    _, patch_up, patch_dn, comm = exchanged(**JUMP)
+    comm.exchange()
+    relax((patch_up, patch_dn), comm, 100, by_step=True)
+    comm.exchange()
+    assert patch_up._step is None and patch_dn._step is None
+    for patch in (patch_up, patch_dn):
+        with patch._resolved():
+            own = patch._target_from_prim(patch._prim(patch.block_view))
+        for row, value in enumerate(own):
+            mean = np.asarray(patch._pitch_mean(value)).ravel()
+            np.testing.assert_allclose(patch.get_target()[:, row], mean, atol=2e-3)
 
 
 def test_exchange_leaves_harmonics_alone():

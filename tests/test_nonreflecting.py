@@ -38,6 +38,7 @@ from nonreflecting_util import (
     PITCH,
     VT_MEAN,
     VX_MEAN,
+    advanced_prim,
     attached,
     face_chic,
     face_prim,
@@ -251,23 +252,38 @@ def test_span_varying_hilbert_matches_each_station(span_dim):
 
 
 @pytest.mark.parametrize("span_dim", [1, 2])
-def test_span_varying_transform_matches_each_station(span_dim):
-    """The batched transform applies each station's matrix to that station alone."""
-    nspan, npitch = 5, 17
+@pytest.mark.parametrize("stretched", [False, True])
+@pytest.mark.parametrize("flow", ["nominal", "reversed", "mixed"])
+def test_advance_is_the_sum_of_its_relations(kind, span_dim, stretched, flow):
+    """The fused kernel takes the step that the relations give one by one."""
+    nspan, npitch = 6, 17
     _, patch = attached(
-        span_dim=span_dim, nspan=nspan, npitch=npitch, stretch=span_stretch(nspan)
+        kind,
+        span_dim=span_dim,
+        nspan=nspan,
+        npitch=npitch,
+        stretch=span_stretch(nspan) if stretched else 0.0,
+        sigma=0.3,
+        target={"P": 1.02 * P_MEAN},
     )
-    rng = np.random.default_rng(1)
-    # With and without a trailing component axis, as apply() passes both.
-    for shape in (patch.shape, patch.shape + (2,)):
-        field = rng.standard_normal(shape).astype(np.float32)
-        got = patch._transform_pitch(field)
-        assert got.shape == field.shape
-        f_sp = np.moveaxis(field, (patch.span_dim, patch.pitch_dim), (0, 1))
-        g_sp = np.moveaxis(got, (patch.span_dim, patch.pitch_dim), (0, 1))
-        for i_span in range(nspan):
-            expect = np.tensordot(patch._hilbert[i_span], f_sp[i_span], axes=(1, 0))
-            assert np.abs(g_sp[i_span] - expect).max() < 1e-5
+    assert patch._hilbert.ndim == (3 if stretched else 2)
+    patch.update_soln()
+    rng = np.random.default_rng(3)
+    seed_chic(patch, 0.02 * rng.standard_normal((*patch.shape, 5)).astype("f4"))
+    patch.update_soln()
+    if flow == "reversed":
+        patch._entering = ~patch._entering
+    elif flow == "mixed":
+        patch._entering = np.arange(nspan) % 3 == 0
+
+    with patch._resolved():
+        dchic, prim = (x.copy(order="F") for x in patch._recombine())
+        expect = advanced_prim(patch, dchic, prim)
+    patch.advance()
+    step = np.abs(expect - prim).max(axis=(0, 1, 2))
+    assert step[[0, 1, 4]].min() > 1e-4  # An acoustic wave alone has only these
+    error = np.abs(patch._prim_prev - expect).max(axis=(0, 1, 2))
+    assert (error <= 2e-3 * step + 1e-6).all()
 
 
 def test_a_leaned_face_keeps_one_matrix(kind):

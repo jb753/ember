@@ -12,6 +12,8 @@ Test cases:
 - test_copy_and_pickle_keep_faces: faces survive copy and pickle, copy owns its nodes
 - test_shared_nodes: triangulating a structured cut stores each node once
 - test_matches_structured: integrals and averages agree with the structured cut
+- test_quads_match_triangles: averages through a surface of either
+- test_area_theta_invariant: turning a surface leaves its areas alone
 """
 
 import pickle
@@ -25,6 +27,7 @@ import ember.cut
 import ember.fluid
 from ember import util
 from ember.block import Block
+from ember.cases import build_duct_grid
 from ember.unstructured import UnstructuredBlock
 
 
@@ -59,7 +62,7 @@ def test_constructor_validates():
     with pytest.raises(TypeError, match="integer"):
         UnstructuredBlock(nodes, np.zeros((2, 3)))
     with pytest.raises(ValueError, match="shape"):
-        UnstructuredBlock(nodes, np.zeros((2, 4), dtype=int))
+        UnstructuredBlock(nodes, np.zeros((2, 5), dtype=int))
     with pytest.raises(ValueError, match="lie in"):
         UnstructuredBlock(nodes, [[0, 1, 4]])
     with pytest.raises(ValueError, match="lie in"):
@@ -147,3 +150,31 @@ def test_matches_structured(cut, tri):
         av.area_average(tri.nodes.P, tri), av.area_average(cut.P, cut), rtol=1e-4
     )
     np.testing.assert_allclose(av.mix_out(tri).P, av.mix_out(cut).P, rtol=1e-4)
+
+
+@pytest.fixture(scope="module")
+def duct():
+    return build_duct_grid(2025, cluster=True, nj=9, nk=9)[0]
+
+
+def test_quads_match_triangles(duct):
+    cut = duct[10]
+    quads = UnstructuredBlock.from_structured(cut, split=False)
+    tris = UnstructuredBlock.from_structured(cut)
+    assert 2 * quads.n_face == tris.n_face
+    av = ember.average
+    np.testing.assert_allclose(quads.dA, av._get_dA(cut).reshape(-1, 3), rtol=1e-5)
+    for func in (av.flow_mass, av.total_area):
+        np.testing.assert_allclose(func(quads), func(tris), rtol=1e-3, atol=1e-7)
+
+
+@pytest.mark.parametrize("split", [True, False])
+def test_area_theta_invariant(duct, split):
+    side = UnstructuredBlock.from_structured(duct[:, 0, :], split=split)
+    nodes = side.nodes
+    # Lean the surface so that it has area in every direction
+    nodes.set_r(np.asarray(nodes.r) + 0.3 * np.asarray(nodes.x))
+    dA = side.dA
+    assert (np.abs(dA[:, :2]).max(axis=0) > 0.0).all()
+    nodes.set_t(np.asarray(nodes.t) + 1.0)
+    np.testing.assert_allclose(side.dA, dA, atol=1e-4 * np.abs(dA).max())

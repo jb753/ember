@@ -59,6 +59,10 @@ subroutine nonreflecting_recombine_bcast_j(cons, r, p, prim_prev, &
     ! j innermost: the face is one i-plane (ni = 1), so an i-inner loop is
     ! one trip long and nothing vectorises; along j every operand is unit
     ! stride (or, for the k-broadcast coefficients, invariant).
+    !$omp parallel do schedule(static) default(shared) if(ni*nj*nk >= 512) &
+    !$omp private(i, j, dp1, dp2, dp3, dp4, dp5, dm1, dm2, dm3, dm4, dm5) &
+    !$omp private(cp1, cp2, cp3, cp4, cp5, cm1, cm2, cm3, cm4, cm5) &
+    !$omp private(d1, d2, d3, d4, d5, rho)
     do k = 1, nk
         do i = 1, ni
             do j = 1, nj
@@ -112,6 +116,7 @@ subroutine nonreflecting_recombine_bcast_j(cons, r, p, prim_prev, &
             end do
         end do
     end do
+    !$omp end parallel do
 
 end subroutine nonreflecting_recombine_bcast_j
 
@@ -146,6 +151,10 @@ subroutine nonreflecting_recombine_bcast_k(cons, r, p, prim_prev, &
     ! j innermost: the face is one i-plane (ni = 1), so an i-inner loop is
     ! one trip long and nothing vectorises; along j every operand is unit
     ! stride (or, for the k-broadcast coefficients, invariant).
+    !$omp parallel do schedule(static) default(shared) if(ni*nj*nk >= 512) &
+    !$omp private(i, j, dp1, dp2, dp3, dp4, dp5, dm1, dm2, dm3, dm4, dm5) &
+    !$omp private(cp1, cp2, cp3, cp4, cp5, cm1, cm2, cm3, cm4, cm5) &
+    !$omp private(d1, d2, d3, d4, d5, rho)
     do k = 1, nk
         do i = 1, ni
             do j = 1, nj
@@ -199,5 +208,199 @@ subroutine nonreflecting_recombine_bcast_k(cons, r, p, prim_prev, &
             end do
         end do
     end do
+    !$omp end parallel do
 
 end subroutine nonreflecting_recombine_bcast_k
+
+
+! One under-relaxed step of the incoming characteristics, for
+! NonReflectingPatch.advance, whose docstring has the relations. The change is taken
+! back to primitives and added to the state it is of.
+!
+! Nodes are reached by span station s and pitch station p, at 1 + (s-1)*ds +
+! (p-1)*dp of the face, so one kernel serves a face of any orientation. Which
+! way the interior lies decides the harmonic relation that is live, and `coef`
+! holds the coefficients of that one:
+!   interior on the +n side (inside > 0), for stations the flow enters:
+!     1-4 inverse of (ho, s) against c_down and c_s, by columns; 5-6 (ho, s)
+!     against c_r; 7-8 (ho, s) against c_t; 9 c_up and 10 its transform in c_t
+!   interior on the -n side, for stations the flow leaves:
+!     1 c_t, 2 its transform, 3 c_down, 4 its transform, in c_up
+! All other harmonics are driven to zero.
+subroutine nonreflecting_advance(dchic, prim, t1, t2, t3, t4, t5, target, weight, &
+                                 hilbert, entering, c2p, inv_in, inv_out, coef, &
+                                 inside, relative, sigma, ds, dp, line, work, &
+                                 prim_new, n, ns, np, nh)
+    ! dchic, prim    : (n,5)       characteristic deviation and primitives of the face
+    ! t1 ... t5      : (n)         target-space quantities of the same state
+    ! target         : (ns,5)      what is prescribed, or with relative > 0 how far
+    !                              that is from the mean of t1 ... t5
+    ! weight         : (ns,np)     pitchwise weights, which sum to one
+    ! hilbert        : (nh,np,np)  pitchwise transform, to the second index from the
+    !                              third; nh = 1 if all stations share one
+    ! entering       : (ns)        1.0 where the mean flow comes into the domain, or 0.0
+    ! c2p            : (ns,5,5)    primitives from characteristics
+    ! inv_in         : (ns,4,4)    inverse of the mean-mode Jacobian where it enters
+    ! inv_out        : (ns)        and where it leaves
+    ! coef           : (ns,10)     see above
+    ! line, work     : (ns,18), (ns,np,2)  scratch
+    ! prim_new       : (n,5)       out: the state after the step
+    !$ use omp_lib
+    implicit none
+
+    integer, intent(in) :: n, ns, np, nh, inside, relative, ds, dp
+    real, intent(in) :: dchic(n,5), prim(n,5), t1(n), t2(n), t3(n), t4(n), t5(n)
+    real, intent(in) :: target(ns,5), weight(ns,np), hilbert(nh,np,np)
+    real, intent(in) :: entering(ns), c2p(ns,5,5), inv_in(ns,4,4), inv_out(ns)
+    real, intent(in) :: coef(ns,10), sigma
+    real, intent(inout) :: line(ns,18), work(ns,np,2), prim_new(n,5)
+
+    integer :: s, p, q, m, at, it, nt
+    logical :: any_live
+    real :: w, dt, h
+
+    ! Pitchwise means: 1-5 of the characteristics, 6-10 of what is off target,
+    ! 11-12 of ho and s
+    line(:,:) = 0.0
+    do p = 1, np
+        do s = 1, ns
+            at = 1 + (s-1)*ds + (p-1)*dp
+            w = weight(s,p)
+            line(s,1) = line(s,1) + w*dchic(at,1)
+            line(s,2) = line(s,2) + w*dchic(at,2)
+            line(s,3) = line(s,3) + w*dchic(at,3)
+            line(s,4) = line(s,4) + w*dchic(at,4)
+            line(s,5) = line(s,5) + w*dchic(at,5)
+            line(s,6) = line(s,6) + w*(t1(at) - target(s,1))
+            line(s,7) = line(s,7) + w*(t2(at) - target(s,2))
+            line(s,8) = line(s,8) + w*(t3(at) - target(s,3))
+            line(s,9) = line(s,9) + w*(t4(at) - target(s,4))
+            line(s,10) = line(s,10) + w*(t5(at) - target(s,5))
+            line(s,11) = line(s,11) + w*t1(at)
+            line(s,12) = line(s,12) + w*t2(at)
+        end do
+    end do
+    if (relative > 0) line(:,6:10) = -target
+
+    ! Mean mode, one modified Newton step: 13-16 where the flow enters, in the
+    ! order acoustic, c_r, c_t, c_s, and 17 the acoustic where it leaves
+    do m = 1, 4
+        do q = 1, 4
+            line(:,12+m) = line(:,12+m) - inv_in(:,m,q)*line(:,5+q)
+        end do
+    end do
+    line(:,17) = -inv_out(:)*line(:,10)
+
+    ! What the live relation transforms goes to work(:,:,1), and by itself, with
+    ! the local terms, to work(:,:,2). A coefficient is the same all along the
+    ! pitch, so two transforms are one of a sum.
+    if (inside > 0) then
+        any_live = any(entering > 0.5)
+    else
+        any_live = any(entering < 0.5)
+    end if
+    if (any_live) then
+        do p = 1, np
+            do s = 1, ns
+                at = 1 + (s-1)*ds + (p-1)*dp
+                if (inside > 0) then
+                    h = dchic(at,1) - line(s,1)
+                    work(s,p,1) = coef(s,10)*h
+                    work(s,p,2) = coef(s,9)*h
+                else
+                    dt = dchic(at,4) - line(s,4)
+                    h = dchic(at,2) - line(s,2)
+                    work(s,p,1) = coef(s,2)*dt + coef(s,4)*h
+                    work(s,p,2) = coef(s,1)*dt + coef(s,3)*h
+                end if
+            end do
+        end do
+    else
+        work(:,:,2) = 0.0
+    end if
+
+    ! By pitch and not by span, as the loops along the span are what vectorises
+    nt = 1
+    !$ nt = omp_get_max_threads()
+    !$omp parallel do schedule(static) default(shared) if(n >= 512)
+    do it = 1, nt
+        call nonreflecting_advance_pitch(dchic, prim, t1, t2, hilbert, entering, &
+            c2p, coef, inside, sigma, ds, dp, line, work, prim_new, n, ns, np, nh, &
+            any_live, 1 + (it-1)*np/nt, it*np/nt)
+    end do
+    !$omp end parallel do
+
+end subroutine nonreflecting_advance
+
+
+! The last part of nonreflecting_advance, for the pitch stations pa to pb: the
+! transform, and from it and the means the change of the state
+subroutine nonreflecting_advance_pitch(dchic, prim, t1, t2, hilbert, entering, &
+                                       c2p, coef, inside, sigma, ds, dp, line, &
+                                       work, prim_new, n, ns, np, nh, any_live, &
+                                       pa, pb)
+    implicit none
+    !GCC$ ATTRIBUTES noinline :: nonreflecting_advance_pitch
+
+    integer, intent(in) :: n, ns, np, nh, inside, ds, dp, pa, pb
+    logical, intent(in) :: any_live
+    real, intent(in) :: dchic(n,5), prim(n,5), t1(n), t2(n), hilbert(nh,np,np)
+    real, intent(in) :: entering(ns), c2p(ns,5,5), coef(ns,10), sigma
+    real, intent(in) :: line(ns,18)
+    real, intent(inout) :: work(ns,np,2), prim_new(n,5)
+
+    integer :: s, p, q, m, at, ia
+    logical :: enters
+    real :: r1, r2, dt, dr, d1, d2, d3, d4, d5, h
+
+    if (any_live) then
+        do p = pa, pb
+            do q = 1, np
+                if (nh == 1) then
+                    h = hilbert(1,p,q)
+                    do s = 1, ns
+                        work(s,p,2) = work(s,p,2) + h*work(s,q,1)
+                    end do
+                else
+                    do s = 1, ns
+                        work(s,p,2) = work(s,p,2) + hilbert(s,p,q)*work(s,q,1)
+                    end do
+                end if
+            end do
+        end do
+    end if
+
+    ! The incoming acoustic is c_down with the interior on the +n side, else c_up
+    ia = merge(2, 1, inside > 0)
+    do p = pa, pb
+        do s = 1, ns
+            at = 1 + (s-1)*ds + (p-1)*dp
+            ! By merge and not by weights: angles need not be numbers where it leaves
+            enters = entering(s) > 0.5
+            dr = -(dchic(at,3) - line(s,3))
+            dt = -(dchic(at,4) - line(s,4))
+            h = -(dchic(at,ia) - line(s,ia))
+            if (inside > 0) then
+                ! Uniform ho and s, given the change of the vorticity waves
+                dt = dt + work(s,p,2)
+                r1 = t1(at) - line(s,11) + coef(s,7)*dt + coef(s,5)*dr
+                r2 = t2(at) - line(s,12) + coef(s,8)*dt + coef(s,6)*dr
+                d1 = 0.0
+                d2 = merge(line(s,13) - coef(s,1)*r1 - coef(s,3)*r2, line(s,17) + h, enters)
+                d5 = line(s,16) - coef(s,2)*r1 - coef(s,4)*r2
+            else
+                d1 = merge(line(s,13), line(s,17) + work(s,p,2), enters) + h
+                d2 = 0.0
+                d5 = line(s,16) - (dchic(at,5) - line(s,5))
+            end if
+            d3 = merge(line(s,14) + dr, 0.0, enters)
+            d4 = merge(line(s,15) + dt, 0.0, enters)
+            d5 = merge(d5, 0.0, enters)
+            do m = 1, 5
+                prim_new(at,m) = prim(at,m) + sigma*(c2p(s,m,1)*d1 + c2p(s,m,2)*d2 &
+                    + c2p(s,m,3)*d3 + c2p(s,m,4)*d4 + c2p(s,m,5)*d5)
+            end do
+        end do
+    end do
+
+end subroutine nonreflecting_advance_pitch

@@ -16,9 +16,10 @@ class CuspPatch(Patch):
     """Cusp boundary at a modelled trailing edge.
 
     Marks the faces either side of a zero-thickness trailing edge where two
-    block faces meet at a cusp. Each solver step the conserved variables at
-    the cusp nodes (the axial range covered by the patch) are averaged across
-    the two faces so that the solution remains continuous at the trailing edge.
+    block faces meet at a cusp. The two faces exchange flow as if they touched:
+    each takes the mean mass flow of the two, carrying the mean velocity, angular
+    momentum and stagnation enthalpy. The flow at the nodes is not averaged, so it
+    may slip along the cusp.
 
     Must be on a constant-k face. The i and j extents are both arbitrary: a
     blade that does not run the full span leaves a hub or tip gap where there

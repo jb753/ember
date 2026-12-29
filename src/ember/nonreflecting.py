@@ -274,6 +274,10 @@ class NonReflectingPatch(RevolutionPatch):
     # prescribed them; see _seed_target.
     _target_seeded = ()
 
+    # How far the pitchwise mean is to go, by span station and target row, in place of
+    # a target to go to. Only a mixing plane is given one; see MixingPatch.set_step.
+    _step = None
+
     # Prescribed target row -> the setter, or setters, that fill it. Rows absent
     # from this mapping are not required of the user, either because they are
     # seeded or because something else fills them.
@@ -286,194 +290,6 @@ class NonReflectingPatch(RevolutionPatch):
     tanAlpha = _TargetRow()
     sinBeta = _TargetRow()
     P_nd = _TargetRow()
-
-    def _calc_dchic(self, dchic, prim):
-        """Change in the incoming characteristics, taken station by station.
-
-        Parameters
-        ----------
-        dchic : array
-            Characteristic deviation of the face from the reference state,
-            outgoing components as the interior march left them and incoming
-            components as this patch last set them, shape ``(*shape, 5)``.
-        prim : array
-            The primitive face state ``dchic`` describes, so residuals are taken
-            on the state about to be corrected rather than on whatever is
-            currently stored in the block, shape ``(*shape, 5)``.
-
-        Returns
-        -------
-        array
-            Change in the characteristic variables, zero in the outgoing
-            components, shape ``(*shape, 5)``. Applied under-relaxed by
-            :attr:`sigma`.
-        """
-        target = self._target_from_prim(prim)
-        # A face whose stations are all of one kind, which is every face until
-        # something reverses, evaluates one branch. Only a genuinely mixed face
-        # pays for both, and each carries a pitchwise Hilbert transform.
-        if self._entering.all():
-            return self._calc_dchic_entering(dchic, target)
-        if not self._entering.any():
-            return self._calc_dchic_leaving(dchic, target)
-        return np.where(
-            self._span_bcast(self._entering)[..., np.newaxis],
-            self._calc_dchic_entering(dchic, target),
-            self._calc_dchic_leaving(dchic, target),
-        )
-
-    def _calc_dchic_entering(self, dchic, target):
-        r"""Change in the four incoming characteristics where the flow enters.
-
-        The pitchwise mean of each is set by requiring the four prescribed
-        quantities of rows 0-3 to take their target values, in one modified
-        Newton step (Giles Eq. 5.13-5.15, Saxer Eq. 9).
-
-        The harmonics depend on which way the station is entering. With the
-        interior on the :math:`+x` side the mean flow runs along :math:`+x` and
-        Giles' inflow relations apply: the tangential vorticity characteristic
-        follows from the outgoing acoustic one (Giles Eq. 5.17, Saxer Eq. 56),
-        the radial vorticity harmonics are driven to zero, and entropy and
-        stagnation enthalpy are held uniform along the pitch (Giles
-        Eq. 5.22-5.24) through the two characteristics left free once the
-        vorticity ones are fixed. Giles adopts that last constraint because a
-        straightforward implementation of the linear theory leaves second-order
-        variations in entropy and stagnation enthalpy that would be comparable
-        with the losses of a viscous calculation.
-
-        With the interior on the :math:`-x` side the flow through an entering
-        station runs along :math:`-x`, where none of that was derived. The
-        relation reads the tangential vorticity characteristic, which is itself
-        incoming there; nothing is well posed enough to absorb. So the harmonics
-        of all four are driven to zero instead: what is imposed is a uniform
-        inflow, and the one wave still leaving is carried through untouched, so
-        acoustics are not trapped by the choice.
-        """
-        ref = self._ref
-        cols = self._split_entering[0]
-        dchic_mean = self._calc_dchic_mean(
-            target, self._split_entering, ref["inv_entering"]
-        )
-        dchic_new = np.zeros_like(dchic)
-
-        if self._sign_interior < 0:
-            for k, col in enumerate(cols):
-                c = dchic[..., col]
-                dchic_new[..., col] = dchic_mean[..., k] - (c - self._pitch_mean(c))
-            return dchic_new
-
-        # The non-reflecting relation for the tangential vorticity
-        # characteristic, and no radial vorticity harmonics.
-        c_up = dchic[..., 0]
-        c_up_harm = c_up - self._pitch_mean(c_up)
-        c_t_ideal = ref["coef_local"] * c_up_harm + ref[
-            "coef_hilbert"
-        ] * self._transform_pitch(c_up_harm)
-        c_t = dchic[..., 3]
-        c_r = dchic[..., 2]
-        dchic_t = c_t_ideal - (c_t - self._pitch_mean(c_t))
-        dchic_r = -(c_r - self._pitch_mean(c_r))
-
-        # Harmonics of entropy and stagnation enthalpy driven to zero, given the
-        # vorticity changes just fixed.
-        ho_nd, s_nd = target[0], target[1]
-        resid_local = np.stack(
-            (ho_nd - self._pitch_mean(ho_nd), s_nd - self._pitch_mean(s_nd)),
-            axis=-1,
-        )
-        resid_local = (
-            resid_local
-            + ref["couple_t"] * dchic_t[..., np.newaxis]
-            + ref["couple_r"] * dchic_r[..., np.newaxis]
-        )
-        dchic_local = -util.matvec(ref["inv_local"], resid_local)
-
-        dchic_new[..., 1] = dchic_mean[..., 0] + dchic_local[..., 0]
-        dchic_new[..., 2] = dchic_mean[..., 1] + dchic_r
-        dchic_new[..., 3] = dchic_mean[..., 2] + dchic_t
-        dchic_new[..., 4] = dchic_mean[..., 3] + dchic_local[..., 1]
-        return dchic_new
-
-    def _calc_dchic_leaving(self, dchic, target):
-        r"""Change in the single incoming characteristic where the flow leaves.
-
-        Its pitchwise mean follows from the prescribed static pressure of row 4
-        (Giles Eq. 5.29-5.30, Saxer Eq. D.31). Row 4 of every target space is
-        :math:`\partial p/\partial c = \tfrac{1}{2}` against either acoustic
-        characteristic, so the Newton step comes out as
-        :math:`\delta \bar{c} = -2(\bar{p} - p_\mathrm{target})`.
-
-        Its harmonics follow the non-reflecting relation of Giles Eq. 5.32 and
-        Saxer Eq. 57 when the interior lies on the :math:`-x` side, so that the
-        flow through a leaving station runs along :math:`+x` as that relation
-        assumes, and are driven to zero otherwise -- the mirror of the entering
-        case, and for the same reason.
-
-        Nothing corresponding to Giles' uniform entropy and stagnation enthalpy
-        constraint is needed here: both are carried out of the domain by the
-        outgoing characteristics rather than prescribed, so the second-order
-        variations that constraint exists to suppress never enter.
-        """
-        ref = self._ref
-        col = self._split_leaving[0][0]
-        dchic_mean = self._calc_dchic_mean(
-            target, self._split_leaving, ref["inv_leaving"]
-        )
-        c = dchic[..., col]
-        c_harm = c - self._pitch_mean(c)
-        dchic_new = np.zeros_like(dchic)
-
-        if self._sign_interior > 0:
-            dchic_new[..., col] = dchic_mean[..., 0] - c_harm
-            return dchic_new
-
-        # Harmonics, from the two outgoing characteristics the relation couples
-        # to. Both are taken mean-free so this cannot disturb the mean mode.
-        c_t = dchic[..., 3]
-        c_down = dchic[..., 1]
-        c_t_harm = c_t - self._pitch_mean(c_t)
-        c_down_harm = c_down - self._pitch_mean(c_down)
-        c_up_ideal = (
-            ref["coef_t"] * c_t_harm
-            + ref["coef_t_hilbert"] * self._transform_pitch(c_t_harm)
-            + ref["coef_down"] * c_down_harm
-            + ref["coef_down_hilbert"] * self._transform_pitch(c_down_harm)
-        )
-
-        dchic_new[..., col] = dchic_mean[..., 0] + c_up_ideal - c_harm
-        return dchic_new
-
-    def _calc_dchic_mean(self, target, split, inv):
-        """One modified Newton step on the prescribed pitchwise-mean quantities.
-
-        The residual is evaluated on the state about to be corrected and only
-        the Jacobian is frozen, so successive timesteps converge on the target
-        rather than re-applying one correction against a reference that is
-        already a step out of date.
-
-        Parameters
-        ----------
-        target : tuple of array
-            The five target-space quantities of the face state, as
-            :meth:`_target_from_prim` returns them.
-        split : tuple
-            ``(incoming characteristic columns, prescribed target rows)``. The
-            two are the same length, so the system is square.
-        inv : array
-            Inverse of that system's Jacobian, from :meth:`_calc_inv_jac`.
-
-        Returns
-        -------
-        array
-            Change in each incoming characteristic, in the column order of
-            ``split``, shape ``(*span_shape, len(cols))``.
-        """
-        rows = split[1]
-        resid = np.stack(
-            [self._pitch_mean(target[row] - self._target[..., row]) for row in rows],
-            axis=-1,
-        )
-        return -util.matvec(inv, resid)
 
     def _calc_entering(self, avg):
         """Span stations the mean flow enters through, with hysteresis.
@@ -611,6 +427,10 @@ class NonReflectingPatch(RevolutionPatch):
         if len(hilbert) == 1:
             hilbert = hilbert[0]
         self._hilbert = hilbert.astype(np.float32)
+        # As the kernel of advance reads them
+        shape = (-1, npitch, npitch)
+        self._hilbert_kernel = np.asfortranarray(self._hilbert.reshape(shape))
+        self._weight_kernel = np.asfortranarray(np.broadcast_to(w, t_sp.shape), "f4")
 
     def _calc_inv_jac(self, c2t, split, where):
         """Invert the mean-mode Jacobian of one split, checking it is not singular.
@@ -629,7 +449,7 @@ class NonReflectingPatch(RevolutionPatch):
         Returns
         -------
         array
-            Inverse, broadcast over the patch shape by :meth:`_span_bcast`.
+            Inverse at each span station, in Fortran order.
         """
         cols, rows = split
         jac = np.ascontiguousarray(c2t[..., rows, :][..., cols])
@@ -641,7 +461,7 @@ class NonReflectingPatch(RevolutionPatch):
                 f"characteristic Jacobian for a span station the flow {where}; "
                 "the mean state is degenerate (extreme swirl)."
             )
-        return self._span_bcast(np.linalg.inv(jac))
+        return np.asfortranarray(np.linalg.inv(jac), "f4")
 
     def _calc_mask_out(self):
         """Boolean mask of the characteristic components the interior march owns.
@@ -769,12 +589,26 @@ class NonReflectingPatch(RevolutionPatch):
         # built; see the module docstring.
         wave = np.sqrt(1.0 - Msq)
         if self._sign_interior > 0:
-            self._ref.update(self._calc_ref_entering(c2t, Mn, Mt, wave))
+            live = self._calc_ref_entering(c2t, Mn, Mt, wave)
         else:
-            self._ref.update(self._calc_ref_leaving(Mn, Mt, wave))
+            live = self._calc_ref_leaving(Mn, Mt, wave)
+        self._ref.update(live)
+        # The same by columns for the kernel of advance, in the order they are built
+        nspan = len(self._ref_prim_buf)
+        coef = [np.reshape(x, (nspan, -1), order="F") for x in live.values()]
+        self._ref_coef_buf[:, : sum(x.shape[1] for x in coef)] = np.hstack(coef)
 
     def _calc_ref_entering(self, c2t, Mn, Mt, wave):
-        """Coefficients of Giles Eq. 5.17 and of the uniform ho/s solve."""
+        """Coefficients of Giles Eq. 5.17 and of the uniform ho/s solve.
+
+        The tangential vorticity characteristic follows from the outgoing acoustic one
+        (Giles Eq. 5.17, Saxer Eq. 56) and the radial vorticity has no harmonics.
+        Entropy and stagnation enthalpy are held uniform along the pitch (Giles
+        Eq. 5.22-5.24) through the two characteristics then left free. Giles adopts
+        that because a straightforward implementation of the linear theory leaves
+        second-order variations in both that would be comparable with the losses of a
+        viscous calculation.
+        """
         # Stagnation enthalpy and entropy against the entropy and
         # downstream-running pressure characteristics, the two left free once
         # the vorticity characteristics are fixed by the non-reflecting theory.
@@ -806,6 +640,9 @@ class NonReflectingPatch(RevolutionPatch):
                 + 2 M_n \sqrt{1 - M^2}\, \mathcal{H}[c_t]
                 + \left(M_t^2 - 1 + M^2\right) c_\mathrm{down}
                 - 2 M_t \sqrt{1 - M^2}\, \mathcal{H}[c_\mathrm{down}].
+
+        Uniform entropy and stagnation enthalpy are not asked for: both are carried out
+        of the domain.
 
         Two limits check it: without swirl it reduces to
         :math:`c_\mathrm{up} = -c_\mathrm{down}
@@ -1231,6 +1068,8 @@ class NonReflectingPatch(RevolutionPatch):
         # once at the next attach to fill it; see __setstate__.
         self._calls_to_migrate = None
         self._hilbert = None
+        self._hilbert_kernel = None
+        self._weight_kernel = None
         self._ref = None
         # The two splits, settled at attach time from the inward normal, and
         # which span stations are on which, rebuilt every timestep by
@@ -1268,6 +1107,9 @@ class NonReflectingPatch(RevolutionPatch):
         self._ref_prim_buf = None
         self._ref_p2c_buf = None
         self._ref_c2p_buf = None
+        self._ref_coef_buf = None
+        self._advance_line = None
+        self._advance_work = None
         # Whether the mean state has already been reported outside the
         # implemented envelope, so the warning is one per excursion rather than
         # one per timestep; cleared when it comes back inside.
@@ -1295,20 +1137,6 @@ class NonReflectingPatch(RevolutionPatch):
         shape = [1, 1, 1]
         shape[self.span_dim] = self._block_view.shape[self.span_dim]
         return (*shape, 5)
-
-    def _transform_pitch(self, field):
-        """Apply the Hilbert matrix along the pitch axis of a patch-shaped field."""
-        if self._hilbert.ndim == 2:
-            return np.moveaxis(
-                np.tensordot(field, self._hilbert, axes=([self.pitch_dim], [1])),
-                -1,
-                self.pitch_dim,
-            )
-        # One matrix per span station: batch over span, contract over pitch.
-        dims = (self.span_dim, self.pitch_dim)
-        f = np.moveaxis(field, dims, (-2, -1))
-        out = np.einsum("sab,...sb->...sa", self._hilbert, f)
-        return np.moveaxis(out, (-2, -1), dims)
 
     def _warn_unsupported(self, clause):
         """Report a mean state outside the implemented envelope, once per excursion.
@@ -1414,6 +1242,18 @@ class NonReflectingPatch(RevolutionPatch):
         multiplied the rate by the stage count and left :attr:`sigma` dependent
         on the integrator.
 
+        **Pitchwise mean.** Each incoming characteristic moves by one modified Newton
+        step on what is prescribed: the four quantities of rows 0-3 of the target
+        where the flow enters (Giles Eq. 5.13-5.15, Saxer Eq. 9), and the static
+        pressure of row 4 where it leaves (Giles Eq. 5.29-5.30, Saxer Eq. D.31). The
+        residual is of the state about to be corrected and only the Jacobian is
+        frozen, so successive timesteps converge on the target.
+
+        **Harmonics.** Where the flow runs along :math:`+n` they follow Giles Eq. 5.17
+        and 5.22-5.24 if it enters, and Eq. 5.32 if it leaves. At a station whose flow
+        has reversed neither was derived, so all are driven to zero: what is imposed is
+        uniform, and the waves still leaving are carried through untouched.
+
         A no-op until something has been prescribed, so that a patch missing a
         setter still reports it from :meth:`apply` rather than from here.
         """
@@ -1424,12 +1264,36 @@ class NonReflectingPatch(RevolutionPatch):
                 self._calc_reference()
 
             dchic, prim = self._recombine()
-            self._prim_prev = prim + self.sigma * util.matvec(
-                self._ref["c2p"], self._calc_dchic(dchic, prim)
+            # The kernel goes by span and pitch station, whichever axes those are
+            stride = np.cumprod((1, *prim.shape[:2]))
+            nspan = prim.shape[self.span_dim]
+            relative = self._step is not None
+            target = self._step if relative else self._target
+            self._prim_prev = np.asfortranarray(self._prim_prev)
+            ember.fortran.nonreflecting_advance(
+                dchic.reshape(-1, 5, order="F"),
+                prim.reshape(-1, 5, order="F"),
+                *(q.reshape(-1, order="F") for q in self._target_from_prim(prim)),
+                target.reshape(nspan, 5, order="F"),
+                self._weight_kernel,
+                self._hilbert_kernel,
+                self._entering,
+                self._ref_c2p_buf,
+                self._ref["inv_entering"],
+                self._ref["inv_leaving"].reshape(-1),
+                self._ref_coef_buf,
+                self._sign_interior,
+                relative,
+                self.sigma,
+                stride[self.span_dim],
+                stride[self.pitch_dim],
+                self._advance_line,
+                self._advance_work,
+                self._prim_prev.reshape(-1, 5, order="F"),
             )
 
     @util.profile
-    def apply(self):
+    def apply(self, advanced=False):
         r"""Impose the non-reflecting condition on the patch.
 
         Called once per Runge-Kutta stage, and imposes only: the outgoing
@@ -1438,6 +1302,12 @@ class NonReflectingPatch(RevolutionPatch):
         incoming ones are the state :meth:`update_soln` last authored. The
         :attr:`sigma`-relaxed correction that advances that state is taken there,
         once per timestep, not here.
+
+        Parameters
+        ----------
+        advanced : bool
+            The flow on the face has not changed since :meth:`advance`. The state to
+            impose is then the one left there, and is not worked out again.
         """
         if not self._target_set[list(self._target_setters)].all():
             self._raise_unset()
@@ -1446,7 +1316,10 @@ class NonReflectingPatch(RevolutionPatch):
                 self._calc_reference()
 
             b = self.block_view
-            _, prim = self._recombine()
+            if advanced and self._prim_prev is not None:
+                prim = self._prim_prev
+            else:
+                _, prim = self._recombine()
             rho_nd, u_nd = b.fluid.set_P_rho(prim[..., 4], prim[..., 0])
             b.set_rho_u_Vxrt_nd(rho_nd, u_nd, prim[..., 1], prim[..., 2], prim[..., 3])
 
@@ -1489,6 +1362,10 @@ class NonReflectingPatch(RevolutionPatch):
         self._ref_prim_buf = _sized(self._ref_prim_buf, (nspan, 5))
         self._ref_p2c_buf = _sized(self._ref_p2c_buf, (nspan, 5, 5))
         self._ref_c2p_buf = _sized(self._ref_c2p_buf, (nspan, 5, 5))
+        self._ref_coef_buf = _sized(self._ref_coef_buf, (nspan, 10))
+        self._advance_line = _sized(self._advance_line, (nspan, 18))
+        npitch = self._block_view.shape[self.pitch_dim]
+        self._advance_work = _sized(self._advance_work, (nspan, npitch, 2))
         self._recombine_dchic = _sized(self._recombine_dchic, face)
         self._recombine_prim = _sized(self._recombine_prim, face)
         self._recombine_cons = _sized(self._recombine_cons, face)

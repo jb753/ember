@@ -297,6 +297,9 @@ class TestGridCalculateWdistLimit:
         grid.calculate_wdist(limit_pitch=cap / _pitch_ref(grid))
         assert block.wdist.max() < unlimited.max()
         assert block.wdist.max() <= cap + 1e-6
+        # and leave the rest exactly as they were
+        near = unlimited < 0.999 * cap
+        np.testing.assert_array_equal(block.wdist[near], unlimited[near])
 
     def test_limit_clamps_to_pitch_fraction(self):
         """A tiny limit_pitch clamps every node to limit_pitch * pitch_ref."""

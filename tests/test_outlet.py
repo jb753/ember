@@ -488,6 +488,21 @@ def test_P_throttle_is_the_level_the_controller_reached():
     assert patch.P_throttle == pytest.approx(float(imposed[0]), rel=1e-6)
 
 
+def test_a_held_pressure_adds_to_the_proportional_part():
+    """A solver may find the pressure its own way, with no integral of the error."""
+    _, patch = _attached()
+    patch.set_throttle(_natural_mdot(patch) * 0.9)
+    patch.update_soln()
+    patch.hold_throttle(-250.0)
+    patch.update_target(0.0)
+    stats = patch.get_throttle_stats()
+    assert stats["dP_I"] == pytest.approx(-250.0, rel=1e-6)
+    assert patch.P_throttle == pytest.approx(P_MEAN + stats["dP_throttle"], rel=1e-6)
+    assert patch.copy()._dP_held_nd == patch._dP_held_nd != 0.0
+    patch.set_throttle(1.0)
+    assert patch.get_throttle_stats()["dP_I"] == 0.0
+
+
 def test_P_throttle_reverts_when_the_throttle_is_cleared():
     """Reading it after clearing gives the prescription back, in step with what
     the patch then imposes."""

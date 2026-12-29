@@ -786,12 +786,14 @@ def to_tm3(block, filename, clip_quantile=0.01, **kwargs):
             f"Property array shape {values.shape} does not match node shape {pts.shape}"
         )
 
-    n_face = block.n_face
     n_node = block.n_node
 
     # Cartesian node coordinates, shape (n_node, 3)
     nodes = np.stack([pts.x, pts.y, pts.z], axis=-1).astype(np.float32)
     indices = block.i_face
+    if indices.shape[1] == 4:
+        indices = np.concatenate([indices[:, :3], indices[:, [0, 2, 3]]])
+    n_face = indices.shape[0]
 
     # Bounding geometry
     rmax = np.sqrt((nodes**2).sum(axis=1)).max()

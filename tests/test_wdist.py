@@ -46,8 +46,10 @@ calculate_wdist integration:
 - test_ignore_inviscid_leaves_other_walls_alone
 - test_rotating_keeps_wall
 - test_cooling_keeps_wall
-- test_cusp_removes_wall
+- test_cusp_keeps_wall
+- test_cusp_removes_wall_in_a_tip_gap
 - test_all_permeable_raises
+- test_distance_is_to_the_face_not_its_nodes
 
 CuspPatch limits (validated in CuspPatch.attach_to_block):
 - test_cusp_invalid_on_i_face
@@ -305,12 +307,41 @@ def test_cooling_keeps_wall(block):
     assert np.all(block.wdist[0, :, :] < _WALL_THRESHOLD)
 
 
-def test_cusp_removes_wall(block):
-    """CuspPatch is permeable: interior nodes of the k-face are no longer nearest-wall."""
+def test_cusp_keeps_wall(block):
+    """The sides of a cusp count as walls, though flow crosses them."""
     block.patches.append(CuspPatch(k=0))
     Grid([block]).calculate_wdist()
-    assert np.all(block.wdist[1:-1, 1:-1, 0] > _WALL_THRESHOLD)
-    assert np.all(block.wdist[:, :, -1] < _WALL_THRESHOLD)
+    assert np.all(block.wdist[:, :, 0] < _WALL_THRESHOLD)
+
+
+def test_cusp_removes_wall_in_a_tip_gap(block):
+    """Where a periodic patch lies over the cusp there is no blade ahead of it,
+    and so no wall: the rest of the cusp stays one."""
+    block.patches.append(CuspPatch(k=0))
+    block.patches.append(PeriodicPatch(k=0, j=(1, -1)))
+    Grid([block]).calculate_wdist()
+    assert np.all(block.wdist[1:-1, 2, 0] > _WALL_THRESHOLD)
+    assert np.all(block.wdist[:, :2, 0] < _WALL_THRESHOLD)
+
+
+@pytest.mark.parametrize("limit", [np.inf, 0.012])
+def test_distance_is_to_the_face_not_its_nodes(limit):
+    """Lines that leave the hub at a slant put a node over the middle of a face, or
+    over another line's foot: its distance is its height, even where the nearest
+    wall node is past the limit."""
+    shape = (9, 6, 5)
+    xrt = util.linmesh3([0.0, 0.8], [1.0, 1.05], [0.0, 0.004], shape)
+    height = xrt[..., 1] - 1.0
+    block = ember.block.Block(shape=shape)
+    block.set_x(xrt[..., 0] + 4.5 * height)
+    block.set_r(xrt[..., 1])
+    block.set_t(xrt[..., 2])
+    for face in ({"i": 0}, {"i": -1}, {"j": -1}, {"k": 0}, {"k": -1}):
+        block.patches.append(NonMatchPatch(**face))
+    Grid([block]).calculate_wdist(limit_pitch=limit / (2.0 * np.pi * 1.025))
+    inside = np.s_[:-3]
+    expect = np.minimum(height, limit)[inside]
+    np.testing.assert_allclose(block.wdist[inside], expect, atol=1e-5)
 
 
 def test_cusp_invalid_on_i_face(block):

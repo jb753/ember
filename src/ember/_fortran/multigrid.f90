@@ -22,6 +22,8 @@ subroutine accumulate_avg(cons_nd, cons_avg_nd, n_step_avg, ni, nj, nk, ncomp)
 
     inv_n = 1.0 / real(n_step_avg)
 
+    !$omp parallel do collapse(2) schedule(static) default(shared) &
+    !$omp private(i, j, tmp) if(ni*nj*nk >= 4096)
     do v = 1, ncomp
     do k = 1, nk
     do j = 1, nj
@@ -32,5 +34,6 @@ subroutine accumulate_avg(cons_nd, cons_avg_nd, n_step_avg, ni, nj, nk, ncomp)
     end do
     end do
     end do
+    !$omp end parallel do
 
 end subroutine accumulate_avg

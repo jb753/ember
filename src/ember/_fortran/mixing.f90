@@ -95,20 +95,33 @@ subroutine pitch_avg_k(cons, w, dest, ni, nj, nk)
     real, intent(in)    :: w(ni, nj, nk)
     real, intent(inout) :: dest(ni, nj, 5)
 
-    integer :: i, j, k, v
+    call pitch_avg_flat(cons, w, dest, ni*nj, nk)
+
+end subroutine pitch_avg_k
+
+
+! pitch_avg_k with i and j as one, as either may be a single node and an inner
+! loop along it has nothing to vectorise
+subroutine pitch_avg_flat(cons, w, dest, n, nk)
+    implicit none
+
+    integer, intent(in) :: n, nk
+    real, intent(in)    :: cons(n, nk, 5)
+    real, intent(in)    :: w(n, nk)
+    real, intent(inout) :: dest(n, 5)
+
+    integer :: i, k, v
 
     dest = 0.0
     do v = 1, 5
         do k = 1, nk
-            do j = 1, nj
-                do i = 1, ni
-                    dest(i, j, v) = dest(i, j, v) + w(i, j, k) * cons(i, j, k, v)
-                end do
+            do i = 1, n
+                dest(i, v) = dest(i, v) + w(i, k) * cons(i, k, v)
             end do
         end do
     end do
 
-end subroutine pitch_avg_k
+end subroutine pitch_avg_flat
 
 
 subroutine flux_avg_i(cons, P, ho, w, dest, ni, nj, nk)
@@ -213,22 +226,34 @@ subroutine flux_avg_k(cons, P, ho, w, dest, ni, nj, nk)
     real, intent(in)    :: w(ni, nj, nk)
     real, intent(inout) :: dest(ni, nj, 5)
 
-    integer :: i, j, k
+    call flux_avg_flat(cons, P, ho, w, dest, ni*nj, nk)
+
+end subroutine flux_avg_k
+
+
+! flux_avg_k with i and j as one, as in pitch_avg_flat
+subroutine flux_avg_flat(cons, P, ho, w, dest, n, nk)
+    implicit none
+
+    integer, intent(in) :: n, nk
+    real, intent(in)    :: cons(n, nk, 5)
+    real, intent(in)    :: P(n, nk), ho(n, nk), w(n, nk)
+    real, intent(inout) :: dest(n, 5)
+
+    integer :: i, k
     real    :: rhoV, wn
 
     dest = 0.0
     do k = 1, nk
-        do j = 1, nj
-            do i = 1, ni
-                wn = w(i, j, k)
-                rhoV = cons(i, j, k, 2)
-                dest(i, j, 1) = dest(i, j, 1) + wn * rhoV
-                dest(i, j, 2) = dest(i, j, 2) + wn * (rhoV * cons(i,j,k,2)/cons(i,j,k,1) + P(i,j,k))
-                dest(i, j, 3) = dest(i, j, 3) + wn * rhoV * cons(i,j,k,3)/cons(i,j,k,1)
-                dest(i, j, 4) = dest(i, j, 4) + wn * rhoV * cons(i,j,k,4)/cons(i,j,k,1)
-                dest(i, j, 5) = dest(i, j, 5) + wn * rhoV * ho(i,j,k)
-            end do
+        do i = 1, n
+            wn = w(i, k)
+            rhoV = cons(i, k, 2)
+            dest(i, 1) = dest(i, 1) + wn * rhoV
+            dest(i, 2) = dest(i, 2) + wn * (rhoV * cons(i,k,2)/cons(i,k,1) + P(i,k))
+            dest(i, 3) = dest(i, 3) + wn * rhoV * cons(i,k,3)/cons(i,k,1)
+            dest(i, 4) = dest(i, 4) + wn * rhoV * cons(i,k,4)/cons(i,k,1)
+            dest(i, 5) = dest(i, 5) + wn * rhoV * ho(i,k)
         end do
     end do
 
-end subroutine flux_avg_k
+end subroutine flux_avg_flat

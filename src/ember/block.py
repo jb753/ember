@@ -663,33 +663,41 @@ def _handle_output(result, out=None):
     return result
 
 
-def _get_da_tri(xrt, out=None):
-    r"""Area vectors of triangular faces, backing :attr:`UnstructuredBlock.dA <ember.unstructured.UnstructuredBlock.dA>`.
+def _get_da_poly(xrt):
+    r"""Area vectors of separate faces, backing :attr:`UnstructuredBlock.dA <ember.unstructured.UnstructuredBlock.dA>`.
 
-    For a triangle with vertices :math:`A, B, C` in pseudo-Cartesian space
-    :math:`(x, r, r\theta)`:
+    For a face with vertices :math:`A, B, C` or :math:`A, B, C, D` in pseudo-Cartesian
+    space :math:`(x, r, r\theta)`, with :math:`D = A` in a triangle:
 
     .. math::
 
-        \delta\!\mathbf{A} = \tfrac{1}{2}\,\overrightarrow{AC} \times \overrightarrow{AB}
+        \delta\!\mathbf{A} = \tfrac{1}{2}\,\overrightarrow{BD} \times \overrightarrow{AC}
+
+    with :math:`\theta` measured from the mean angle of the vertices, as for the
+    faces of a structured block, so that turning a face about the axis leaves its
+    area vector alone. Worked out in double precision and returned in the precision
+    of `xrt`.
 
     Parameters
     ----------
-    xrt : Array, shape (n_face, 3, 3)
-        Polar coordinates :math:`(x, r, \theta)` at the three vertices of each triangle.
-    out : Array, optional
-        Output array to store results. Must have shape (n_face, 3).
+    xrt : Array, shape (n_face, 3 or 4, 3)
+        Polar coordinates :math:`(x, r, \theta)` at the vertices of each face, in
+        order round it.
 
     Returns
     -------
     dA : Array, shape (n_face, 3)
         Face area vectors in pseudo-Cartesian components :math:`(x, r, r\theta)`.
     """
-    xrrt = pol_to_pseudocart(xrt)
-    qAB = xrrt[:, 1, :] - xrrt[:, 0, :]
-    qAC = xrrt[:, 2, :] - xrrt[:, 0, :]
-    # Swap order to match structured area orientation
-    return _handle_output(0.5 * np.cross(qAC, qAB, axis=-1), out)
+    xrrt = np.array(xrt, dtype=np.float64)
+    # The mean written out, as numpy is slow to reduce over so short an axis
+    n = xrrt.shape[1]
+    t = xrrt[..., 2]
+    t -= (sum(t[:, i] for i in range(n)) / n)[:, None]
+    pol_to_pseudocart(xrrt, inplace=True)
+    AC = xrrt[:, 2] - xrrt[:, 0]
+    BD = xrrt[:, 3 % n] - xrrt[:, 1]
+    return (0.5 * np.cross(BD, AC)).astype(xrt.dtype, copy=False)
 
 
 def _get_da(xrt, axis, out=None):
@@ -2672,11 +2680,6 @@ class Block(ember._struct.StructuredData):
         more often than necessary costs a handful of dict lookups.
 
         """
-        # Raise on uninitialised state exactly as the public properties do:
-        # P_nd/T_nd need rho and rhoe, and the kinematic pass the momenta.
-        for key in ("rho", "rhoe", "rhoVx", "rhoVr", "rhorVt"):
-            self._get_data_by_keys((key,))
-
         # Every cache filled here depends on the energy as well as the momenta;
         # the kinetic energy, which depended on the radius instead, is no
         # longer among them (it is borrowed below, not cached).
@@ -2688,6 +2691,11 @@ class Block(ember._struct.StructuredData):
         )
         if all(self._store.get(k, (None,))[0] == v for k, v in stamps):
             return
+
+        # Raise on uninitialised state exactly as the public properties do:
+        # P_nd/T_nd need rho and rhoe, and the kinematic pass the momenta.
+        for key in ("rho", "rhoe", "rhoVx", "rhoVr", "rhorVt"):
+            self._get_data_by_keys((key,))
 
         shape = self.shape
         # One borrowed nodal buffer serves both passes in turn, their two

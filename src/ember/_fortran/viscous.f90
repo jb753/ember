@@ -1759,7 +1759,6 @@ subroutine set_visc_force( &
     end if
     if (njv < min(nj, 4)) stop 'set_visc_force: vel has fewer than 4 rows'
     if (njv < nj) jbw = min(jbw, njv - 3)
-    npanel = (nj-1 + jbw-1) / jbw
 
     ! OpenMP: (j-panel, k-chunk) tiles, as in set_residual. The panel walk
     ! itself, documented here before, is visc_force_tile.
@@ -1767,7 +1766,7 @@ subroutine set_visc_force( &
     npl = ni*nj*4*2
     nneed = ntq + npl + ni*4*3 + ni*njv*9
     call pool_threads(npool, ntp, nneed, nt)
-    call pool_nkchunk(npanel, nk-1, nt, 4, nch)
+    call pool_tiles(nj-1, nk-1, nt, 4, 2, jbw, npanel, nch)
     ntile = npanel * nch
 
     !$omp parallel do schedule(static) default(shared) num_threads(nt) &
