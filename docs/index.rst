@@ -51,7 +51,7 @@ interface, while the heavy computations run through compiled Fortran for speed.
    api/cut
    api/unstructured
    api/solver
-   api/implicit_solver
+   api/implicit
    api/convergence_history
    api/perturbation
    api/util

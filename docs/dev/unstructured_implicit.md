@@ -1,6 +1,6 @@
 # Trial: an implicit time step for the unstructured solver
 
-2026-12-24. Status: began as a throwaway trial on tetrahedra. The step in place on a `Grid` is now `ember.implicit_solver`: see "In the package".
+2026-12-24. Status: began as a throwaway trial on tetrahedra. The step in place on a `Grid` is now `ember.implicit`: see "In the package".
 It was run on top of the uncommitted unstructured solver with residual smoothing and
 multigrid, described in `unstructured_tets.md`.
 
@@ -1122,7 +1122,7 @@ threads of each core gain nothing: 964 an hour at 16 x 2 and 927 at 8 x 4. The i
 
 ## In the package
 
-2026-12-26. `ember.implicit_solver.ImplicitSolver` is the step in place on a `Grid`, with its linear equations in `_implicit.py` and `_implicit_c/implicit.c`. The C is that of the trial
+2026-12-26. `ember.implicit.ImplicitSolver` is the step in place on a `Grid`, with its linear equations in `_implicit.py` and `_implicit_c/implicit.c`. The C is that of the trial
 but for what follows, and gives the same flow to round-off after a step. It uses AVX2 directly, which `_implicit_c/avx2_on_arm.h` gives in the terms
 of 64-bit ARM, and is refused where setup.py does not build it. The CFL number rises from 10
 over 40 steps by default. Cooling and non-matching joins are refused.

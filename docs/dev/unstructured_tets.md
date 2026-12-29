@@ -1,7 +1,7 @@
 # Plan: a minimal tetrahedral solver in the spirit of ember
 
 The solver and the volume meshes it ran on were removed before release, in favour of
-`ember.implicit_solver`. The code is last in commit 3612ada, and this is kept as a record
+`ember.implicit`. The code is last in commit 3612ada, and this is kept as a record
 of what was tried.
 
 2026-12-24. Written against commit 8a755b9. Status: phases 0 to 4 are built and

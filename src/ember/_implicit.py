@@ -1,6 +1,6 @@
 """The linear equations of the implicit solver, on the nodes of a multi-block grid.
 
-:class:`Equations` holds what :class:`~ember.implicit_solver.ImplicitSolver` needs
+:class:`Equations` holds what :class:`~ember.implicit.ImplicitSolver` needs
 between steps. The flow stays in the blocks, whose own kernels give the residual.
 Only here are nodes that meet at a join one node, and the compiled code that solves
 for the change at every node is ``_implicit_c/implicit.c``, called through ctypes.

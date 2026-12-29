@@ -105,4 +105,4 @@ jobs:
         env:
           PYTHONPATH: src
           OMP_NUM_THREADS: "2"
-        run: uv run pytest tests/test_implicit_solver.py -n auto --dist worksteal --durations 5
+        run: uv run pytest tests/test_implicit.py -n auto --dist worksteal --durations 5

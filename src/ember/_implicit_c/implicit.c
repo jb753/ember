@@ -1,4 +1,4 @@
-/* The linear equations of ember.implicit_solver: their set-up, their matrix, and a multigrid cycle on them.
+/* The linear equations of ember.implicit: their set-up, their matrix, and a multigrid cycle on them.
    Called by _implicit.py through ctypes. Written in the AVX2, FMA and F16C of x86-64, which avx2_on_arm.h gives in the terms of 64-bit ARM.
    Every whole number that Python passes is of 64 bits: a long is not on Windows, and ARM Macs pack arguments by size.
    docs/dev/unstructured_implicit.md has the method and what was tried. */

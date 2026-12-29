@@ -30,7 +30,7 @@ __all__ = [
     "cut",
     "fluid",
     "grid",
-    "implicit_solver",
+    "implicit",
     "patch",
     "perturbation",
     "realgas_fit",

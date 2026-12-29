@@ -1,6 +1,6 @@
 Implicit solver
 ===============
 
-.. automodule:: ember.implicit_solver
+.. automodule:: ember.implicit
    :members:
    :undoc-members:

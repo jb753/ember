@@ -27,9 +27,9 @@ import ember.fluid
 import ember.grid
 import ember.patch
 import ember.solver
-from ember import _implicit, implicit_solver
+from ember import _implicit, implicit
 from ember.cases import build_duct_grid
-from ember.implicit_solver import ImplicitSolver
+from ember.implicit import ImplicitSolver
 
 needs_kernels = pytest.mark.skipif(
     not _implicit.available(), reason="kernels are not built for this machine"
@@ -225,7 +225,7 @@ def test_no_neighbour_is_read_from_outside_the_arrays():
 
     A chunk at the start of the first block reads places before it.
     """
-    eq = implicit_solver._March(_duct(), ImplicitSolver(n_step=1)).equations
+    eq = implicit._March(_duct(), ImplicitSolver(n_step=1)).equations
     chunks = eq.chunks[: eq.n_reg]
     n_index = 2 + sum(chunks[k] for k in ("la", "lb", "ua", "ub"))
     lists = zip(chunks["pl"], chunks["off"], n_index)
@@ -246,7 +246,7 @@ def test_no_neighbour_is_read_from_outside_the_arrays():
 @pytest.mark.parametrize("ni", [5, 7, 8, 9, 10, 12, 25])  # Rows go by eights
 def test_the_right_hand_side_is_the_residual_and_the_smoothing(ni):
     grid, conf = _length(ni), ImplicitSolver(n_step=1, sf4=0.01, sf2=1.0)
-    march = implicit_solver._March(grid, conf)
+    march = implicit._March(grid, conf)
     march.update_bconds(0)
     march.update_residual(0, True)
     eq, block = march.equations, grid[0]
@@ -270,7 +270,7 @@ def test_the_right_hand_side_is_the_residual_and_the_smoothing(ni):
 @pytest.mark.parametrize("ni", [5, 9, 25])
 def test_the_time_step_of_a_node_is_the_least_round_it(ni):
     grid = _length(ni)
-    march = implicit_solver._March(grid, ImplicitSolver(n_step=1))
+    march = implicit._March(grid, ImplicitSolver(n_step=1))
     march.update_bconds(0)
     march.update_residual(0, True)
     eq, block = march.equations, grid[0]
@@ -305,7 +305,7 @@ def test_threads_do_not_change_the_flow(build, n_step_both):
 
 def _solve(grid, sweep, before=0.0):
     """The change by one cycle from the first residual; `before` is in its place."""
-    march = implicit_solver._March(grid, ImplicitSolver(n_step=1))
+    march = implicit._March(grid, ImplicitSolver(n_step=1))
     march.update_bconds(0)
     march.update_residual(0, True)
     march.equations.update_matrix(10.0)
@@ -407,8 +407,8 @@ def test_the_flow_returned_is_that_of_the_last_step():
     flows = []
     for n_step in (4, 9):
         grid = _duct()
-        implicit_solver._apply_bcond_relaxation(grid, conf)
-        march = implicit_solver._March(grid, conf)
+        implicit._apply_bcond_relaxation(grid, conf)
+        march = implicit._March(grid, conf)
         for i_step in range(n_step):
             march.update_bconds(i_step)
             cfl, new_matrix = conf._get_cfl(i_step)
@@ -456,7 +456,7 @@ def test_a_slope_over_four_chunks_tells_if_it_has_settled():
     grid = [SimpleNamespace(Omega=0.0)]
 
     def settles(rises, coarse=False):
-        return _chunks(implicit_solver._Settling(grid, 0.005, coarse), rises)
+        return _chunks(implicit._Settling(grid, 0.005, coarse), rises)
 
     assert settles([1.0] * 7) == [False] * 5 + [True] * 2
     drift = 1 + 0.002 * np.arange(12)
@@ -465,7 +465,7 @@ def test_a_slope_over_four_chunks_tells_if_it_has_settled():
     turn = 1 - 0.001 * (np.arange(-6.0, 2.0)) ** 2
     assert not any(settles(turn)) and any(settles(turn, coarse=True))
     assert not any(settles([1.0] * 4 + [1.02] * 3))
-    never = _chunks(implicit_solver._Settling(grid, 0.0), [1.0] * 8)
+    never = _chunks(implicit._Settling(grid, 0.0), [1.0] * 8)
     assert never == [False] * 8
 
 
@@ -473,9 +473,9 @@ def test_one_quiet_chunk_of_a_coarse_grid_is_not_settled():
     """A swing is flat where it turns, so it takes two in a row."""
     grid = [SimpleNamespace(Omega=0.0)]
     swing = [1.0, 1.1, 1.101, 1.05, 1.0, 1.001, 1.0, 1.0]
-    said = _chunks(implicit_solver._Settling(grid, 0.005, True), swing)
+    said = _chunks(implicit._Settling(grid, 0.005, True), swing)
     assert said == [False] * 6 + [True] * 2
-    never = _chunks(implicit_solver._Settling(grid, 0.0, True), [1.0] * 5)
+    never = _chunks(implicit._Settling(grid, 0.0, True), [1.0] * 5)
     assert never == [False] * 5
 
 
@@ -557,7 +557,7 @@ class _Exit:
 def test_the_throttle_finds_the_pressure_of_its_target(slope):
     outlet = _Exit(slope)
     grid = SimpleNamespace(patches=SimpleNamespace(outlet=[outlet]))
-    throttle = implicit_solver._Throttle(grid, 1e-3)
+    throttle = implicit._Throttle(grid, 1e-3)
     on_target = []
     for i_step in range(400):
         throttle.step(i_step)
@@ -569,7 +569,7 @@ def test_the_throttle_finds_the_pressure_of_its_target(slope):
 
 def test_no_throttle_is_always_on_target():
     grid = SimpleNamespace(patches=SimpleNamespace(outlet=[]))
-    throttle = implicit_solver._Throttle(grid, 1e-3)
+    throttle = implicit._Throttle(grid, 1e-3)
     throttle.step(0)
     assert throttle.on_target()
 
@@ -633,7 +633,7 @@ def test_a_flow_that_is_not_valid_stops_the_march(var, value):
 def test_the_boundary_state_is_not_worked_out_twice():
     one, two = _duct(), _duct()
     for grid, advanced in ((one, True), (two, False)):
-        march = implicit_solver._March(grid, ImplicitSolver(n_step=1))
+        march = implicit._March(grid, ImplicitSolver(n_step=1))
         march.update_bconds(0)
         for patch in (*grid.patches.inlet, *grid.patches.outlet):
             patch.advance()
@@ -657,14 +657,14 @@ def test_patches_it_does_not_cover_are_refused(name):
     patch = getattr(ember.patch, name)(k=0, i=(4, 8), j=(4, 8))
     grid[0].patches.append(patch)
     with pytest.raises(NotImplementedError, match=name):
-        implicit_solver._validate(grid)
+        implicit._validate(grid)
 
 
 @needs_kernels
 def test_a_thin_block_is_refused():
     grid = ember.grid.Grid([_duct()[0][:, :, :4]])
     with pytest.raises(ValueError, match="at least 5"):
-        implicit_solver._validate(grid)
+        implicit._validate(grid)
 
 
 def test_without_the_kernels_a_run_says_so(monkeypatch):
