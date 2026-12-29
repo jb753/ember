@@ -21,7 +21,8 @@ public API without a deprecation period.
   meshes with grid lines at a slant to the wall
 * Fix deprecation warnings under numpy 2.6
 * Provide wheels for ARM Linux
-* Make ``Grid.snap_periodic`` faster, and the solver on many blocks or threads
+* Make ``Grid.snap_periodic`` faster, ``Grid.calculate_wdist`` on many threads, and
+  the solver on many blocks or threads
 
 .. _v0.9.1:
 

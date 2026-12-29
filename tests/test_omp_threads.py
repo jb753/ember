@@ -89,6 +89,23 @@ def test_march_matches_across_thread_counts(n_stage):
         fortran.omp_pool.pool_set_nthreads(nt0)
 
 
+def test_wall_distance_is_the_same_at_any_thread_count():
+    """Each node is measured on its own, so there is no rounding to differ."""
+    grid = build_duct_grid(NCELL)
+    nt0 = _nthreads()
+    try:
+        found = []
+        for nt in (1, *THREADS):
+            fortran.omp_pool.pool_set_nthreads(nt)
+            grid.calculate_wdist()
+            found.append(np.array(grid[0].wdist))
+    finally:
+        fortran.omp_pool.pool_set_nthreads(nt0)
+    assert found[0].max() > 0.0
+    for wdist in found[1:]:
+        np.testing.assert_array_equal(wdist, found[0])
+
+
 def test_set_nthreads_takes_effect():
     nt0 = _nthreads()
     try:
