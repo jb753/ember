@@ -145,7 +145,7 @@ jobs:
         run: uv run --no-sync sphinx-build -W -b html docs docs/_build/html
 
   # Gated on docs as well as test: a red docs build already fails the run, so
-  # the three-OS wheel builds and the install matrix behind them would only
+  # the wheel builds and the install matrix behind them would only
   # spend runner time on a result that cannot go green. Through publish.yml
   # this also stops a release tag publishing with docs that do not build.
   build-wheels:
@@ -154,7 +154,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -194,7 +194,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
     env:
       # Keep in sync with [tool.cibuildwheel] build = "..." in pyproject.toml.
       PYTHONS: "3.12 3.13 3.14"
@@ -247,7 +247,8 @@ jobs:
             if uv venv --python "$v" "venv-$v" \
               && uv pip install --python "$py" \
                 --index http://localhost:8080/simple/ ember-cfd \
-              && "$py" -c "from ember.fortran import set_residual; print('OK')"
+              && "$py" -c "from ember.fortran import set_residual; print('OK')" \
+              && "$py" -c "from ember import _implicit; assert _implicit.available()"
             then :; else failed="$failed $v"; fi
             echo "::endgroup::"
           done
