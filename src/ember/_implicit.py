@@ -304,6 +304,8 @@ class Equations:
         links = self._set_up_links(shape, copies_at, copies, twin, cusp_area)
         self._set_up_levels(links["st"], links["nb"])
         self._set_up_chunks(shape, links, copies_at, copies)
+        self._set_up_targets()
+        self._set_up_join_rows()
         self._set_up_threads(shape)
         self._set_up_flow()
         self._set_up_struct(ef)
@@ -338,7 +340,9 @@ class Equations:
     def _set_up_chunks(self, shape, links, copies_at, copies):
         """Put the nodes in chunks and pack what the sweeps read, chunk by chunk."""
         n, ids = self.n, self.ids
-        st, nb, link, axial = (links[k] for k in ("st", "nb", "link", "axial"))
+        # Taken out of `links`, for the last hold on them to go once they are packed:
+        # they are larger than all that is made of them
+        st, nb, link, axial = (links.pop(k) for k in ("st", "nb", "link", "axial"))
 
         # Regular chunks, then those off the lines, by colour
         sn = np.empty(8 * (ids.size + 1), "i4")
@@ -380,8 +384,11 @@ class Equations:
         self.cells_of = np.empty(size[2] + 8, "i4")
         self.slot = np.empty(8 * size[0], "u1")
         _call("pack", *args, self.S, self.A, off, self.cells_of, self.slot)
+        del args, st, nb, link, axial, self.way_back
         n_index = _call("share", self.n_chunk, n_reg, self.chunks, off, int(size[1]))
         self.off = off[: n_index + 8].copy()
+        del off
+        self.n_index = n_index
 
         own = sn[8 * n_reg :]
         self.copy_at = np.empty(own.size + 1, "i4")
@@ -397,9 +404,6 @@ class Equations:
             planes = np.arange(b.nk + 1) * b.ni * b.nj
             planes = np.searchsorted(self.stretch[-1][:-3:3], planes)
             self.plane_stretch.append(planes.astype("i4"))
-
-        self._set_up_targets(rank)
-        self._set_up_join_rows(n_index)
 
     def _set_up_flow(self):
         """Room for the state, the change and the matrix, and properties of the gas."""
@@ -439,11 +443,11 @@ class Equations:
         n_thread = _call("threads")
         self.scratch = _aligned(self.n_scratch * n_thread, fill=None)
 
-    def _set_up_join_rows(self, n_index):
+    def _set_up_join_rows(self):
         """The nodes that chunks off the lines read, each a row of eight numbers."""
         n_own = 8 * (self.n_chunk - self.n_reg)
         self.join_off = int(self.chunks["off"][self.n_reg]) if n_own else 0
-        k = int(n_index) - self.join_off if n_own else 0
+        k = int(self.n_index) - self.join_off if n_own else 0
         self.join_id = np.empty(k + 8, "i4")
         place = np.empty(n_own + min(k, self.n) + 8, "i4")
         self.n_join = _call(
@@ -542,10 +546,13 @@ class Equations:
                 self.way_back = np.empty(nb.size, "u1")
                 args = (nb.size, to_new, n_link, st_new, nb_new, back, self.way_back)
                 _check(_call("wayback", *args) < 254, "a group has too many neighbours")
+                del args, back
             st, nb, weight, n = st1, nb1, weight1[:n_link].copy(), m
             order, entry = order1, entry1
 
         _check(len(self.levels) > 1, "the grid is too small to group its nodes")
+        # Only the groups of the finest level are read again, not its links
+        self.levels[0] = {"st": self.levels[0]["st"], "g": self.levels[0]["g"]}
         self.sizes = [level["st"].size - 1 for level in self.levels]
         self.halves = []
         for level, m in zip(self.levels[1:], self.sizes[1:]):
@@ -658,7 +665,7 @@ class Equations:
             },
         )
 
-    def _set_up_targets(self, rank):
+    def _set_up_targets(self):
         """What each lane holds, and the blocks of the coarse matrix it adds to."""
         nc, n = self.n_chunk, self.n
         group = self.levels[0]["g"]
