@@ -5,35 +5,23 @@ ember roughly follows `semantic versioning <https://semver.org/>`_ starting at
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.
 
-Unreleased
-----------
+.. _v0.10.0:
 
-* Add ``ember.implicit_solver``, which takes a structured grid to a steady solution in
-  some hundreds of steps at a CFL number of order 1000. It starts on a grid of half the
-  size and stops once the flow has settled. For matching joins
-* ``UnstructuredBlock`` can hold surfaces of quadrilaterals, from ``from_structured``
-  with ``split=False``
-* Area vectors of an ``UnstructuredBlock`` measure theta from the centre of each
-  face, as those of a structured block do, and not from the origin of theta. Their
-  radial component changes on any face with area in the theta direction, and with it
-  the flows and averages through cuts that have such faces and radial flow or
-  pressure
-* Fix energy and angular momentum crossing a cusp with no net mass flow. Where the
-  flow left the cusp on both sides they went from the colder side to the hotter, so
-  the two could part until the pressure was negative, mostly in the implicit solver.
-  Solutions with a healthy trailing edge hardly change
-* Count the two sides of a cusp as walls in ``Grid.calculate_wdist``. The mixing
-  length used to reach its limit within the length of the cusp, which could keep the
-  implicit solver from settling. Losses may change on any mesh with a cusp
-* Measure the distances of ``Grid.calculate_wdist`` to the wall faces and not to the
-  wall nodes. Near a wall that grid lines meet at a slant they came out too large, by
-  several times in places, and the eddy viscosity with them. Losses change
-* Fix deprecation warnings from the fluids under numpy 2.6
-* Provide wheels for 64-bit ARM Linux
-* Make ``Grid.snap_periodic`` faster
-* Make the solver faster on grids of many blocks, and on several threads: the adaptive
-  smoothing and periodic averaging are now threaded, and blocks with few cells in
-  ``k`` are split between all threads
+0.10.0 (2026-12-29)
+-------------------
+
+* Add ``ember.implicit``, which reaches a steady solution in hundreds of steps,
+  not thousands. Non-matching and cooling patches are not supported
+* Add ``split=False`` to ``UnstructuredBlock.from_structured``, to keep quadrilaterals
+* Measure theta from the centre of each face in the area vectors of an
+  ``UnstructuredBlock``. Flows and averages through some cuts change
+* Fix energy and angular momentum crossing a cusp with no net mass flow
+* Count the sides of a cusp as walls in ``Grid.calculate_wdist``. Losses may change
+* Measure ``Grid.calculate_wdist`` to wall faces, not wall nodes. Losses change on
+  meshes with grid lines at a slant to the wall
+* Fix deprecation warnings under numpy 2.6
+* Provide wheels for ARM Linux
+* Make ``Grid.snap_periodic`` faster, and the solver on many blocks or threads
 
 .. _v0.9.1:
 
