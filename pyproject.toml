@@ -82,10 +82,11 @@ archs = ["native"]
 # source build of it in the cibuildwheel test step.
 manylinux-x86_64-image = "manylinux_2_28"
 manylinux-aarch64-image = "manylinux_2_28"
+# The last two are for the examples, which test_examples.py runs
+test-requires = ["pytest", "matplotlib", "coolprop>=8.0.0"]
 
 [tool.cibuildwheel.linux]
 before-all = "yum install -y gcc-gfortran"
-test-requires = "pytest"
 test-command = "pytest {project}/tests -q"
 
 [tool.cibuildwheel.macos]
@@ -100,7 +101,6 @@ before-all = "brew install gcc"
 # Pin to match; this does mean the wheel only installs on that macOS
 # version or newer until Homebrew ships an older-targeted gcc bottle.
 environment = { MACOSX_DEPLOYMENT_TARGET = "26.0" }
-test-requires = "pytest"
 test-command = "pytest {project}/tests -q"
 
 [tool.cibuildwheel.windows]
@@ -110,7 +110,6 @@ test-command = "pytest {project}/tests -q"
 # the runner by default.
 archs = ["AMD64"]
 environment = { CC = "gcc", CXX = "g++", FC = "gfortran" }
-test-requires = "pytest"
 test-command = "pytest {project}/tests -q"
 
 [dependency-groups]
