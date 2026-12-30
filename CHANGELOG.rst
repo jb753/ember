@@ -5,6 +5,15 @@ ember roughly follows `semantic versioning <https://semver.org/>`_ starting at
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.
 
+.. _v0.10.1:
+
+0.10.1 (2026-12-30)
+-------------------
+
+* Make ``Grid.calculate_wdist`` faster on many threads
+* Reduce the memory that ``ember.implicit`` takes, by about a tenth on a large mesh
+* Fix each YAML file read making the next slower to read
+
 .. _v0.10.0:
 
 0.10.0 (2026-12-29)
@@ -21,8 +30,7 @@ public API without a deprecation period.
   meshes with grid lines at a slant to the wall
 * Fix deprecation warnings under numpy 2.6
 * Provide wheels for ARM Linux
-* Make ``Grid.snap_periodic`` faster, ``Grid.calculate_wdist`` on many threads, and
-  the solver on many blocks or threads
+* Make ``Grid.snap_periodic`` faster, and the solver on many blocks or threads
 
 .. _v0.9.1:
 
