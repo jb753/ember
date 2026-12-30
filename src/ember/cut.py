@@ -826,8 +826,10 @@ def structured_traverse(grid, xr_cut, factor=1, untwist=0):
         If the cut misses the grid, or what it crosses is not one structured
         sheet: it falls into several pieces, as either side of a blade inside
         an O-grid, or over a tip gap meshed in blocks of its own; or it
-        crosses blocks of different blade counts. Also if `untwist` is asked
-        of a sheet short of a pitch.
+        crosses blocks of different blade counts. Also if part of the cut
+        fits in no piece, as where it leaves the grid part-way up the span or
+        blocks are split across the span, or if `untwist` is asked of a sheet
+        short of a pitch.
     """
     if isinstance(grid, Block):
         grid = [grid]
@@ -882,8 +884,10 @@ def structured_multiblock(grid, xr_cut, factor=1):
     Raises
     ------
     ValueError
-        If the cut misses every row of the grid, or leaves a gap between its
-        pieces that is neither fluid nor a solid.
+        If the cut misses every row of the grid, leaves a gap between its
+        pieces that is neither fluid nor a solid, or has a part that fits in
+        no piece, as where it leaves the grid part-way up the span or blocks
+        are split across the span.
     """
     if isinstance(grid, Block):
         grid = [grid]

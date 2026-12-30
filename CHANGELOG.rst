@@ -5,6 +5,15 @@ ember roughly follows `semantic versioning <https://semver.org/>`_ starting at
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.
 
+.. _v0.10.2:
+
+0.10.2 (unreleased)
+-------------------
+
+* Fix ``structured_traverse`` and ``structured_multiblock`` leaving part of a cut out
+  without saying so, where it leaves the grid part-way up the span or blocks are
+  split across the span. They raise an error instead
+
 .. _v0.10.1:
 
 0.10.1 (2026-12-30)
