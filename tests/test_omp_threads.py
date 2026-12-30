@@ -30,7 +30,7 @@ import numpy as np
 import pytest
 
 import ember.solver
-from ember import fortran
+from ember import _buffers, fortran
 from ember.cases import build_duct_grid
 
 NCELL = 270_000
@@ -173,6 +173,14 @@ def _mean_abs(rng):
     return [fortran.residual_mean_abs(rng((20, 19, 18, 5)))]
 
 
+def _smooth_const(rng, nk):
+    x = rng((20, 19, nk, 5))
+    xs = np.empty((20, 19, min(6, nk)), "f4", order="F")
+    tpool = _buffers.omp_pool(20 * 19 * nk)
+    fortran.smooth3d_const(x=x, sf4=0.1, sf2=0.05, xs=xs, tpool=tpool)
+    return [x]
+
+
 @pytest.mark.parametrize(
     "kernel, args",
     [
@@ -181,6 +189,9 @@ def _mean_abs(rng):
         *((_advance, (inside, nh)) for inside in (1, -1) for nh in (1, 23)),
         (_accumulate, ()),
         (_mean_abs, ()),
+        # Uneven chunks, and as thin as the stencils allow
+        (_smooth_const, (23,)),
+        (_smooth_const, (5,)),
     ],
     # Not by address, which differs between the processes that share the tests out
     ids=lambda arg: arg.__name__ if callable(arg) else str(arg),

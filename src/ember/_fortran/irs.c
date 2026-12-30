@@ -1,9 +1,9 @@
 /* IRS i-direction Thomas solve on one (k, m) plane, in C.
  *
- * Drop-in for smooth_residual_tri_tiled's gather / irs_tile_solve / scatter
- * over all j-blocks of a plane. The recurrence runs along the unit-stride i
- * axis, so lines are solved IRS_BJ = 32 at a time across vector lanes, as in
- * the Fortran -- four independent 8-lane chains hide the FMA latency -- but:
+ * Called by residual.f90's smooth_residual_tri_core. The recurrence runs along
+ * the unit-stride i axis, so lines are transposed into a tile and solved
+ * IRS_BJ = 32 at a time across vector lanes -- four independent 8-lane chains
+ * hide the FMA latency:
  *
  *  - each 8x8 block is transposed in registers with the standard 24-shuffle
  *    AVX2 network (gfortran's blocked copies became a vpermd/blend network
@@ -11,7 +11,7 @@
  *  - the forward sweep is fused into the gather and the back substitution
  *    into the scatter, so the tile is written once and read once.
  *
- * Same operations per element as irs_tile_solve:
+ * Operations per element:
  *   x_1 *= minv_1;  x_i = (x_i + e x_{i-1}) minv_i;  x_i -= cp_i x_{i+1}.
  * Lines left over after whole groups of 8 are solved one at a time along i.
  * `tile` holds >= 32*nci floats (the caller's IRS_BJ x nci pad).

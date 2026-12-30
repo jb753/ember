@@ -1,6 +1,6 @@
 """``set_residual``'s cusp k-face correction, on a block that actually has one.
 
-The correction (``correct_cusp_kface_du`` in ``_fortran/residual.f90``) rebuilds
+The correction (``ember_correct_cusp`` in ``_fortran/residual_tile.c``) rebuilds
 the two seam k-faces from seam-averaged mass flow, velocity and pressure, and
 is deferred: the rolling sweep leaves the raw one-sided fluxes in the two seam
 cells and this pass adds the difference. Every grid the rest of the suite builds

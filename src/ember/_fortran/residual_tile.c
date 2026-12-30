@@ -1,9 +1,9 @@
 /* One residual tile, hand-written in C.
  *
- * Drop-in for residual.f90's residual_tile: same arguments, same rolling
- * buffers, same walk -- k-face planes for face rows jp0..jp1 in two slots,
+ * Called by residual.f90's residual_tile, with rolling buffers for the
+ * flows -- k-face planes for face rows jp0..jp1 in two slots,
  * j-face rows in two slots, the i-face row, then the dU row sum. Fortran
- * keeps set_residual's tiling, OpenMP and the cusp correction. With
+ * keeps set_residual's tiling and OpenMP. With
  * irs_fuse set, each finished k-layer of the panel also gets the IRS
  * i-solve (irs.c's ember_irs_panel, all five components together) while
  * it is still cached.
@@ -19,8 +19,7 @@
  *
  * It is written corner-outer into 9 running sums to keep few values live, and
  * every nodal read is base[i + offset], so a field needs one base register.
- * Summation order differs from the Fortran: results agree to float32
- * round-off, not bitwise. All indices here are 0-based.
+ * All indices here are 0-based.
  */
 #include <stdint.h>
 
@@ -283,10 +282,29 @@ INLINE void face_pm(const fields_t *f, int64_t node0, int64_t ni, float pm[6])
         pm[m] = 0.25f * s[m];
 }
 
-/* Cusp k-face correction: drop-in for residual.f90's correct_cusp_kface_du
- * (see there for the scheme). The raw seam fluxes the tile accumulated are
- * recomputed by the SAME vector face_run, over the same whole face rows, so
- * corrected minus raw cancels the tile's contribution exactly. `scratch`
+/* Correct the residual for the cusp k-face coupling (matching Multall).
+ *
+ * Runs over the (i, j) rectangle the cusp patch covers: j is bounded rather
+ * than the full extent because a blade that stops short of the casing or hub
+ * leaves a gap with no trailing edge to cut, whose k faces are a periodic
+ * seam needing no correction.
+ *
+ * Mass: the mean of the two raw fluxes. Axial and radial momentum: both faces
+ * rebuilt from seam-averaged mdot, velocity and pressure, with per-face dAk
+ * only. Angular momentum and energy: seam-averaged mdot times seam-averaged
+ * rVt and ho, and the mean moment of pressure, the same on both faces. The
+ * mean of the two raw fluxes would add 0.25*(mdot_lo - mdot_hi)*(ho_lo -
+ * ho_hi), which moves energy with no net mass. Where the flow leaves the cusp
+ * on both sides that is from the cold side to the hot, so a difference grows
+ * until the pressure is negative.
+ *
+ * Deferred: the seam couples the k=1 and k=nk faces, whose flows are long
+ * gone from the rolling buffers, so the walk leaves the raw (wall-masked)
+ * one-sided fluxes in the two seam cells and this adds corrected minus raw.
+ * The raw fluxes are recomputed by the SAME vector face_run, over the same
+ * whole face rows, so they cancel the tile's contribution exactly; the wall
+ * mask weights the mass flux alone, never the per-mass factors. nk=2, where
+ * the two seam cells coincide, must be excluded by the caller. `scratch`
  * holds 4 rows of 5*(ni-1) floats: raw and unmasked, at k=1 and k=nk. */
 void ember_correct_cusp(const float *P, float poff, const float *r, const float *cons,
                         float om, const float *dAk,

@@ -1234,15 +1234,11 @@ def matvec(A, b, out=None):
 
     Notes
     -----
-    When ``out`` is given, ``A`` and ``b`` are checked against two specific
-    hot-path shapes -- the per-grid-point 5x5 Jacobian contractions the
-    solver runs every iteration -- and dispatched to a specialised Fortran
-    kernel if they match. Any other shape combination falls back to
-    ``numpy.matmul(..., out=...)``, which is still correct but without the
-    specialised kernel. Either way ``out`` is updated in place and returned
-    by identity.
+    When ``out`` is given, the shapes below go to specialised Fortran
+    kernels, and most others to ``numpy.matmul(..., out=...)``. Either way
+    ``out`` is updated in place and returned by identity.
 
-    The two fast-path shapes, with ``b.shape[-1]`` fixed at 5 in every case:
+    The shapes with a kernel:
 
     - **Single batch axis**: ``b.shape == (N, 5)`` and ``A.shape == (N, 5, 5)`` -- one matrix per vector, no broadcasting.
     - **Three-dimensional grid with one broadcast**: ``b.shape === (ni, nj, nk, 5)``,
@@ -1257,9 +1253,17 @@ def matvec(A, b, out=None):
 
       A parallel set of kernels handles the same three broadcast patterns
       for ``b.shape[-1] == 2`` instead of 5.
-      Any other broadcast pattern within the 3-grid-axis case,  including
-      a full ``A`` shape ``(ni, nj, nk, n, m)`` with no broadcast axis at
-      all, falls back to :obj:`numpy.matmul`.
+
+    Some shapes close to these are sent to a kernel that cannot take them, and
+    raise a ValueError where :obj:`numpy.matmul` would not:
+
+    - **Single batch axis**: vectors of a length other than 5, or one matrix
+      for every vector.
+    - **Three-dimensional grid**: an ``A`` of leading shape ``(1, nj, 1)`` or
+      ``(1, 1, 1)``, or any of the three broadcasts above with vectors of a
+      length other than 2 or 5.
+
+    Without ``out`` there is no such limit.
 
     Examples
     --------
