@@ -456,7 +456,12 @@ def _build_mesh_extension(self, ext):
     flags = " ".join(
         filter(
             None,
-            ["-O3", GFORTRAN_MARCH, "-funroll-loops -ffree-line-length-132"],
+            [
+                "-O3",
+                GFORTRAN_MARCH,
+                "-funroll-loops -ffree-line-length-132",
+                "-fopenmp" if _OPENMP else "",
+            ],
         )
     )
     for cmd in (
@@ -465,7 +470,7 @@ def _build_mesh_extension(self, ext):
          "skip:", *ext.INNER, ":", "--overwrite-signature"],
         [sys.executable, "-m", "numpy.f2py", "-c", "--backend", "meson",
          "--build-dir", os.path.join(build_tmp, "f2py"),
-         f"--f90flags={flags}", pyf] + sources,
+         f"--f90flags={flags}", pyf] + sources + (["-lgomp"] if _OPENMP else []),
     ):
         print(f"Running: {' '.join(cmd)}")
         result = subprocess.run(cmd, capture_output=True, text=True, cwd=build_tmp)

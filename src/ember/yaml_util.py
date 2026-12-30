@@ -16,6 +16,7 @@ The following fixes are applied:
 
 """
 
+import functools
 import re
 from pathlib import Path, PurePath
 
@@ -152,6 +153,7 @@ _FLOAT_PATTERN = """^(?:
         |\\.(?:nan|NaN|NAN))$"""
 
 
+@functools.cache
 def _float_loader():
     """Build a loader that parses scientific-notation floats.
 

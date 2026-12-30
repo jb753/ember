@@ -87,6 +87,9 @@ subroutine wall_face_distance(xyz, wall, face, near, d, n, nw, nf, m)
         end do
     end do
 
+    ! Each point on its own, so the distances do not depend on the number of threads
+    !$omp parallel do schedule(static) default(shared) if(n >= 4096) &
+    !$omp private(i, j, k, q, node, c, n_seen, seen, best, e)
     do i = 1, n
         if (.not. d(i) > 0.0d0 .or. near(1, i) >= nw) cycle
         best = d(i)
@@ -110,4 +113,5 @@ subroutine wall_face_distance(xyz, wall, face, near, d, n, nw, nf, m)
         end do
         d(i) = best
     end do
+    !$omp end parallel do
 end subroutine wall_face_distance

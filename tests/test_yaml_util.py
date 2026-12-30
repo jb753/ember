@@ -61,6 +61,18 @@ def test_read_yaml_parses_bare_scientific_notation(tmp_path):
     assert loaded["a"] == pytest.approx(1e-5)
 
 
+def test_reading_adds_nothing_to_the_loader(tmp_path):
+    """A rule was added at every read, so reading many files got slower."""
+    fname = tmp_path / "one.yaml"
+    fname.write_text("a: 1\n")
+    n_rule = []
+    for _ in range(3):
+        util_yaml.read_yaml(str(fname))
+        rules = util_yaml._Loader.yaml_implicit_resolvers.values()
+        n_rule.append(sum(map(len, rules)))
+    assert n_rule[0] == n_rule[1] == n_rule[2]
+
+
 def test_write_then_read_preserves_bare_scientific_notation(tmp_path):
     fname = tmp_path / "sci_roundtrip.yaml"
     util_yaml.write_yaml({"a": 1e-5}, str(fname))
