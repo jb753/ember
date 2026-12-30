@@ -1525,68 +1525,6 @@ class Block(ember._struct.StructuredData):
             "wallnk": _f(kwall[:, :, -1])[:, :, np.newaxis],
         }
 
-    def _get_wall_nodes(self, non_wall_patches=None):
-        """Boolean node array: True where the node lies on a wall surface.
-
-        A node is a wall if every face touching it is a wall. The threshold
-        varies by topological position: interior=0, face=8, edge=4, corner=3.
-        The non-wall patches are chosen as for :meth:`_get_face_wall_arrays`:
-        pass ``self.patches.slip`` to leave inviscid walls out as well.
-
-        Not cached: safe to call after modifying patches.
-        """
-        iwall, jwall, kwall = self._get_face_wall_arrays(non_wall_patches)
-
-        wall_node = np.zeros(self.shape, dtype=np.uint8)
-
-        wall_node[:, :-1, :-1] += iwall
-        wall_node[:, 1:, :-1] += iwall
-        wall_node[:, :-1, 1:] += iwall
-        wall_node[:, 1:, 1:] += iwall
-
-        wall_node[:-1, :, :-1] += jwall
-        wall_node[1:, :, :-1] += jwall
-        wall_node[:-1, :, 1:] += jwall
-        wall_node[1:, :, 1:] += jwall
-
-        wall_node[:-1, :-1, :] += kwall
-        wall_node[1:, :-1, :] += kwall
-        wall_node[:-1, 1:, :] += kwall
-        wall_node[1:, 1:, :] += kwall
-
-        thresh = np.zeros(self.shape, dtype=np.uint8)
-
-        thresh[0, :, :] = 8
-        thresh[-1, :, :] = 8
-        thresh[:, 0, :] = 8
-        thresh[:, -1, :] = 8
-        thresh[:, :, 0] = 8
-        thresh[:, :, -1] = 8
-
-        thresh[:, 0, 0] = 4
-        thresh[:, 0, -1] = 4
-        thresh[:, -1, 0] = 4
-        thresh[:, -1, -1] = 4
-        thresh[0, :, 0] = 4
-        thresh[0, :, -1] = 4
-        thresh[-1, :, 0] = 4
-        thresh[-1, :, -1] = 4
-        thresh[0, 0, :] = 4
-        thresh[0, -1, :] = 4
-        thresh[-1, 0, :] = 4
-        thresh[-1, -1, :] = 4
-
-        thresh[0, 0, 0] = 3
-        thresh[-1, 0, 0] = 3
-        thresh[0, -1, 0] = 3
-        thresh[-1, -1, 0] = 3
-        thresh[0, 0, -1] = 3
-        thresh[-1, 0, -1] = 3
-        thresh[0, -1, -1] = 3
-        thresh[-1, -1, -1] = 3
-
-        return wall_node < thresh
-
     def set_conserved(self, conserved):
         r"""Store conserved variables.
 

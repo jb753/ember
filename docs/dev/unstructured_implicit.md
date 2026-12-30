@@ -724,7 +724,7 @@ At 1M nodes, serial, from the structured grid to the first step: 69 s before and
 | Viscous terms | 21 | 1 |
 
 What belongs to any unstructured mesh was in `src/ember/_mesh/unstructured_setup.f90`, since removed, and built apart from the solver so as not to change
-how that compiles. What is only for the trial is in `bench/implicit_trial/setup.c`. Of the 8 s left in the march, 2 are the check
+how that compiles. What is only for the trial was in `bench/implicit_trial/setup.c`. Of the 8 s left in the march, 2 are the check
 that the smoothing is stable, which runs the filter 30 times.
 
 ## The loss and the trailing edge on the compressor
@@ -1694,6 +1694,7 @@ there may be something in it. Decide after step 1.
 
 ## Where the trial code is
 
-`bench/implicit_trial`, with a README on how to run it. The scripts for the single-pass runs were
-not kept, but their kernels are in `mgl.c`, and `kind=None` there runs plain passes on
+It was in `bench/implicit_trial`, with a README on how to run it, and has been removed: check out
+`v0.10.1` for the last of it. The scripts for the single-pass runs were
+not kept, but their kernels were in `mgl.c`, and `kind=None` there ran plain passes on
 stored blocks.
