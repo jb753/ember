@@ -845,7 +845,7 @@ def _advance_rk_stage_mg(grid, conf, i_stage, i_step, summed=False):
 
         dU_cell = alpha*cfl*dt_vol*residual                          (fine)
                 + sum_l  inject_l( coef_l * dt_coarse_l * restrict_l(residual) )
-        cons    = snapshot + cell_to_node(dU_cell)
+        cons    = snapshot + mean of dU_cell over the cells round each node
 
     ``n_levels`` counts coarse levels only; at 0 the coarse loop is
     empty and this is a plain Jameson RK step. Level ``l`` has block size
@@ -968,9 +968,9 @@ def _validate_mg(grid, n_levels, strict=False):
     do not divide by ``2**n_levels`` or leave fewer than 4 cells on the coarsest
     grid. No-op when ``n_levels <= 0``.
 
-    Also caps ``n_levels`` at ``_multigrid.MAX_LEVELS``, because the
-    shared scratch arena is sized for that depth and a deeper hierarchy would
-    carve past its end. Checked here rather than at allocation so a bad
+    Also caps ``n_levels`` at ``_multigrid.MAX_LEVELS``, because what a
+    block keeps for the coarse levels is sized for that depth and a deeper hierarchy
+    would run past its end. Checked here rather than at allocation so a bad
     configuration is refused before marching.
     """
     if n_levels <= 0:
@@ -978,10 +978,8 @@ def _validate_mg(grid, n_levels, strict=False):
     if n_levels > _multigrid.MAX_LEVELS:
         raise ValueError(
             f"multigrid n_levels={n_levels} exceeds the maximum "
-            f"{_multigrid.MAX_LEVELS}. Block.scratch is one arena sized for "
-            "that many levels (ember.block._scratch_len), so a deeper hierarchy "
-            "would carve past the end of it. Raise MAX_LEVELS if you need "
-            "one, and the arena grows to match."
+            f"{_multigrid.MAX_LEVELS}, which Block.store_coarse is sized for. Raise "
+            "MAX_LEVELS if you need more, and it grows to match."
         )
     b_coarse = 2**n_levels
     for i_block, block in enumerate(grid):

@@ -1,8 +1,8 @@
 """The OpenMP build gives the serial result to round-off at any thread count.
 
 Every threaded kernel is written so that splitting its work changes only the
-order in which independent pieces are done -- tiles re-prime their rolling
-planes, the limiter's per-plane sums are added in k order, fills split on
+order in which independent pieces are done -- tiles start from what the one
+before would have left, sums are added in a fixed order, fills split on
 aligned blocks -- so a march must come out the same at one thread and at
 several. The rest of the suite runs at one thread, so this is
 where the threaded paths (pool columns, k-chunk tiling, uneven last chunks)
@@ -30,7 +30,7 @@ import numpy as np
 import pytest
 
 import ember.solver
-from ember import _buffers, fortran
+from ember import fortran
 from ember.cases import build_duct_grid
 
 NCELL = 270_000
@@ -116,30 +116,6 @@ def test_set_nthreads_takes_effect():
         fortran.omp_pool.pool_set_nthreads(nt0)
 
 
-@pytest.mark.parametrize("nkc", [1, 7, 8, 40])
-@pytest.mark.parametrize("njc", [1, 5, 56, 200])
-@pytest.mark.parametrize("nt", [1, 2, 3, 8, 16])
-def test_tiles_cover_the_block_and_feed_every_thread(njc, nkc, nt):
-    """pool_tiles splits a walk without gaps, and does not starve threads.
-
-    A block thin in k has too few planes for a chunk a thread, so it must be
-    split over j instead.
-    """
-    cap, kmin = 48, 4
-    width = np.array(cap, dtype=np.int32)  # narrowed in place
-    npanel, nch = fortran.omp_pool.pool_tiles(njc, nkc, nt, kmin, 1, width)
-    jbw = int(width)
-    assert 1 <= jbw <= cap
-    # The last panel ends the block, and is not empty
-    assert (npanel - 1) * jbw < njc <= npanel * jbw
-    assert nch == 1 or nkc // nch >= kmin
-    if nt == 1:
-        assert nch == 1
-    # Rows enough for a panel of at least 4 a thread
-    elif njc >= 8 * nt:
-        assert npanel * nch >= nt
-
-
 def _recombine(rng, axis):
     face, ref = (1, 40, 23), [1, 1, 1]
     ref[axis] = face[axis]
@@ -173,14 +149,6 @@ def _mean_abs(rng):
     return [fortran.residual_mean_abs(rng((20, 19, 18, 5)))]
 
 
-def _smooth_const(rng, nk):
-    x = rng((20, 19, nk, 5))
-    xs = np.empty((20, 19, min(6, nk)), "f4", order="F")
-    tpool = _buffers.omp_pool(20 * 19 * nk)
-    fortran.smooth3d_const(x=x, sf4=0.1, sf2=0.05, xs=xs, tpool=tpool)
-    return [x]
-
-
 @pytest.mark.parametrize(
     "kernel, args",
     [
@@ -189,9 +157,6 @@ def _smooth_const(rng, nk):
         *((_advance, (inside, nh)) for inside in (1, -1) for nh in (1, 23)),
         (_accumulate, ()),
         (_mean_abs, ()),
-        # Uneven chunks, and as thin as the stencils allow
-        (_smooth_const, (23,)),
-        (_smooth_const, (5,)),
     ],
     # Not by address, which differs between the processes that share the tests out
     ids=lambda arg: arg.__name__ if callable(arg) else str(arg),

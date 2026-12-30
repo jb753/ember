@@ -29,20 +29,18 @@ _OMP_POOL = None
 def omp_pool(n):
     """Per-thread scratch for the threaded (OpenMP) kernels.
 
-    The rolling-buffer kernels walk one tile per thread, and each thread past
+    The kernels walk one tile per thread, and each thread past
     the first needs its own copy of the scratch the caller hands thread 0.
-    This returns a float32 ``(n, nt)`` Fortran-ordered array for that, one
+    This returns a float32 Fortran-ordered array for that, a column of ``n`` for
+    each of the others. There is one
     per process and grow-only, so after the first step nothing is allocated.
     Never zeroed: pages are first touched by the thread that owns a column,
     which places them on its own NUMA node. In a serial build (or at one
-    thread) it is a ``(n, 1)`` dummy the kernels never read.
+    thread) it has no columns.
     """
     global _OMP_POOL
     nt = ember.fortran.omp_pool.pool_nthreads()
-    # One column per thread: most kernels give thread 0 the caller's own
-    # buffer and use columns 1.., but smooth3d_const's threaded path needs
-    # one for every thread.
-    ncol = nt
+    ncol = nt - 1
     if nt == 1:
         n = 1
     if _OMP_POOL is None or _OMP_POOL.shape[0] < n or _OMP_POOL.shape[1] < ncol:

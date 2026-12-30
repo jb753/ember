@@ -1,12 +1,15 @@
 # Benchmarking ember's hot kernels
 
-This directory holds the harness for A/B-benchmarking `set_residual` and its
-neighbours (`set_visc_force`, `set_tau_q_faces`, the IRS smoother, the RK
-multigrid path), plus a condensed record of what was found the hard way: the
-benchmarking story here twice reached the wrong answer before the instrument
-itself was fixed. Read **"Dos and don'ts"** below before trusting any number
-you produce here, then **"Kernel optimization history"** for what's already
-known.
+This directory holds the harness for timing the hot kernels of a time step, which are
+in C (`_march_c/march.c` and `_visc_c/visc.c`), and a condensed record of what was found
+the hard way: the benchmarking story here twice reached the wrong answer before the
+instrument itself was fixed. Read **"Dos and don'ts"** below before trusting any number
+you produce here, then **"Kernel optimization history"** for what's already known.
+
+Most of the history is of the Fortran kernels that the C replaced (`set_residual`,
+`set_visc_force`, `set_tau_q_faces`, `smooth_residual_tri`, `rk_mg_irs`, `scree_mg_irs`,
+`smooth3d_const` and what they called). They and the scripts that timed them were deleted
+in 0.10.2. To run one, check out commit f739ceb.
 
 ## Performance tuning for a new CPU
 
@@ -35,14 +38,11 @@ Build flags matter as much as the constants:
 
 - `EMBER_MARCH` defaults to `-march=haswell` for portable wheels. Set
   `EMBER_MARCH="-march=native -mtune=native"` when building for one machine.
-- The pinned GCC inline budgets in `setup.py`
-  (`inline-unit-growth`, `large-function-growth`) are worth **−53% serial** on
-  `set_residual` — without them its face helpers are simply not inlined. Do
-  not drop them. Both are needed; `inline-unit-growth` alone is worth only
-  2.3% but is necessary for the other to bind.
-- **Do not enable PGO** (`EMBER_PGO=use`). On this code it is a **+169%
-  regression** — profile data makes GCC un-inline exactly the helpers whose
-  inlining is worth the 53%.
+- The pinned GCC inline budgets in `setup.py` (`inline-unit-growth`,
+  `large-function-growth`) were worth **-53% serial** on the residual while it was in
+  Fortran. What they are worth to the Fortran that is left has not been measured.
+- **Do not enable PGO** (`EMBER_PGO=use`). It was a **+169% regression** on the same
+  kernel: profile data made GCC un-inline the helpers whose inlining is worth the 53%.
 
 ## Why this harness looks the way it does
 
@@ -92,49 +92,13 @@ still does not transfer.
 
 | file | role |
 | --- | --- |
-| `residual_arms.py` | Shared library: grid/state setup (`build_case`), the scratch-carving kwargs builder (`build_kwargs`), one callable per arm (`callers`), the non-degenerate correctness state (`swirl`), the correctness gate (`check_correctness`), and an LLC-flush helper. Import this rather than copying any of it. Its arms are all production: `prod`, plus `padnjp` and `alias4k`, which call production with a different rolling-plane j-extent to price the `njp` pad rule against the aliasing it prevents (both are bitwise identical to `prod` by construction). The competing implementations in the table above are in git history. Run standalone (`uv run python bench/residual_arms.py --ncell 300000`) for a fast Gate-2 correctness pre-flight; it does **not** time anything -- that's `bench_prod_baseline.py`. |
+| `kernel_arms.py` | What is timed: `build_case` (a duct after two steps), `callers` (one call of the solver for each arm) and an LLC-flush helper. The arms are `residual` (smoothed, as the solver runs it), `unsmoothed`, `stage` (a Runge--Kutta stage with multigrid), `viscous` and `smooth`. All go through `Grid` or the solver, so what is timed is what ships. |
 | `bench_prod_baseline.py` | The corrected instrument: one arm per process, rank-barriered before every timed call, replication at the launch. `--analyze` summarises a results file. Normally driven by the two scripts below rather than invoked directly. |
-| `run_prod_baseline.sh` | Launch-repeat driver for a **single** arm (default `prod`). `bench/run_prod_baseline.sh [launches] [nranks] [ncell] [reps] [arm]`. |
-| `run_all_arms.sh` | Launch-outer/arm-inner sweep over every arm of one kernel (`KERNEL=residual\|irs\|viscpair\|rk`), on one fingerprint-verified binary. Non-production arms need an `EMBER_BENCH_KERNELS` build with the inline budgets pinned. This is what produced the table above. |
+| `run_prod_baseline.sh` | Launch-repeat driver for a **single** arm (default `residual`). `bench/run_prod_baseline.sh [launches] [nranks] [ncell] [reps] [arm]`. |
+| `run_so_ab.sh` | A/B of two or more BUILDS of a library (`LIB=_march_kernels`, `_visc_kernels` or `fortran`), swapping its `.so` in `src/ember/` between launches. This is how to compare a candidate with production. Launch-outer, build-inner, so drift cannot alias onto one build; the paired-within-launch analysis differences them inside a launch. **Run nothing else from this tree meanwhile**, tests included: they would load, or have changed under them, whichever build is in place. |
 | `bench_rep_convergence.py` | Answers "how many reps does one launch need?" via a contiguous-block bootstrap over a long single-process trace. Orthogonal question to launch-replication -- see its docstring. |
-| `codegen_gauge.py` | Fingerprints a compiled symbol's machine code (recursive call closure, layout-normalised, hashed). The gate for any cross-build comparison: **`prod` must fingerprint identically between the builds you're comparing, or the comparison is meaningless** (Rule 9 below). |
-| `run_flag_sweep.sh` | One-factor-at-a-time compiler flag sweep, fingerprint-gated so a no-op flag is never timed. `MODE=serial\|contended`, `CONFIGS="name1 name2"` to run a subset. |
-| `irs_arms.py` | The IRS counterpart of `residual_arms.py`, for the implicit residual smoother (`smooth_residual_tri_tiled`) rather than `set_residual`. Same shape: `callers_irs`, a bitwise gate for the arms that compute the exact operator (`check_correctness`) and a quantified gate for the ones that deliberately approximate it (`check_jacobi`). Also `check_denormals`, because the smoother runs in place and repeated reps compound. Drive it with `bench_prod_baseline.py --kernel irs`; run standalone for a Gate-2 pre-flight. |
-| `visc_arms.py` | The viscous counterpart (`--kernel viscpair`), timing the pair (`prod`) and each phase alone (`p1`, `k2`), plus a sweep of the fused walk's j-panel width (`jbw4`...`jbw4096`, production being `jbw_in=0`). There is no competing implementation left to gate against -- correctness lives in pytest now -- so its `check_pair` gates what the METHOD needs instead: every arm idempotent (the kernel this replaced was not: its entry pass scaled the tau/q halo in place, so rep n read rep n-1's), and every panel width bitwise identical, or the sweep is comparing different computations. |
-| `run_visc_baseline.sh` | Production `set_visc_force` over the size ladder in the 8-rank socket-contended regime, plus one producer point for the phase split. |
-| `run_so_ab.sh` | A/B of two or more BUILDS of the same production kernel, swapping `src/ember/fortran*.so` between launches. The instrument for changing production itself, where freezing a copy of the old kernel as an arm would put two near-duplicate bodies in one translation unit and have their inline budgets starve each other (Rule 9's +56% swing). Launch-outer, build-inner, so drift cannot alias onto one build; `bench_prod_baseline.py --label` records which build a row came from and the paired-within-launch analysis differences them inside a launch. Build each candidate with `make compile` and copy the `.so` aside first. |
-| `rk_arms.py` | The RK stage counterpart, for `_advance_rk_stage_mg`'s kernels (`--kernel rk`). Its arms are CONFIGURATIONS of production rather than competing implementations: `rk` (`rk_mg_irs`, the solver defaults -- 3 coarse levels, coarse-IRS on), `rknoirs` (`rk_mg_noirs`, what `sf_resid=0` dispatches) and `rkplain` (`rk_plain`, the `n_levels=0` path), so the differences price the coarse smoother and the whole restrict/prolong machinery. `scree`/`screenoirs`/`screeplain` are the same three for the Denton scheme (the history is seeded equal to the residual, a fixed point of form-q-then-roll, so its reps repeat), and the phase arms time the pieces: `formq`, `roll`, `collapse`, `scatter` (`mg_fine_scatter`) and `c2n` (`rk_plain`'s scatter). `mg_restrict_levels` has no arm -- f2py routes its `smoother` callback through Python -- so price the restriction as `rknoirs - scatter - collapse`. They compute different things, so there is no cross-arm value gate; the gate is IDEMPOTENCE -- each kernel reads the frozen step-top snapshot and writes `cons`, so a repeated rep must reproduce the first bitwise or the reps are not timing one operation. The scree arms and `collapse` accumulate in place by construction (`DRIFTING`), which is timing-neutral; the gate still checks them finite and subnormal-free. Run standalone for that check. |
-| `subroutines/` | The non-production Fortran arms themselves (see below) -- not compiled by default, only via `EMBER_BENCH_KERNELS`. |
-| `results/` | Tracked `.jsonl` result files from the corrected instrument (`bench_all_arms.jsonl`, `bench_prod_baseline.jsonl`, `bench_flagsweep_{serial,phase2}.jsonl`) plus wherever you point `--json`/`--out`/`RESULTS`/`OUT`. Untracked `.pdf`/`.npz` plots regenerate from the jsonl in seconds; don't commit them. |
-
-The production kernel this harness exercises, `set_residual`, lives in
-`src/ember/_fortran/residual.f90` and is always built. Non-production arms
-(today the IRS variants `residual_irs_*.f90`, plus `residual_damp_fused.f90`,
-`viscous_tauq_split.f90` and `perfect.f90`) live in `bench/subroutines/` instead of
-`src/ember/_fortran/`, so the default build's glob never sees them at all --
-no denylist to keep in sync, and no cross-file provider-ordering problem for
-`tools/check_compile.sh`'s pre-commit syntax check (which only ever globs
-`src/ember/_fortran/`). Build a kernel back in with
-`EMBER_BENCH_KERNELS=<name>[,<name>...]` or `EMBER_BENCH_KERNELS=all`; any
-`.f90` file dropped into `bench/subroutines/` is automatically selectable by
-name (`setup.py`'s `select_bench_kernels()` resolves its `use` dependencies
-within that directory too). `make compile` itself (f2py's
-meson backend) does real dependency-graph resolution regardless of file
-order, so nothing in `bench/subroutines/` needs a naming convention either --
-name new files however reads best.
-
-**Arms are snapshots, and a breaking change in production does not oblige you
-to update them.** An arm exists to answer one question at one moment; once that
-question is answered its value is as a record of what was measured, not as
-running code. So when a production kernel changes shape -- an argument promoted
-from a scalar to a field, a parameter dropped, a formula moved -- the arms under
-`bench/subroutines/` that share its helpers may stop compiling, and that is an
-acceptable state for them to be in. Nothing in the default build, the tests or
-CI touches them, so the breakage costs nothing until someone asks for that arm
-by name with `EMBER_BENCH_KERNELS`. Fix an arm when you next want to *run* it,
-against whatever production looks like then, and skip it otherwise: porting a
-change into an arm nobody is about to time is work spent on a comparison that
-may never be made, and it quietly rewrites what the arm measured.
+| `codegen_gauge.py` | Fingerprints a compiled symbol's machine code (recursive call closure, layout-normalised, hashed): whether two builds of a kernel are the same code (Rule 9 below). |
+| `results/` | Tracked `.jsonl` result files, of the Fortran kernels up to 0.10.1, plus wherever you point `--json`/`--out`/`RESULTS`. Untracked `.pdf`/`.npz` plots regenerate from the jsonl in seconds; don't commit them. |
 
 ## Dos and don'ts
 
@@ -144,17 +108,16 @@ cross-references still resolve.
 
 **Building and comparing:**
 
-- **Build the real way.** `make compile` (`uv pip install -e .`), which f2py
+- **Build the real way.** `make compile` (`uv pip install -e .`), or for one of the
+  C libraries gcc with the flags in `setup.py`. f2py
   compiles every `src/ember/_fortran/*.f90` together with `-flto
   -fwhole-program`. A standalone `gfortran one_kernel.f90` does not reproduce
   whole-program IPA and has inverted a result before (component-first tau/q
   layout looked +14% faster in an isolated 2-file build, +42% *slower* in the
   real build).
-- **Arms are not all built into one `.so`.** Putting every arm in the same
-  program perturbs each other's compilation (unit-level inline budgets) and,
-  if timed round-robin in one process, perturbs each other's cache/phase too.
-  `setup.py` excludes `bench/subroutines/` by default; `EMBER_BENCH_KERNELS=nodal,multall`
-  builds specific ones back in for a targeted comparison.
+- **One version to a build.** Putting every version in the same program perturbs each
+  other's compilation (unit-level inline budgets) and, if timed round-robin in one
+  process, perturbs each other's cache/phase too. Swap builds with `run_so_ab.sh`.
 - **Rule 9 -- fingerprint the baseline, don't time it.** `codegen_gauge.py`
   hashes a symbol's normalised machine code. Launch-to-launch timing noise is
   ~0.4%, the same order as effects under investigation; codegen identity is
@@ -220,11 +183,11 @@ cross-references still resolve.
   state actually exercises.** `build_duct_grid` is axially straight
   (`Vr = Vt = 0`), so the j- and k-face mass fluxes are *identically* zero
   there -- a wrong j/k-face kernel would pass that gate silently. Use
-  `residual_arms.swirl()` (seeds cross-stream momentum to ~5% of axial) to
+  a state with cross-stream momentum, or the random fields of `tests/test_march.py`
+  and `tests/test_visc.py`, to
   make every term in every helper non-degenerate before gating.
 - **Rule 6 -- any direct write to solver state must be followed by the cache
-  invalidation the solver would do.** `swirl()` writes `conserved_nd`
-  directly; arms that re-derive primitives from `cons` (production) don't
+  invalidation the solver would do.** After a direct write to `conserved_nd`, arms that re-derive primitives from `cons` (production) don't
   notice a missing invalidation, but arms that read cached nodal arrays
   (`vx`/`vr`/`vt`/`ho`) will silently solve a *different* state without
   `block.update_cached_conserved()` afterward -- a phantom "bug" that isn't
@@ -316,41 +279,25 @@ cross-references still resolve.
 ## Quick recipes
 
 ```bash
-# Fast correctness pre-flight (no timing) before trusting anything below
-uv run python bench/residual_arms.py --ncell 300000
+# Correctness, before trusting anything below
+uv run pytest tests/test_march.py tests/test_visc.py
 
-# Fingerprint-verify the baseline before any cross-build comparison
-uv run python bench/codegen_gauge.py set_residual_
+# One arm, launch-replicated (the diagnostic number), serial then 8 ranks
+bench/run_prod_baseline.sh 10 1 1000000 30 residual
+bench/run_prod_baseline.sh 10 8 1000000 30 residual
 
-# One arm, launch-replicated (the diagnostic number)
-taskset -c 0 bench/run_prod_baseline.sh 10 1 1000000 30 prod
-
-# Every residual arm (all production), launch-outer/arm-inner
-bench/run_all_arms.sh
-
-# The IRS variants, which do need their arms built in
-EMBER_BENCH_KERNELS=all EMBER_MARCH="-march=native -mtune=native" make compile
-KERNEL=irs ARMS="irs irsna irsnat irstr" bench/run_all_arms.sh
+# A candidate against production: build both, copy the .so of each aside, then
+BUILDS="base=/tmp/base.so cand=/tmp/cand.so" LIB=_march_kernels ARM=residual \
+    NRANKS=8 bench/run_so_ab.sh
 
 # How many reps does a launch actually need?
 taskset -c 0 uv run python bench/bench_rep_convergence.py \
-    --ncell 1000000 --reps 2000 --arm prod
+    --ncell 1000000 --reps 2000 --arm residual
 
 # Serial vs OpenMP codegen: link-stage reports of both builds, then diff
 # per source line (look for lost vectorization and new alias versioning)
 EMBER_OPENMP=0 EMBER_OPT_REPORT=/tmp/serial.txt make compile
 EMBER_OPT_REPORT=/tmp/omp.txt make compile
-
-# One-factor-at-a-time compiler flag sweep
-bench/run_flag_sweep.sh                       # serial screen
-MODE=contended bench/run_flag_sweep.sh
-
-# Viscous pass: the pair, its two phases, and the j-panel sweep. These drive the
-# Fortran that the solver no longer calls, and take its scratch from a block, which
-# is now cut for the C, so they need bringing up to date before they run again.
-bench/run_visc_baseline.sh 10 30
-KERNEL=viscpair ARMS="prod p1 k2 jbw8 jbw4096" NRANKS=8 NCELL=1000000 \
-    RESULTS=bench/results/viscpair_prod_8rank.jsonl bench/run_all_arms.sh
 ```
 
 ---
@@ -359,7 +306,7 @@ KERNEL=viscpair ARMS="prod p1 k2 jbw8 jbw4096" NRANKS=8 NCELL=1000000 \
 
 Condensed record of what changed `src/ember/_fortran/viscous.f90` and
 `residual.f90` (and the RK multigrid path in `scree.f90`/`distribute.f90`)
-into their current shape, and what was tried and didn't work. Full
+into the shape they had when C replaced them, and what was tried and didn't work. Full
 blow-by-blow investigation narrative, per-size A/B tables, and rejected
 prototype code are not reproduced here -- recover them from git history
 (`docs/dev/viscous_kernels.md`, deleted when this directory replaced it) if

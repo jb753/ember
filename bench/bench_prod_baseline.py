@@ -129,23 +129,14 @@ class Barrier:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--arm", default="prod")
-    ap.add_argument(
-        "--kernel",
-        default="residual",
-        choices=("residual", "irs", "viscpair", "rk"),
-        help="which kernel's arm set to time: set_residual "
-        "(residual_arms.py), the IRS smoother (irs_arms.py), the viscous pair "
-        "and its two phases (viscpair, visc_arms.py), or the RK stage advance "
-        "(rk, rk_arms.py)",
-    )
+    ap.add_argument("--arm", default="residual", help="one of kernel_arms.callers")
     ap.add_argument("--ncell", type=int, default=1_000_000)
     ap.add_argument(
         "--periodic-k",
         default=None,
         choices=("full", "hmesh"),
-        help="make the duct k faces periodic (viscpair only): without a seam "
-        "exchange_faces moves nothing, so the pair never pays for it",
+        help="make the duct k faces periodic: without a seam the viscous arm "
+        "has nothing to exchange, so it never pays for it",
     )
     ap.add_argument("--reps", type=int, default=30)
     ap.add_argument("--warmup", type=int, default=5)
@@ -167,67 +158,21 @@ def main():
     rank = int(os.environ["EMBER_BENCH_RANK"])
     barrier = Barrier(os.environ["EMBER_BARRIER"], rank, args.nranks)
 
-    from residual_arms import (  # noqa: PLC0415 - needs bench/ on sys.path
+    from kernel_arms import (  # noqa: PLC0415 - needs bench/ on sys.path
         build_case,
         callers,
     )
 
     t0 = time.perf_counter()
-    grid, b = build_case(args.ncell, periodic_k=args.periodic_k)
-    du = b.residual_nd
-    du.flags.writeable = True
-    # Per-call input restore, run OUTSIDE the timed window and before the
-    # barrier. No arm needs one today -- every kernel re-initialises its own
-    # output -- but the hook stays: the viscous kernel that mutated its own
-    # tau/q halo input in place is exactly the sort of thing that comes back.
-    pre = None
-    if args.kernel == "viscpair":
-        import visc_arms  # noqa: PLC0415 - only the selected arm
-
-        visc_arms.swirl(b)
-        visc_arms.seed_tau_q(grid, b)
-        # Every arm is idempotent (asserted by visc_arms.check_pair, not
-        # assumed), so there is no per-call restore hook: the sign convention
-        # on the tau/q halo is applied once by the producer and only read by
-        # the consumer, unlike the volume-halo kernel this replaced.
-        built = visc_arms.callers_pair(grid, b)
-    elif args.kernel == "rk":
-        # The stage reads a residual and the frozen step-top snapshot, so both
-        # are seeded untimed: pricing the residual build here would be timing
-        # set_residual. Every arm is idempotent (rk_arms.check_correctness),
-        # so no restore hook.
-        import rk_arms  # noqa: PLC0415 - only the selected arm
-
-        rk_arms.swirl(b)
-        grid.update_residual()
-        rk_arms.seed_stage(b)
-        built = rk_arms.callers_rk(b)
-    elif args.kernel == "irs":
-        # The smoother consumes the residual, so seed dU with a real one
-        # (untimed: it is the previous kernel's output, and pricing it here
-        # would be timing set_residual). See irs_arms.seed_du.
-        import irs_arms  # noqa: PLC0415 - only the selected arm
-
-        irs_arms.swirl_state(b)
-        irs_arms.seed_du(b)
-        built = irs_arms.callers_irs(b, du)
-    else:
-        built = callers(b, du)
+    grid = build_case(args.ncell, periodic_k=args.periodic_k)
+    built = callers(grid)
     if args.arm not in built:
-        # The arm's symbol is not in the .so. Almost always means the build
-        # did not include it (EMBER_BENCH_KERNELS unset, or `uv run` re-synced
-        # and rebuilt without it -- see UV_NO_SYNC in the driver scripts).
-        # Fail here with the reason rather than as a KeyError inside one rank
-        # while its peers hang on the barrier.
-        raise SystemExit(
-            f"arm {args.arm!r} is not in the built extension "
-            f"(have: {sorted(built)}). Rebuild with "
-            f"EMBER_BENCH_KERNELS=<name> make compile."
-        )
-    fn = built[args.arm]
+        raise SystemExit(f"no arm {args.arm!r} (have: {sorted(built)})")
+    # `pre` puts back what the arm changes in place, outside the timed window
+    fn, pre = built[args.arm]
     t_build = time.perf_counter() - t0
 
-    ni, nj, nk = b.shape
+    ni, nj, nk = grid[0].shape
     ncell = (ni - 1) * (nj - 1) * (nk - 1)
 
     # Startup rendezvous: no fixed sleep, just wait for the slowest builder.
@@ -249,20 +194,6 @@ def main():
         samples[i] = (time.perf_counter() - t) / ncell * 1e9
 
     med = float(np.median(samples))
-    extra = {}
-    if args.kernel == "irs":
-        # The IRS smoother runs in place, so rep n smooths rep n-1's output.
-        # That is timing-neutral only while the field stays normal -- assert
-        # it rather than assume it (irs_arms.check_denormals).
-        import irs_arms  # noqa: PLC0415 - only the selected arm
-
-        extra = irs_arms.check_denormals(du)
-        if extra["frac_subnormal"] > 1e-6:
-            print(
-                f"WARNING rank {rank}: {extra['frac_subnormal']:.2%} of dU is "
-                f"subnormal after {args.reps} in-place reps -- timing suspect",
-                flush=True,
-            )
     print(
         f"launch {args.launch:>2} rank {rank:>2} {(args.label or args.arm):>12}  {med:7.3f} ns/cell  "
         f"(p5 {np.percentile(samples, 5):.2f} p95 {np.percentile(samples, 95):.2f}, "
@@ -275,7 +206,6 @@ def main():
             fh.write(
                 json.dumps(
                     dict(
-                        **extra,
                         arm=args.label or args.arm,
                         launch=args.launch,
                         rank=rank,
@@ -302,7 +232,7 @@ def main():
 
 def analyze(path):
     rows = [json.loads(l) for l in open(path)]
-    arms = sorted({r.get("arm", "prod") for r in rows})
+    arms = sorted({r["arm"] for r in rows})
     if len(arms) > 1:
         return analyze_multi(rows, arms)
     launches = sorted({r["launch"] for r in rows})
@@ -347,11 +277,11 @@ def analyze(path):
 
 def _launch_medians(rows, arm, stat="median"):
     out = {}
-    for L in sorted({r["launch"] for r in rows if r.get("arm", "prod") == arm}):
+    for L in sorted({r["launch"] for r in rows if r["arm"] == arm}):
         v = [
             r.get(stat, r["median"])
             for r in rows
-            if r["launch"] == L and r.get("arm", "prod") == arm
+            if r["launch"] == L and r["arm"] == arm
         ]
         out[L] = statistics.median(v)
     return out
@@ -365,12 +295,8 @@ def analyze_multi(rows, arms, stat="median"):
     under the differences being resolved. It is NOT legitimate across builds
     -- see the gauge note in the module docstring.
     """
-    # The incumbent is `prod` for the set_residual arms and `irs` for the
-    # smoother arms; a results file only ever holds one kernel's arms.
-    baseline = next(
-        (a for a in ("prod", "irs", "rk") if a in arms),
-        arms[0],
-    )
+    # Name the build that others are compared with `base` (run_so_ab.sh)
+    baseline = "base" if "base" in arms else arms[0]
     base = _launch_medians(rows, baseline, stat)
     if not base:
         print(f"no `{baseline}` rows: nothing to compare against")
@@ -379,7 +305,7 @@ def analyze_multi(rows, arms, stat="median"):
     bsd = statistics.stdev(base.values()) if len(base) > 1 else 0.0
     print(
         f"\n{'arm':>8} {'launches':>9} {'median':>9} {'half-range':>11} "
-        f"{'stdev':>8} {'vs prod':>9}"
+        f"{'stdev':>8} {'vs base':>9}"
     )
     for arm in arms:
         m = _launch_medians(rows, arm, stat)
@@ -406,7 +332,7 @@ def _paired(rows, arms, baseline, stat):
 
     The table above compares each arm's median-ACROSS-launches with the
     baseline's, which treats the two as independent samples. They are not:
-    run_all_arms.sh is launch-outer/arm-inner, so within one launch every arm
+    run_so_ab.sh is launch-outer, build-inner, so within one launch every arm
     is measured under the same thermal state, the same page placement and the
     same background load. Differencing inside a launch cancels all of that.
 

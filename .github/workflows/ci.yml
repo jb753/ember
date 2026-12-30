@@ -247,7 +247,7 @@ jobs:
             if uv venv --python "$v" "venv-$v" \
               && uv pip install --python "$py" \
                 --index http://localhost:8080/simple/ ember-cfd \
-              && "$py" -c "from ember.fortran import set_residual; print('OK')" \
+              && "$py" -c "import ember.solver; print('OK')" \
               && "$py" -c "from ember import _implicit; assert _implicit.available()"
             then :; else failed="$failed $v"; fi
             echo "::endgroup::"

@@ -9,7 +9,7 @@ same ``_store`` entries with the same data-key versions.
 Three quantities it forms are NOT published, each because a consumer derives it
 where it walks: the velocity, the kinetic energy and the stagnation enthalpy.
 The last is the interesting one and ``test_stagnation_enthalpy_identity``
-pins it: ``set_residual`` builds ``ho`` from the conserved state and the
+pins it: the residual builds ``ho`` from the conserved state and the
 pressure as ``(rho*e + P)/rho``, which is exact only because ``h = u + P/rho``
 is the definition of enthalpy. A fluid whose ``get_h`` did not satisfy that
 would silently disagree with the kernel, and nothing else in the suite would
@@ -134,7 +134,7 @@ def test_borrowed_quantities_are_not_published():
 
 @pytest.mark.parametrize("kind", ("perfect", "real"))
 def test_stagnation_enthalpy_identity(kind):
-    """``ho == (rho*e + P)/rho``, which is what set_residual now assumes.
+    """``ho == (rho*e + P)/rho``, which is what the residual assumes.
 
     The kernel stopped taking a nodal ``ho`` array and forms it at its face
     corners from the conserved state and the pressure, on the strength of

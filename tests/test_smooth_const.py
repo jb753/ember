@@ -20,7 +20,7 @@ These tests are the correctness gate for optimising the kernel:
 import numpy as np
 import pytest
 
-from ember import _buffers, _march, fortran
+from ember import _march
 
 typ = np.float32
 
@@ -158,37 +158,6 @@ def test_matches_numpy_reference(shape):
     assert np.allclose(out, ref, rtol=1e-4, atol=2e-4), (
         f"max abs diff {np.abs(out - ref).max():.2e}"
     )
-
-
-def _run_kr(x, sf4, sf2, kr):
-    """Call the Fortran ``smooth3d_const`` with an explicit rolling-buffer depth ``kr``."""
-    xf = np.asfortranarray(x, dtype=typ)
-    ni, nj, _ = xf.shape[:3]
-    xs = np.zeros((ni, nj, kr), order="F", dtype=typ)
-    fortran.smooth3d_const(
-        x=xf,
-        sf4=typ(sf4),
-        sf2=typ(sf2),
-        xs=xs,
-        tpool=_buffers.omp_pool(int(np.prod(xf.shape[:3]))),
-    )
-    return xf
-
-
-def test_kr_independent():
-    """The result is bitwise independent of the rolling-buffer depth ``kr``.
-
-    ``kr = nk`` never recycles a slot (no lag collisions); the production
-    ``kr = min(6, nk)`` rolls. Identical output proves the slot bookkeeping and
-    the lagged writeback/tail flush are correct regardless of depth.
-    """
-    rng = np.random.default_rng(7)
-    for nk in (5, 6, 7, 11):
-        x = rng.random((10, 8, nk, 2)).astype(typ)
-        ref = _run_kr(x, 0.15, 0.2, kr=nk)
-        for kr in {min(6, nk), nk, nk + 1}:
-            got = _run_kr(x, 0.15, 0.2, kr=kr)
-            assert np.array_equal(got, ref), f"kr={kr} differs at nk={nk}"
 
 
 # ------------------------------------------------------------------

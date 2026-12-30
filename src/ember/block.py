@@ -2875,7 +2875,7 @@ class Block(ember._struct.StructuredData):
         needs a block mean of that increment, and ember's multigrid scatter
         never materialises the increment full-volume, so the normaliser is
         lagged one call rather than costing a second traversal (see
-        ``scree.f90``'s ``damp_increment``). The ``scale`` factor makes the
+        ``march`` in ``_march_c/march.c``). The ``scale`` factor makes the
         stored value independent of the march coefficient, so the lag carries
         across RK stages of differing ``alpha`` without mis-scaling.
 
@@ -3383,7 +3383,7 @@ class Block(ember._struct.StructuredData):
 
         Mean nondimensional pressure, computed once on first access and then
         frozen (no data keys, so the cache never invalidates). The flux
-        divergence (residual.f90) and the polar source (polar.f90) both subtract
+        divergence (march.c) and the polar source (polar.f90) both subtract
         this datum from the pressure, so a uniform offset cancels exactly and
         only reduces float32 round-off; the converged solution is independent of
         its value, which is why a fixed datum is fine and recomputing it every

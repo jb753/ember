@@ -89,11 +89,11 @@ to go stale.
 Verifying the install
 ----------------------
 
-Run this one-liner to check the Fortran extension is working:
+Run this one-liner to check the compiled code is working:
 
 .. code-block:: bash
 
-   python -c "from ember.fortran import set_residual; print('OK')"
+   python -c "import ember.solver; print('OK')"
 
 Performance tuning
 -------------------

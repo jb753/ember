@@ -7,7 +7,7 @@ hyperthread siblings within it by keeping only the first cpu seen per unique
 .../cpu<N>/topology/core_id, and picks whichever node has the most available
 physical cores (ties broken by node order).
 
-Exists because bench/run_prod_baseline.sh and bench/run_all_arms.sh both
+Exists because bench/run_prod_baseline.sh
 defaulted to "rank r -> cpu r", which is only correct by accident on a
 homogeneous, non-hybrid machine where cpu ids 0..N-1 happen to be N distinct
 physical cores of one socket (true of the Haswell workstation this harness's

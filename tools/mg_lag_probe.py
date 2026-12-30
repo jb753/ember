@@ -37,7 +37,6 @@ import logging
 
 import numpy as np
 
-import ember.fortran
 import ember.solver
 from ember import _buffers
 from ember.cases import build_duct_grid, er_for_duct_yplus
@@ -67,7 +66,7 @@ def _corners(n):
 
 
 def c2n(x, shape):
-    """P: cell -> node, partition of unity (as ember.fortran.cell_to_node)."""
+    """P: cell -> node, partition of unity (as the scatter of the march)."""
     ni, nj, nk = shape
     out = np.zeros((ni, nj, nk) + x.shape[3:])
     for di, dj, dk in _corners(2):
@@ -355,16 +354,6 @@ def report_stages(grid, conf, snap, levels, fmgrid, expon, n_cg):
                     )
 
 
-def check_transfer(shape):
-    """The numpy P agrees with ember.fortran.cell_to_node."""
-    rng = np.random.default_rng(0)
-    xc = rng.standard_normal((shape[0] - 1, shape[1] - 1, shape[2] - 1, 2))
-    xn = np.zeros(shape + (2,), dtype=np.float32, order="F")
-    ember.fortran.cell_to_node(np.asfortranarray(xc, dtype=np.float32), xn)
-    err = np.abs(c2n(xc, shape) - xn).max()
-    assert err < 1e-5, err
-
-
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--emb", help="Start from this field instead of building a duct")
@@ -390,7 +379,6 @@ def main():
         settings = dict(ncell=args.ncell, nj=args.nj, nk=args.nk)
         ER = er_for_duct_yplus(args.yplus, **settings)
         grid = build_duct_grid(cluster=True, ER=ER, **settings)
-    check_transfer(grid[0].shape)
 
     conf = ember.solver.Solver(
         n_step=max(args.n_converge, 1),

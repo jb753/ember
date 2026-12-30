@@ -2,7 +2,6 @@
 
 import os
 import platform
-import re
 import shutil
 import subprocess
 import sys
@@ -37,19 +36,17 @@ GFORTRAN_MARCH = os.environ.get("EMBER_MARCH", _default_march)
 # specific regression vs. gfortran 13), so an over-length line built clean
 # here but failed CI's gfortran 13 with -Werror=line-truncation.
 # --param=inline-unit-growth / large-function-growth: GCC's inline budgets are
-# UNIT-level, and at this program's size the defaults bind hard -- set_residual's
-# face helpers were simply not being inlined. Lifting them is worth -53% serial,
-# -36% at 16 ranks and -17% on a full timestep, with the goldens unregenerated
-# (see bench/README.md, "Adopted: pin GCC's unit-level inline budgets"). This
-# exact PAIR is the minimal set:
+# UNIT-level, and the defaults bound hard while the residual was in Fortran: its
+# face helpers were simply not inlined. Lifting them was worth -53% serial,
+# -36% at 16 ranks and -17% on a full timestep. This exact PAIR is the minimal set:
 # it produces codegen bit-identical to lifting all four related budgets, and
-# inline-unit-growth is necessary even though it is worth only 2.3% alone.
+# inline-unit-growth is necessary even though it was worth only 2.3% alone.
 # Portable (no -march dependence), hence a default rather than opt-in.
 # --param=vect-max-version-for-alias-checks: GCC will version a loop for
 # vectorization when it cannot prove the accesses do not alias, but only up to
 # this many runtime checks (default 10) -- past that it silently declines to
-# vectorize at all, reporting only a bare "couldn't vectorize loop". set_tau_q_soa's
-# stage-2 row loop (tau, mu_turb and q, a full-volume loop) needs more than 10:
+# vectorize at all, reporting only a bare "couldn't vectorize loop". A
+# row loop of the viscous stress needed more than 10 while it was in Fortran:
 # seven variable-size automatic row temps, which GCC lowers to pointers it
 # cannot disambiguate from the dummy arrays, against five dummies. At 200 the
 # loop vectorizes at 32 bytes. Found via the link-stage opt-report while gating
@@ -146,88 +143,6 @@ GFORTRAN_DEBUG_FLAGS = "-O0 -g -fcheck=all -fbounds-check -fbacktrace -Wall -Wer
 INTEL_FLAGS = "-O3 -xHost -ipo -no-prec-div -fp-model fast=2 -funroll-loops -inline-forceinline -inline-factor=10000 -fast-transcendentals"
 
 
-# ---------------------------------------------------------------------------
-# Benchmark-only Fortran sources, under bench/subroutines/ (NOT under
-# src/ember/_fortran/, so the production glob below never sees them).
-#
-# These implement A/B variants of production kernels (see bench/README.md)
-# and nothing in src/ember/ calls them. They are EXCLUDED from the build by
-# default, for two reasons:
-#
-#   1. They are dead code in a shipped wheel.
-#   2. They change production's codegen. The build is -flto -fwhole-program,
-#      and GCC's inline budgets (inline-unit-growth, large-unit-insns,
-#      large-function-growth) are UNIT-level: growing the program grows the
-#      absolute inlining budget and silently changes decisions for functions
-#      that did not change. Measured: set_residual's inlined body went from
-#      9,177 to 10,759 instructions, and its scalar divide count from 50 to
-#      70, purely because unrelated arms were added to the same build.
-#
-# EMBER_BENCH_KERNELS selects which to build back in:
-#     (unset)                          production only -- the shipped build
-#     EMBER_BENCH_KERNELS=irs_jacobi   production plus residual_irs_jacobi.f90
-#     EMBER_BENCH_KERNELS=irs_jacobi,irs_dirs
-#     EMBER_BENCH_KERNELS=all          everything under bench/subroutines/
-#
-# Module dependencies between kernels are resolved automatically: asking for
-# one file pulls in any other bench/subroutines/ file whose module it uses.
-#
-# Nothing here is a curated list: any file placed in bench/subroutines/ is
-# automatically selectable by name (see BENCH_SUBROUTINES_DIR below) and
-# automatically excluded from the default build simply by living outside
-# src/ember/_fortran/. There is no allow/deny list to keep in sync.
-BENCH_SUBROUTINES_DIR = "bench/subroutines"
-
-
-def select_bench_kernels():
-    """Which bench/subroutines/*.f90 files EMBER_BENCH_KERNELS asks for, if any."""
-    wanted = os.environ.get("EMBER_BENCH_KERNELS", "").strip()
-    if not wanted:
-        return []
-
-    all_sources = glob.glob(
-        os.path.join(os.path.abspath(BENCH_SUBROUTINES_DIR), "*.f90")
-    )
-    by_name = {os.path.basename(s): s for s in all_sources}
-    if wanted == "all":
-        return all_sources
-
-    extra = set()
-    for tok in (t.strip() for t in wanted.split(",") if t.strip()):
-        for cand in (tok, f"{tok}.f90", f"residual_{tok}.f90"):
-            if cand in by_name:
-                extra.add(cand)
-                break
-        else:
-            raise RuntimeError(
-                f"EMBER_BENCH_KERNELS: unknown kernel {tok!r}. Known: "
-                + ", ".join(sorted(by_name))
-            )
-
-    # Close over `use` dependencies among the bench/subroutines files.
-    def modules(path):
-        txt = open(path).read()
-        return (
-            set(m.lower() for m in re.findall(r"(?im)^\s*module\s+(\w+)\s*$", txt)),
-            set(m.lower() for m in re.findall(r"(?im)^\s*use\s+(\w+)", txt)),
-        )
-
-    owner = {}
-    for name, path in by_name.items():
-        for m in modules(path)[0]:
-            owner[m] = name
-    pending = list(extra)
-    while pending:
-        _, needs = modules(by_name[pending.pop()])
-        for m in needs:
-            dep = owner.get(m)
-            if dep and dep not in extra:
-                extra.add(dep)
-                pending.append(dep)
-
-    return sorted(by_name[n] for n in extra)
-
-
 class F2PyExtension(Extension):
     """Custom extension class for f2py compilation."""
 
@@ -274,14 +189,6 @@ class F2PyBuildExt(build_ext):
         fortran_sources = glob.glob(
             os.path.join(os.path.abspath(ext.sourcedir), "*.f90")
         )
-        # C kernels alongside (residual_tile.c).
-        c_sources = glob.glob(os.path.join(os.path.abspath(ext.sourcedir), "*.c"))
-
-        # Benchmark-only kernels from bench/subroutines/ are excluded unless
-        # EMBER_BENCH_KERNELS asks for them: they are dead code in production
-        # AND they perturb production's codegen through whole-program inline
-        # budgets. See select_bench_kernels().
-        fortran_sources += select_bench_kernels()
         fortran_sources.sort()
 
         if not fortran_sources:
@@ -371,7 +278,7 @@ class F2PyBuildExt(build_ext):
             # revealed that not one profile had been read.
             "--build-dir",
             os.path.join(build_tmp, "f2py"),
-        ] + fortran_sources + c_sources
+        ] + fortran_sources
         # OpenMP at link: libgomp, as a link argument of the extension alone.
         # NOT -fopenmp in LDFLAGS, which meson also hands the C compiler --
         # Apple clang rejects it outright. gfortran is the linker of a mixed

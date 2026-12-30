@@ -48,7 +48,7 @@ jobs:
 
       - name: Smoke test the installed package
         run: |
-          testpypi-venv/bin/python -c "from ember.fortran import set_residual; print('OK')"
+          testpypi-venv/bin/python -c "import ember.solver; print('OK')"
 
   publish-pypi:
     needs: publish-testpypi

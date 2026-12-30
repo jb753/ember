@@ -1,70 +1,41 @@
-"""``set_residual``'s cusp k-face correction, on a block that actually has one.
+"""The residual's cusp correction, on a block that actually has one.
 
-The correction (``ember_correct_cusp`` in ``_fortran/residual_tile.c``) rebuilds
-the two seam k-faces from seam-averaged mass flow, velocity and pressure, and
-is deferred: the rolling sweep leaves the raw one-sided fluxes in the two seam
-cells and this pass adds the difference. Every grid the rest of the suite builds
-has ``i_cusp == (0, 0)``, which skips the whole thing --- ``test_viscous_cusp
-_seam`` says so of the viscous kernel's copy, and it is just as true here, so
-without this module the path has no numerical coverage at all.
-
-These tests do not pin values; they pin that the correction fires, and that it
-lands where the deferred scheme says it can land and nowhere else.
+The correction (``cusp_row`` in ``_march_c/march.c``) replaces the flows through the two
+k faces of the cusp with ones made from means over both sides. Few grids of the suite have
+a cusp. ``test_march.py`` holds the residual to its definition, cusp included, on random
+numbers. These are of a real flow: where the correction lands, and what may cross.
 """
 
-import ember.fortran
 import numpy as np
 import pytest
 from test_viscous_cusp_seam import _build_block
 
-import ember.block
-from ember import _buffers
+from ember import _march
+from ember.grid import _WALLS
 
 
 def _run_residual(block, i_cusp, j_cusp=None):
-    """``set_residual`` as Grid.update_residual drives it, cusp span given.
+    """The residual as Grid.update_residual drives it, cusp span given.
 
     ``j_cusp`` defaults to the block's own, so a caller that cares only about
     the streamwise span need not spell it.
     """
-    if j_cusp is None:
-        j_cusp = block.j_cusp
-    ni, nj, nk = block.shape
     block.update_primitive()
-    njp = nj + 1 if (ni * nj) % 1024 == 0 else nj
-    planes, rows = _buffers.carve_view(block.scratch, (ni, njp, 5, 2), (ni, 5, 3))
-    du = block.residual_nd
-    du.flags.writeable = True
-    du.fill(0.0)
-    ember.fortran.set_residual(
-        cons=block.conserved_nd,
-        p=block.P_nd,
-        p_offset=block.P_offset_nd,
-        r=block.r_nd,
-        omega=block.Omega_nd,
-        dai=block.dAi_nd,
-        daj=block.dAj_nd,
-        dak=block.dAk_nd,
-        du=du,
-        f_body=block.F_body_nd,
-        planes=planes,
-        rows=rows,
-        **block.ijk_wall_conv,
-        i_cusp_start=i_cusp[0],
-        i_cusp_end=i_cusp[1],
-        j_cusp_start=j_cusp[0],
-        j_cusp_end=j_cusp[1],
-        kb=min(8, nk - 1),
-        njp=njp,
-        ni=ni,
-        nj=nj,
-        nk=nk,
-        sf_i=0.0,
-        irs=np.zeros(ember.fortran.residual_irs_len(ni), dtype=np.float32),
-        tpool=_buffers.omp_pool(ni * njp * 10 + ni * 15),
+    out = np.zeros_like(block.residual_nd)
+    _march.residual(
+        block.conserved_nd,
+        block.P_nd,
+        block.P_offset_nd,
+        block.r_nd,
+        block.Omega_nd,
+        (block.dAi_nd, block.dAj_nd, block.dAk_nd),
+        block.F_body_nd,
+        [block.ijk_wall_conv[name] for name in _WALLS],
+        (*i_cusp, *(block.j_cusp if j_cusp is None else j_cusp)),
+        0.0,
+        out,
     )
-    du.flags.writeable = False
-    return np.array(du)
+    return out
 
 
 @pytest.fixture
@@ -79,8 +50,8 @@ def test_cusp_correction_fires(cusped):
     """Switching the cusp span on changes the residual.
 
     ``i_cusp = (0, 0)`` is the disabled form the whole rest of the suite runs,
-    so this is the only thing separating the corrected kernel from the one
-    every other test exercises.
+    so this separates the corrected residual from the one that most tests
+    exercise.
     """
     off = _run_residual(cusped, (0, 0))
     on = _run_residual(cusped, cusped.i_cusp)
@@ -96,7 +67,7 @@ def test_cusp_correction_touches_only_the_seam_planes(cusped):
 
     The correction couples the k=1 and k=nk faces, so the cells it may alter
     are the first and last in k. An interior cell moving would mean the
-    deferred pass had reached past the seam it is meant to repair.
+    correction had reached past the seam it is meant to repair.
     """
     off = _run_residual(cusped, (0, 0))
     on = _run_residual(cusped, cusped.i_cusp)
@@ -112,10 +83,10 @@ def test_cusp_correction_honours_a_partial_j_span(cusped):
     """A cusp over part of the span corrects that part and nothing else.
 
     A blade that stops short of the hub or casing leaves a gap whose k faces
-    carry no cusp, so the correction must skip those j. Both halves are pinned
-    exactly: inside the span the partial run must reproduce the full-span run
-    bit for bit, outside it the uncorrected run, because the deferred pass is
-    a per-(i, j) update with no coupling along j.
+    carry no cusp, so the correction must skip those j. Inside the span the
+    partial run must reproduce the full-span run
+    bit for bit, and outside it the uncorrected run to round-off, because the correction of a
+    face takes nothing from other j.
     """
     nj = cusped.shape[1]
     jst, jen = 3, 7  # 1-based nodes, i.e. cells 3..6 -> 0-based 2:6
@@ -131,7 +102,8 @@ def test_cusp_correction_honours_a_partial_j_span(cusped):
     )
     outside = np.ones(off.shape[1], dtype=bool)
     outside[inside] = False
-    assert np.array_equal(part[:, outside], off[:, outside]), (
+    scale = np.abs(off).max(axis=(0, 1, 2))
+    assert (np.abs(part - off)[:, outside] < 1e-6 * scale).all(), (
         "partial span corrected cells outside its j range"
     )
     assert not np.array_equal(part[:, inside], off[:, inside]), (

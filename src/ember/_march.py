@@ -61,12 +61,11 @@ def _scratch(scratch, n):
         raise ValueError(
             f"The kernels need {n} numbers of scratch, not {scratch.size}."
         )
-    pool = _buffers.omp_pool(n)
-    others = pool[:, 1:]  # The first column is for kernels that use it for this thread
+    others = _buffers.omp_pool(n)
     return (
         (scratch, scratch.shape),
         (others, others.shape),
-        pool.shape[0],
+        others.shape[0],
         others.shape[1],
     )
 
