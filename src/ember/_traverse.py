@@ -28,11 +28,11 @@ sides, and the few surfaces cut alone.
 import itertools
 
 import numpy as np
-from pykdtree.kdtree import KDTree
 
 import ember.cut
 import ember.fortran
 import ember.grid
+from ember._kdtree import KDTree
 from ember.nonmatch import NonMatchPatch
 from ember.nonreflecting import NonReflectingPatch
 from ember.notwall import NotWallPatch

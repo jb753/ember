@@ -5,10 +5,18 @@ import platform
 import shutil
 import subprocess
 import sys
+import sysconfig
 from pathlib import Path
+
+import numpy
+import numpy.f2py
 from setuptools import setup, Extension
 from setuptools.command.build_ext import build_ext
 import glob
+
+# Whether this is a cross-compilation for Pyodide, which runs Python in a web browser. It
+# is if run by `pyodide build`, as cibuildwheel does.
+WASM = "wasm32" in sysconfig.get_platform()
 
 # Set to True to compile with debug flags (gfortran only): no optimisation,
 # strict bounds checking, backtraces. Set to False for optimised release build.
@@ -178,6 +186,8 @@ class F2PyBuildExt(build_ext):
             print(f"Stripped unicode characters from {source_file}")
 
     def build_extension(self, ext):
+        if WASM:
+            return self.build_wasm_extension(ext)
         if isinstance(ext, MeshExtension):
             return self.build_mesh_extension(ext)
         if isinstance(ext, CExtension):
@@ -425,6 +435,8 @@ class CExtension(Extension):
 
 def _implicit_supported():
     """Whether this machine is one the implicit solver is written for and tested on."""
+    if WASM:
+        return False
     arm = ("arm64", "aarch64")
     machines = {"linux": CExtension.X86 + arm, "win32": CExtension.X86, "darwin": arm}
     return platform.machine() in machines.get(sys.platform, ())
@@ -451,6 +463,77 @@ def _build_c_extension(self, ext):
 
 
 F2PyBuildExt.build_c_extension = _build_c_extension
+
+
+# WebAssembly, for Pyodide. One thread, and vectors of 128 bits. Emscripten compiles the C
+# and links. The Fortran needs a Flang with that target, from tools/install_wasm_flang.sh,
+# named by EMBER_WASM_FLANG if not on the path. f2py only writes its wrappers, as its own
+# build cannot cross-compile with Flang.
+#
+# emcc is called by name: the CC of `pyodide build` is a wrapper that would export only
+# the PyInit function, and what ctypes calls has none. So the flags of Pyodide's ABI, for
+# exceptions and longjmp, are here too.
+WASM_ABI = ["-fPIC", "-fwasm-exceptions", "-sSUPPORT_LONGJMP=wasm"]
+WASM_CFLAGS = ["-O3", "-msimd128", *WASM_ABI]
+WASM_FFLAGS = [
+    *("--target=wasm32-unknown-emscripten", "-fPIC", "-O3", "-ffast-math"),
+    # The driver has no flag for it. Without, the kernels are over three times slower
+    *("-Xflang", "-target-feature", "-Xflang", "+simd128"),
+]
+
+
+def _build_wasm_extension(self, ext):
+    """Build any of the extensions as a side module of Pyodide."""
+    output = Path(self.get_ext_fullpath(ext.name)).absolute()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    name = ext.name.split(".")[-1]
+    tmp = Path("build", "wasm", name).absolute()
+    if tmp.is_dir():
+        shutil.rmtree(tmp)
+    tmp.mkdir(parents=True)
+
+    def run(*cmd):
+        print(f"Running: {' '.join(map(str, cmd))}", flush=True)
+        subprocess.run(cmd, check=True, cwd=tmp)
+
+    link = ["emcc", "-O2", *WASM_ABI]
+    if isinstance(ext, CExtension):
+        source = Path(ext.source).absolute()
+        run("emcc", *WASM_CFLAGS, "-ffast-math", "-c", source, "-o", "kernels.o")
+        # 1 to export all functions, for ctypes
+        run(*link, "-sSIDE_MODULE=1", "kernels.o", "-o", output)
+        return
+
+    if isinstance(ext, MeshExtension):
+        sources, skip = ext.SOURCES, ["skip:", *ext.INNER, ":"]
+    else:
+        sources, skip = sorted(glob.glob(os.path.join(ext.sourcedir, "*.f90"))), []
+    sources = [Path(s).absolute() for s in sources]
+    for source in sources:
+        self.strip_unicode_from_fortran(source)
+    f2py = [sys.executable, "-m", "numpy.f2py"]
+    run(*f2py, "-h", f"{name}.pyf", "-m", name, *sources, *skip)
+    run(*f2py, f"{name}.pyf")
+
+    flang = os.environ.get("EMBER_WASM_FLANG", "flang")
+    # A module before what uses it, the wrappers of f2py last
+    sources.sort(key=lambda s: "\nmodule " not in s.read_text())
+    for source in [*sources, *tmp.glob("*-f2pywrappers*.f*")]:
+        run(flang, *WASM_FFLAGS, "-c", source, "-o", f"{source.stem}.o")
+
+    config = sysconfig.get_config_var
+    include = [f"-I{numpy.get_include()}", f"-I{numpy.f2py.get_include()}"]
+    include += [f"-I{config('INCLUDEPY')}"]
+    runtime = Path("src/ember/_wasm/flang_runtime.c").absolute()
+    fortranobject = Path(numpy.f2py.get_include(), "fortranobject.c")
+    for source in (tmp / f"{name}module.c", fortranobject, runtime):
+        run("emcc", *WASM_CFLAGS, *include, "-c", source, "-o", f"{source.stem}.o")
+    objects = sorted(tmp.glob("*.o"))
+    export = f"-sEXPORTED_FUNCTIONS=_PyInit_{name}"
+    run(*link, "-sSIDE_MODULE=2", export, *objects, "-o", output)
+
+
+F2PyBuildExt.build_wasm_extension = _build_wasm_extension
 
 
 def build_extensions():

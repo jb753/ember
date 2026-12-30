@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   ci:
-    # Runs test, build-wheels and verify-install so a release tag cannot
+    # Runs test, the wheel builds and verify-install so a release tag cannot
     # publish past a red CI or an unverified wheel.
     uses: ./.github/workflows/ci.yml
 
