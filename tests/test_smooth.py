@@ -1,7 +1,7 @@
-"""Correctness harness for the adaptive smoother ``smooth3d_adaptive``.
+"""Correctness harness for ``ember._march.smooth`` with its shock sensor.
 
-``smooth3d_adaptive`` (``src/ember/_fortran/smooth.f90``) applies the same
-stencil family and the same biased boundary closures as ``smooth3d_const``
+It applies the same
+stencil family and the same biased boundary closures as with constant factors
 (covered by ``test_smooth_const.py``), but the 2nd-order factor is a per-node,
 per-direction JST shock sensor rather than a constant, and the 4th-order factor
 is clipped against it::
@@ -10,17 +10,17 @@ is clipped against it::
     sf4n = max(sf4 - sf2n, 0)
 
 The strategy here is to pin the sensor to a *known constant* and then demand an
-exact match against ``smooth3d_const``, which is independently verified against
+exact match against constant factors, which is independently verified against
 a NumPy reference in ``test_smooth_const.py``. Two sensor states bracket the
 blend:
 
 - **uniform P, T** -- ``nu = 0`` exactly, so ``sf2n = 0`` and ``sf4n = sf4``.
-  The operator must collapse onto ``smooth3d_const(sf2=0, sf4=sf4)``: pure
+  The operator must collapse onto constant ``sf2=0, sf4=sf4``: pure
   4th-order, the 4th-order boundary rows included.
 - **checkerboard P** -- ``nu = |B| / A`` exactly and uniformly, at every node
   including the faces (the shifted boundary stencil sees the same alternation).
   Choosing ``sf4 < sf2n`` clips ``sf4n`` to zero, so the operator must collapse
-  onto ``smooth3d_const(sf2=sf2n, sf4=0)``: pure 2nd-order.
+  onto constant ``sf2=sf2n, sf4=0``: pure 2nd-order.
 
 Between them these fix both limbs of the blend and every boundary row. The
 remaining tests cover the properties that hold for an *arbitrary* sensor field,
@@ -31,7 +31,8 @@ fields are now preserved at every node including the faces.
 import numpy as np
 import pytest
 
-from ember import _buffers, fortran
+from ember import _march
+from ember.cases import build_duct_grid
 
 typ = np.float32
 
@@ -43,35 +44,17 @@ CHECKER_NU = 0.25
 
 
 def run_adaptive(x, P, T, sf4, sf2P, sf2T):
-    """Call ``smooth3d_adaptive`` on a copy of ``x`` and return the result."""
-    xf = np.asfortranarray(x, dtype=typ)
-    shape3 = xf.shape[:3]
-    sf2n = np.zeros(shape3 + (3,), order="F", dtype=typ)
-    dx = np.zeros(shape3, order="F", dtype=typ)
-    fortran.smooth3d_adaptive(
-        x=xf,
-        p=np.asfortranarray(P, dtype=typ),
-        t=np.asfortranarray(T, dtype=typ),
-        sf4=typ(sf4),
-        sf2p=typ(sf2P),
-        sf2t=typ(sf2T),
-        sf2n=sf2n,
-        dx=dx,
-    )
+    """Smooth a copy of ``x`` with the shock sensor and return the result."""
+    xf = np.array(x, dtype=typ, order="F")
+    P, T = (np.asfortranarray(q, dtype=typ) for q in (P, T))
+    _march.smooth(xf, sf4, sf2P, P=P, T=T, sf2_T=sf2T)
     return xf
 
 
 def run_const(x, sf4, sf2):
-    """Call ``smooth3d_const`` on a copy of ``x`` and return the result."""
-    xf = np.asfortranarray(x, dtype=typ)
-    xs = np.zeros(xf.shape[:3], order="F", dtype=typ)
-    fortran.smooth3d_const(
-        x=xf,
-        sf4=typ(sf4),
-        sf2=typ(sf2),
-        xs=xs,
-        tpool=_buffers.omp_pool(int(np.prod(xf.shape[:3]))),
-    )
+    """Smooth a copy of ``x`` with constant factors and return the result."""
+    xf = np.array(x, dtype=typ, order="F")
+    _march.smooth(xf, sf4, sf2)
     return xf
 
 
@@ -103,7 +86,7 @@ SHAPE3 = SHAPE[:3]
 
 
 # ----------------------------------------------------------------------
-# Collapse onto smooth3d_const at the two ends of the blend
+# Collapse onto constant factors at the two ends of the blend
 # ----------------------------------------------------------------------
 
 
@@ -205,7 +188,7 @@ def test_linear_preserved_everywhere(sf4):
     This is the property the old boundary treatment lacked: it targeted the
     first interior neighbour on the outermost plane, which is a *first*
     difference and pulls a linear profile inward every pass. The biased rows
-    adopted from ``smooth3d_const`` are second and fourth differences of the
+    shared with constant factors are second and fourth differences of the
     unshifted stencil, so they annihilate linears at every node.
     """
     ni, nj, nk, npr = SHAPE
@@ -249,7 +232,7 @@ def test_cubic_preserved_interior_when_sensor_dead(axis):
     """With sf2n = 0 the interior rows are pure 4th differences: cubic-exact.
 
     Only the interior is checked. The boundary rows degrade to 2nd-order
-    dissipation by construction (inherited from ``smooth3d_const``), so a cubic
+    dissipation by construction (as with constant factors), so a cubic
     is deliberately *not* reproduced on the two planes nearest each face.
     """
     n = SHAPE[axis]
@@ -310,3 +293,28 @@ def test_sensor_localises_second_order_damping():
     assert not np.allclose(got[3, :, :, :], pure4[3, :, :, :], atol=1e-5), (
         "sensor did not fire at the spike"
     )
+
+
+def test_grid_senses_what_it_is_given_or_the_flow_as_it_is():
+    """``Grid.smooth`` takes the pressure and temperature given, or fresh ones.
+
+    A caller that has just changed the flow and gives none must not be served
+    those from before, and the solver, which gives those from before its step,
+    must have them used.
+    """
+    grid = build_duct_grid(8000, nj=17, nk=17)
+    block = grid[0]
+    before = block.P_nd.copy(order="F"), block.T_nd.copy(order="F")
+    wiggle = 1.0 + 0.05 * random_state((*block.shape, 1)).clip(-2.0, 2.0)
+    changed = block.conserved_nd * wiggle
+
+    def smoothed(**kwargs):
+        block.conserved_nd[...] = changed
+        grid.update_cached_conserved()
+        now = block.P_nd.copy(order="F"), block.T_nd.copy(order="F")
+        grid.smooth(0.05, 0.5, adaptive=True, **kwargs)
+        return np.array(block.conserved_nd), now
+
+    fresh, now = smoothed()
+    np.testing.assert_array_equal(fresh, smoothed(sensed=[now])[0])
+    assert np.abs(fresh - smoothed(sensed=[before])[0]).max() > 1e-3

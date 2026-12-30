@@ -187,7 +187,7 @@ import ember.fortran
 import ember.mixing_communicator
 import ember.nonmatch_communicator
 import ember.periodic_communicator
-from ember import _buffers, _meshfort, util
+from ember import _buffers, _march, _meshfort, _visc, util
 from ember.collections import GridPatchCollection, _LabelledList
 from ember.patch import (
     CuspPatch,
@@ -198,14 +198,8 @@ from ember.patch import (
     PeriodicPatch,
 )
 
-# k-slab depth for the tiled kernels (set_visc_force, set_residual), in cell
-# planes per slab. INERT, and kept only as a dummy the bench arms can share
-# with production: both kernels walk k once with rolling face buffers, which
-# subsumes the slab blocking, so set_residual's slab loop is a pure re-nesting
-# of `do k = 1, nk-1` and set_visc_force takes kb only as a sanity guard. What
-# bounds the concurrent working set is the j-panel width inside each kernel
-# (RES_JAREA/RES_JMIN, VISC_JAREA). Do not sweep this; see bench/README.md.
-_KB_SLAB = 8
+# Faces of a block in the order that the residual kernel takes their walls
+_WALLS = ("walli1", "wallni", "wallj1", "wallnj", "wallk1", "wallnk")
 
 _SF2_MAX = 0.25
 """Most the adaptive smoother's local second-order factor, sensor times weight, may be. It
@@ -1278,10 +1272,10 @@ class Grid(_LabelledList):
         )
 
     @util.profile
-    def smooth(self, sf4, sf2, adaptive=False, sf2_T=None):
+    def smooth(self, sf4, sf2, adaptive=False, sf2_T=None, sensed=None):
         """Apply blended 2nd/4th-order artificial dissipation to every block.
 
-        Both kernels share one stencil family and one set of biased boundary
+        Either way it is one stencil family and one set of biased boundary
         closures, so ``sf4`` and ``sf2`` mean the same thing either way and a
         run can be switched over without retuning them.
 
@@ -1294,36 +1288,28 @@ class Grid(_LabelledList):
             ``adaptive`` is False; the *ceiling* a JST shock sensor scales when
             it is True.
         adaptive : bool
-            Use the sensor-driven kernel, whose local second-order factor is kept
+            Use a shock sensor, whose local second-order factor is kept
             under the most that is stable. ``sf2`` is the pressure sensor
             weight, and the temperature sensor weight too unless ``sf2_T`` is
             given, and the fourth-order factor is clipped against the sensor as
             ``max(sf4 - sf2n, 0)``, so the fourth-order term switches off
             inside a shock.
-
-            Costs two nodal sensor passes over
-            :attr:`~ember.block.Block.P_nd` and
-            :attr:`~ember.block.Block.T_nd`, and nothing else: both are cache
-            hits here. ``update_timestep`` fills the primitive cache every step
-            just before the integrator, and the integrator overwrites
-            ``conserved_nd`` in place without bumping the conserved versions --
-            the march flushes them at the top of the *next* step. So the sensor
-            is evaluated on the state as it stood before the integrator ran,
-            one step behind the state being smoothed. That lag is deliberate
-            and it is what makes the sensor free; it matters only where a
-            feature moves an appreciable distance in one step.
         sf2_T : float, optional
-            Temperature sensor weight for the adaptive kernel, ``sf2`` when
+            Temperature sensor weight, ``sf2`` when
             omitted; zero senses on pressure alone. Ignored when ``adaptive``
             is False.
+        sensed : list of tuple of Array, optional
+            Nondimensional pressure and temperature of each block for the sensor,
+            those of the flow as it is when omitted. The solver gives those it last
+            evaluated, before the final march of its step, as the flow changes again
+            here and an evaluation would serve nothing else. That matters only where a feature moves an
+            appreciable distance in one step.
 
         Raises
         ------
         ValueError
             If a block is under 5 nodes across in any direction.
         """
-        # The kernels' stencils need 5 nodes, and on fewer they stop the
-        # process without an exception
         for i_block, block in enumerate(self):
             if min(block.shape) < 5:
                 raise ValueError(
@@ -1331,40 +1317,16 @@ class Grid(_LabelledList):
                     "smoothing needs at least 5 nodes in every direction."
                 )
 
-        for block in self:
-            ni, nj, nk = block.conserved_nd.shape[:3]
+        for i_block, block in enumerate(self):
+            sensor = {}
             if adaptive:
-                # Sensor factors (3 directions) and the accumulated delta.
-                sf2n, dx = _buffers.carve_view(
-                    block.scratch, (ni, nj, nk, 3), (ni, nj, nk)
-                )
-                ember.fortran.smooth3d_adaptive(
-                    x=block.conserved_nd,
-                    p=block.P_nd,
-                    t=block.T_nd,
-                    sf4=sf4,
-                    sf2p=sf2,
-                    sf2t=sf2 if sf2_T is None else sf2_T,
-                    sf2n=sf2n,
-                    dx=dx,
-                    s2max=_SF2_MAX,
-                )
-            else:
-                # Rolling k-plane buffer for the in-place sweep: min(6,nk)
-                # planes (five held for the high-k biased stencils, plus the
-                # two-plane writeback lag), carved zero-copy from the block
-                # scratch.
-                kr = min(6, nk)
-                ember.fortran.smooth3d_const(
-                    x=block.conserved_nd,
-                    sf4=sf4,
-                    sf2=sf2,
-                    xs=_buffers.carve_view(block.scratch, (ni, nj, kr)),
-                    # Threaded path: one k-range of planes per thread. Sized
-                    # for one thread's worth of all of them; pages a thread
-                    # never reaches are never touched.
-                    tpool=_buffers.omp_pool(ni * nj * nk),
-                )
+                if sensed is None:
+                    block.update_primitive()
+                    P, T = block.P_nd, block.T_nd
+                else:
+                    P, T = sensed[i_block]
+                sensor = {"P": P, "T": T, "sf2_T": sf2_T, "sf2_max": _SF2_MAX}
+            _march.smooth(block.conserved_nd, sf4, sf2, scratch=block.scratch, **sensor)
 
     def snap_periodic(self):
         r"""Make the coordinates of periodically paired nodes agree exactly.
@@ -1543,12 +1505,12 @@ class Grid(_LabelledList):
             block.update_cached_conserved()
 
     @util.profile
-    def update_residual(self, sf=0.0):
+    def update_residual(self, sf=0.0, sum_cells=False):
         """Rebuild the unintegrated net-flow residual on every block.
 
-        Fans the fused ``set_residual`` kernel across the grid, writing each
-        block's ``residual_nd`` from its frozen P/T cache, face areas, and body
-        force. Purely per-block (no inter-block exchange), so it simply loops.
+        Runs the residual kernel on each block, writing its
+        ``residual_nd`` from its frozen P/T cache, face areas, and body force.
+        Purely per-block (no inter-block exchange), so it simply loops.
 
         Optional post-processing runs in place on each block's residual:
         implicit residual smoothing (``sf``).
@@ -1574,16 +1536,15 @@ class Grid(_LabelledList):
         sf : float, optional
             Implicit residual-smoothing (IRS) coefficient (epsilon). ``0`` (the
             default) disables IRS; ``> 0`` applies the exact factored-tridiagonal
-            smoother to each block: its i-solve inside ``set_residual``'s walk
-            and its j+k solves via ``smooth_residual_tri_jk``, or all three via
-            ``smooth_residual_tri_tiled`` on a block with a cusp. IRS damps
+            smoother to each block, mostly inside the kernel's walk. IRS damps
             high-frequency residual content so the explicit march tolerates a
             higher CFL; because it acts only on the residual (which vanishes at
             convergence) it does not change the steady-state solution. Per-block
-            only: block/periodic interfaces are treated as zero-gradient. Borrows
-            ``block.scratch`` as its work buffer -- free at this point, since
-            ``set_residual`` has finished with its rolling buffers and the
-            march only reuses the arena afterwards.
+            only: block/periodic interfaces are treated as zero-gradient.
+        sum_cells : bool, optional
+            Also leave the sums of the residual over blocks of eight cells in
+            ``block.store_coarse``, for the multigrid of the march that follows.
+            Costs little here, as the residual is then still in cache.
 
         """
         for block in self:
@@ -1592,78 +1553,25 @@ class Grid(_LabelledList):
             # time (Block.update_primitive). Called here, at the point of
             # consumption, so it cannot go stale; a no-op if already current.
             block.update_primitive()
-            i_cusp_start, i_cusp_end = block.i_cusp
-            j_cusp_start, j_cusp_end = block.j_cusp
-            ni, nj, nk = block.shape
-            # Rolling face-flow buffers for the fused k-tiled residual: a
-            # k-face plane pair and three rows (one i, two alternating j),
-            # borrowed zero-copy from the leading block.scratch storage.
-            # planes takes one padding j-row exactly when its component
-            # stride ni*nj*4 bytes would be a whole page multiple, so the
-            # k-accumulate's component streams never 4K-alias (see
-            # set_residual; the pad measurably hurts blocks it cannot help).
-            kb = min(_KB_SLAB, nk - 1)
-            njp = nj + 1 if (ni * nj) % 1024 == 0 else nj
-            # From the arena directly. This is a different phase from the
-            # viscous pass, so it reuses the same span the tau/q volume had --
-            # which is the point of the arena, and is safe only because the
-            # two are never live together.
-            # IRS: the i-solve runs inside set_residual's walk, on each
-            # panel layer while it is cached, unless the cusp correction (which
-            # changes dU after the walk) applies; then the smoother does it.
-            fuse_irs = sf > 0.0 and not (i_cusp_start > 0 and nk > 2)
-            nirs = ember.fortran.residual_irs_len(ni)
-            planes, rows, irs = _buffers.carve_view(
-                block.scratch, (ni, njp, 5, 2), (ni, 5, 3), (nirs,)
-            )
+            sums = None
+            if sum_cells and block.n_levels_max > 0:
+                sums = _march.Coarse(block.store_coarse, block.shape, 1).sums
             with _unlocked(block.residual_nd):
-                ember.fortran.set_residual(
-                    cons=block.conserved_nd,
-                    p=block.P_nd,
-                    p_offset=block.P_offset_nd,
-                    r=block.r_nd,
-                    omega=block.Omega_nd,
-                    dai=block.dAi_nd,
-                    daj=block.dAj_nd,
-                    dak=block.dAk_nd,
-                    du=block.residual_nd,
-                    f_body=block.F_body_nd,
-                    planes=planes,
-                    rows=rows,
-                    **block.ijk_wall_conv,
-                    i_cusp_start=i_cusp_start,
-                    i_cusp_end=i_cusp_end,
-                    j_cusp_start=j_cusp_start,
-                    j_cusp_end=j_cusp_end,
-                    kb=kb,
-                    njp=njp,
-                    ni=ni,
-                    nj=nj,
-                    nk=nk,
-                    sf_i=sf if fuse_irs else 0.0,
-                    irs=irs,
-                    tpool=_buffers.omp_pool(ni * njp * 10 + ni * 15 + nirs),
+                _march.residual(
+                    block.conserved_nd,
+                    block.P_nd,
+                    block.P_offset_nd,
+                    block.r_nd,
+                    block.Omega_nd,
+                    (block.dAi_nd, block.dAj_nd, block.dAk_nd),
+                    block.F_body_nd,
+                    [block.ijk_wall_conv[name] for name in _WALLS],
+                    (*block.i_cusp, *block.j_cusp),
+                    sf,
+                    block.residual_nd,
+                    sums=sums,
+                    scratch=block.scratch,
                 )
-                if sf > 0.0:
-                    # Exact factored-tridiagonal IRS (Jameson ADI): a direct
-                    # solve. Scratch is just the Thomas coefficients, 2*(nci+ncj+nck)
-                    # floats, from block.scratch. Free here: set_residual is
-                    # done with it and the march reuses it only after this
-                    # returns.
-                    nwork = 2 * ((ni - 1) + (nj - 1) + (nk - 1))
-                    smoother = (
-                        ember.fortran.smooth_residual_tri_jk
-                        if fuse_irs
-                        else ember.fortran.smooth_residual_tri_tiled
-                    )
-                    smoother(
-                        du=block.residual_nd,
-                        sf=sf,
-                        work=_buffers.carve_view(block.scratch, (nwork,)),
-                        ni=ni,
-                        nj=nj,
-                        nk=nk,
-                    )
 
     @util.profile
     def update_sources(self, inviscid, wall_law="fit"):
@@ -1677,15 +1585,11 @@ class Grid(_LabelledList):
         ``F_body_nd`` is complete, and fit for :meth:`update_residual`, only
         after both.
 
-        The viscous calculation is phased across the whole grid: every block's
-        BOUNDARY tau/q is computed first, then a single periodic seam exchange
-        runs over the face buffers, then interior tau/q and the face fluxes are
-        produced together in one walk per block. The nodal transport properties
-        both kernels read (mu, kappa, cp) are borrowed from each block's scratch
-        arena rather than cached on the block, filled in the first phase and
-        read back in the second. This keeps the seam consistent
-        for block-to-block periodic interfaces, where a per-block exchange would
-        read a stale neighbour halo.
+        The stress beyond the end of a block is that of its periodic neighbour, so
+        this goes over the whole grid three times: for the stress in the cells at
+        the ends that meet another, to exchange it, and then for the
+        force. The nodal viscosity, conductivity and specific heat
+        are kept from the first to the last in the scratch of each block.
 
         Parameters
         ----------
@@ -1701,139 +1605,47 @@ class Grid(_LabelledList):
         # and re-lock at the end, so consumers (the residual kernels) only ever
         # see an immutable array.
         with _unlocked(*(block.F_body_nd for block in self)):
-            # set_visc_force ASSIGNS components 1-4 over every cell (its
-            # accumulate writes, it does not add), so zeroing them first would
-            # be a full write thrown away. Only the mass component, which no
-            # viscous term reaches but the SFD force adds into, needs it.
+            # The viscous force is written over, so only the mass component, which
+            # it does not have but the SFD force adds into, needs zeroing
             for block in self:
                 fill = block.F_body_nd if inviscid else block.F_body_nd[..., 0]
                 _buffers.par_fill(fill, 0.0)
 
             if not inviscid:
                 law = ember.block_util._wall_law_code(wall_law)
-                # The face buffers are pure scratch (always writeable); no locking
-                # needed. First viscous phase: tau/q on the boundary SHELL only
-                # (mixing-length vorticity
-                # always evaluated absolute-frame). Interior tau/q is not computed
-                # here at all -- set_visc_force produces it inside its own k walk,
-                # into a rolling cell-plane pair that never reaches memory -- so
-                # what this phase leaves behind, and all the seam exchange below
-                # has to carry, is O(surface).
-                for block in self:
-                    # See Grid.update_residual: fill the primitive cache eagerly
-                    # (T_nd below is otherwise the access that pays for the whole
-                    # chain in this method).
+                periodic = self.connectivity.periodic._get_communicator()
+                meets = {(bid, face) for (bid, _), face in periodic.face_of.items()}
+                work = []
+                for bid, block in enumerate(self):
                     block.update_primitive()
-                    # The transport trio is borrowed from the arena, not cached on
-                    # the block: this phase and the face-flux phase below are its
-                    # only readers in the step, so keeping three nodal volumes
-                    # allocated for the whole run bought nothing. Filled here and
-                    # read back there -- across the seam exchange, exactly as the
-                    # face buffers are -- from the one carve that owns the viscous
-                    # layout (see ember.block._carve_viscous).
-                    faces, _, _, _, _, (mu, kappa, cp) = ember.block._carve_viscous(
-                        block
-                    )
-                    block._fill_transport_nd(mu=mu, kappa=kappa, cp=cp)
-                    ember.fortran.set_tau_q_faces(
-                        cons=block.conserved_nd,
-                        t=block.T_nd,
-                        mu=mu,
-                        cp=cp,
-                        kappa=kappa,
-                        pr_turb=_PR_TURB,
-                        wdist=block.wdist_nd,
-                        fac_lam=block.fac_lam,
-                        vol=block.vol_nd,
-                        dai=block.dAi_nd,
-                        daj=block.dAj_nd,
-                        dak=block.dAk_nd,
-                        r=block.r_nd,
-                        omega_block=block.Omega_nd,
-                        f_i1=faces[0],
-                        f_ini=faces[1],
-                        f_j1=faces[2],
-                        f_jnj=faces[3],
-                        f_k1=faces[4],
-                        f_knk=faces[5],
-                        **block.ijk_wall_visc,
-                    )
+                    faces, transport, scratch = ember.block._carve_viscous(block)
+                    # Only the ends that meet another, or are joined by a cusp
+                    ends = {4, 5} if block.i_cusp[0] else set()
+                    faces = [
+                        x if i in ends or (bid, i) in meets else None
+                        for i, x in enumerate(faces)
+                    ]
+                    work.append((block, transport, faces, scratch))
+                    block._fill_transport_nd(*transport)
+                    if any(x is not None for x in faces):
+                        _visc.shell(block, transport, _PR_TURB, faces)
 
-                # One seam exchange after all boundary tau/q are fresh (see method
-                # docstring). It reads each face buffer's layer 0 and writes its
-                # partner's layer 1, so unlike the volume exchange it replaced it
-                # is a plain copy needing no temporary.
-                self.connectivity.periodic.exchange_faces()
+                periodic.exchange_faces()
 
-                # Second viscous phase: interior tau/q and the face fluxes in one
-                # walk, accumulated into F_body_nd -- see set_visc_force's header
-                # comment. The cusp seam is handled inside the kernel, from the
-                # two k face buffers.
-                for block in self:
-                    i_cusp_start, i_cusp_end = block.i_cusp
-                    j_cusp_start, j_cusp_end = block.j_cusp
-                    # Everything the kernel takes from the arena, from one carve
-                    # (ember.block._carve_viscous): the six face buffers it reads
-                    # its halo from, the rolling tau/q cell-plane pair it produces
-                    # into, and the rolling face-flow planes and rows. All four
-                    # reach this one call, so carving them together is what makes
-                    # them disjoint.
-                    # The transport trio comes back out of the same carve that
-                    # the boundary phase filled it through.
-                    faces, tq, planes, rows, vel, (mu, kappa, cp) = (
-                        ember.block._carve_viscous(block)
-                    )
-                    # mu_turb is a data-row field the public property serves
-                    # read-only; grab a writeable view so the kernel can leave the
-                    # cell-centred mixing-length viscosity in place. Tolerate an
-                    # uninitialised field on entry since this pass is its producer.
+                for block, transport, faces, scratch in work:
+                    # A field of the data that this is the first to write
                     mu_turb = block._get_data_by_keys(
                         ("mu_turb",), raise_uninit=False, writeable=True
                     )
-                    ember.fortran.set_visc_force(
-                        cons=block.conserved_nd,
-                        vol=block.vol_nd,
-                        dai=block.dAi_nd,
-                        daj=block.dAj_nd,
-                        dak=block.dAk_nd,
-                        omega_block=block.Omega_nd,
-                        r=block.r_nd,
-                        mu=mu,
-                        fvisc=block.F_body_nd[..., 1:],
-                        t=block.T_nd,
-                        cp=cp,
-                        kappa=kappa,
-                        pr_turb=_PR_TURB,
-                        wdist=block.wdist_nd,
-                        fac_lam=block.fac_lam,
-                        mu_turb=mu_turb,
-                        f_i1=faces[0],
-                        f_ini=faces[1],
-                        f_j1=faces[2],
-                        f_jnj=faces[3],
-                        f_k1=faces[4],
-                        f_knk=faces[5],
-                        tq=tq,
-                        planes=planes,
-                        rows=rows,
-                        vel=vel,
-                        tpool=_buffers.omp_pool(
-                            (block.ni + 1) * (block.nj + 1) * 18
-                            + block.ni * block.nj * 8
-                            + block.ni * 12
-                            + block.ni * vel.shape[1] * 9
-                        ),
-                        **block.ijk_wall_visc,
-                        **block.Omega_wall_nd,
-                        i_cusp_start=i_cusp_start,
-                        i_cusp_end=i_cusp_end,
-                        j_cusp_start=j_cusp_start,
-                        j_cusp_end=j_cusp_end,
-                        wall_law=law,
-                        # 0: panel width from the kernel's own VISC_JAREA. Nothing
-                        # marches with anything else; the argument exists so the
-                        # tests can sweep it (see test_viscous_phases_golden).
-                        jbw_in=0,
+                    _visc.force(
+                        block,
+                        transport,
+                        _PR_TURB,
+                        faces,
+                        block.F_body_nd[..., 1:],
+                        mu_turb,
+                        law=law,
+                        scratch=scratch,
                     )
                     # The kernel has now populated mu_turb; mark it initialised so
                     # later reads through the public property succeed.
@@ -1910,7 +1722,7 @@ class Grid(_LabelledList):
                     dai=block.dAi_nd,
                     daj=block.dAj_nd,
                     dak=block.dAk_nd,
-                    # Produced by the viscous pass (set_visc_force, via
+                    # Produced by the viscous pass (ember._visc.force, via
                     # update_sources), so it is still zero on a grid that has not
                     # yet marched -- tolerate it uninitialised. Zero mu_turb makes
                     # lam_diff vanish and dt_vol fall back to the convective limit.
@@ -2276,7 +2088,7 @@ class GridConnectivity:
         """Build (and cache) the communicator for this patch type.
 
         Private to the connectivity machinery: prefer the delegating methods
-        (:meth:`apply`, :meth:`exchange_faces`, :meth:`exchange`) at call sites.
+        (:meth:`apply`, :meth:`exchange`) at call sites.
 
         Returns
         -------
@@ -2309,10 +2121,6 @@ class GridConnectivity:
     def exchange(self):
         """Exchange in/out flux state across mixing-plane patches."""
         return self._get_communicator().exchange()
-
-    def exchange_faces(self):
-        """Exchange boundary tau/q across periodic patches, face-buffer form."""
-        return self._get_communicator().exchange_faces()
 
     def exchange_step(self, fresh=True):
         """Exchange across mixing planes how far each side is to go."""

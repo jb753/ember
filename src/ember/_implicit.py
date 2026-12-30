@@ -103,7 +103,7 @@ _LINK = np.dtype([("pl", "i4"), ("at", "i4"), ("S", "f4", 3)])
 
 
 def available():
-    """Whether the compiled code is there. See `ImplicitExtension` in setup.py."""
+    """Whether the compiled code is there. See `_implicit_supported` in setup.py."""
     return _lib is not None
 
 

@@ -1,8 +1,8 @@
-"""Correctness harness for the constant-coefficient smoother ``smooth3d_const``.
+"""Correctness harness for ``ember._march.smooth`` with constant factors.
 
-``smooth3d_const`` (``src/ember/_fortran/smooth.f90``) applies blended
+It applies blended
 2nd/4th-order artificial dissipation with fixed, isotropic ``sf2``/``sf4``
-factors. Unlike ``smooth3d_adaptive`` (covered by ``test_smooth.py``) it has
+factors. Unlike with the sensor (covered by ``test_smooth.py``) it has
 no shock sensor, no CFL scaling and no length weighting, and it uses biased
 4th-order differences at the boundaries so it is cubic-exact *everywhere*
 (interior and edges).
@@ -20,27 +20,15 @@ These tests are the correctness gate for optimising the kernel:
 import numpy as np
 import pytest
 
-from ember import _buffers, fortran
+from ember import _buffers, _march, fortran
 
 typ = np.float32
 
 
 def run(x, sf4, sf2):
-    """Call ``smooth3d_const`` on a copy of ``x`` and return the result.
-
-    ``x`` is any array shaped ``(ni, nj, nk, np)``; it is copied to an
-    F-contiguous float32 array (the kernel writes it in place) and a matching
-    ``(ni, nj, nk)`` work array is supplied.
-    """
-    xf = np.asfortranarray(x, dtype=typ)
-    xs = np.zeros(xf.shape[:3], order="F", dtype=typ)
-    fortran.smooth3d_const(
-        x=xf,
-        sf4=typ(sf4),
-        sf2=typ(sf2),
-        xs=xs,
-        tpool=_buffers.omp_pool(int(np.prod(xf.shape[:3]))),
-    )
+    """Smooth a copy of ``x``, shaped ``(ni, nj, nk, np)``, and return the result."""
+    xf = np.array(x, dtype=typ, order="F")
+    _march.smooth(xf, sf4, sf2)
     return xf
 
 
@@ -86,7 +74,7 @@ def _dir_ops(a, axis):
 
 
 def reference(x, sf4, sf2):
-    """Independent, separable NumPy reference for ``smooth3d_const`` (float64).
+    """Independent, separable NumPy reference for the smoothing (float64).
 
     The smoother is a sum of three independent 1-D operators applied to the
     original field, so each direction can be computed with whole-array slicing.
@@ -173,7 +161,7 @@ def test_matches_numpy_reference(shape):
 
 
 def _run_kr(x, sf4, sf2, kr):
-    """Call the kernel with an explicit rolling-buffer depth ``kr``."""
+    """Call the Fortran ``smooth3d_const`` with an explicit rolling-buffer depth ``kr``."""
     xf = np.asfortranarray(x, dtype=typ)
     ni, nj, _ = xf.shape[:3]
     xs = np.zeros((ni, nj, kr), order="F", dtype=typ)

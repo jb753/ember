@@ -179,6 +179,7 @@ def step_by_hand(grid, conf, i_step):
     snap = {}
     step_top(grid, conf, i_step)
     snap["U0"] = _copy(grid, "conserved_nd")
+    sensed = [(block.P_nd, block.T_nd) for block in grid]
     for block in grid:
         _buffers.par_copy(block.store, block.conserved_nd)
     for i_stage in range(conf.n_stage):
@@ -200,6 +201,7 @@ def step_by_hand(grid, conf, i_step):
         conf.sf2 * conf.cfl,
         adaptive=conf.adaptive_smoothing,
         sf2_T=None if conf.sf2_T is None else conf.sf2_T * conf.cfl,
+        sensed=sensed,
     )
     snap["Usm"] = _copy(grid, "conserved_nd")
     # The next step's top: bconds and the residual the multigrid would restrict

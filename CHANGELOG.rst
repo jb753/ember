@@ -13,6 +13,12 @@ public API without a deprecation period.
 * Fix ``structured_traverse`` and ``structured_multiblock`` leaving part of a cut out
   without saying so, where it leaves the grid part-way up the span or blocks are
   split across the span. They raise an error instead
+* Make the solver about a quarter faster on blocks of 300,000 cells or more, and
+  about 15% faster on blocks of 100,000
+* Fix a march with ``Solver.n_stage = 0`` starting from what a Runge--Kutta march of
+  the same grid had left in memory. Its first step is also no longer of double size
+* Sense shocks for ``Solver.adaptive_smoothing`` on the pressure and temperature of
+  the last Runge--Kutta stage, not evaluated again after it. Results change slightly
 
 .. _v0.10.1:
 

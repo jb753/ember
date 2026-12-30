@@ -53,18 +53,18 @@ import numpy as np
 
 import ember.collections
 import ember.fortran
-from ember import util
+from ember import _visc, util
 from ember.block import Block
 from ember.unstructured import UnstructuredBlock
 
 logger = logging.getLogger(__name__)
 
-# Wall law names to the integer codes of viscous.f90's WALL_LAW_* parameters.
+# Wall law names to the integer codes that ember._visc takes.
 _WALL_LAW = {"fit": 0, "reichardt": 1}
 
 
 def _wall_law_code(wall_law):
-    """The ``viscous.f90`` code for a wall law name; raises on an unknown one."""
+    """The :mod:`ember._visc` code for a wall law name; raises on an unknown one."""
     try:
         return _WALL_LAW[wall_law]
     except KeyError:
@@ -693,12 +693,8 @@ def wall_yplus(block, wall_law="fit"):
     """y+ on all six wall-adjacent boundary faces of ``block``.
 
     Post-processing only -- NOT part of the per-step viscous kernel.
-    ``wall_yplus_field`` (``_fortran/viscous.f90``) reuses the exact Re/cf/d
-    that ``set_visc_force``'s own wall function uses (both call the shared
-    ``wall_core``), so this cannot silently drift from what the solver
-    actually modeled at a face; it carries none of ``set_visc_force``'s
-    k-slab/rolling-buffer machinery since it costs O(surface) per call, not
-    O(volume) per step.
+    It comes from the same C as the wall function in the viscous force, so it
+    cannot drift from what the solver modelled at a face.
 
     The height is the wall-adjacent cell thickness ``vol/|dA|``, i.e. the
     distance to the first off-wall *node* -- the point whose velocity the wall
@@ -727,22 +723,16 @@ def wall_yplus(block, wall_law="fit"):
         :attr:`~ember.block.Block.ijk_wall_visc` face array, zero on
         non-wall cells.
     """
-    keys = ("yplus_i1", "yplus_j1", "yplus_k1", "yplus_ni", "yplus_nj", "yplus_nk")
-    result = ember.fortran.wall_yplus_field(
-        cons=block.conserved_nd,
-        vol=block.vol_nd,
-        dai=block.dAi_nd,
-        daj=block.dAj_nd,
-        dak=block.dAk_nd,
-        omega_block=block.Omega_nd,
-        r=block.r_nd,
-        mu=block.mu_nd,
-        fac_lam=block.fac_lam,
-        **block.ijk_wall_visc,
-        **block.Omega_wall_nd,
-        wall_law=_wall_law_code(wall_law),
-    )
-    return dict(zip(keys, result))
+    transport = (block.mu_nd, block.kappa_nd, block.cp_nd)
+    i1, ni, j1, nj, k1, nk = _visc.yplus(block, transport, _wall_law_code(wall_law))
+    return {
+        "yplus_i1": i1,
+        "yplus_j1": j1,
+        "yplus_k1": k1,
+        "yplus_ni": ni,
+        "yplus_nj": nj,
+        "yplus_nk": nk,
+    }
 
 
 def to_tm3(block, filename, clip_quantile=0.01, **kwargs):

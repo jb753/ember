@@ -166,7 +166,7 @@ class PeriodicCommunicator:
         """Fill each block's face-buffer halo layer from its periodic partner.
 
         The one seam exchange the viscous pass needs, run between
-        ``set_tau_q_faces`` and ``set_visc_force``: it fills the halo layer of
+        finding the stress at the ends of the blocks and the force: it fills the halo layer of
         each block's :attr:`~ember.block.Block.tau_q_faces` with the adjacent
         block's owned edge-cell tau/q, so the face flux there averages two real
         cell values instead of the -edge ghost the producer seeded. Reads layer

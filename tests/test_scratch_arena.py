@@ -1,10 +1,9 @@
 """One arena, sized by its worst phase, carved so nothing overlaps.
 
 ``Block.scratch`` backs every throwaway buffer in the step: the viscous
-boundary tau/q face buffers and the rolling tau/q cell-plane pair, the nodal
-transport trio both viscous kernels read, both kernels' rolling planes and
-rows, the nodal acoustic speed the timestep kernel reads, the IRS work vector
-and the multigrid coarse scratch. That is only safe under two rules,
+boundary tau/q face buffers, the nodal transport trio, what the viscous force
+carries from one layer to the next, the nodal acoustic speed the timestep kernel reads, and what the residual
+and the march carry from one layer to the next. That is only safe under two rules,
 and neither is something the code can check for itself:
 
   * buffers reaching the SAME kernel call must come from one
@@ -22,7 +21,7 @@ import numpy as np
 import pytest
 
 import ember.block
-from ember import _buffers, _multigrid
+from ember import _buffers, _march
 from ember.block import _scratch_len
 from ember.cases import build_duct_grid
 
@@ -34,42 +33,23 @@ SHAPES = [(273, 65, 57), (81, 65, 57), (49, 49, 49), (33, 33, 3)]
 
 def _phase_buffers(block):
     """Every buffer, grouped by the phase it is live in."""
-    ni, nj, nk = block.shape
-    njp = nj + 1 if (ni * nj) % 1024 == 0 else nj
-    nirs = ember.fortran.residual_irs_len(ni)
-    faces, tq, planes, rows, vel, transport = ember.block._carve_viscous(block)
-
-    tmp_shape = (ni - 1, nj - 1, nk - 1, 5)
-    mg_shapes = _multigrid.coarse_shapes(ni, nj, nk, _multigrid.MAX_LEVELS)
-    # Both marching schemes carve the same way with multigrid on -- a rolling
-    # two-plane increment plus the coarse scratch, since both fuse the final
-    # prolong with the cell->node scatter -- and with it off both materialise a
-    # full-volume cell-shaped increment on its own.
-    mg_on = _buffers.carve_view(block.scratch, (ni - 1, nj - 1, 6, 2), *mg_shapes)
+    faces, transport, scratch = ember.block._carve_viscous(block)
 
     return {
-        "update_sources": [*faces, tq, planes, rows, vel, *transport],
+        "update_sources": [*faces, *transport, scratch],
         "update_timestep": [_buffers.carve_view(block.scratch, block.shape)],
-        "update_residual": list(
-            _buffers.carve_view(block.scratch, (ni, njp, 5, 2), (ni, 5, 3), (nirs,))
-        )
-        + [_buffers.carve_view(block.scratch, (2 * (ni + nj + nk - 3),))],
-        "march_mg": list(mg_on),
-        "march_nomg": list(_buffers.carve_view(block.scratch, tmp_shape, (ni - 1,))),
+        # One buffer that the C divides itself, so there is nothing here to overlap
+        "residual, march and smooth": [
+            _buffers.carve_view(block.scratch, (_march.scratch_len(block.shape),))
+        ],
     }
 
 
 @pytest.mark.parametrize("shape", SHAPES)
 def test_buffers_within_a_phase_never_overlap(shape):
-    """Within one phase every buffer occupies its own storage.
-
-    ``update_residual`` is the exception that proves the rule and is checked
-    separately below: its two carves are two different kernel calls, not one.
-    """
+    """Within one phase every buffer occupies its own storage."""
     block = ember.block.Block(shape=shape)
     for phase, bufs in _phase_buffers(block).items():
-        if phase == "update_residual":
-            continue
         for a in range(len(bufs)):
             for b in range(a + 1, len(bufs)):
                 assert not np.shares_memory(bufs[a], bufs[b]), (
@@ -99,7 +79,7 @@ def test_viscous_views_are_stable_and_inside_the_arena(shape):
 
     ``tau_q_faces`` is a view, not an allocation, so each access re-carves.
     ``periodic_communicator.exchange_faces`` depends on seeing exactly the
-    storage ``set_tau_q_faces`` wrote and ``set_visc_force`` will read, so two
+    storage that the stress was written to and the force will read, so two
     accesses landing in different places would be silent corruption.
     """
     block = ember.block.Block(shape=shape)
@@ -108,8 +88,8 @@ def test_viscous_views_are_stable_and_inside_the_arena(shape):
             face_a.__array_interface__["data"][0]
             == (face_b.__array_interface__["data"][0])
         )
-    _, tq, planes, rows, vel, transport = ember.block._carve_viscous(block)
-    for buf in (*block.tau_q_faces, tq, planes, rows, vel, *transport):
+    _, transport, scratch = ember.block._carve_viscous(block)
+    for buf in (*block.tau_q_faces, *transport, scratch):
         assert np.shares_memory(block.scratch, buf)
 
 
@@ -138,7 +118,7 @@ def test_no_phase_needs_a_volume_of_tau_q():
     It used to bind the arena by a wide margin, on a (ni+1)(nj+1)(nk+1)*9
     tau/q volume that was three quarters of the whole thing. Fusing the two
     viscous kernels removed it: what a pass now keeps is the boundary shell
-    plus one rolling cell-plane pair. This asserts the new state of affairs
+    and what a panel of rows carries from one layer to the next. This asserts the new state of affairs
     rather than the saving, so a change that reintroduced a volume-shaped
     tau/q buffer fails here and not just on someone's RSS.
 
@@ -148,8 +128,8 @@ def test_no_phase_needs_a_volume_of_tau_q():
     """
     ni, nj, nk = 273, 65, 57
     block = ember.block.Block(shape=(ni, nj, nk))
-    faces, tq, _, _, _, _ = ember.block._carve_viscous(block)
-    kept = sum(b.size for b in (*faces, tq))
+    faces, _, scratch = ember.block._carve_viscous(block)
+    kept = sum(b.size for b in (*faces, scratch))
     # An order of magnitude under the volume it replaced, not a few percent.
     assert kept < 0.25 * (ni + 1) * (nj + 1) * (nk + 1) * 9
 
@@ -170,8 +150,8 @@ def test_degenerate_block_raises_rather_than_overlapping():
 def test_real_grid_carves_cleanly():
     """End to end on an assembled grid, not a bare Block."""
     block = build_duct_grid(300_000)[0]
-    faces, tq, planes, rows, vel, transport = ember.block._carve_viscous(block)
-    bufs = [*faces, tq, planes, rows, vel, *transport]
+    faces, transport, scratch = ember.block._carve_viscous(block)
+    bufs = [*faces, *transport, scratch]
     for a in range(len(bufs)):
         for b in range(a + 1, len(bufs)):
             assert not np.shares_memory(bufs[a], bufs[b])

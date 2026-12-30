@@ -16,20 +16,20 @@ them is bitwise-neutral, affecting only the order in which work is done — but
 a value tuned for one CPU can cost tens of percent on another. Re-sweep them
 when moving to a new architecture, and do it **in the real build** (`make
 compile`, which compiles the whole `_fortran/` tree with `-flto
--fwhole-program`); a standalone single-file compile has inverted results here
+-fwhole-program`; the C in `_march_c/` is a library of its own, so for that
+`gcc` with the flags in `setup.py` is the real build); a standalone single-file compile has inverted results here
 before.
 
 | constant | where | what bounds it |
 | --- | --- | --- |
-| `IRS_BJ = 32` | `_fortran/residual.f90` | **Vector-chain count, then nothing.** Sets how many independent lanes the i-solve's recurrence runs over. Below 32 it goes latency-bound (16 costs +19%); above 32 it is flat (64 and 128 are within ±2%), so the tile spilling L1d no longer matters. The least fussy of these constants — but only because the transpose is blocked; it was a sharp L1d-capacity optimum before that. |
-| `IRS_TB = 8` | `_fortran/residual.f90` | **SIMD lane count** (8 for AVX2, 16 for AVX-512). Edge of the transpose block, so one staged row is exactly one vector load. Steeply optimal — 4 and 16 are both large regressions on AVX2. |
-| `IRS_W = 64` | `_fortran/residual.f90` | **L2 capacity.** The i-strip carried through the fused j+k solves is `IRS_W*(nj-1)*(nk-1)*4` bytes — 917 KB on a 273×65×57 block, inside a 2 MB L2. Also sets the vector loop length, so it trades off in two directions at once. |
-| `_KB_SLAB = 8` | `grid.py` | **Nothing, any more -- do not sweep it.** It was the k-slab depth for both kernels, but the fused rewrites of `set_residual` and `set_visc_force` subsumed slab blocking: what is left of the slab loop is a pure re-nesting of `do k = 1, nk-1`. Measured at 1M cells: `kb` in 2..nk-1 is bitwise identical and within 1% on time. `set_visc_force` no longer takes it at all -- the fused walk has no slab to size -- so what is left is `set_residual`'s. The panel constants above are what bound the working set now. |
-| `RES_JAREA = 4400` | `_fortran/residual.f90` | **L2 capacity.** j-panel AREA (in cells) of `set_residual`'s k walk, the counterpart of `VISC_JAREA` below and swept the same way. The carry it bounds is the rolling k-face plane pair, `ni*njp*5*2*4` bytes. |
-| `RES_JMIN = 16` | `_fortran/residual.f90` | **Redundant-work floor, not a cache bound.** A panel recomputes its own lowest j-face row, so `1/jbw` of the j-face flux work is wasted; on a long-i block the area rule alone drives `jbw` to single digits and that overhead reaches several percent. Floor 16 is worth about 1.8% over no floor at 2M cells, in BOTH regimes. Do not raise it to 32: that fits fewer panels in L2 and costs -33% -> -21% contended at 2M, for 1.5% serial. |
-| `WALL_TW = 64` | `_fortran/viscous.f90` | **L1d capacity, loosely.** i-tile the wall-function row forms carry their phase-A temps in. Eleven `WALL_TW`-float stack arrays, so 64 is under 3 KB and stays L1-resident across the three phases. Flat over a wide range -- it only has to be long enough to amortise the loop overhead and short enough not to spill. |
-| `VISC_JAREA = 4400` | `_fortran/viscous.f90` | **L2 capacity, and the single most valuable constant here.** j-panel AREA (in cells) of `set_visc_force`'s k walk: the panel is `VISC_JAREA/ni` rows deep, so the carry it bounds -- the rolling `planes` pair and the tau/q cell-plane pair the fused walk produces into -- is a fixed number of BYTES whatever the block's aspect ratio, which a fixed row count would not be. Unpanelled the same kernel is +40% at 8 ranks while being 8% faster serially (see the adopted entry). Sweep it with `visc_arms.py`'s `jbwN` arms, which drive the kernel's `jbw_in` override, and re-sweep on a machine with a different L2. |
-| `njp` pad rule | `grid.py` | **Page size** -- but worth almost nothing here now; see the negative result below before spending time on it. Pads the rolling face-flow plane by one j-row when `ni*nj` is a multiple of 1024 (= 4096-byte page / 4-byte float), to dodge a 4K-aliasing penalty at power-of-two plane sizes. Kept because it is one line and costs nothing to keep, not because this machine can measure it. |
+| `AREA = 6600` | `_march_c/march.c` | **L2 capacity.** Cells in a layer of a j panel of the residual walk, the counterpart of the viscous `AREA` below. Bounds the nine numbers a node that are carried from plane to plane. 4400 to 8800 are within 4%. |
+| `SPREAD_AREA = 8800` | `_march_c/march.c` | **L2 capacity.** The same for the scatter of the change to the nodes, which carries less a row. 4400 costs 6% at 8 ranks; 20000 is as good. |
+| `SMOOTH_AREA = 6600` | `_march_c/march.c` | **L2, then L3 share.** The same for the smoothing of the flow. Flat within 3% serially; at 8 ranks 2200 costs 9% and 20000 27% (one launch). |
+| `STRIP = 64` | `_march_c/march.c` | **L1d capacity.** Cells along i in a strip of the last pass of the residual smoothing. 32 is 14% slower serially at 1M and 7% at 2M; at 8 ranks 32, 64 and 128 are within 5%, in no steady order. |
+| `LANES = 32` | `_march_c/march.c` | **Vector-chain count.** Lines that the i solve of the residual smoothing takes at once: four vectors hide the latency of its recurrence. |
+| `AREA = 4400`, `JMIN = 16` | `_visc_c/visc.c` | **L2 capacity.** Cells in a layer of a j panel of the viscous walk, and its least rows. The second is what counts from ni = 273: each panel repeats a row at each side, so 4 rows cost 57 ns/cell at 8 ranks, 10 cost 45 and 16 cost 41. 12 to 24 rows, and 4400 or 8000 cells, are within 4%. A panel of all 64 rows is the fastest serially, by 10%, and at 8 ranks the slowest, by half. |
+| `WI = 32` | `_visc_c/visc.c` | **L1d capacity.** Cells along i in a run that a chain of short loops takes in turn. 64 is 10% slower and 128 more. |
+| `FN`, `FA`, `FC = 32` | `_visc_c/visc.c` | **Prefetch distance** in cells, of nodes, face areas and cells. Worth 2-3%; 64 and more are no better than none. |
 
 Build flags matter as much as the constants:
 
@@ -345,10 +345,9 @@ EMBER_OPT_REPORT=/tmp/omp.txt make compile
 bench/run_flag_sweep.sh                       # serial screen
 MODE=contended bench/run_flag_sweep.sh
 
-# Viscous pass: the pair, its two phases, and the j-panel sweep. All
-# production -- the fused/volume ladder that got here is gone, and the arms
-# under subroutines/ that measured it no longer compile (see "Arms are
-# snapshots" above).
+# Viscous pass: the pair, its two phases, and the j-panel sweep. These drive the
+# Fortran that the solver no longer calls, and take its scratch from a block, which
+# is now cut for the C, so they need bringing up to date before they run again.
 bench/run_visc_baseline.sh 10 30
 KERNEL=viscpair ARMS="prod p1 k2 jbw8 jbw4096" NRANKS=8 NCELL=1000000 \
     RESULTS=bench/results/viscpair_prod_8rank.jsonl bench/run_all_arms.sh
@@ -368,6 +367,91 @@ you need the detail. This section is deliberately a summary: what changed,
 the headline number, and where it lives.
 
 ### Adopted (shipped in production today)
+
+- **Residual, its smoothing, the multigrid and the march in one C library**
+  (`_march_c/march.c`, called through ctypes by `ember/_march.py`). Replaces
+  `set_residual`, the IRS smoothers and the `rk_*`, `scree_*` and `mg_*`
+  kernels in the solver, so entries below on those are history. What it does
+  differently, in order of worth:
+  - The nine numbers that a node adds to each face sum are formed once, not at
+    each of its 12 faces, and all three faces of a cell are done in one loop.
+  - The i solve and the k elimination of the smoothing run inside the walk, and
+    the j solve and k substitution in one pass after it, which also makes the
+    2x2x2 sums the multigrid restricts. The march no longer reads the fine
+    residual twice, nor the scree history to restrict it.
+  - The coarse time steps are formed once a step, not at every stage.
+  - The scatter goes over j panels, and leaves the `W` of the lagged correction
+    as it goes, in place of a pass after it. `capture` is one pass, not two.
+  Kernels alone at 1M cells (`residual_arms.py`'s arms against the C, 3
+  launches serial, 2 at 8 ranks): residual **-23% serial, -10% at 8 ranks**;
+  with smoothing -20% and -9%, before `STRIP` went from 32 to 64.
+  Lessons:
+  - **Sweep the sizes.** The first version was 14-20% faster a step at 300k and
+    1M and no faster at 2M: the i solve took rows in eights and the rest one at
+    a time, and only at 2M was a panel (12 rows) no multiple of 8. It now takes
+    lines of any rows and components together. Two guesses at the cause, both
+    prefetching, were wrong; a profile by function found it.
+  - **A strip narrower than a row defeats the hardware prefetcher on its
+    output.** The coarse sums write one cache line a row, and cost 3.9 ns/cell
+    at 8 ranks until fetched a layer ahead, then 1.2. The same trick on the
+    residual itself made it slower.
+- **`Grid.smooth` in one pass, in C** (`smooth` in `_march_c/march.c`). The
+  Fortran wrote three nodal arrays of sensor factors, then for each component
+  built the change in a fourth and added it in another pass. Now each row is
+  finished at once, in place, from a ring of the last three planes of a j panel;
+  constant factors are the same kernel. Alone, serially: adaptive **-30% at 1M
+  and -41% at 2M**, constant -25% and -19%. After a Runge--Kutta step the
+  cached pressure and temperature it senses on are out of date, and were evaluated
+  again: 12 ns/cell serial, of which 9 for the internal energy (7 the kinetic
+  energy, in numpy) and 3 in the `Fluid`; the fused `Block.update_primitive` takes
+  5.7. Now the solver passes it those of the last stage, as the scree march always
+  has. On the LS-89 vane at exit Mach numbers 0.84 and 0.95 that moves no pressure
+  by more than 0.02% of the inlet stagnation pressure, nor the convergence.
+- **The viscous force in one walk, in C** (`_visc_c/visc.c`, called by
+  `ember/_visc.py`). Replaces `set_tau_q_faces` and `set_visc_force` in the solver,
+  so entries below on those are history. The physics is the same, and the force
+  agrees with the Fortran to 5e-5 of its largest value, and with a double precision
+  reference to 3e-6. `update_sources`, ns/cell, from the whole steps below:
+
+  | cells | serial | 8 ranks |
+  | --- | --- | --- |
+  | 100k | 78 -> 73 (-7%) | 109 -> 73 (-33%) |
+  | 300k | 64 -> 44 (-31%) | 79 -> 51 (-36%) |
+  | 1M | 60 -> 45 (-25%) | 69 -> 51 (-26%) |
+  | 2M | 64 -> 46 (-28%) | 74 -> 63 (-15%) |
+
+  - A cell's stress and its flows through its three near faces share the sums over
+    its corners. The work on a run of 32 cells is a chain of short loops.
+  - The stress in the cells at the ends is found first only at the ends that meet a
+    neighbour or a cusp, not at all six: 2.5 ns/cell from 6.5.
+  - The force alone is 50 -> 41 serial and 53 -> 42 at 8 ranks at 1M. At 100k, 24 cells
+    along i, it is slower, 49 -> 55, and only the cheaper ends make up for it.
+  Lessons:
+  - **It is bound by latency and not by operations.** One loop with everything in it
+    took 637 cycles for 8 cells, where a model of the core gives 353. Fewer
+    instructions did nothing; splitting the loop, 32 cells at a time, did.
+  - **Runs of cells must be the inner loop, not blocks of runs.** With the rows of a
+    panel inside a run the hardware prefetcher finds no stream: 67 to 100 ns/cell.
+  - Halving each flow between the cells at its two sides, so that less is carried,
+    costs more arithmetic than it saves memory: 5 to 10 ns/cell worse, with the sums
+    carried in k or formed again.
+- **Whole step, the three entries above together** (2026-12-30, against `38b228c`;
+  duct, solver defaults, `cfl` 2 for RK and 0.3 for scree; ns/cell/step, medians of
+  2 or 3 launches, serial and 8 ranks on one socket). The last column is what the
+  viscous force alone gives, serial and at 8 ranks:
+
+  | case | serial | 8 ranks | viscous alone |
+  | --- | --- | --- | --- |
+  | RK, 100k | 495 -> 432 (-13%) | 662 -> 556 (-16%) | -2%, -7% |
+  | RK, 300k | 434 -> 309 (-29%) | 606 -> 454 (-25%) | -5%, -4% |
+  | RK, 1M | 379 -> 288 (-24%) | 553 -> 429 (-22%) | -5%, -4% |
+  | RK, 2M | 448 -> 338 (-25%) | 594 -> 455 (-23%) | -3%, -2% |
+  | scree, 1M | 130 -> 105 (-19%) | 202 -> 146 (-28%) | -2%, -2% |
+
+  At 1M and 8 ranks the smoothing went from 65 to 19, the march from 131 to 95, the
+  viscous force from 69 to 51 and the capture from 24 to 11. The residual only went
+  from 217 to 207, though it now makes the coarse sums too: it is bound by the memory
+  it must read.
 
 - **Node-velocity planes in `set_visc_force`** (`vel_plane`, `visc.c`'s
   `ember_visc_stage1_vel`, `viscous.f90`). Every node's (Vx, Vr, Vt) was

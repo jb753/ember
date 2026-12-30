@@ -265,8 +265,8 @@ class F2PyBuildExt(build_ext):
     def build_extension(self, ext):
         if isinstance(ext, MeshExtension):
             return self.build_mesh_extension(ext)
-        if isinstance(ext, ImplicitExtension):
-            return self.build_implicit_extension(ext)
+        if isinstance(ext, CExtension):
+            return self.build_c_extension(ext)
         if not isinstance(ext, F2PyExtension):
             return super().build_extension(ext)
 
@@ -492,29 +492,18 @@ def _build_mesh_extension(self, ext):
 F2PyBuildExt.build_mesh_extension = _build_mesh_extension
 
 
-class ImplicitExtension(Extension):
-    """The linear equations of the implicit solver, as a plain shared library.
+class CExtension(Extension):
+    """Kernels in C with OpenMP, as a plain shared library.
 
     Called through ctypes, so it is no Python module, but named as one for setuptools
     to find. Apart from `ember.fortran` for the reason that `ember._meshfort` is.
     """
 
-    SOURCE = "src/ember/_implicit_c/implicit.c"
     X86 = ("x86_64", "AMD64")
-    ARM = ("arm64", "aarch64")
 
-    def __init__(self, name):
+    def __init__(self, name, source):
         Extension.__init__(self, name, sources=[])
-
-    @staticmethod
-    def supported():
-        """Whether this machine is one it is written for and tested on."""
-        machines = {
-            "linux": ImplicitExtension.X86 + ImplicitExtension.ARM,
-            "win32": ImplicitExtension.X86,
-            "darwin": ImplicitExtension.ARM,
-        }
-        return platform.machine() in machines.get(sys.platform, ())
+        self.source = source
 
     @staticmethod
     def compiler():
@@ -527,13 +516,20 @@ class ImplicitExtension(Extension):
         return "gcc-" + version.stdout.split(".")[0].strip()
 
 
-def _build_implicit_extension(self, ext):
-    """Compile the kernels of the implicit solver with the C compiler alone."""
+def _implicit_supported():
+    """Whether this machine is one the implicit solver is written for and tested on."""
+    arm = ("arm64", "aarch64")
+    machines = {"linux": CExtension.X86 + arm, "win32": CExtension.X86, "darwin": arm}
+    return platform.machine() in machines.get(sys.platform, ())
+
+
+def _build_c_extension(self, ext):
+    """Compile with the C compiler alone."""
     output = Path(self.get_ext_fullpath(ext.name))
     output.parent.mkdir(parents=True, exist_ok=True)
     flags = ["-Ofast", *GFORTRAN_MARCH.split()]
     if platform.machine() in ext.X86:
-        # What its intrinsics need, whatever -march is
+        # What the kernels are written for, whatever -march is
         flags += ["-mavx2", "-mfma", "-mf16c"]
     if sys.platform == "win32":
         # The stack is only aligned to 16 bytes there, and gcc may not allow for it
@@ -542,12 +538,12 @@ def _build_implicit_extension(self, ext):
         flags += ["-Wl,-Bsymbolic"]
     flags += ["-fopenmp"] if _OPENMP else []
     cmd = [os.environ.get("EMBER_CC") or ext.compiler(), *flags, "-shared", "-fPIC"]
-    cmd += ["-o", str(output), ext.SOURCE, "-lm"]
+    cmd += ["-o", str(output), ext.source, "-lm"]
     print(f"Running: {' '.join(cmd)}")
     subprocess.run(cmd, check=True)
 
 
-F2PyBuildExt.build_implicit_extension = _build_implicit_extension
+F2PyBuildExt.build_c_extension = _build_c_extension
 
 
 def build_extensions():
@@ -555,9 +551,11 @@ def build_extensions():
     return [
         F2PyExtension("ember.fortran", sourcedir="src/ember/_fortran"),
         MeshExtension("ember._meshfort"),
+        CExtension("ember._march_kernels", "src/ember/_march_c/march.c"),
+        CExtension("ember._visc_kernels", "src/ember/_visc_c/visc.c"),
         *(
-            [ImplicitExtension("ember._implicit_kernels")]
-            if ImplicitExtension.supported()
+            [CExtension("ember._implicit_kernels", "src/ember/_implicit_c/implicit.c")]
+            if _implicit_supported()
             else []
         ),
     ]

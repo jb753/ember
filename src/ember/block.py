@@ -381,6 +381,7 @@ Miscellaneous:
    Block.j_cusp
    Block.scratch
    Block.store
+   Block.store_coarse
    Block.store_mgrid
    Block.tau_q_faces
 
@@ -503,7 +504,7 @@ import ember._struct
 import ember.collections
 import ember.fortran
 import ember.perturbation
-from ember import _buffers, _multigrid, util
+from ember import _buffers, _march, _multigrid, _visc, util
 from ember._struct import cached_array, cached_object, derived_array, scratch_array
 from ember.util import pol_to_pseudocart
 
@@ -949,102 +950,57 @@ def _viscous_face_shapes(ni, nj, nk):
     return (shp_i, shp_i, shp_j, shp_j, shp_k, shp_k)
 
 
-def _scratch_len(shape, n_levels=_multigrid.MAX_LEVELS):
+def _scratch_len(shape):
     """Elements the shared scratch arena needs, sized by its worst phase.
 
     :attr:`Block.scratch <ember.block.Block.scratch>` backs every throwaway buffer in the step. Its
     consumers fall into phases that never overlap, so the arena holds the SUM
     of what is live within a phase and the MAX across phases:
 
-      update_sources   the six boundary tau/q face buffers + set_visc_force's
-                       rolling tau/q pair, planes, rows and velocity planes
-                       + the nodal transport trio both kernels read
+      update_sources   the six boundary tau/q face buffers + the nodal transport
+                       trio + what the viscous force carries up in k
       update_primitive the nodal kinetic energy the kinematic kernel writes
                        and `ho` absorbs two lines later
       update_timestep  the nodal acoustic speed set_timestep_sources reads
-      update_residual  set_residual's rolling planes and rows + its i-solve's
-                       work; then, on their own, the IRS coefficients
-      scree / RK, MG   the six multigrid coarse buffers + the caller's
-                       rolling two-plane increment, with a sixth slot per
-                       plane for the shared limiter's factor (the prolongation
-                       is injection, collapsed in place inside ``corr_all``)
-      scree / RK, no MG  the caller's full-volume cell-shaped increment, which
-                       the multigrid-off kernels still materialise, + the
-                       shared limiter's row of factors
-      smooth           the constant-coefficient kernel's rolling k-plane
-                       buffer, or, with adaptive smoothing on, the nodal
-                       sensor factors (3 directions) plus the accumulated
-                       delta -- sized for the adaptive case, the larger
+      update_residual  one tile's rolling planes and rows + the coefficients
+                       of its smoothing
+      scree / RK       one tile's rolling rows of the change of the cells and
+                       plane of nodes + the limiter's sums along rows
+      smooth           one tile's last three planes, and the rows and planes
+                       that its neighbours read
 
-    Which phase binds depends on the shape: the march without multigrid on a
-    large block, and ``update_sources``, whose surface buffers then weigh
-    more, on a small one. Sizes are computed, never written as
-    literals, so a buffer added to a phase shows up here rather than silently
+    ``update_sources`` binds on all but the smallest blocks. Sizes are computed,
+    never written as literals, so a buffer added to a phase shows up here rather than silently
     overrunning its neighbour -- which tests/test_scratch_arena enforces.
     """
     ni, nj, nk = shape
-    # grid.py pads the j extent when the component stride would be a whole page
-    # multiple, so the k-accumulate's streams never 4K-alias. Size for the pad.
-    njp = nj + 1 if (ni * nj) % 1024 == 0 else nj
-    njv = ember.fortran.visc_vel_rows(ni, nj)
-    visc_pr = ni * nj * 4 * 2 + ni * 4 * 3 + ni * njv * 3 * 3
     faces = sum(int(np.prod(sh)) for sh in _viscous_face_shapes(ni, nj, nk))
-    tq = (ni + 1) * (nj + 1) * 9 * 2
     transport = ni * nj * nk * 3
-    mg = sum(int(np.prod(sh)) for sh in _multigrid.coarse_shapes(ni, nj, nk, n_levels))
     return max(
-        faces + tq + visc_pr + transport,  # update_sources
+        faces + transport + _visc.scratch_len(shape),  # update_sources
         ni * nj * nk,  # update_primitive
         ni * nj * nk,  # update_timestep
-        ni * njp * 5 * 2
-        + ni * 5 * 3
-        + ember.fortran.residual_irs_len(ni),  # update_residual, the walk
-        2 * ((ni - 1) + (nj - 1) + (nk - 1)),  # update_residual, IRS
-        ni * nj * nk * 4,  # smooth
-        mg + (ni - 1) * (nj - 1) * 6 * 2,  # scree/RK + multigrid
-        (ni - 1) * (nj - 1) * (nk - 1) * 5 + (ni - 1),  # scree/RK, no multigrid
+        _march.scratch_len(shape),  # update_residual, scree/RK and smooth
     )
 
 
 def _carve_viscous(block):
     """Everything ``update_sources`` needs from the arena, from one carve.
 
-    Returns ``(faces, tq, planes, rows, vel, transport)``: the six boundary
-    tau/q face buffers, the rolling tau/q cell-plane pair, ``set_visc_force``'s
-    rolling face-flow planes and rows, its three rolling node-velocity planes
-    (one j panel deep), and the nodal transport trio
-    ``(mu, kappa, cp)`` both viscous kernels read. This is the only place the
-    viscous phase's arena layout is written down, and every caller that needs
-    any part of it comes through here -- ``grid.update_sources``, the
-    :attr:`Block.tau_q_faces <ember.block.Block.tau_q_faces>` accessor, and the tests and bench arms that drive
-    ``set_visc_force`` directly. Being deterministic, separate calls agree.
-
-    All of them reach the same ``set_visc_force`` call, so they must not
-    overlap. One carve is what guarantees that -- ``_buffers.carve_view`` packs the
-    shapes end to end -- and it is why the accessor and ``grid.update_sources``
-    both come through here rather than each carving what it happens to want.
-
-    The trio is the one part with a lifetime longer than a single kernel call:
-    ``grid.update_sources`` fills it in the boundary phase and reads it back in
-    the face-flux phase, across the seam exchange in between, exactly as the
-    face buffers do. That is safe because each block owns its arena and nothing
-    else carves it during the pass -- the same contract the rest of the arena
-    runs on, and not something the code can check.
+    Returns ``(faces, transport, scratch)``: the six boundary tau/q face buffers,
+    the nodal ``(mu, kappa, cp)`` and the scratch of :func:`ember._visc.force`.
+    They are live together, from the stress at the ends of the blocks through its
+    exchange to the force, so they must not overlap, which one carve ensures.
+    Separate calls give the same views, on which :attr:`Block.tau_q_faces
+    <ember.block.Block.tau_q_faces>` relies.
     """
-    ni, nj, nk = block.shape
-    # The node-velocity planes span one j panel, not the block: as many rows
-    # as set_visc_force's default panel reads (it narrows a wider one to fit).
-    njv = ember.fortran.visc_vel_rows(ni, nj)
     bufs = _buffers.carve_view(
         block.scratch,
-        *_viscous_face_shapes(ni, nj, nk),
-        (ni + 1, nj + 1, 9, 2),
-        (ni, nj, 4, 2),
-        (ni, 4, 3),
-        (ni, njv, 3, 3),
-        *((ni, nj, nk),) * 3,
+        *_viscous_face_shapes(*block.shape),
+        *(block.shape,) * 3,
+        (_visc.scratch_len(block.shape),),
     )
-    return tuple(bufs[:6]), bufs[6], bufs[7], bufs[8], bufs[9], tuple(bufs[10:])
+    return tuple(bufs[:6]), tuple(bufs[6:9]), bufs[9]
 
 
 class Block(ember._struct.StructuredData):
@@ -1384,8 +1340,7 @@ class Block(ember._struct.StructuredData):
 
         Single source of truth for velocity on the PYTHON side, and derived
         rather than cached: every solver kernel that wanted a nodal velocity
-        volume now forms it from ``cons`` at the corners it walks (see
-        ``vel_at`` in _fortran/viscous.f90), so caching this held 12.14 MB per
+        volume now forms it from ``cons`` as it goes, so caching this held 12.14 MB per
         block at 273x65x57 -- and ``Vt_rel`` another 4.05 MB -- for consumers
         that are all O(surface): the boundary conditions, the mixing planes and
         post-processing. Each access allocates; do not put one in a per-node
@@ -2611,7 +2566,7 @@ class Block(ember._struct.StructuredData):
         derives it where it walks instead: the velocity and the kinetic energy,
         which the kernels needing them rebuild from the conserved state as they
         sweep rather than reading a stored copy, and the stagnation enthalpy
-        (:attr:`ho_nd`, which ``set_residual`` builds from ``cons`` and the
+        (:attr:`ho_nd`, which the residual builds from ``cons`` and the
         pressure at its own face corners).
 
         Returns early when the caches are already current, so calling it
@@ -3076,7 +3031,7 @@ class Block(ember._struct.StructuredData):
         r"""Nondimensional stagnation enthalpy :math:`h_0/u_\mathrm{ref}` [-].
 
         Derived, not cached: each access allocates. The solver's one whole-block
-        consumer, ``set_residual``, does not come through here -- it forms the
+        consumer, the residual, does not come through here -- it forms the
         same quantity at the face corners it is already walking, from the
         conserved state and the pressure it is already handed:
 
@@ -3190,7 +3145,7 @@ class Block(ember._struct.StructuredData):
 
         Treats all PERMEABLE_TYPES as non-wall. Keys walli1, wallni, wallj1,
         wallnj, wallk1, wallnk, each a float32 array (0.0=wall, 1.0=free) for
-        splatting into the inviscid Fortran kernel call (:func:`set_residual`).
+        the residual kernel.
 
         Cached: patches must not be modified after first access.
         """
@@ -3607,12 +3562,10 @@ class Block(ember._struct.StructuredData):
         kernel without toggling ``flags.writeable``.
 
         THE ONE ARENA. Every throwaway buffer in the step comes from here,
-        including the six boundary tau/q face buffers (:attr:`tau_q_faces`),
-        ``set_visc_force``'s rolling tau/q cell-plane pair, the nodal transport
-        trio the viscous kernels read, the nodal acoustic speed
-        ``set_timestep_sources`` reads, ``set_residual``'s and
-        ``set_visc_force``'s rolling planes and rows, the IRS work vector, and
-        the multigrid coarse scratch. It is sized from whichever phase needs
+        including the six boundary tau/q face buffers (:attr:`tau_q_faces`), the
+        nodal transport trio of the viscous force, the nodal acoustic speed
+        ``set_timestep_sources`` reads, and what the kernels of
+        the viscous force, residual and march carry from layer to layer. It is sized from whichever phase needs
         most, so every phase fits without it being resized.
 
         THE RULE, and it is the whole safety argument. Buffers that reach the
@@ -3671,6 +3624,21 @@ class Block(ember._struct.StructuredData):
             self.shape,
         )
         return util.zeros(self.shape + (5,))
+
+    @scratch_array
+    def store_coarse(self, out):
+        """Persistent buffer of the coarse multigrid levels, flat.
+
+        Laid out by the march: the sums of the residual, which
+        :meth:`ember.grid.Grid.update_residual` leaves here for the march to use, the
+        time steps of the coarse levels, and the sums of the step before. Sized for
+        the most levels there may be.
+
+        Returns
+        -------
+        Array, 1D
+        """
+        return util.zeros(_march.coarse_len(self.shape, _multigrid.MAX_LEVELS))
 
     @scratch_array
     def store_mgrid(self, out):
@@ -3739,34 +3707,22 @@ class Block(ember._struct.StructuredData):
         """Boundary tau/q as six surface buffers: ``(i1, ini, j1, jnj, k1, knk)``.
 
         WARNING -- PURE TRANSIENT SCRATCH, and a VIEW into :attr:`scratch`, not
-        its own allocation. Valid only within a single viscous pass and only in
-        the slots it refreshes: ``set_tau_q_faces`` writes them,
-        ``exchange_faces`` overwrites the halo layer wherever a patch connects,
-        and ``set_visc_force`` reads them back, all within one
-        :meth:`ember.grid.Grid.update_sources`.
-
-        This is the ONLY tau/q that reaches memory: ``set_visc_force`` makes
-        interior tau/q inside its own k walk, into a rolling cell-plane pair,
-        so what a viscous pass must keep is O(surface). They are also all the
-        periodic seam exchange carries, freeing the kernel's halo source from
-        the block's topology.
+        its own allocation. Valid only within a single
+        :meth:`ember.grid.Grid.update_sources`, which uses only the ends of a block
+        that have a periodic neighbour or a cusp.
 
         Each face carries TWO layers on its trailing axis:
 
-        * layer 0, the block's own edge-cell tau/q, from the boundary producer;
-        * layer 1, the halo value the face-flux kernel reads. The producer
-          seeds it to ``(2*wall - 1) * layer0`` -- ``+edge`` for a permeable or
+        * layer 0, the block's own edge-cell tau/q;
+        * layer 1, that beyond the block, which the viscous force reads. It
+          starts as ``(2*wall - 1) * layer0`` -- ``+edge`` for a permeable or
           slip face, so the boundary face takes the single-sided stress,
           ``-edge`` for a viscous wall, so the face average is zero -- and the
           periodic exchange then overwrites it wherever a patch connects.
-          The sign applied once here spares the consumer any wall mask.
 
         Keeping the layers apart makes that exchange a one-directional copy,
         layer 0 to layer 1, needing no temporary and tolerating a face paired to
-        itself. The component axis sits second so the ``(edge, component)``
-        block is contiguous, the order the face-flux kernel walks. The cusp seam
-        correction reads layer 0 too: ``k1`` and ``knk`` hold both k cell planes
-        and their halos for the whole call.
+        itself.
 
         Returns
         -------

@@ -1,13 +1,13 @@
 """Subroutine-level golden-value tests for the two viscous body-force phases.
 
 :meth:`ember.grid.Grid.update_sources` builds the viscous body force in two
-Fortran passes (see :mod:`test_set_F_body_golden` for the composed force):
+passes in C (see :mod:`test_set_F_body_golden` for the composed force):
 
-  * phase 1 -- ``ember.fortran.set_tau_q_faces`` fills the stress tensor and
+  * phase 1 -- ``ember._visc.shell`` fills the stress tensor and
     heat flux for the cells on the block's BOUNDARY SHELL, into the six
     surface buffers of ``Block.tau_q_faces``, layer 0 the block's own edge
     cells and layer 1 the halo value; then
-  * phase 2 -- ``ember.fortran.set_visc_force`` produces INTERIOR tau/q inside
+  * phase 2 -- ``ember._visc.force`` produces INTERIOR tau/q inside
     its own k walk, turns tau/q into face fluxes, accumulates the viscous force
     into ``F_body_nd`` and writes ``mu_turb``.
 
@@ -20,7 +20,7 @@ independently -- phase 2's golden is the viscous force alone:
   * phase 1 is called directly and its six face buffers are compared to a
     committed golden; and
   * phase 2 is fed *synthetic, analytic* face buffers (NOT the phase-1 output),
-    so a regression in ``set_tau_q_faces`` cannot cascade into the phase-2
+    so a regression in ``shell`` cannot cascade into the phase-2
     golden -- the two goldens fail independently. That independence is now
     structural as well as procedural: phase 2 derives every interior tau/q
     itself and reads phase 1 only at the shell.
@@ -40,13 +40,11 @@ Regenerate the golden after an *intentional* change to either pass:
 
 from pathlib import Path
 
-import ember.fortran
 import numpy as np
 import pytest
 
-import ember._buffers
 import ember.block
-from ember import util
+from ember import _visc, util
 from ember.fluid import PerfectFluid
 from ember.periodic import PeriodicPatch
 
@@ -62,7 +60,7 @@ def _build_block():
     """Deterministic single-block periodic block with a swirling sheared flow.
 
     Modelled on :func:`test_set_F_body_golden._build_grid` but returned as a
-    standalone block (both viscous passes are per-block Fortran calls needing no
+    standalone block (both viscous passes are per-block C calls needing no
     grid-level halo exchange; phase 2 here is fed a synthetic seam, below) and
     with a temperature gradient and wall distance chosen to exercise the phase-1
     heat-flux and mixing-length paths (see module docstring).
@@ -123,7 +121,7 @@ FACE_NAMES = ("f_i1", "f_ini", "f_j1", "f_jnj", "f_k1", "f_knk")
 
 
 def _run_phase1(mu=None, kappa=None):
-    """Call ``set_tau_q_faces`` directly; return its six face buffers.
+    """Call ``shell`` directly; return its six face buffers.
 
     ``mu`` and ``kappa`` default to the block's own nodal fields; pass arrays
     to drive the kernel with transport that varies where this fixture's
@@ -139,29 +137,12 @@ def _run_phase1(mu=None, kappa=None):
     for buf in faces:
         buf.fill(np.nan)
 
-    ember.fortran.set_tau_q_faces(
-        cons=block.conserved_nd,
-        t=block.T_nd,
-        mu=block.mu_nd if mu is None else mu,
-        cp=block.cp_nd,
-        kappa=block.kappa_nd if kappa is None else kappa,
-        pr_turb=PR_TURB,
-        wdist=block.wdist_nd,
-        fac_lam=block.fac_lam,
-        vol=block.vol_nd,
-        dai=block.dAi_nd,
-        daj=block.dAj_nd,
-        dak=block.dAk_nd,
-        r=block.r_nd,
-        omega_block=block.Omega_nd,
-        f_i1=faces[0],
-        f_ini=faces[1],
-        f_j1=faces[2],
-        f_jnj=faces[3],
-        f_k1=faces[4],
-        f_knk=faces[5],
-        **block.ijk_wall_visc,
+    transport = (
+        block.mu_nd if mu is None else mu,
+        block.kappa_nd if kappa is None else kappa,
+        block.cp_nd,
     )
+    _visc.shell(block, transport, PR_TURB, faces)
     return {name: np.array(buf) for name, buf in zip(FACE_NAMES, faces)}
 
 
@@ -169,7 +150,7 @@ def _synthetic_faces(block):
     """Deterministic, smooth analytic tau/q for the six face buffers.
 
     Independent of phase 1 by construction: phase 2's golden is locked against
-    THIS shell, not against ``set_tau_q_faces`` output, so the two passes fail
+    THIS shell, not against ``shell`` output, so the two passes fail
     independently. Smooth O(1) fields (rather than an RNG fill) keep every
     face-flux difference well-resolved and free of platform RNG dependence.
     Both layers of every buffer are filled -- the edge cell and the halo value
@@ -192,15 +173,15 @@ def _synthetic_faces(block):
     return out
 
 
-def _run_phase2(jbw=0, mu=None, kappa=None):
-    """Call ``set_visc_force`` on a synthetic shell; return fvisc and mu_turb.
+def _run_phase2(rows=0, mu=None, kappa=None):
+    """Call ``force`` on a synthetic shell; return fvisc and mu_turb.
 
-    ``set_visc_force`` produces every interior tau/q itself and writes
+    ``force`` produces every interior tau/q itself and writes
     ``mu_turb``, so that field is part of THIS phase's golden and not phase
     1's. The polar source is not in ``fvisc``: the timestep pass adds it.
 
-    ``jbw`` is the j-panel width; 0 mirrors production and sizes it from the
-    kernel's own VISC_JAREA. ``mu``/``kappa`` override the block's own nodal
+    ``rows`` is the j-panel width; 0 mirrors production and leaves it to the
+    kernel. ``mu``/``kappa`` override the block's own nodal
     transport, as in :func:`_run_phase1`.
     """
     block = _build_block()
@@ -215,52 +196,13 @@ def _run_phase2(jbw=0, mu=None, kappa=None):
     fbody.fill(0.0)
     mu_turb = block._get_data_by_keys(("mu_turb",), raise_uninit=False, writeable=True)
 
-    i_cusp_start, i_cusp_end = block.i_cusp
-    j_cusp_start, j_cusp_end = block.j_cusp
-    # One carve for the whole viscous phase: every buffer below reaches this
-    # one call, so carving them together is what makes them disjoint.
-    faces, tq, planes, rows, vel, _ = ember.block._carve_viscous(block)
-    ember.fortran.set_visc_force(
-        cons=block.conserved_nd,
-        vol=block.vol_nd,
-        dai=block.dAi_nd,
-        daj=block.dAj_nd,
-        dak=block.dAk_nd,
-        omega_block=block.Omega_nd,
-        r=block.r_nd,
-        mu=block.mu_nd if mu is None else mu,
-        fvisc=fbody[..., 1:],
-        t=block.T_nd,
-        cp=block.cp_nd,
-        kappa=block.kappa_nd if kappa is None else kappa,
-        pr_turb=PR_TURB,
-        wdist=block.wdist_nd,
-        fac_lam=block.fac_lam,
-        mu_turb=mu_turb,
-        f_i1=faces[0],
-        f_ini=faces[1],
-        f_j1=faces[2],
-        f_jnj=faces[3],
-        f_k1=faces[4],
-        f_knk=faces[5],
-        tq=tq,
-        planes=planes,
-        rows=rows,
-        vel=vel,
-        tpool=ember._buffers.omp_pool(
-            (block.ni + 1) * (block.nj + 1) * 18
-            + block.ni * block.nj * 8
-            + block.ni * 12
-            + block.ni * vel.shape[1] * 9
-        ),
-        **block.ijk_wall_visc,
-        **block.Omega_wall_nd,
-        i_cusp_start=i_cusp_start,
-        i_cusp_end=i_cusp_end,
-        j_cusp_start=j_cusp_start,
-        j_cusp_end=j_cusp_end,
-        wall_law=0,
-        jbw_in=jbw,
+    transport = (
+        block.mu_nd if mu is None else mu,
+        block.kappa_nd if kappa is None else kappa,
+        block.cp_nd,
+    )
+    _visc.force(
+        block, transport, PR_TURB, block.tau_q_faces, fbody[..., 1:], mu_turb, rows=rows
     )
     # mu_turb's final node in each axis is padding the kernel never writes.
     return np.array(fbody[..., 1:]), np.array(mu_turb[:-1, :-1, :-1])
@@ -278,11 +220,11 @@ def _assert_matches_golden(actual, expected):
     np.testing.assert_allclose(actual, expected, rtol=1e-4, atol=atol)
 
 
-# ---- phase 1: set_tau_q_faces ----------------------------------------------
+# ---- phase 1: shell ----------------------------------------------
 
 
 @pytest.mark.parametrize("field", FACE_NAMES)
-def test_set_tau_q_faces_matches_golden(field):
+def test_shell_matches_golden(field):
     if not GOLDEN_FILE.exists():
         pytest.skip(f"golden missing; regenerate with: uv run python {__file__}")
     out = _run_phase1()
@@ -290,12 +232,12 @@ def test_set_tau_q_faces_matches_golden(field):
     _assert_matches_golden(out[field], golden[field])
 
 
-# ---- phase 2: set_visc_force -----------------------------------------------
+# ---- phase 2: force -----------------------------------------------
 
 # The cell array is (ni-1, nj-1, nk-1, 4). The seven regions tile the block into
 # the interior and the six i/j/k hi/lo boundary faces (overlapping on
 # edges/corners is fine -- each must match the golden). The boundary faces carry
-# the wall-shear scaling and wall-function contributions of set_visc_force.
+# the wall-shear scaling and wall-function contributions of force.
 REGIONS = {
     "interior": (slice(1, -1), slice(1, -1), slice(1, -1)),
     "i_lo": (0, slice(None), slice(None)),
@@ -308,7 +250,7 @@ REGIONS = {
 
 
 @pytest.mark.parametrize("region", list(REGIONS))
-def test_set_visc_force_matches_golden(region):
+def test_force_matches_golden(region):
     if not GOLDEN_FILE.exists():
         pytest.skip(f"golden missing; regenerate with: uv run python {__file__}")
     fvisc, _ = _run_phase2()
@@ -317,7 +259,7 @@ def test_set_visc_force_matches_golden(region):
     _assert_matches_golden(fvisc[sl], golden[sl])
 
 
-def test_set_visc_force_mu_turb_matches_golden():
+def test_force_mu_turb_matches_golden():
     """The mixing-length viscosity is phase 2's output now, not phase 1's.
 
     It is the one thing the fused kernel produces that is not a force, so a
@@ -331,26 +273,26 @@ def test_set_visc_force_mu_turb_matches_golden():
     _assert_matches_golden(mu_turb, np.load(GOLDEN_FILE)["mu_turb"])
 
 
-@pytest.mark.parametrize("jbw", [4, 5, 8])
-def test_set_visc_force_panel_consistent(jbw):
+@pytest.mark.parametrize("rows", [4, 5, 8])
+def test_force_panel_consistent(rows):
     """The j-panel width must not change the result.
 
-    Compare each panel width against the single-panel jbw = nj-1 reference,
+    Compare each panel width against the single-panel rows = nj-1 reference,
     which degenerates to an unpanelled walk. The per-cell arithmetic is
     identical for every width -- a panel only changes which rows are live at
     once -- so the comparison is exact. What it catches is panel bookkeeping:
     a panel duplicates its lowest j-face row and its producer rows at jp0-1
     and jp1+1, and getting those bounds wrong leaves a seam one row wide that
     no other test in this file would separate from ordinary reassociation.
-    jbw = 5 exercises a short last panel (nj-1 = 8 = 5 + 3).
+    rows = 5 exercises a short last panel (nj-1 = 8 = 5 + 3).
 
     This is the successor to the old k-slab consistency test: the fused walk
     has no k slab (each tau/q plane is consumed the moment it is produced, so
     a single walk over k IS the blocked schedule), and the j panel is the
     blocking that remains.
     """
-    ref_f, ref_m = _run_phase2(jbw=SHAPE[1] - 1)
-    out_f, out_m = _run_phase2(jbw=jbw)
+    ref_f, ref_m = _run_phase2(rows=SHAPE[1] - 1)
+    out_f, out_m = _run_phase2(rows=rows)
     np.testing.assert_array_equal(out_f, ref_f)
     np.testing.assert_array_equal(out_m, ref_m)
 

@@ -18,7 +18,7 @@ Test cases:
 - test_relaxation_matches_its_recursion: L over several steps, against numpy
 - test_first_step_runs_multigrid_free: the first step only records, with no
   coarse correction, scree and RK
-- test_each_march_starts_the_lag_afresh: nothing in store_mgrid reaches the
+- test_each_march_starts_afresh: nothing in the persistent stores reaches the
   next march, scree and RK
 - test_lag_holds_a_converged_state: from a state converged without multigrid,
   multigrid with the lag ends where multigrid off does, scree and RK; without
@@ -344,15 +344,22 @@ def test_first_step_runs_multigrid_free(n_stage):
     )
 
 
+@pytest.mark.parametrize("first", [0, 4], ids=["after_scree", "after_rk4"])
 @pytest.mark.parametrize("n_stage", [0, 4], ids=["scree", "rk4"])
-def test_each_march_starts_the_lag_afresh(n_stage):
-    """A second march on a grid never reads what the first left in store_mgrid."""
+def test_each_march_starts_afresh(n_stage, first):
+    """A second march on a grid never reads what the first left in its stores.
+
+    The two integrators share ``Block.store``, which holds the flow in one and
+    the residual of the step before in the other.
+    """
+    before = _conf(n_stage=first, n_step=3, lag_mgrid=0.5)
     conf = _conf(n_stage=n_stage, n_step=3, lag_mgrid=0.5)
     grid, spoiled = _duct(), _duct()
-    conf.run(grid)
-    conf.run(spoiled)
+    before.run(grid)
+    before.run(spoiled)
     assert spoiled[0].store_mgrid.any()
-    spoiled[0].store_mgrid.fill(np.nan)
+    for name in ("store", "store_coarse", "store_mgrid"):
+        getattr(spoiled[0], name).fill(np.nan)
 
     conf.run(grid)
     hist = conf.run(spoiled)

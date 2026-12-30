@@ -1,19 +1,19 @@
 """The viscous pair on blocks too small for its usual assumptions.
 
-``set_visc_force`` walks k producing a rolling tau/q cell-plane pair, and
-panels that walk in j. Both structures have edges -- the first and last k
+``_visc.force`` walks k carrying a record of each cell from layer to layer, in
+panels of j rows. Both structures have edges -- the first and last k
 plane, the first and last panel -- and a block can be small enough that an
 edge is all there is: one cell plane in k leaves the walk with no interior
 step at all, and a j extent at or under the minimum panel width leaves a
 single panel that is also both boundaries.
 
-Those are the shapes where an off-by-one in the panel bounds or the rolling
-slot swap stops being masked by an interior that hides it, and they are also
+Those are the shapes where an off-by-one in the panel bounds or the
+records stops being masked by an interior that hides it, and they are also
 the shapes the rest of the suite does not cover: the fixtures elsewhere are
 comfortably larger than a panel. What is asserted is deliberately weak --
-finite, non-trivial, and independent of the panel width -- because there is
-no independent reference for these shapes; the point is that the kernel
-neither reads off the end nor silently skips the block.
+finite, non-trivial, and independent of the panel width -- as
+``tests/test_visc.py`` has a reference; the point is that the kernel neither
+reads off the end nor silently skips the block.
 
 ``nk = 2`` (one cell plane in k) is included because the cusp seam pass
 explicitly does not support it: the two seam cells coincide there. The kernel
@@ -113,7 +113,7 @@ def test_panel_width_is_irrelevant_at_degenerate_shapes(shape):
     """
     block = _build(shape)
     viscous_util.fill_faces(block, PR_TURB)
-    ref = viscous_util.run_visc_force(block, PR_TURB, jbw=4096)
-    for jbw in (4, 8):
-        got = viscous_util.run_visc_force(block, PR_TURB, jbw=jbw)
-        np.testing.assert_array_equal(got, ref, err_msg=f"jbw={jbw} at {shape}")
+    ref = viscous_util.run_visc_force(block, PR_TURB, rows=4096)
+    for rows in (1, 4, 8):
+        got = viscous_util.run_visc_force(block, PR_TURB, rows=rows)
+        np.testing.assert_array_equal(got, ref, err_msg=f"rows={rows} at {shape}")
