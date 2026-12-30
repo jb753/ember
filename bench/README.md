@@ -914,6 +914,23 @@ the headline number, and where it lives.
 
 ### Rejected or negative results worth remembering
 
+- **Forming the face areas in the residual walk, not reading them** (`march.c`,
+  2026-12-30, 1M cells, ns/cell a call). Three nodal coordinates in place of nine
+  numbers a cell cuts what the walk moves by about a quarter, and it is slower:
+
+  | | serial | 8 ranks | 8 ranks, smoothed |
+  | --- | --- | --- | --- |
+  | areas read, as now | 19.4 | 24-26 | 36-39 |
+  | areas formed | 23.6 | 27-29 | 39-47 |
+  | the best of six variants | 22.9 | 26 | 38-44 |
+  | no areas at all: neither read nor formed | 16.4 | 21 | 35-36 |
+
+  The last row gives wrong flows, but is the most that could be won: 3 ns of 38 where it
+  matters, while forming three areas a cell takes about 7. The nine numbers come in as
+  three streams that the prefetcher follows, so they cost little. Try the bound first.
+  Precision is no obstacle: as the cross product of the mean edges of a face, in differences
+  of neighbours, single precision is good to 1.5e-7 of the face area at any aspect ratio,
+  where the cross product of its diagonals loses up to 5e-5.
 - **Viscous stage 1, two follow-ups to the C port** (`visc.c`, 8 ranks, 1M
   cells, 6 launches, `results/visc_c_mixlen_ab_*_1000000.jsonl`). (1) Moving
   the mixing length and laminar weight (two more 8-corner sums, over `wdist`
