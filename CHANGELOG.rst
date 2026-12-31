@@ -23,6 +23,9 @@ public API without a deprecation period.
   the last Runge--Kutta stage, not evaluated again after it. Results change slightly
 * Turn off the damping of slow swings in ``ImplicitSolver`` by default, as it slows the
   last of the settling. For a flow that swings, set ``gain_filt`` to 0.0125 as before
+* Add ``equation`` to ``ConvergenceHistory.check_convergence``, to choose the residual it
+  reads. It raises an error if the history does not hold that residual, as from some
+  other solvers, where before it passed
 
 .. _v0.10.1:
 
