@@ -53,6 +53,7 @@ interface, while the heavy computations run through compiled Fortran for speed.
    api/solver
    api/implicit
    api/convergence_history
+   plugins
    api/perturbation
    api/util
    api/yaml_util
