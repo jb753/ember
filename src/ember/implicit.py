@@ -68,9 +68,10 @@ that many steps, and so does a swing, unless its period is near 100. The flow re
 that of the last step, not a mean.
 
 At a large CFL number a slow swing in the flow can be left, which each step barely
-damps. Selective frequency damping takes it out: once the start is over, the flow is
-drawn to its running mean, by more as the changes get smaller. A settled flow is its own
-mean and is not altered. See :attr:`gain_filt <ImplicitSolver.gain_filt>`.
+damps. Selective frequency damping, which is off by default, takes it out: once the start
+is over, the flow is drawn to its running mean, by more as the changes get smaller. A
+settled flow is its own mean and is not altered. But a slow drift is slowed further, so
+use it only for a flow that swings. See :attr:`gain_filt <ImplicitSolver.gain_filt>`.
 
 Limits
 ------
@@ -186,8 +187,9 @@ class ImplicitSolver(BaseSolver):
     """Limit on changes far above the mean; 0 for none. As
     :attr:`ember.solver.Solver.dampin`."""
 
-    gain_filt: float = 0.0125
-    """Damping of slow swings; 0 for none.
+    gain_filt: float = 0.0
+    """Damping of slow swings; 0 for none, and 0.0125 is a good value for a flow that has
+    them. It slows the last of the settling of one that only drifts.
 
     The part of the way to its running mean that the flow is moved each step, for each
     tenfold fall in the change per step since the damping began, up to

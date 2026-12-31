@@ -19,6 +19,8 @@ public API without a deprecation period.
   the same grid had left in memory. Its first step is also no longer of double size
 * Sense shocks for ``Solver.adaptive_smoothing`` on the pressure and temperature of
   the last Runge--Kutta stage, not evaluated again after it. Results change slightly
+* Turn off the damping of slow swings in ``ImplicitSolver`` by default, as it slows the
+  last of the settling. For a flow that swings, set ``gain_filt`` to 0.0125 as before
 
 .. _v0.10.1:
 

@@ -1614,6 +1614,29 @@ to make `rf_mix` of from its own mean, and no target is kept. The structured sol
 Damping on the full grid only slows its drift: without it the turbine is within 0.5 per cent of its end at step 355 and not 495. But marches stop at the same step, and the swing of LISA came back
 with the old mixing planes.
 
+### The damping is off by default (2026-12-31)
+
+The damping was for a swing of LISA that the old mixing planes fed. The examples from their guesses,
+with 2500 to 10,000 steps on the full grid, `tol_settle` 0 there, each against its own end. Loss of LISA is of the worst row:
+
+| | Loss within 1 per cent at step, damping on | Off | Loss off where it stops, per cent, on | Off |
+|---|---|---|---|---|
+| Duct | 10 | 10 | 0.07 at 170 | 0.05 at 170 |
+| Cascade | 30 | 205 | 0.52 at 170 | -0.07 at 245 |
+| sCO2 cascade | 70 | 85 | -0.21 at 245 | -0.03 at 295 |
+| Throttled | 150 | 160 | -0.06 at 270 | -0.01 at 270 |
+| LISA | 1465 | 435 | -1.43 at 570 | 0.65 at 520 |
+
+- **None diverged,** and ends are the same to 0.1 per cent in loss, 0.3 in the last row of LISA, which with
+  damping still drifts by that much at step 4000
+- **The cascade swings without it,** by 1 per cent of loss at first and 0.02 for ever
+- **The duct of the tests drifts with it too:** at step 400 the flow is 2 per cent off its end at the worst node, to 0.04
+  without. By step 3000 the two are the same to 3e-5
+- **A matrix every 10 steps, with viscous terms and mean flow of the boundaries every step,** makes no
+  difference to the steps LISA takes, with damping or without
+- The sCO2 cascade needs `cfl_start=1` from its guess; without damping it left the box of its fit at 10
+- **Not run:** the axial turbine, the compressor and the fan
+
 ## What it would take to match the structured solver
 
 **Overtaken by the multigrid above.** Kept for the costs of a single pass.
