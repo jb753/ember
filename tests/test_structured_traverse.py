@@ -44,8 +44,10 @@ Test cases:
 - test_a_hole_between_chains_is_filled: three blocks round the pitch, the
   middle one split streamwise and crossed part-way; its sides exact, fields
   linear in x and r reproduced
-- test_the_seam_bounds_a_cut_with_no_clean_block: two blocks one behind the
-  other, crossed part-way by an inclined cut; closes round one pitch
+- test_the_seam_bounds_a_cut_with_no_clean_surface: two blocks one behind the
+  other, the interface waving either side of the cut and the other way at the
+  casing, so neither a line up the span nor the endwalls round the pitch are
+  crossed cleanly; filled from the seam to its copy a pitch on
 - test_a_cut_crossing_each_block_part_way_keeps_exact_nodes: the same pair,
   grid lines leaning round the annulus, every spanwise surface crossed
   cleanly in one block or the other; a field like a sine round the pitch
@@ -70,6 +72,19 @@ Test cases:
   lie on
 - test_multiblock_returns_a_tip_gap_block_of_its_own: a tip block with fewer
   spanwise nodes than the passage comes back as a block of its own
+- test_multiblock_fills_a_hole_beside_a_blade: blocks round part of the pitch,
+  the middle one split and crossed part-way; one sheet from one blade face to
+  the other, the hole filled
+- test_multiblock_keeps_a_cavity_apart_from_a_filled_passage: the same round the
+  whole pitch, with a cavity under the hub of fewer spanwise nodes; a block of
+  each, both once round the pitch
+- test_a_cut_part_way_through_split_spans_is_refused: four blocks, split across
+  the span and along x; an inclined cut that crosses only one cleanly is refused
+  by both cuts, not returned over that one's part of the span, and one that
+  crosses two cleanly runs from hub to casing
+- test_a_cut_that_leaves_the_grid_part_way_up: through a passage beside a blade,
+  entering by the inlet between hub and casing; whole where it does so on a
+  spanwise grid surface, and refused between two, where the exact rows stop short
 - test_multiblock_cuts_the_blade_to_blade_surface: a cut at constant r
   through a passage with a blade comes back on the spanwise lines, the
   data interpolated along each to where it crosses
@@ -637,20 +652,36 @@ def test_a_hole_between_chains_is_filled():
     )
 
 
-def test_the_seam_bounds_a_cut_with_no_clean_block():
-    front = _faces(
-        _block([0.0, 0.5], [0.0, PITCH], (5, 6, 9), ct=0.0), i=(-1,), k=(0, -1)
-    )
-    back = _faces(
-        _block([0.5, 1.0], [0.0, PITCH], (5, 6, 9), ct=0.0), i=(0,), k=(0, -1)
-    )
-    sheet = ember.cut.structured_traverse([front, back], [[0.35, 0.4], [0.65, 1.1]])
+@pytest.mark.parametrize("lean", [0.0, 0.3])
+@pytest.mark.parametrize("factor", [1, 2])
+def test_the_seam_bounds_a_cut_with_no_clean_surface(factor, lean, monkeypatch):
+    # The interface waves round the pitch, half a wave out at the casing from
+    # the hub: every line up the span crosses from one block to the other, so
+    # there is no exact patch, and both endwalls are crossed partly in each
+    # block, so the rows round the pitch have nowhere to start
+    blocks = []
+    for x_lim, i in (([0.0, 0.5], (-1,)), ([0.5, 1.0], (0,))):
+        block = _block(x_lim, [0.0, PITCH], (5, 6, 9), lean=lean, ct=0.0)
+        x, r, t = (np.asarray(v, float) for v in (block.x, block.r, block.t))
+        wave = np.sin(2 * np.pi * t / PITCH) * np.cos(np.pi * (r - 0.5) / 0.5)
+        x += 0.05 * wave * (1.0 - np.abs(x - 0.5) / 0.5)
+        blocks.append(_faces(_with(block, x=x), i=i, k=(0, -1)))
 
-    t = np.asarray(sheet.t, float)
+    seams = []
+    seam = ember._traverse._seam
+    monkeypatch.setattr(
+        ember._traverse, "_seam", lambda *a: seams.append(seam(*a)) or seams[-1]
+    )
+    sheet = ember.cut.structured_traverse(blocks, [[0.49, 0.5], [0.51, 1.0]], factor)
+
+    # Else another way of cutting made the sheet, and this tests nothing
+    assert len(seams) == 1
+    r, t = np.asarray(sheet.r, float), np.asarray(sheet.t, float)
+    np.testing.assert_allclose(r[0], 0.5, rtol=1e-6)
+    np.testing.assert_allclose(r[-1], 1.0, rtol=1e-6)
     assert (np.diff(t, axis=1) > 0).all()
     np.testing.assert_allclose(t[:, -1] - t[:, 0], PITCH, rtol=1e-5)
-    want = _linear(np.asarray(sheet.x, float), np.asarray(sheet.r, float), t, ct=0.0)
-    np.testing.assert_allclose(sheet.conserved, want, rtol=1e-4)
+    _assert_linear(sheet)
 
 
 def test_a_cut_crossing_each_block_part_way_keeps_exact_nodes():
@@ -837,6 +868,85 @@ def test_multiblock_returns_a_tip_gap_block_of_its_own():
     assert sorted(b.shape for b in cut) == [(2, 4), (6, 9)]
     for b in cut:
         _assert_linear(b)
+
+
+def test_multiblock_fills_a_hole_beside_a_blade():
+    # Three blocks round 0.8 of the pitch, the blade across the rest of it:
+    # the middle one is in two halves, each crossed part-way
+    blocks = [
+        _with(b, t=0.8 * np.asarray(b.t, float)) for b in _three_round_the_pitch()
+    ]
+    # Those of the blade's own faces are walls, not periodic
+    for block, k in ((blocks[0], 0), (blocks[-1], -1)):
+        block.patches.clear()
+        _faces(block, k=(-1 - k,))
+    cut = ember.cut.structured_multiblock(blocks, [[0.4, 0.4], [0.6, 1.1]])
+
+    assert len(cut) == 1
+    r, t = np.asarray(cut[0].r, float), np.asarray(cut[0].t, float)
+    np.testing.assert_allclose((r[0], r[-1]), ([0.5] * r.shape[1], [1.0] * r.shape[1]))
+    assert (np.diff(t, axis=1) > 0).all()
+    # From one face of the blade, whichever pitch it is in, round to the other
+    turns = t[:, 0] / PITCH
+    np.testing.assert_allclose(turns, np.round(turns[0]), atol=1e-6)
+    np.testing.assert_allclose(t[:, -1] - t[:, 0], 0.8 * PITCH, rtol=1e-5)
+    _assert_linear(cut[0])
+
+
+def test_multiblock_keeps_a_cavity_apart_from_a_filled_passage():
+    # The passage closes round the pitch once its hole is filled. The cavity
+    # under its hub is crossed cleanly, but its rows are not the passage's
+    cavity = _faces(_block([0.0, 1.0], [0.0, PITCH], (5, 4, 9), ct=0.0), k=(0, -1))
+    cavity = _with(cavity, r=0.3 + 0.2 * (np.asarray(cavity.r, float) - 0.5))
+    blocks = [*_three_round_the_pitch(), cavity]
+    cut = ember.cut.structured_multiblock(blocks, [[0.4, 0.2], [0.6, 1.1]])
+
+    assert [b.shape[0] for b in cut] == [6, 4]
+    for b, r_lim in zip(cut, ((0.5, 1.0), (0.3, 0.4))):
+        r, t = np.asarray(b.r, float), np.asarray(b.t, float)
+        np.testing.assert_allclose((r.min(), r.max()), r_lim, rtol=1e-6)
+        assert (np.diff(t, axis=1) > 0).all()
+        np.testing.assert_allclose(t[:, -1] - t[:, 0], PITCH, rtol=1e-5)
+        _assert_linear(b)
+
+
+@pytest.mark.parametrize(
+    "xr_cut", [[[0.35, 0.4], [0.65, 1.1]], [[0.2, 0.4], [0.8, 1.1]]]
+)
+def test_a_cut_part_way_through_split_spans_is_refused(xr_cut):
+    blocks = []
+    for x_lim, i in (([0.0, 0.5], -1), ([0.5, 1.0], 0)):
+        for r0, j in ((0.5, -1), (0.75, 0)):
+            block = _block(x_lim, [0.0, PITCH], (5, 4, 9), ct=0.0)
+            block = _with(block, r=r0 + 0.5 * (np.asarray(block.r, float) - 0.5))
+            _faces(block, i=(i,), k=(0, -1))
+            block.patches.append(PeriodicPatch(i=(0, -1), j=j, k=(0, -1)))
+            blocks.append(block)
+    for cut in (ember.cut.structured_traverse, ember.cut.structured_multiblock):
+        with pytest.raises(ValueError, match="leave part of it out"):
+            cut(blocks, xr_cut)
+
+    sheet = ember.cut.structured_traverse(blocks, [[0.25, 0.4], [0.25, 1.1]])
+    assert sheet.shape == (7, 9)
+    r = np.asarray(sheet.r, float)
+    np.testing.assert_allclose((r.min(), r.max()), (0.5, 1.0), rtol=1e-6)
+    _assert_linear(sheet)
+
+
+@pytest.mark.parametrize("r_in, whole", [(0.6, True), (0.65, False)])
+def test_a_cut_that_leaves_the_grid_part_way_up(r_in, whole):
+    # Spanwise surfaces at every 0.1 in r: the lines along x that cross the cut
+    # start at the first of them above where it comes in
+    block = _block([0.0, 1.0], [0.0, 0.8 * PITCH], (9, 6, 9), ct=0.0)
+    xr_cut = [[-0.05, r_in - 0.1], [0.5 * (1.1 - r_in), 1.1]]
+    if whole:
+        [sheet] = ember.cut.structured_multiblock(block, xr_cut)
+        r = np.asarray(sheet.r, float)
+        np.testing.assert_allclose((r.min(), r.max()), (r_in, 1.0), rtol=1e-6)
+        _assert_linear(sheet)
+    else:
+        with pytest.raises(ValueError, match="leave part of it out"):
+            ember.cut.structured_multiblock(block, xr_cut)
 
 
 def _at_radius(block, r0):

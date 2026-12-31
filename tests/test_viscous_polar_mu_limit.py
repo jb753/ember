@@ -1,7 +1,7 @@
 """Regression test: the composed viscous+polar force reduces to polar alone as mu -> 0.
 
 The body force the march hands the residual is built in two passes: the
-viscous pair (``set_tau_q_faces`` then ``set_visc_force``, via
+viscous pair (``_visc.shell`` then ``_visc.force``, via
 :meth:`ember.grid.Grid.update_sources`) and then the cell sources, which the
 timestep pass adds on top (``set_timestep_sources`` with ``add_sources``).
 Taking the viscosity to (numerically) zero drives the viscous part to zero, so
@@ -9,7 +9,7 @@ the composed force must match the polar source on its own. That isolates the
 polar term inside the composition, where a sign or scale error in it -- or a
 second, stale copy of it left in the viscous kernel, which is where it used to
 live -- would be easy to miss against O(1) viscous terms. The polar source was
-once fused into ``set_visc_force`` and a turbine divergence was investigated
+once fused into the viscous kernel and a turbine divergence was investigated
 through that fusion; this test outlived the move out, because the property it
 locks is about the composition, not where the term is computed.
 
@@ -44,7 +44,7 @@ PR_TURB = 1.0
 # ~7 orders of magnitude smaller than production-scale mu (1.8e-5, matches
 # test_viscous_phases_golden.py) -- small enough that both the molecular
 # stress and the mu_turb mixing-length clamp (visc_lim = 3000*mu, see
-# set_tau_q_soa) collapse the composed force's viscous residual to ~1e-5 of
+# stress in visc.c) collapse the composed force's viscous residual to ~1e-5 of
 # the polar term's own scale (confirmed empirically: the residual scales
 # linearly with mu down to at least 1e-18 once the wall function is
 # bypassed -- see module docstring), but still strictly positive since
@@ -126,8 +126,8 @@ def _run_polar_only(block):
 
 def _run_composed(block):
     """The real viscous pair, exactly as Grid.update_sources runs it
-    (``set_tau_q_faces`` for the boundary shell, then ``set_visc_force``,
-    which zeroes F_body_nd and derives every interior tau/q itself), then the
+    (the stress in the cells at the ends, then the force,
+    which writes over F_body_nd and derives every interior tau/q itself), then the
     cell sources on top."""
     viscous_util.fill_faces(block, PR_TURB)
     viscous_util.run_visc_force(block, PR_TURB)
@@ -168,7 +168,7 @@ def test_composed_matches_polar_only_as_mu_vanishes():
 def test_composed_viscous_contribution_shrinks_with_mu():
     """Companion check: the viscous-minus-polar residual should shrink
     roughly linearly as mu shrinks (tau_cell/q_cell are linear in mu -- see
-    set_tau_q_soa), not just happen to be small at one particular mu. Compares
+    stress in visc.c), not just happen to be small at one particular mu. Compares
     the residual at MU_NEGLIGIBLE against a ~100x-larger-but-still-small mu;
     a polar bug that injects a mu-independent error (e.g. a fixed sign flip
     losing a mu-independent-magnitude term) would fail to shrink here even if

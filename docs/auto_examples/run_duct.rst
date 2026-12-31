@@ -238,9 +238,9 @@ At the outlet, the stagnation pressure is lost next to the walls.
 
 
 
-.. image-sg:: /auto_examples/images/sphx_glr_run_duct_001.png
+.. image-sg:: /auto_examples/images/sphx_glr_run_duct_001.svg
    :alt: run duct
-   :srcset: /auto_examples/images/sphx_glr_run_duct_001.png
+   :srcset: /auto_examples/images/sphx_glr_run_duct_001.svg
    :class: sphx-glr-single-img
 
 
@@ -250,7 +250,7 @@ At the outlet, the stagnation pressure is lost next to the walls.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 4.059 seconds)
+   **Total running time of the script:** (0 minutes 4.028 seconds)
 
 
 .. _sphx_glr_download_auto_examples_run_duct.py:

@@ -1,17 +1,17 @@
-r"""Physical limits of the wall function in ``_fortran/viscous.f90``.
+r"""Physical limits of the wall function in ``_visc_c/visc.c``.
 
-``wall_core`` is the single point where the solver decides what a wall does,
-and two of its choices are consequential but almost invisible in the source:
+It is the single point where the solver decides what a wall does, and two of its
+choices are consequential but almost invisible in the source:
 
 * the length scale ``d = vol/|dA|`` -- the wall-adjacent cell thickness. That
   is the right length for this cell-vertex scheme, because the velocity fed
-  to the closure is the first off-wall *node* (``kface(Vx, i, j, k+dk)``), a
-  distance ``vol/A_wall`` away. A cell-centred code sampling its centroid
-  would need ``d/2``. Substituting one for the other still yields a plausible,
-  converging solution with the skin friction wrong by a factor of two.
+  to the closure is the first off-wall *node*, a distance ``vol/A_wall`` away.
+  A cell-centred code sampling its centroid would need ``d/2``. Substituting
+  one for the other still yields a plausible, converging solution with the skin
+  friction wrong by a factor of two.
 
 * the laminar switch ``Re < 127.53373025``, which is the *root* of the two
-  ``cf`` branches for the coefficients ``a1/a2/a3``. Nothing in the source
+  ``cf`` branches for the coefficients of the fit. Nothing in the source
   computes it, so editing the coefficients without recomputing it opens a
   silent discontinuity in ``cf``.
 
@@ -26,186 +26,36 @@ and no analytic reference flow. It also pins ``d`` *physically*: change the
 length scale and ``tau == mu*V/d`` fails with a diagnosable message rather
 than a numerical diff.
 
-Method: the scalar tests call ``viscous_helpers``' module procedures directly
-(f2py exposes them, they are ``public`` in the module), so they test the
-production kernel with no fixture, block or ``fvisc`` extraction in the way.
-The block-level test then covers what a scalar call cannot -- that the six
-call sites hand ``wall_core`` the right cell's volume and the right face's
-area.
-
-Companion to ``tests/test_wall_yplus.py``, which checks ``wall_yplus_field``
-against an expression-for-expression numpy transcription of ``wall_core``.
-That test pins the formula by duplicating it; this one checks the formula
-means what it claims. It also reaches the ``Re < 127.53`` branch, which no
-other fixture in the suite does.
+Method: the friction factor is called by itself (:func:`ember._visc.friction`),
+and the stress, y+ and the choice of cell and face are taken from a block in
+uniform flow. The direction of the stress, its moment about the axis and its work
+at a wall that turns are in ``tests/test_visc.py``, against the definition.
 """
 
-import ember.fortran
 import numpy as np
 import pytest
+import viscous_util
 
 import ember.block
 import ember.block_util
 import ember.solver
-from ember import util
+from ember import _visc, util
 from ember.cases import build_duct_grid
 from ember.fluid import PerfectFluid
 from ember.inviscid import InviscidPatch
 
-_HELPERS = ember.fortran.viscous_helpers
-
 # Root of cf_lam = 2/Re and the turbulent curve fit, transcribed from
-# wall_core. Used only to place test points relative to the switch and as a
+# friction_fit. Used only to place test points relative to the switch and as a
 # vacuity guard -- never as an expected value.
 RE_SWITCH = 127.53373025
-
-# Geometry giving d = vol/|dA| = 0.01 exactly.
-DA = np.array([0.0, 0.0, 2.0], dtype=np.float32)
-VOL = np.float32(0.02)
-D_EXACT = 0.01
 
 # float32 kernel; the identities below were measured to hold at ~1e-7.
 RTOL = 1e-5
 
 
-def _mu_for(Re, rho=1.0, V=1.0, d=D_EXACT):
-    """Laminar viscosity placing wall_core's Re at the requested value."""
-    return np.float32(rho * V * d / Re)
-
-
-def _core(
-    mu,
-    rho=1.0,
-    Vx=1.0,
-    Vr=0.0,
-    Vt=0.0,
-    r=1.0,
-    Omega_block=0.0,
-    Omega_wall=0.0,
-    law=0,
-    fac_lam=0.0,
-):
-    """wall_core with this file's fixed geometry; returns its six outputs."""
-    return _HELPERS.wall_core(
-        np.float32(r),
-        DA,
-        VOL,
-        np.float32(Omega_block),
-        np.float32(Omega_wall),
-        np.float32(mu),
-        law,
-        np.float32(fac_lam),
-        np.float32(rho),
-        np.float32(Vx),
-        np.float32(Vr),
-        np.float32(Vt),
-    )
-
-
-# Straight axial flow at three points across the laminar branch, plus one
-# case with swirl and a wall turning relative to the block, so Vt_slip is
-# exercised beyond the Omega_wall == Omega_block degeneracy that every other
-# viscous test leaves it in.
-_LAMINAR_CASES = [
-    pytest.param({"Re": 5.0}, id="Re5"),
-    pytest.param({"Re": 30.0}, id="Re30"),
-    pytest.param({"Re": 100.0}, id="Re100"),
-    pytest.param(
-        {
-            "Re": 40.0,
-            "Vx": 0.7,
-            "Vr": 0.3,
-            "Vt": 0.5,
-            "r": 1.3,
-            "Omega_block": 0.2,
-            "Omega_wall": 0.05,
-        },
-        id="swirl_rotating_wall",
-    ),
-]
-
-
-def _case_kwargs(case):
-    """Split a _LAMINAR_CASES entry into the mu that hits its Re, plus the
-    remaining wall_core arguments."""
-    kwargs = dict(case)
-    Re_target = kwargs.pop("Re")
-    # V is the magnitude of the slip velocity, which is what sets Re -- solve
-    # for it the same way wall_core does rather than assuming Vx.
-    Vt_slip = kwargs.get("Vt", 0.0) - (
-        kwargs.get("Omega_wall", 0.0) - kwargs.get("Omega_block", 0.0)
-    ) * kwargs.get("r", 1.0)
-    V = np.sqrt(kwargs.get("Vx", 1.0) ** 2 + kwargs.get("Vr", 0.0) ** 2 + Vt_slip**2)
-    return _mu_for(Re_target, rho=1.0, V=V), kwargs
-
-
-@pytest.mark.parametrize("case", _LAMINAR_CASES)
-def test_laminar_branch_is_discrete_no_slip_stress(case):
-    r"""Below the switch the wall function *is* a no-slip wall.
-
-    ``cf = 2/Re`` gives ``tau = mu*V/d`` identically -- the viscous stress
-    across the first cell for a linear profile from zero at the wall to ``V``
-    at ``d``. So the closure carries no modelling once the near-wall mesh is
-    fine enough, and its mesh dependence vanishes in that limit.
-
-    This is the assertion that pins ``d = vol/|dA|``: ``d`` is taken from
-    ``wall_core``'s own returned ``dA_mag``, so halving it (a cell-centred
-    length) or swapping in the geometric ``wdist`` breaks the identity
-    immediately and says so in the failure message.
-    """
-    mu, kwargs = _case_kwargs(case)
-    V, dA_mag, _Vt_slip, cf, Re, tau = _core(mu, **kwargs)
-
-    assert Re < RE_SWITCH, f"Re={Re} is above the switch; this case tests nothing"
-    assert cf == pytest.approx(2.0 / Re, rel=RTOL), "not on the laminar branch"
-
-    d = VOL / dA_mag
-    assert d == pytest.approx(D_EXACT, rel=RTOL)
-    np.testing.assert_allclose(
-        tau,
-        mu * V / d,
-        rtol=RTOL,
-        err_msg="laminar-branch tau is not the discrete no-slip stress mu*V/d",
-    )
-
-
-@pytest.mark.parametrize("case", _LAMINAR_CASES)
-def test_laminar_branch_yplus_is_sqrt_re(case):
-    r"""``y+ == sqrt(Re)`` below the switch.
-
-    With ``cf = 2/Re``, ``y+ = Re*sqrt(cf/2) = sqrt(Re)``. The identity holds
-    only if ``wall_yplus`` and ``wall_core`` share one ``d``, one ``V`` and
-    one ``rho`` -- the drift ``wall_core``'s extraction exists to prevent
-    (see its comment in ``viscous.f90``), promised there by structure and a
-    comment, and enforced here.
-
-    ``sqrt(RE_SWITCH) = 11.29`` is also the classical sublayer/log-law
-    intersection, so the branch changes over exactly where the sublayer ends.
-    """
-    mu, kwargs = _case_kwargs(case)
-    _V, _dA_mag, _Vt_slip, _cf, Re, _tau = _core(mu, **kwargs)
-    yplus = _HELPERS.wall_yplus(
-        np.float32(kwargs.get("r", 1.0)),
-        DA,
-        VOL,
-        np.float32(kwargs.get("Omega_block", 0.0)),
-        np.float32(kwargs.get("Omega_wall", 0.0)),
-        np.float32(mu),
-        0,
-        np.float32(0.0),
-        np.float32(1.0),
-        np.float32(kwargs.get("Vx", 1.0)),
-        np.float32(kwargs.get("Vr", 0.0)),
-        np.float32(kwargs.get("Vt", 0.0)),
-    )
-
-    assert Re < RE_SWITCH, f"Re={Re} is above the switch; this case tests nothing"
-    np.testing.assert_allclose(
-        yplus,
-        np.sqrt(Re),
-        rtol=RTOL,
-        err_msg="laminar-branch y+ is not sqrt(Re): Re and y+ use different d/V/rho",
-    )
+@pytest.mark.parametrize("Re", [5.0, 30.0, 100.0])
+def test_laminar_branch_is_two_over_re(Re):
+    np.testing.assert_allclose(_visc.friction(Re), 2.0 / Re, rtol=RTOL)
 
 
 def test_cf_continuous_across_laminar_switch():
@@ -216,7 +66,7 @@ def test_cf_continuous_across_laminar_switch():
     the coefficients without recomputing it and ``cf`` -- and so ``y+`` --
     steps discontinuously, with every existing test still green.
 
-    Both values are read from the Fortran on either side of the switch, so
+    Both values are read from the C on either side of the switch, so
     this asserts nothing about what the coefficients *are*, only that the two
     branches still meet. Across a bracket of +-1e-4 in Re the true jump is
     1.4e-4, which is just ``cf``'s own smooth variation over that interval; a
@@ -224,15 +74,11 @@ def test_cf_continuous_across_laminar_switch():
     threshold therefore keeps ~7x headroom while still catching a coefficient
     edit of more than roughly 0.15%.
     """
-    eps = 1e-4
-    _V, _dA, _Vts, cf_lam, Re_lam, _tau = _core(_mu_for(RE_SWITCH * (1.0 - eps)))
-    _V, _dA, _Vts, cf_turb, Re_turb, _tau = _core(_mu_for(RE_SWITCH * (1.0 + eps)))
-
-    # Guard that the bracket really straddles the branch, so a future change
-    # to the switch cannot quietly make this a two-point test of one branch.
-    assert Re_lam < RE_SWITCH < Re_turb
-    assert cf_lam == pytest.approx(2.0 / Re_lam, rel=RTOL), "low side is not laminar"
-    assert cf_turb != pytest.approx(2.0 / Re_turb, rel=1e-8), "high side is not the fit"
+    Re_lam, Re_turb = RE_SWITCH * (1.0 - 1e-4), RE_SWITCH * (1.0 + 1e-4)
+    cf_lam, cf_turb = _visc.friction([Re_lam, Re_turb]).astype(np.float64)
+    # The low side is laminar and the high side is not, so they do straddle it
+    assert cf_lam == pytest.approx(2.0 / Re_lam, rel=3e-7), "low side is not laminar"
+    assert cf_turb != pytest.approx(2.0 / Re_turb, rel=1e-6), "high side is not the fit"
 
     jump = abs(cf_turb - cf_lam) / cf_lam
     assert jump < 1e-3, (
@@ -252,7 +98,7 @@ def test_fit_tracks_log_law():
     on a coefficient edit that bends the curve away from the log law.
     """
     Re = np.geomspace(500.0, 2e4, 9)
-    cf = np.array([_core(_mu_for(R))[3] for R in Re], dtype=np.float64)
+    cf = _visc.friction(Re).astype(np.float64)
     uplus = np.sqrt(2.0 / cf)
     yplus = Re / uplus
 
@@ -272,64 +118,14 @@ def test_fit_cf_decreases_with_re():
     stress growing faster than ``V^2``, which no smooth-wall law does.
     """
     Re = np.geomspace(1.0, 1e9, 400)
-    cf = np.array([_core(_mu_for(R))[3] for R in Re], dtype=np.float64)
+    cf = _visc.friction(Re).astype(np.float64)
     assert np.all(np.diff(cf) < 0.0)
 
 
-def test_wall_func_flux_carries_tau():
-    r"""``wall_func``'s flux vector is ``tau`` times the face area, directed
-    along the slip velocity, and its work term is the wall speed times the
-    moment term.
-
-    Ties the flux assembly to the stress that ``wall_core`` returned, so the
-    ``vec``/``r``/``Omega_wall`` bookkeeping cannot drift from the physics
-    the other tests here pin down. ``flow(3)`` carries a factor ``r``
-    (angular momentum), hence the division below.
-    """
-    kwargs = {
-        "Vx": 0.7,
-        "Vr": 0.3,
-        "Vt": 0.5,
-        "r": 1.3,
-        "Omega_block": 0.2,
-        "Omega_wall": 0.05,
-    }
-    mu = _mu_for(40.0)
-    _V, dA_mag, _Vt_slip, _cf, _Re, tau = _core(mu, **kwargs)
-    flow = _HELPERS.wall_func(
-        np.float32(kwargs["r"]),
-        DA,
-        VOL,
-        np.float32(kwargs["Omega_block"]),
-        np.float32(kwargs["Omega_wall"]),
-        np.float32(mu),
-        0,
-        np.float32(0.0),
-        np.float32(1.0),
-        np.float32(kwargs["Vx"]),
-        np.float32(kwargs["Vr"]),
-        np.float32(kwargs["Vt"]),
-    )
-
-    magnitude = np.sqrt(flow[0] ** 2 + flow[1] ** 2 + (flow[2] / kwargs["r"]) ** 2)
-    np.testing.assert_allclose(
-        magnitude,
-        tau * dA_mag,
-        rtol=RTOL,
-        err_msg="wall_func's momentum flux is not tau times the face area",
-    )
-    np.testing.assert_allclose(
-        flow[3],
-        kwargs["Omega_wall"] * flow[2],
-        rtol=RTOL,
-        err_msg="wall_func's work term is not Omega_wall times its moment term",
-    )
-
-
 # --------------------------------------------------------------------------
-# Block level: the scalar tests above verify wall_core given a vol and a dA.
-# They cannot catch a wrong cell or face index at the six call sites, e.g.
-# vol(i,j,k+(dk-1)/2) picking the far cell instead of the wall-adjacent one.
+# Block level: the tests above are of the friction factor alone. They cannot
+# catch a wrong cell or face, e.g. the volume of the far cell instead of the
+# wall-adjacent one.
 # --------------------------------------------------------------------------
 
 SHAPE = (7, 9, 9)
@@ -379,33 +175,18 @@ def _wall_yplus_with(block, mu):
     The public helper reads ``block.mu_nd``, which a perfect gas fills with one
     repeated constant; this is the same call with a field that varies.
     """
-    keys = ("yplus_i1", "yplus_j1", "yplus_k1", "yplus_ni", "yplus_nj", "yplus_nk")
-    result = ember.fortran.wall_yplus_field(
-        cons=block.conserved_nd,
-        vol=block.vol_nd,
-        dai=block.dAi_nd,
-        daj=block.dAj_nd,
-        dak=block.dAk_nd,
-        omega_block=block.Omega_nd,
-        r=block.r_nd,
-        mu=mu,
-        fac_lam=block.fac_lam,
-        **block.ijk_wall_visc,
-        **block.Omega_wall_nd,
-        wall_law=0,
-    )
-    return dict(zip(keys, result))
+    k1 = _visc.yplus(block, (mu, block.kappa_nd, block.cp_nd))[4]
+    return {"yplus_k1": k1}
 
 
 def test_wall_yplus_reads_the_local_viscosity():
     """y+ follows the viscosity at its own wall face, not a block constant.
 
-    The wall functions reach ``mu`` through the ``*_?face`` wrappers, which
-    face-average it at the same node plane they take rho from. In the laminar
+    The wall function takes the mean of ``mu`` over the same nodes as of rho. In the laminar
     branch y+ = sqrt(Re) = sqrt(rho*V*d/mu), so quadrupling the viscosity over
     part of the wall halves y+ exactly there and leaves the rest untouched --
-    which a block-wide constant could not reproduce, and which a wrapper
-    faceing mu at the wall plane instead of the interior one would shift by a
+    which a block-wide constant could not reproduce, and which one
+    taking mu at the wall plane instead of the interior one would shift by a
     cell.
     """
     block = _build_uniform_block()
@@ -437,7 +218,7 @@ def test_block_yplus_matches_first_cell_reynolds():
     Every input is read from the block's own ``_nd`` accessors -- the same
     ones ``block_util.wall_yplus`` feeds to the kernel -- so this checks the
     plumbing rather than the formula: that the wall-adjacent cell volume and
-    the wall face area reaching ``wall_core`` are the ones this face's
+    the wall face area reaching the wall function are the ones this face's
     geometry implies. Indexing the far cell, or the opposite face, moves ``d``
     and breaks it.
 
@@ -467,7 +248,7 @@ def test_block_yplus_matches_first_cell_reynolds():
     V = np.sqrt(mean4(Vx, 1) ** 2 + mean4(Vr, 1) ** 2 + mean4(Vt, 1) ** 2 + 1e-9)
     d = vol[:, :, 0] / np.sqrt((dAk[:, :, :, 0] ** 2).sum(axis=0))
     # mu is faced at the same node plane as rho -- it is a property of the
-    # same state -- which is what the kernel's wrappers do.
+    # same state -- which is what the kernel does.
     Re = mean4(rho, 1) * V * d / mean4(mu, 1)
 
     assert Re.max() < RE_SWITCH, (
@@ -483,10 +264,39 @@ def test_block_yplus_matches_first_cell_reynolds():
     )
 
 
+def test_laminar_wall_drag_is_the_discrete_no_slip_stress():
+    r"""Below the switch the wall function *is* a no-slip wall: ``tau = mu*V/d``.
+
+    That is the viscous stress across the first cell for a linear profile from
+    zero at the wall to ``V`` at ``d``, so the closure carries no modelling once
+    the near-wall mesh is fine enough, and its mesh dependence vanishes there.
+
+    The drag is the axial force on the cells beside the k1 wall less that with the
+    wall made free. The flow is uniform and the faces have no axial area, so a
+    free face has none, and the difference is the wall's alone.
+    """
+    drag = []
+    for free in (True, False):
+        block = _build_uniform_block()
+        if free:
+            block.patches.append(InviscidPatch(k=0))
+        drag.append(viscous_util.run_pair(block, 1.0)[:, 1:-1, 0, 0])
+    drag = drag[0] - drag[1]
+    area = np.sqrt((block.dAk_nd[:, :, 1:-1, 0].astype(np.float64) ** 2).sum(axis=0))
+    d = block.vol_nd[:, 1:-1, 0] / area
+    V = float(block.Vx_nd[0, 0, 0])
+    np.testing.assert_allclose(
+        np.abs(drag),
+        float(block.mu_nd[0, 0, 0]) * V / d * area,
+        rtol=1e-4,
+        err_msg="laminar-branch tau is not the discrete no-slip stress mu*V/d",
+    )
+
+
 # --------------------------------------------------------------------------
-# Reichardt's law (law = 1). No switch and no closed form: wall_cf_reichardt
-# inverts the law by Newton, so these check the law itself and that the
-# fixed iteration count has converged.
+# Reichardt's law (law = 1). No switch and no closed form: the C inverts the
+# law by Newton, so these check the law itself and that the fixed iteration
+# count has converged.
 # --------------------------------------------------------------------------
 
 LAW_REICHARDT = 1
@@ -507,25 +317,9 @@ def test_reichardt_satisfies_the_law(Re):
     returned ``cf`` only if the inversion has converged. The fit it starts
     from misses the law by up to 25%.
     """
-    _V, _dA, _Vts, cf, Re_got, _tau = _core(_mu_for(Re), law=LAW_REICHARDT)
-    uplus = np.sqrt(2.0 / np.float64(cf))
-    yplus = np.float64(Re_got) / uplus
+    uplus = np.sqrt(2.0 / _visc.friction(Re, LAW_REICHARDT).astype(np.float64))
+    yplus = Re / uplus
     np.testing.assert_allclose(uplus, _uplus_reichardt(yplus), rtol=RTOL)
-
-
-def test_reichardt_with_swirl_and_rotating_wall():
-    """The law holds on the slip velocity, not the block-frame one.
-
-    Same point identity as above, on the swirl case whose wall turns relative
-    to the block, and the stress is ``cf*0.5*rho*V^2`` on that slip speed.
-    """
-    kwargs = dict(_LAMINAR_CASES[-1].values[0])
-    kwargs["Re"] = 1e4
-    mu, kwargs = _case_kwargs(kwargs)
-    V, _dA, _Vts, cf, Re, tau = _core(mu, law=LAW_REICHARDT, **kwargs)
-    uplus = np.sqrt(2.0 / np.float64(cf))
-    np.testing.assert_allclose(uplus, _uplus_reichardt(Re / uplus), rtol=RTOL)
-    np.testing.assert_allclose(tau, cf * 0.5 * V**2, rtol=RTOL)
 
 
 def test_reichardt_sublayer_is_near_no_slip_stress():
@@ -536,29 +330,18 @@ def test_reichardt_sublayer_is_near_no_slip_stress():
     (``y+ ~ 1``) the law's ``u+`` is 1% above ``y+``, so ``tau`` sits 1%
     below ``mu*V/d``.
     """
-    mu = _mu_for(1.0)
-    V, dA_mag, _Vts, _cf, _Re, tau = _core(mu, law=LAW_REICHARDT)
-    np.testing.assert_allclose(tau, mu * V / (VOL / dA_mag), rtol=0.02)
+    np.testing.assert_allclose(_visc.friction(1.0, LAW_REICHARDT), 2.0, rtol=0.02)
 
 
-def test_reichardt_collapsed_face_carries_no_force():
-    """A face with zero area gives a finite stress and exactly zero flux.
+@pytest.mark.parametrize("law", [0, LAW_REICHARDT])
+def test_friction_is_finite_at_any_reynolds_number(law):
+    """A face of no area has ``Re ~ 1e21``, past the fit's zero at ``ln(Re) = 24``.
 
-    ``WALL_DA_MIN`` hands a collapsed face ``Re ~ 1e21``, past the fit's zero
-    at ``ln(Re) = 24``, which is where the Newton start is floored.
+    That is also where the Newton start is floored. ``tests/test_visc.py`` has the
+    force on such a face.
     """
-    dA0 = np.zeros(3, dtype=np.float32)
-    args = (np.float32(1.0), dA0, VOL, np.float32(0.0), np.float32(0.0))
-    rest = (np.float32(1.0), np.float32(1.0), np.float32(0.0), np.float32(0.0))
-    mu = _mu_for(100.0)
-    _V, _dA, _Vts, cf, Re, tau = _HELPERS.wall_core(
-        *args, mu, LAW_REICHARDT, np.float32(0.0), *rest
-    )
-    assert Re > 1e20, "not the collapsed-face Re"
-    assert np.isfinite(cf) and cf > 0.0
-    assert np.isfinite(tau)
-    flow = _HELPERS.wall_func(*args, mu, LAW_REICHARDT, np.float32(0.0), *rest)
-    assert np.all(flow == 0.0)
+    cf = _visc.friction([1e9, 1e12, 1e21], law)
+    assert np.all(np.isfinite(cf)) and np.all(cf >= 0.0)
 
 
 def test_reichardt_reaches_the_march():

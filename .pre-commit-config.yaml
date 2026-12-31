@@ -10,11 +10,12 @@ repos:
     rev: v6.0.0
     hooks:
       # Not the examples' output: as sphinx-gallery left it, or it takes a page for
-      # out of date and replaces it with one that has none
+      # out of date and replaces it with one that has none. Nor the C of pykdtree, which
+      # is as its authors released it
       - id: trailing-whitespace
-        exclude: ^docs/auto_examples/
+        exclude: ^(docs/auto_examples|src/ember/_kdtree_c)/
       - id: end-of-file-fixer
-        exclude: ^docs/auto_examples/
+        exclude: ^(docs/auto_examples|src/ember/_kdtree_c)/
       - id: check-merge-conflict
       - id: check-yaml
       - id: check-toml

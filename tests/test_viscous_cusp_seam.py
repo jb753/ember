@@ -1,4 +1,4 @@
-"""Sign of the cusp-seam correction in ``set_visc_force``.
+"""Sign of the cusp-seam correction in the viscous force.
 
 Motivated by the turbine-case regression bisected to ``2381658745`` "Fuse
 polar source into set_visc_force and drop its separate negation pass" (see
@@ -30,13 +30,12 @@ The derivation, for the low seam cell ``kc = 1`` (the high seam cell
 * post-flip, the cell holds ``flux(2) - flux(1)`` already in the residual's
   sign convention, so the swap means adding ``flux(1) - avg = -fcorr``.
 
-The kernel still adds ``+fcorr`` (``viscous.f90``'s cusp block, whose comment
-argues the correction "needs no adjustment" because its sign already matches
-the accumulate's -- precisely the reason it does need one). If that is the
-bug, each seam cell carries an anti-diffusive error of ``2*fcorr`` every
+The kernel then still added ``+fcorr`` (``viscous.f90``'s cusp block, whose comment
+argued the correction "needs no adjustment" because its sign already matched
+the accumulate's -- precisely the reason it did need one), so each seam cell carried an anti-diffusive error of ``2*fcorr`` every
 step.
 
-No existing test can see this: the correction is gated behind
+No other test could see this: the correction is gated behind
 ``i_cusp_start > 0``, which is non-zero only for a block carrying a
 :class:`~ember.cusp.CuspPatch`, and no viscous test builds one --
 ``test_viscous_periodic`` uses :class:`~ember.periodic.PeriodicPatch`, a
@@ -46,8 +45,8 @@ the suspect commit) and ``test_viscous_polar_mu_limit`` both run with
 turbine reaches it: ``turbine/setup.py`` calls
 ``grid.connectivity.cusp.pair()``.
 
-Method: run ``set_visc_force`` twice on identical state, once with the
-correction disabled (``i_cusp_start = 0``) and once with it spanning the
+Method: run ``_visc.force`` twice on identical state, once with the
+correction disabled (``i_cusp = (0, 0)``) and once with it spanning the
 block, and compare the difference against ``fcorr`` recomputed independently
 in numpy from the same tau/q field. Because the two runs differ *only* by
 that branch, the difference isolates the correction exactly, and every other
@@ -78,7 +77,7 @@ def _build_block():
     zeroing pass then cannot mask off the seam cells the correction lands on,
     and the entry halo scaling by ``(2*wall - 1)`` is the identity, which is
     what lets the numpy reference below read the tau/q field as
-    ``set_tau_q_soa`` left it. Both properties are asserted, not assumed.
+    ``_visc.shell`` left it. Both properties are asserted, not assumed.
 
     The k faces carry cusp patches rather than periodic ones: that is what
     makes ``block.i_cusp`` non-zero, and it is the configuration the LISA
@@ -176,9 +175,7 @@ def _seam_tau_q(block):
 def _kface_flow(block, tau_cell, q_cell, kf):
     """Raw viscous flux through k-face plane ``kf`` (1-based), all (i, j).
 
-    An expression-for-expression numpy transcription of ``kface_flow`` in
-    ``viscous.f90`` -- the same helper the kernel's cusp correction calls --
-    so the reference is independent of how the correction composes with the
+    Written out in numpy, so the reference is independent of how the correction composes with the
     accumulation, which is the thing under test. Returns (ni-1, nj-1, 4).
     """
     ni, nj, _ = block.shape

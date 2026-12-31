@@ -147,8 +147,8 @@ subroutine set_timestep_sources( &
     real :: P_cell, dt
     logical :: do_src, do_sfd
     ! One row of cell averages, handed from the timestep loop to the source
-    ! loops. Automatic, as set_visc_force's row temps are and for the same
-    ! reason: a dummy-argument buffer costs the loops their vectorization.
+    ! loops. Automatic, as
+    ! a dummy-argument buffer costs the loops their vectorization.
     real :: rho_row(ni-1), rhoVx_row(ni-1), rhoVr_row(ni-1), rhorVt_row(ni-1)
     real :: r_row(ni-1), rhoe_row(ni-1)
 

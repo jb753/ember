@@ -446,6 +446,53 @@ def test_check_convergence_decay_reads_energy_column():
     assert hist.check_convergence(decay=5.0) is True
 
 
+def _make_hist_with_one_residual(column, values):
+    """History from a solver that reports one residual and leaves the rest NaN."""
+    hist = _make_hist_with_energy_residual(np.ones(len(values)))
+    residual = np.full((len(values), 5), np.nan, dtype=np.float32)
+    residual[:, column] = values
+    hist._set_data_by_keys(hist._RESIDUAL_KEYS, residual)
+    return hist
+
+
+@pytest.mark.parametrize(
+    "column, equation",
+    list(enumerate(["drho", "drhoVx", "drhoVr", "drhorVt", "drhoe"])),
+)
+def test_check_convergence_equation_selects_residual(column, equation):
+    """decay and slope judge the residual that is named."""
+    hist = _make_hist_with_one_residual(column, np.logspace(-2, -6, 20))
+    assert hist.check_convergence(decay=3.0, equation=equation) is True
+    assert hist.check_convergence(decay=5.0, equation=equation) is False
+    assert hist.check_convergence(slope=1e-3, equation=equation) is False
+
+
+@pytest.mark.parametrize("criterion", [{"decay": 3.0}, {"slope": 1e-3}])
+def test_check_convergence_missing_residual_raises(criterion):
+    """A residual that was not reported is an error, naming those that were."""
+    hist = _make_hist_with_one_residual(1, np.logspace(-2, -6, 20))
+    with pytest.raises(ValueError, match=r"no drhoe residual; it holds \['drhoVx'\]"):
+        hist.check_convergence(**criterion)
+    # Divergence alone reads no residual
+    assert hist.check_convergence() is True
+
+
+def test_check_convergence_gap_in_residual_fails():
+    """A NaN record is not mistaken for convergence."""
+    res = np.logspace(-2, -6, 20)
+    res[10] = np.nan
+    hist = _make_hist_with_energy_residual(res)
+    assert hist.check_convergence(decay=1.0) is False
+    assert hist.check_convergence(slope=10.0) is False
+
+
+def test_check_convergence_unknown_equation_raises():
+    """A misspelt equation is refused, even with no criterion to read it."""
+    hist = _make_hist_with_energy_residual(np.logspace(-2, -6, 20))
+    with pytest.raises(ValueError, match="equation must be one of"):
+        hist.check_convergence(equation="energy")
+
+
 def test_check_convergence_slope_flat_tail_passes():
     """A residual whose last fifth is flat has ~zero slope there."""
     res = np.concatenate(

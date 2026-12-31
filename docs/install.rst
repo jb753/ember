@@ -61,6 +61,22 @@ The pip command above should then work without errors.
 
    to pull in the missing compiler and fix the symlink.
 
+In a web browser
+----------------
+
+`Pyodide <https://pyodide.org>`_ is Python for web browsers. We provide a wheel for it,
+which needs a release of Pyodide with Python 3.14. In Pyodide, or a notebook that runs on
+it such as JupyterLite, install ember with:
+
+.. code-block:: python
+
+   import micropip
+
+   await micropip.install("ember-cfd")
+
+ember runs there on one thread, at about half the speed of one thread outside the
+browser.
+
 From source
 -----------
 
@@ -89,11 +105,11 @@ to go stale.
 Verifying the install
 ----------------------
 
-Run this one-liner to check the Fortran extension is working:
+Run this one-liner to check the compiled code is working:
 
 .. code-block:: bash
 
-   python -c "from ember.fortran import set_residual; print('OK')"
+   python -c "import ember.solver; print('OK')"
 
 Performance tuning
 -------------------

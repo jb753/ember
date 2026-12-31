@@ -10,9 +10,9 @@ Throughout, *record* means one entry in the history, and *row* is reserved for
 a blade row of the machine.
 
 A history is *returned to you* by :meth:`ember.solver.Solver.run`; it is not something
-you build directly. :meth:`ConvergenceHistory.from_grid`,
-:meth:`ConvergenceHistory.record_convergence` exist for the solver to call, and
-are of no use outside it.
+you build directly. :meth:`ConvergenceHistory.from_grid` and
+:meth:`ConvergenceHistory.record_convergence` are for a solver to call: ember's own, or
+a plugin for another one (:doc:`/plugins`).
 
 Reading a history
 =================
@@ -118,6 +118,9 @@ class ConvergenceHistory(StructuredData):
     # A history built by any route other than a completed solver run has not
     # observed a divergence, so `diverged` reads False without being set.
     _defaults = MappingProxyType({"diverged": False})
+
+    # Columns of `residual`, in order
+    _RESIDUAL_KEYS = ("drho", "drhoVx", "drhoVr", "drhorVt", "drhoe")
 
     def __init__(self, shape=(), n_row=1):
         """Allocate the data array, sized for ``n_row`` blade rows.
@@ -253,7 +256,7 @@ class ConvergenceHistory(StructuredData):
             with open(filename, "rb") as f:
                 return pickle.load(f)
 
-    def check_convergence(self, decay=0.0, slope=0.0, cfl=1.0):
+    def check_convergence(self, decay=0.0, slope=0.0, cfl=1.0, equation="drhoe"):
         r"""True when every enabled convergence criterion is met.
 
         Three independent signals reduce the history to a single verdict, and
@@ -263,10 +266,10 @@ class ConvergenceHistory(StructuredData):
 
         * **Divergence** reads :attr:`diverged` only; it never touches the
           residual. A diverged march is never converged.
-        * **Decay** and **slope** read the energy residual ``drhoe`` (column 4
-          of :attr:`residual`), the strictest conserved-variable residual and
-          the one that lags in a stalled march, over the ``i_log + 1`` written
-          records.
+        * **Decay** and **slope** read the residual of one ``equation``, over
+          the ``i_log + 1`` written records. The default is energy, the
+          strictest conserved-variable residual and the one that lags in a
+          stalled march. A residual with gaps in it is never converged.
 
         Parameters
         ----------
@@ -285,17 +288,50 @@ class ConvergenceHistory(StructuredData):
             CFL number used to march, scaling the pseudo-time step so the slope
             is comparable across runs with different step sizes. Only affects
             the ``slope`` criterion.
+        equation : str, optional
+            Which residual ``decay`` and ``slope`` read: ``"drho"``,
+            ``"drhoVx"``, ``"drhoVr"``, ``"drhorVt"`` or ``"drhoe"``, as ordered
+            in :attr:`residual`. Another solver may report only some of them.
 
         Returns
         -------
         bool
+
+        Raises
+        ------
+        ValueError
+            If ``equation`` is not one of the above, or ``decay`` or ``slope``
+            is enabled and the history does not hold that residual.
         """
+        if equation not in self._RESIDUAL_KEYS:
+            raise ValueError(
+                f"equation must be one of {self._RESIDUAL_KEYS}, not {equation!r}"
+            )
+
         # Divergence: always checked, cannot be disabled. Reads the flag only.
         if self.diverged:
             return False
 
+        if not (decay > 0.0 or slope > 0.0):
+            return True
+
         n = self.i_log + 1
-        r = self.residual[:n, 4]  # energy residual, drhoe
+        residual = self.residual[:n]
+        r = residual[:, self._RESIDUAL_KEYS.index(equation)]
+
+        # A NaN compares False with any threshold, so would pass both checks
+        missing = np.isnan(r)
+        if missing.all():
+            held = [
+                key
+                for key, column in zip(self._RESIDUAL_KEYS, residual.T, strict=True)
+                if not np.isnan(column).all()
+            ]
+            raise ValueError(
+                f"This history has no {equation} residual; it holds {held or 'none'}"
+            )
+        if missing.any():
+            return False
 
         # Decay: decades fallen from the peak residual over the whole calc.
         if decay > 0.0 and np.log10(r.max() / r[-1]) < decay:
@@ -554,9 +590,7 @@ class ConvergenceHistory(StructuredData):
             time = np.float64(_time.perf_counter()) - t_start  # elapsed s, in f64
         now._set_data_by_keys(("time",), f32(time / self._TIME_SCALE))
 
-        now._set_data_by_keys(
-            ("drho", "drhoVx", "drhoVr", "drhorVt", "drhoe"), conv.residual
-        )
+        now._set_data_by_keys(self._RESIDUAL_KEYS, conv.residual)
         now._set_data_by_keys(tuple(f"mdot_st{i}" for i in range(n)), conv.mdot)
         now._set_data_by_keys(tuple(f"ho_st{i}" for i in range(n)), conv.ho)
         now._set_data_by_keys(tuple(f"s_st{i}" for i in range(n)), conv.s)
@@ -777,10 +811,10 @@ class ConvergenceHistory(StructuredData):
         to a standstill still reports ``~2.6e-6``.
 
         The exception is a history rebuilt from an external solver log (e.g. by
-        the ember-cfd-ts parser), which may recover only the density residual and
+        the ember-cfd-ts parser), which may recover only one residual and
         leave the other four NaN.
         """
-        return self._get_data_by_keys(("drho", "drhoVx", "drhoVr", "drhorVt", "drhoe"))
+        return self._get_data_by_keys(self._RESIDUAL_KEYS)
 
     @property
     def s_nd(self):

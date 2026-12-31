@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   ci:
-    # Runs test, build-wheels and verify-install so a release tag cannot
+    # Runs test, the wheel builds and verify-install so a release tag cannot
     # publish past a red CI or an unverified wheel.
     uses: ./.github/workflows/ci.yml
 
@@ -48,7 +48,7 @@ jobs:
 
       - name: Smoke test the installed package
         run: |
-          testpypi-venv/bin/python -c "from ember.fortran import set_residual; print('OK')"
+          testpypi-venv/bin/python -c "import ember.solver; print('OK')"
 
   publish-pypi:
     needs: publish-testpypi

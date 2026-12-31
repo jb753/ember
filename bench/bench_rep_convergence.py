@@ -33,7 +33,7 @@ repeat launches to measure.
 
 Usage:
     taskset -c 0 uv run python bench/bench_rep_convergence.py \
-        --ncell 1000000 --reps 2000 --arm prod --out bench/results/bench_repconv.npz
+        --ncell 1000000 --reps 2000 --arm residual --out bench/results/bench_repconv.npz
     uv run python bench/bench_rep_convergence.py --analyze bench/results/bench_repconv.npz
 """
 
@@ -49,28 +49,30 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 def collect(ncell, arm, reps, warmup, flush):
     """Time `reps` calls of one arm, keeping every sample."""
-    from residual_arms import (  # noqa: PLC0415 - needs bench/ on sys.path
+    from kernel_arms import (  # noqa: PLC0415 - needs bench/ on sys.path
         build_case,
         callers,
         flush_llc,
     )
 
-    grid, b = build_case(ncell)
-    du = b.residual_nd
-    du.flags.writeable = True
-    fn = callers(b, du)[arm]
+    grid = build_case(ncell)
+    fn, pre = callers(grid)[arm]
 
-    for _ in range(warmup):
+    def untimed():
+        if pre is not None:
+            pre()
         if flush:
             flush_llc()
+
+    for _ in range(warmup):
+        untimed()
         fn()
 
-    ni, nj, nk = b.shape
+    ni, nj, nk = grid[0].shape
     ncell_actual = (ni - 1) * (nj - 1) * (nk - 1)
     samples = np.empty(reps)
     for i in range(reps):
-        if flush:
-            flush_llc()  # untimed
+        untimed()
         t0 = time.perf_counter()
         fn()
         samples[i] = (time.perf_counter() - t0) / ncell_actual * 1e9
@@ -197,7 +199,7 @@ def analyze(path):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--ncell", type=int, default=1_000_000)
-    ap.add_argument("--arm", default="prod")
+    ap.add_argument("--arm", default="residual")
     ap.add_argument("--reps", type=int, default=2000)
     ap.add_argument("--warmup", type=int, default=20)
     ap.add_argument("--no-flush", action="store_true")

@@ -10,7 +10,7 @@ plus the net radial pressure force on the converging pitchwise faces
 ``P/r``. It is accumulated into the radial-momentum component
 (``net_flow[..., 2]``, i.e. Fortran component 3) and must enter the
 residual with the SAME sign convention as the inter-cell flux balance
-``dU = flux_in - flux_out + f_body`` (see ``residual.f90``). Hence a
+``dU = flux_in - flux_out + f_body`` (see ``march.c``). Hence a
 positive ``S`` must push the radial momentum outward, i.e. add ``+vol*S``.
 
 Reference: Multall builds the same term as

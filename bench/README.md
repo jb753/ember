@@ -1,12 +1,15 @@
 # Benchmarking ember's hot kernels
 
-This directory holds the harness for A/B-benchmarking `set_residual` and its
-neighbours (`set_visc_force`, `set_tau_q_faces`, the IRS smoother, the RK
-multigrid path), plus a condensed record of what was found the hard way: the
-benchmarking story here twice reached the wrong answer before the instrument
-itself was fixed. Read **"Dos and don'ts"** below before trusting any number
-you produce here, then **"Kernel optimization history"** for what's already
-known.
+This directory holds the harness for timing the hot kernels of a time step, which are
+in C (`_march_c/march.c` and `_visc_c/visc.c`), and a condensed record of what was found
+the hard way: the benchmarking story here twice reached the wrong answer before the
+instrument itself was fixed. Read **"Dos and don'ts"** below before trusting any number
+you produce here, then **"Kernel optimization history"** for what's already known.
+
+Most of the history is of the Fortran kernels that the C replaced (`set_residual`,
+`set_visc_force`, `set_tau_q_faces`, `smooth_residual_tri`, `rk_mg_irs`, `scree_mg_irs`,
+`smooth3d_const` and what they called). They and the scripts that timed them were deleted
+in 0.10.2. To run one, check out commit f739ceb.
 
 ## Performance tuning for a new CPU
 
@@ -16,33 +19,30 @@ them is bitwise-neutral, affecting only the order in which work is done — but
 a value tuned for one CPU can cost tens of percent on another. Re-sweep them
 when moving to a new architecture, and do it **in the real build** (`make
 compile`, which compiles the whole `_fortran/` tree with `-flto
--fwhole-program`); a standalone single-file compile has inverted results here
+-fwhole-program`; the C in `_march_c/` is a library of its own, so for that
+`gcc` with the flags in `setup.py` is the real build); a standalone single-file compile has inverted results here
 before.
 
 | constant | where | what bounds it |
 | --- | --- | --- |
-| `IRS_BJ = 32` | `_fortran/residual.f90` | **Vector-chain count, then nothing.** Sets how many independent lanes the i-solve's recurrence runs over. Below 32 it goes latency-bound (16 costs +19%); above 32 it is flat (64 and 128 are within ±2%), so the tile spilling L1d no longer matters. The least fussy of these constants — but only because the transpose is blocked; it was a sharp L1d-capacity optimum before that. |
-| `IRS_TB = 8` | `_fortran/residual.f90` | **SIMD lane count** (8 for AVX2, 16 for AVX-512). Edge of the transpose block, so one staged row is exactly one vector load. Steeply optimal — 4 and 16 are both large regressions on AVX2. |
-| `IRS_W = 64` | `_fortran/residual.f90` | **L2 capacity.** The i-strip carried through the fused j+k solves is `IRS_W*(nj-1)*(nk-1)*4` bytes — 917 KB on a 273×65×57 block, inside a 2 MB L2. Also sets the vector loop length, so it trades off in two directions at once. |
-| `_KB_SLAB = 8` | `grid.py` | **Nothing, any more -- do not sweep it.** It was the k-slab depth for both kernels, but the fused rewrites of `set_residual` and `set_visc_force` subsumed slab blocking: what is left of the slab loop is a pure re-nesting of `do k = 1, nk-1`. Measured at 1M cells: `kb` in 2..nk-1 is bitwise identical and within 1% on time. `set_visc_force` no longer takes it at all -- the fused walk has no slab to size -- so what is left is `set_residual`'s. The panel constants above are what bound the working set now. |
-| `RES_JAREA = 4400` | `_fortran/residual.f90` | **L2 capacity.** j-panel AREA (in cells) of `set_residual`'s k walk, the counterpart of `VISC_JAREA` below and swept the same way. The carry it bounds is the rolling k-face plane pair, `ni*njp*5*2*4` bytes. |
-| `RES_JMIN = 16` | `_fortran/residual.f90` | **Redundant-work floor, not a cache bound.** A panel recomputes its own lowest j-face row, so `1/jbw` of the j-face flux work is wasted; on a long-i block the area rule alone drives `jbw` to single digits and that overhead reaches several percent. Floor 16 is worth about 1.8% over no floor at 2M cells, in BOTH regimes. Do not raise it to 32: that fits fewer panels in L2 and costs -33% -> -21% contended at 2M, for 1.5% serial. |
-| `WALL_TW = 64` | `_fortran/viscous.f90` | **L1d capacity, loosely.** i-tile the wall-function row forms carry their phase-A temps in. Eleven `WALL_TW`-float stack arrays, so 64 is under 3 KB and stays L1-resident across the three phases. Flat over a wide range -- it only has to be long enough to amortise the loop overhead and short enough not to spill. |
-| `VISC_JAREA = 4400` | `_fortran/viscous.f90` | **L2 capacity, and the single most valuable constant here.** j-panel AREA (in cells) of `set_visc_force`'s k walk: the panel is `VISC_JAREA/ni` rows deep, so the carry it bounds -- the rolling `planes` pair and the tau/q cell-plane pair the fused walk produces into -- is a fixed number of BYTES whatever the block's aspect ratio, which a fixed row count would not be. Unpanelled the same kernel is +40% at 8 ranks while being 8% faster serially (see the adopted entry). Sweep it with `visc_arms.py`'s `jbwN` arms, which drive the kernel's `jbw_in` override, and re-sweep on a machine with a different L2. |
-| `njp` pad rule | `grid.py` | **Page size** -- but worth almost nothing here now; see the negative result below before spending time on it. Pads the rolling face-flow plane by one j-row when `ni*nj` is a multiple of 1024 (= 4096-byte page / 4-byte float), to dodge a 4K-aliasing penalty at power-of-two plane sizes. Kept because it is one line and costs nothing to keep, not because this machine can measure it. |
+| `AREA = 6600` | `_march_c/march.c` | **L2 capacity.** Cells in a layer of a j panel of the residual walk, the counterpart of the viscous `AREA` below. Bounds the nine numbers a node that are carried from plane to plane. 4400 to 8800 are within 4%. |
+| `SPREAD_AREA = 8800` | `_march_c/march.c` | **L2 capacity.** The same for the scatter of the change to the nodes, which carries less a row. 4400 costs 6% at 8 ranks; 20000 is as good. |
+| `SMOOTH_AREA = 6600` | `_march_c/march.c` | **L2, then L3 share.** The same for the smoothing of the flow. Flat within 3% serially; at 8 ranks 2200 costs 9% and 20000 27% (one launch). |
+| `STRIP = 64` | `_march_c/march.c` | **L1d capacity.** Cells along i in a strip of the last pass of the residual smoothing. 32 is 14% slower serially at 1M and 7% at 2M; at 8 ranks 32, 64 and 128 are within 5%, in no steady order. |
+| `LANES = 32` | `_march_c/march.c` | **Vector-chain count.** Lines that the i solve of the residual smoothing takes at once: four vectors hide the latency of its recurrence. |
+| `AREA = 4400`, `JMIN = 16` | `_visc_c/visc.c` | **L2 capacity.** Cells in a layer of a j panel of the viscous walk, and its least rows. The second is what counts from ni = 273: each panel repeats a row at each side, so 4 rows cost 57 ns/cell at 8 ranks, 10 cost 45 and 16 cost 41. 12 to 24 rows, and 4400 or 8000 cells, are within 4%. A panel of all 64 rows is the fastest serially, by 10%, and at 8 ranks the slowest, by half. |
+| `WI = 32` | `_visc_c/visc.c` | **L1d capacity.** Cells along i in a run that a chain of short loops takes in turn. 64 is 10% slower and 128 more. |
+| `FN`, `FA`, `FC = 32` | `_visc_c/visc.c` | **Prefetch distance** in cells, of nodes, face areas and cells. Worth 2-3%; 64 and more are no better than none. |
 
 Build flags matter as much as the constants:
 
 - `EMBER_MARCH` defaults to `-march=haswell` for portable wheels. Set
   `EMBER_MARCH="-march=native -mtune=native"` when building for one machine.
-- The pinned GCC inline budgets in `setup.py`
-  (`inline-unit-growth`, `large-function-growth`) are worth **−53% serial** on
-  `set_residual` — without them its face helpers are simply not inlined. Do
-  not drop them. Both are needed; `inline-unit-growth` alone is worth only
-  2.3% but is necessary for the other to bind.
-- **Do not enable PGO** (`EMBER_PGO=use`). On this code it is a **+169%
-  regression** — profile data makes GCC un-inline exactly the helpers whose
-  inlining is worth the 53%.
+- The pinned GCC inline budgets in `setup.py` (`inline-unit-growth`,
+  `large-function-growth`) were worth **-53% serial** on the residual while it was in
+  Fortran. What they are worth to the Fortran that is left has not been measured.
+- **Do not enable PGO** (`EMBER_PGO=use`). It was a **+169% regression** on the same
+  kernel: profile data made GCC un-inline the helpers whose inlining is worth the 53%.
 
 ## Why this harness looks the way it does
 
@@ -92,49 +92,13 @@ still does not transfer.
 
 | file | role |
 | --- | --- |
-| `residual_arms.py` | Shared library: grid/state setup (`build_case`), the scratch-carving kwargs builder (`build_kwargs`), one callable per arm (`callers`), the non-degenerate correctness state (`swirl`), the correctness gate (`check_correctness`), and an LLC-flush helper. Import this rather than copying any of it. Its arms are all production: `prod`, plus `padnjp` and `alias4k`, which call production with a different rolling-plane j-extent to price the `njp` pad rule against the aliasing it prevents (both are bitwise identical to `prod` by construction). The competing implementations in the table above are in git history. Run standalone (`uv run python bench/residual_arms.py --ncell 300000`) for a fast Gate-2 correctness pre-flight; it does **not** time anything -- that's `bench_prod_baseline.py`. |
+| `kernel_arms.py` | What is timed: `build_case` (a duct after two steps), `callers` (one call of the solver for each arm) and an LLC-flush helper. The arms are `residual` (smoothed, as the solver runs it), `unsmoothed`, `stage` (a Runge--Kutta stage with multigrid), `viscous` and `smooth`. All go through `Grid` or the solver, so what is timed is what ships. |
 | `bench_prod_baseline.py` | The corrected instrument: one arm per process, rank-barriered before every timed call, replication at the launch. `--analyze` summarises a results file. Normally driven by the two scripts below rather than invoked directly. |
-| `run_prod_baseline.sh` | Launch-repeat driver for a **single** arm (default `prod`). `bench/run_prod_baseline.sh [launches] [nranks] [ncell] [reps] [arm]`. |
-| `run_all_arms.sh` | Launch-outer/arm-inner sweep over every arm of one kernel (`KERNEL=residual\|irs\|viscpair\|rk`), on one fingerprint-verified binary. Non-production arms need an `EMBER_BENCH_KERNELS` build with the inline budgets pinned. This is what produced the table above. |
+| `run_prod_baseline.sh` | Launch-repeat driver for a **single** arm (default `residual`). `bench/run_prod_baseline.sh [launches] [nranks] [ncell] [reps] [arm]`. |
+| `run_so_ab.sh` | A/B of two or more BUILDS of a library (`LIB=_march_kernels`, `_visc_kernels` or `fortran`), swapping its `.so` in `src/ember/` between launches. This is how to compare a candidate with production. Launch-outer, build-inner, so drift cannot alias onto one build; the paired-within-launch analysis differences them inside a launch. **Run nothing else from this tree meanwhile**, tests included: they would load, or have changed under them, whichever build is in place. |
 | `bench_rep_convergence.py` | Answers "how many reps does one launch need?" via a contiguous-block bootstrap over a long single-process trace. Orthogonal question to launch-replication -- see its docstring. |
-| `codegen_gauge.py` | Fingerprints a compiled symbol's machine code (recursive call closure, layout-normalised, hashed). The gate for any cross-build comparison: **`prod` must fingerprint identically between the builds you're comparing, or the comparison is meaningless** (Rule 9 below). |
-| `run_flag_sweep.sh` | One-factor-at-a-time compiler flag sweep, fingerprint-gated so a no-op flag is never timed. `MODE=serial\|contended`, `CONFIGS="name1 name2"` to run a subset. |
-| `irs_arms.py` | The IRS counterpart of `residual_arms.py`, for the implicit residual smoother (`smooth_residual_tri_tiled`) rather than `set_residual`. Same shape: `callers_irs`, a bitwise gate for the arms that compute the exact operator (`check_correctness`) and a quantified gate for the ones that deliberately approximate it (`check_jacobi`). Also `check_denormals`, because the smoother runs in place and repeated reps compound. Drive it with `bench_prod_baseline.py --kernel irs`; run standalone for a Gate-2 pre-flight. |
-| `visc_arms.py` | The viscous counterpart (`--kernel viscpair`), timing the pair (`prod`) and each phase alone (`p1`, `k2`), plus a sweep of the fused walk's j-panel width (`jbw4`...`jbw4096`, production being `jbw_in=0`). There is no competing implementation left to gate against -- correctness lives in pytest now -- so its `check_pair` gates what the METHOD needs instead: every arm idempotent (the kernel this replaced was not: its entry pass scaled the tau/q halo in place, so rep n read rep n-1's), and every panel width bitwise identical, or the sweep is comparing different computations. |
-| `run_visc_baseline.sh` | Production `set_visc_force` over the size ladder in the 8-rank socket-contended regime, plus one producer point for the phase split. |
-| `run_so_ab.sh` | A/B of two or more BUILDS of the same production kernel, swapping `src/ember/fortran*.so` between launches. The instrument for changing production itself, where freezing a copy of the old kernel as an arm would put two near-duplicate bodies in one translation unit and have their inline budgets starve each other (Rule 9's +56% swing). Launch-outer, build-inner, so drift cannot alias onto one build; `bench_prod_baseline.py --label` records which build a row came from and the paired-within-launch analysis differences them inside a launch. Build each candidate with `make compile` and copy the `.so` aside first. |
-| `rk_arms.py` | The RK stage counterpart, for `_advance_rk_stage_mg`'s kernels (`--kernel rk`). Its arms are CONFIGURATIONS of production rather than competing implementations: `rk` (`rk_mg_irs`, the solver defaults -- 3 coarse levels, coarse-IRS on), `rknoirs` (`rk_mg_noirs`, what `sf_resid=0` dispatches) and `rkplain` (`rk_plain`, the `n_levels=0` path), so the differences price the coarse smoother and the whole restrict/prolong machinery. `scree`/`screenoirs`/`screeplain` are the same three for the Denton scheme (the history is seeded equal to the residual, a fixed point of form-q-then-roll, so its reps repeat), and the phase arms time the pieces: `formq`, `roll`, `collapse`, `scatter` (`mg_fine_scatter`) and `c2n` (`rk_plain`'s scatter). `mg_restrict_levels` has no arm -- f2py routes its `smoother` callback through Python -- so price the restriction as `rknoirs - scatter - collapse`. They compute different things, so there is no cross-arm value gate; the gate is IDEMPOTENCE -- each kernel reads the frozen step-top snapshot and writes `cons`, so a repeated rep must reproduce the first bitwise or the reps are not timing one operation. The scree arms and `collapse` accumulate in place by construction (`DRIFTING`), which is timing-neutral; the gate still checks them finite and subnormal-free. Run standalone for that check. |
-| `subroutines/` | The non-production Fortran arms themselves (see below) -- not compiled by default, only via `EMBER_BENCH_KERNELS`. |
-| `results/` | Tracked `.jsonl` result files from the corrected instrument (`bench_all_arms.jsonl`, `bench_prod_baseline.jsonl`, `bench_flagsweep_{serial,phase2}.jsonl`) plus wherever you point `--json`/`--out`/`RESULTS`/`OUT`. Untracked `.pdf`/`.npz` plots regenerate from the jsonl in seconds; don't commit them. |
-
-The production kernel this harness exercises, `set_residual`, lives in
-`src/ember/_fortran/residual.f90` and is always built. Non-production arms
-(today the IRS variants `residual_irs_*.f90`, plus `residual_damp_fused.f90`,
-`viscous_tauq_split.f90` and `perfect.f90`) live in `bench/subroutines/` instead of
-`src/ember/_fortran/`, so the default build's glob never sees them at all --
-no denylist to keep in sync, and no cross-file provider-ordering problem for
-`tools/check_compile.sh`'s pre-commit syntax check (which only ever globs
-`src/ember/_fortran/`). Build a kernel back in with
-`EMBER_BENCH_KERNELS=<name>[,<name>...]` or `EMBER_BENCH_KERNELS=all`; any
-`.f90` file dropped into `bench/subroutines/` is automatically selectable by
-name (`setup.py`'s `select_bench_kernels()` resolves its `use` dependencies
-within that directory too). `make compile` itself (f2py's
-meson backend) does real dependency-graph resolution regardless of file
-order, so nothing in `bench/subroutines/` needs a naming convention either --
-name new files however reads best.
-
-**Arms are snapshots, and a breaking change in production does not oblige you
-to update them.** An arm exists to answer one question at one moment; once that
-question is answered its value is as a record of what was measured, not as
-running code. So when a production kernel changes shape -- an argument promoted
-from a scalar to a field, a parameter dropped, a formula moved -- the arms under
-`bench/subroutines/` that share its helpers may stop compiling, and that is an
-acceptable state for them to be in. Nothing in the default build, the tests or
-CI touches them, so the breakage costs nothing until someone asks for that arm
-by name with `EMBER_BENCH_KERNELS`. Fix an arm when you next want to *run* it,
-against whatever production looks like then, and skip it otherwise: porting a
-change into an arm nobody is about to time is work spent on a comparison that
-may never be made, and it quietly rewrites what the arm measured.
+| `codegen_gauge.py` | Fingerprints a compiled symbol's machine code (recursive call closure, layout-normalised, hashed): whether two builds of a kernel are the same code (Rule 9 below). |
+| `results/` | Tracked `.jsonl` result files, of the Fortran kernels up to 0.10.1, plus wherever you point `--json`/`--out`/`RESULTS`. Untracked `.pdf`/`.npz` plots regenerate from the jsonl in seconds; don't commit them. |
 
 ## Dos and don'ts
 
@@ -144,17 +108,16 @@ cross-references still resolve.
 
 **Building and comparing:**
 
-- **Build the real way.** `make compile` (`uv pip install -e .`), which f2py
+- **Build the real way.** `make compile` (`uv pip install -e .`), or for one of the
+  C libraries gcc with the flags in `setup.py`. f2py
   compiles every `src/ember/_fortran/*.f90` together with `-flto
   -fwhole-program`. A standalone `gfortran one_kernel.f90` does not reproduce
   whole-program IPA and has inverted a result before (component-first tau/q
   layout looked +14% faster in an isolated 2-file build, +42% *slower* in the
   real build).
-- **Arms are not all built into one `.so`.** Putting every arm in the same
-  program perturbs each other's compilation (unit-level inline budgets) and,
-  if timed round-robin in one process, perturbs each other's cache/phase too.
-  `setup.py` excludes `bench/subroutines/` by default; `EMBER_BENCH_KERNELS=nodal,multall`
-  builds specific ones back in for a targeted comparison.
+- **One version to a build.** Putting every version in the same program perturbs each
+  other's compilation (unit-level inline budgets) and, if timed round-robin in one
+  process, perturbs each other's cache/phase too. Swap builds with `run_so_ab.sh`.
 - **Rule 9 -- fingerprint the baseline, don't time it.** `codegen_gauge.py`
   hashes a symbol's normalised machine code. Launch-to-launch timing noise is
   ~0.4%, the same order as effects under investigation; codegen identity is
@@ -220,11 +183,11 @@ cross-references still resolve.
   state actually exercises.** `build_duct_grid` is axially straight
   (`Vr = Vt = 0`), so the j- and k-face mass fluxes are *identically* zero
   there -- a wrong j/k-face kernel would pass that gate silently. Use
-  `residual_arms.swirl()` (seeds cross-stream momentum to ~5% of axial) to
+  a state with cross-stream momentum, or the random fields of `tests/test_march.py`
+  and `tests/test_visc.py`, to
   make every term in every helper non-degenerate before gating.
 - **Rule 6 -- any direct write to solver state must be followed by the cache
-  invalidation the solver would do.** `swirl()` writes `conserved_nd`
-  directly; arms that re-derive primitives from `cons` (production) don't
+  invalidation the solver would do.** After a direct write to `conserved_nd`, arms that re-derive primitives from `cons` (production) don't
   notice a missing invalidation, but arms that read cached nodal arrays
   (`vx`/`vr`/`vt`/`ho`) will silently solve a *different* state without
   `block.update_cached_conserved()` afterward -- a phantom "bug" that isn't
@@ -316,42 +279,25 @@ cross-references still resolve.
 ## Quick recipes
 
 ```bash
-# Fast correctness pre-flight (no timing) before trusting anything below
-uv run python bench/residual_arms.py --ncell 300000
+# Correctness, before trusting anything below
+uv run pytest tests/test_march.py tests/test_visc.py
 
-# Fingerprint-verify the baseline before any cross-build comparison
-uv run python bench/codegen_gauge.py set_residual_
+# One arm, launch-replicated (the diagnostic number), serial then 8 ranks
+bench/run_prod_baseline.sh 10 1 1000000 30 residual
+bench/run_prod_baseline.sh 10 8 1000000 30 residual
 
-# One arm, launch-replicated (the diagnostic number)
-taskset -c 0 bench/run_prod_baseline.sh 10 1 1000000 30 prod
-
-# Every residual arm (all production), launch-outer/arm-inner
-bench/run_all_arms.sh
-
-# The IRS variants, which do need their arms built in
-EMBER_BENCH_KERNELS=all EMBER_MARCH="-march=native -mtune=native" make compile
-KERNEL=irs ARMS="irs irsna irsnat irstr" bench/run_all_arms.sh
+# A candidate against production: build both, copy the .so of each aside, then
+BUILDS="base=/tmp/base.so cand=/tmp/cand.so" LIB=_march_kernels ARM=residual \
+    NRANKS=8 bench/run_so_ab.sh
 
 # How many reps does a launch actually need?
 taskset -c 0 uv run python bench/bench_rep_convergence.py \
-    --ncell 1000000 --reps 2000 --arm prod
+    --ncell 1000000 --reps 2000 --arm residual
 
 # Serial vs OpenMP codegen: link-stage reports of both builds, then diff
 # per source line (look for lost vectorization and new alias versioning)
 EMBER_OPENMP=0 EMBER_OPT_REPORT=/tmp/serial.txt make compile
 EMBER_OPT_REPORT=/tmp/omp.txt make compile
-
-# One-factor-at-a-time compiler flag sweep
-bench/run_flag_sweep.sh                       # serial screen
-MODE=contended bench/run_flag_sweep.sh
-
-# Viscous pass: the pair, its two phases, and the j-panel sweep. All
-# production -- the fused/volume ladder that got here is gone, and the arms
-# under subroutines/ that measured it no longer compile (see "Arms are
-# snapshots" above).
-bench/run_visc_baseline.sh 10 30
-KERNEL=viscpair ARMS="prod p1 k2 jbw8 jbw4096" NRANKS=8 NCELL=1000000 \
-    RESULTS=bench/results/viscpair_prod_8rank.jsonl bench/run_all_arms.sh
 ```
 
 ---
@@ -360,7 +306,7 @@ KERNEL=viscpair ARMS="prod p1 k2 jbw8 jbw4096" NRANKS=8 NCELL=1000000 \
 
 Condensed record of what changed `src/ember/_fortran/viscous.f90` and
 `residual.f90` (and the RK multigrid path in `scree.f90`/`distribute.f90`)
-into their current shape, and what was tried and didn't work. Full
+into the shape they had when C replaced them, and what was tried and didn't work. Full
 blow-by-blow investigation narrative, per-size A/B tables, and rejected
 prototype code are not reproduced here -- recover them from git history
 (`docs/dev/viscous_kernels.md`, deleted when this directory replaced it) if
@@ -368,6 +314,91 @@ you need the detail. This section is deliberately a summary: what changed,
 the headline number, and where it lives.
 
 ### Adopted (shipped in production today)
+
+- **Residual, its smoothing, the multigrid and the march in one C library**
+  (`_march_c/march.c`, called through ctypes by `ember/_march.py`). Replaces
+  `set_residual`, the IRS smoothers and the `rk_*`, `scree_*` and `mg_*`
+  kernels in the solver, so entries below on those are history. What it does
+  differently, in order of worth:
+  - The nine numbers that a node adds to each face sum are formed once, not at
+    each of its 12 faces, and all three faces of a cell are done in one loop.
+  - The i solve and the k elimination of the smoothing run inside the walk, and
+    the j solve and k substitution in one pass after it, which also makes the
+    2x2x2 sums the multigrid restricts. The march no longer reads the fine
+    residual twice, nor the scree history to restrict it.
+  - The coarse time steps are formed once a step, not at every stage.
+  - The scatter goes over j panels, and leaves the `W` of the lagged correction
+    as it goes, in place of a pass after it. `capture` is one pass, not two.
+  Kernels alone at 1M cells (`residual_arms.py`'s arms against the C, 3
+  launches serial, 2 at 8 ranks): residual **-23% serial, -10% at 8 ranks**;
+  with smoothing -20% and -9%, before `STRIP` went from 32 to 64.
+  Lessons:
+  - **Sweep the sizes.** The first version was 14-20% faster a step at 300k and
+    1M and no faster at 2M: the i solve took rows in eights and the rest one at
+    a time, and only at 2M was a panel (12 rows) no multiple of 8. It now takes
+    lines of any rows and components together. Two guesses at the cause, both
+    prefetching, were wrong; a profile by function found it.
+  - **A strip narrower than a row defeats the hardware prefetcher on its
+    output.** The coarse sums write one cache line a row, and cost 3.9 ns/cell
+    at 8 ranks until fetched a layer ahead, then 1.2. The same trick on the
+    residual itself made it slower.
+- **`Grid.smooth` in one pass, in C** (`smooth` in `_march_c/march.c`). The
+  Fortran wrote three nodal arrays of sensor factors, then for each component
+  built the change in a fourth and added it in another pass. Now each row is
+  finished at once, in place, from a ring of the last three planes of a j panel;
+  constant factors are the same kernel. Alone, serially: adaptive **-30% at 1M
+  and -41% at 2M**, constant -25% and -19%. After a Runge--Kutta step the
+  cached pressure and temperature it senses on are out of date, and were evaluated
+  again: 12 ns/cell serial, of which 9 for the internal energy (7 the kinetic
+  energy, in numpy) and 3 in the `Fluid`; the fused `Block.update_primitive` takes
+  5.7. Now the solver passes it those of the last stage, as the scree march always
+  has. On the LS-89 vane at exit Mach numbers 0.84 and 0.95 that moves no pressure
+  by more than 0.02% of the inlet stagnation pressure, nor the convergence.
+- **The viscous force in one walk, in C** (`_visc_c/visc.c`, called by
+  `ember/_visc.py`). Replaces `set_tau_q_faces` and `set_visc_force` in the solver,
+  so entries below on those are history. The physics is the same, and the force
+  agrees with the Fortran to 5e-5 of its largest value, and with a double precision
+  reference to 3e-6. `update_sources`, ns/cell, from the whole steps below:
+
+  | cells | serial | 8 ranks |
+  | --- | --- | --- |
+  | 100k | 78 -> 73 (-7%) | 109 -> 73 (-33%) |
+  | 300k | 64 -> 44 (-31%) | 79 -> 51 (-36%) |
+  | 1M | 60 -> 45 (-25%) | 69 -> 51 (-26%) |
+  | 2M | 64 -> 46 (-28%) | 74 -> 63 (-15%) |
+
+  - A cell's stress and its flows through its three near faces share the sums over
+    its corners. The work on a run of 32 cells is a chain of short loops.
+  - The stress in the cells at the ends is found first only at the ends that meet a
+    neighbour or a cusp, not at all six: 2.5 ns/cell from 6.5.
+  - The force alone is 50 -> 41 serial and 53 -> 42 at 8 ranks at 1M. At 100k, 24 cells
+    along i, it is slower, 49 -> 55, and only the cheaper ends make up for it.
+  Lessons:
+  - **It is bound by latency and not by operations.** One loop with everything in it
+    took 637 cycles for 8 cells, where a model of the core gives 353. Fewer
+    instructions did nothing; splitting the loop, 32 cells at a time, did.
+  - **Runs of cells must be the inner loop, not blocks of runs.** With the rows of a
+    panel inside a run the hardware prefetcher finds no stream: 67 to 100 ns/cell.
+  - Halving each flow between the cells at its two sides, so that less is carried,
+    costs more arithmetic than it saves memory: 5 to 10 ns/cell worse, with the sums
+    carried in k or formed again.
+- **Whole step, the three entries above together** (2026-12-30, against `38b228c`;
+  duct, solver defaults, `cfl` 2 for RK and 0.3 for scree; ns/cell/step, medians of
+  2 or 3 launches, serial and 8 ranks on one socket). The last column is what the
+  viscous force alone gives, serial and at 8 ranks:
+
+  | case | serial | 8 ranks | viscous alone |
+  | --- | --- | --- | --- |
+  | RK, 100k | 495 -> 432 (-13%) | 662 -> 556 (-16%) | -2%, -7% |
+  | RK, 300k | 434 -> 309 (-29%) | 606 -> 454 (-25%) | -5%, -4% |
+  | RK, 1M | 379 -> 288 (-24%) | 553 -> 429 (-22%) | -5%, -4% |
+  | RK, 2M | 448 -> 338 (-25%) | 594 -> 455 (-23%) | -3%, -2% |
+  | scree, 1M | 130 -> 105 (-19%) | 202 -> 146 (-28%) | -2%, -2% |
+
+  At 1M and 8 ranks the smoothing went from 65 to 19, the march from 131 to 95, the
+  viscous force from 69 to 51 and the capture from 24 to 11. The residual only went
+  from 217 to 207, though it now makes the coarse sums too: it is bound by the memory
+  it must read.
 
 - **Node-velocity planes in `set_visc_force`** (`vel_plane`, `visc.c`'s
   `ember_visc_stage1_vel`, `viscous.f90`). Every node's (Vx, Vr, Vt) was
@@ -830,6 +861,23 @@ the headline number, and where it lives.
 
 ### Rejected or negative results worth remembering
 
+- **Forming the face areas in the residual walk, not reading them** (`march.c`,
+  2026-12-30, 1M cells, ns/cell a call). Three nodal coordinates in place of nine
+  numbers a cell cuts what the walk moves by about a quarter, and it is slower:
+
+  | | serial | 8 ranks | 8 ranks, smoothed |
+  | --- | --- | --- | --- |
+  | areas read, as now | 19.4 | 24-26 | 36-39 |
+  | areas formed | 23.6 | 27-29 | 39-47 |
+  | the best of six variants | 22.9 | 26 | 38-44 |
+  | no areas at all: neither read nor formed | 16.4 | 21 | 35-36 |
+
+  The last row gives wrong flows, but is the most that could be won: 3 ns of 38 where it
+  matters, while forming three areas a cell takes about 7. The nine numbers come in as
+  three streams that the prefetcher follows, so they cost little. Try the bound first.
+  Precision is no obstacle: as the cross product of the mean edges of a face, in differences
+  of neighbours, single precision is good to 1.5e-7 of the face area at any aspect ratio,
+  where the cross product of its diagonals loses up to 5e-5.
 - **Viscous stage 1, two follow-ups to the C port** (`visc.c`, 8 ranks, 1M
   cells, 6 launches, `results/visc_c_mixlen_ab_*_1000000.jsonl`). (1) Moving
   the mixing length and laminar weight (two more 8-corner sums, over `wdist`

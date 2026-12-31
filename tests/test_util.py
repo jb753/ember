@@ -1314,6 +1314,29 @@ def test_bcast_if_needed_broadcasts_when_shape_differs():
     np.testing.assert_array_equal(out, np.broadcast_to(a, (3, 5)))
 
 
+@pytest.mark.parametrize("alias", [False, True], ids=["apart", "in-place"])
+@pytest.mark.parametrize("m", [2, 5])
+@pytest.mark.parametrize(
+    "lead",
+    [(4, 3, 1), (1, 1, 6), (4, 1, 1), (4, 3, 6), (1, 3, 6)],
+    ids=["over-k", "over-ij", "over-jk", "full", "over-i"],
+)
+def test_matvec_into_out_matches_einsum(lead, m, alias):
+    """Every broadcast with a kernel of its own, and two that fall back.
+
+    Three axes of different lengths, so a kernel that is handed the wrong axis
+    cannot come out right. The output may be the input vectors themselves.
+    """
+    rng = np.random.default_rng(0)
+    A = np.asfortranarray(rng.random((*lead, m, m)), np.float32)
+    b = np.asfortranarray(rng.random((4, 3, 6, m)), np.float32)
+    want = np.einsum("...ij,...j->...i", A, b)
+    out = b if alias else np.empty_like(b)
+
+    assert util.matvec(A, b, out=out) is out
+    np.testing.assert_allclose(out, want, rtol=1e-6)
+
+
 class TestUnwrapMeridional:
     """Test unwrap_meridional function.
 

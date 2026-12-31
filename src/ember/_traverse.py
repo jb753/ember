@@ -28,11 +28,11 @@ sides, and the few surfaces cut alone.
 import itertools
 
 import numpy as np
-from pykdtree.kdtree import KDTree
 
 import ember.cut
 import ember.fortran
 import ember.grid
+from ember._kdtree import KDTree
 from ember.nonmatch import NonMatchPatch
 from ember.nonreflecting import NonReflectingPatch
 from ember.notwall import NotWallPatch
@@ -45,6 +45,11 @@ F32 = np.float32
 # have the solid wedge between them, which has no grid, so for a cut it is a
 # solid like a wall. A probe changes nothing and is ignored.
 _OPEN = (PeriodicPatch, NonMatchPatch, NonReflectingPatch, NotWallPatch)
+
+# The fraction of the cut's area through partly crossed blocks that its pieces
+# may seem to leave out, for the curvature of the grid lines: under 4e-4 of it on
+# the meshes of a turbine stage and a compressor cascade.
+_COVER_TOL = 5e-3
 
 
 def _distance(xr_cut, block):
@@ -685,6 +690,35 @@ def _fill(tri, L, R, factor, ix, pitch):
     return out
 
 
+def _check_covered(tri, pieces, ix, pitch, xr_nd):
+    """Refuse a cut whose `pieces` leave out some of the ragged blocks' triangles.
+
+    `pieces` are the exact patches of those blocks and the holes filled. They
+    can close round the pitch, or run from blade to blade, over part of the span
+    alone, where the cut leaves the grid part-way up it or blocks are split
+    across it. The rest then lies above or below them, not in a gap between
+    them. Areas are over arc length and theta, where the cut lies flat, so those
+    of the pieces add up to the triangles' but for the curvature of grid lines.
+    """
+
+    def cross(p, q):
+        return np.abs(p[..., 0] * q[..., 1] - p[..., 1] * q[..., 0]).sum()
+
+    zt = np.stack([tri["z"], tri["tn"]], axis=-1)[tri["faces"]]
+    area = cross(zt[:, 1] - zt[:, 0], zt[:, 2] - zt[:, 0])
+    covered = 0.0
+    for piece in pieces:
+        z = _arc(xr_nd, piece[..., ix[:2]].reshape(-1, 2)).reshape(piece.shape[:2])
+        q = np.stack([z, piece[..., ix[2]].astype(float) / pitch], axis=-1)
+        covered += cross(q[1:, 1:] - q[:-1, :-1], q[1:, :-1] - q[:-1, 1:])
+    if covered < (1.0 - _COVER_TOL) * area:
+        raise ValueError(
+            "The cut's structured pieces leave part of it out: it leaves the grid "
+            "part-way up the span, or meets blocks split across the span. "
+            "ember.cut.unstructured can cut it."
+        )
+
+
 def _side(chain, Z, T, col, shift=0.0, pitch=0.0, ix=None):
     """A chain's column as a hole side, `shift` pitches on."""
     d = chain[:, col].astype(F32).copy()
@@ -1107,7 +1141,7 @@ def traverse(grid, xr_cut, factor=1, untwist=0, cache=None):
     xr_cut = np.asarray(xr_cut, dtype=float)
     xr_ext = ember.cut._extend_ends(xr_cut, ember.cut._CUT_EXTEND)
 
-    patches, ragged, touched = [], [], []
+    patches, ragged, partial, touched = [], [], [], []
     for bid, block in enumerate(grid):
         if not ember.cut._cut_reaches_block(xr_ext, block):
             continue
@@ -1120,6 +1154,7 @@ def traverse(grid, xr_cut, factor=1, untwist=0, cache=None):
         touched.append(block)
         if status == "ragged":
             ragged.append((block, crossings))
+            partial += ps
         patches += ps
     if not touched:
         raise ValueError("The cut does not cross the grid.")
@@ -1181,7 +1216,10 @@ def traverse(grid, xr_cut, factor=1, untwist=0, cache=None):
                 "The cut does not close round the pitch: it meets a blade or "
                 "other solid, which structured_multiblock can cut."
             )
-        pieces.append(_fill(tri, L, R, factor, ix, pitch)[:, 1:-1])
+        partial.append(_fill(tri, L, R, factor, ix, pitch))
+        pieces.append(partial[-1][:, 1:-1])
+    if tri is not None:
+        _check_covered(tri, partial, ix, pitch, xr_nd)
     first = order[0][0][:, :1].copy()
     first[..., ix[2]] += F32(pitch)
     sheet = np.concatenate(pieces + [first], axis=1)
@@ -1422,7 +1460,7 @@ def _row_multiblock(grid, xr_cut, factor=1, untwist=0):
             refused = exc
 
     # The exact patches again, now marking their nodes on solid faces
-    patches, ragged = [], []
+    patches, ragged, partial = [], [], []
     for block in touched:
         crossings = cache[id(block)]
         ps, status, _ = block_patches(
@@ -1431,6 +1469,7 @@ def _row_multiblock(grid, xr_cut, factor=1, untwist=0):
         patches += ps
         if status == "ragged":
             ragged.append((block, crossings))
+            partial += ps
     if not patches:
         raise refused
     tmpl = touched[0]
@@ -1468,8 +1507,10 @@ def _row_multiblock(grid, xr_cut, factor=1, untwist=0):
             )
         else:
             L["d"], R["d"] = L["d"][:, :sc], R["d"][:, :sc]
-            fill = _fill(tri, L, R, factor, ix, pitch)[:, 1:-1]
+            partial.append(_fill(tri, L, R, factor, ix, pitch))
+            fill = partial[-1][:, 1:-1]
             gaps.append(np.concatenate([fill, np.zeros((*fill.shape[:2], 1), F32)], -1))
+    _check_covered(tri, partial, ix, pitch, xr_nd)
 
     # Each sheet runs from one solid to the next, or once round the pitch
     solid = [q for q, g in enumerate(gaps) if isinstance(g, str)]

@@ -35,20 +35,7 @@ GFORTRAN_VERSION=$(gfortran --version | head -n 1)
 echo "gfortran: $GFORTRAN_VERSION"
 
 # Check Fortran source files syntax (run in temp dir to avoid .mod files in project root)
-# Module-defining files must be compiled before their users: gfortran
-# resolves `use` against a .mod produced earlier in the same invocation. This
-# is a non-issue for src/ember/_fortran/ specifically: every production file
-# there that `use`s a helper module (residual.f90 -> residual_helpers,
-# viscous.f90 -> viscous_helpers) defines that module IN THE SAME FILE, so a
-# plain alphabetical glob is always self-sufficient -- no cross-file provider
-# ordering is needed here. Experimental benchmark kernels that DO split a
-# kernel from its shared helpers live under bench/subroutines/ instead, are
-# not globbed by this check at all, and don't need one either: they're only
-# ever compiled by `make compile EMBER_BENCH_KERNELS=...`, where f2py's meson
-# backend does real dependency-graph resolution and doesn't care about file
-# order (see setup.py's select_bench_kernels()).
-#
-# Stale .mod files are a separate, still-real hazard: running
+# Stale .mod files are a hazard: running
 # `gfortran -fsyntax-only` from the repo root drops .mod files there, and a
 # later check can resolve `use` against a stale .mod and pass (or fail)
 # wrongly even after the source was reverted or changed. Delete stray *.mod

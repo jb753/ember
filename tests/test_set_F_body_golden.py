@@ -165,8 +165,8 @@ STALE_GRIDS = {
 def test_update_sources_leaves_nothing_stale(kind, inviscid):
     """update_sources rebuilds every element of F_body, whatever it held.
 
-    The viscous pass zeroes only the mass component and relies on
-    set_visc_force ASSIGNING the other four over every cell. A cell the
+    The viscous pass zeroes only the mass component and relies on the viscous
+    force being ASSIGNED to the other four over every cell. A cell the
     viscous walk missed would keep whatever the buffer held before, so the
     buffer is poisoned with NaN and the result must match a fresh build.
     """

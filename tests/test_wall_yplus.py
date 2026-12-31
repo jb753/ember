@@ -1,26 +1,21 @@
 """``ember.block_util.wall_yplus`` against an independent numpy reference.
 
-``wall_yplus_field`` (``_fortran/viscous.f90``) shares its Re/skin-friction
-core (``wall_core``) with ``set_visc_force``'s own wall function (``wall_func``)
--- see that file's module docstring for the extraction -- so this test exists
-to gate the NEW half of that split (``wall_yplus``/``wall_yplus_iface/jface/
-kface``/``wall_yplus_field``), not to re-litigate ``wall_func`` itself, which
-``tests/test_viscous_cusp_seam.py`` and the viscous golden tests already cover.
+It comes from the same C as the wall function of the viscous force
+(``_visc_c/visc.c``), which ``tests/test_visc.py`` compares as a whole; this is
+the report of y+ on a block as :func:`ember.block_util.wall_yplus` gives it.
 
-Method: an expression-for-expression numpy transcription of ``wall_core`` and
-the ``iface``/``jface``/``kface`` corner-averaging helpers it is built on (same
-spirit as ``test_viscous_cusp_seam.py``'s ``_kface_flow`` transcription),
-compared against ``ember.block_util.wall_yplus(block)`` on all six wall faces
+Method: an expression-for-expression numpy transcription of the wall function
+and the means over corners that it is built on (same spirit as
+``test_viscous_cusp_seam.py``'s ``_kface_flow`` transcription), compared against ``ember.block_util.wall_yplus(block)`` on all six wall faces
 of a single rotating, sheared block whose i-faces are frictionless
 (:class:`~ember.inviscid.InviscidPatch`) and whose j/k faces are left as the
 default no-slip walls -- exercising both the "zero on non-wall cells" path
 and the "nonzero, correctly-valued on wall cells" path in one fixture.
 
 Being a transcription, this pins the formula by duplicating it: it cannot say
-whether ``wall_core`` computes the right thing, only whether it still computes
+whether it computes the right thing, only whether it still computes
 the same thing. ``tests/test_wall_function_limits.py`` is the complement,
-asserting the physical identities the formula has to satisfy. It is also the
-only test that reaches the ``Re < RE_SMALL`` branch -- this fixture's
+asserting the physical identities the formula has to satisfy. This fixture's
 production ``MU`` puts every face at ``Re ~ 1e5-1e7``, so ``_wall_core_np``'s
 ``small`` arm below is never evaluated here.
 """
@@ -38,8 +33,8 @@ SHAPE = (7, 9, 9)
 NB = 36
 MU = 1.8e-5  # production magnitude, as in test_viscous_cusp_seam/phases_golden
 
-# Curve-fit constants and Re threshold, transcribed from wall_core in
-# viscous.f90 -- must match exactly, this is the thing under test.
+# Curve-fit constants and Re threshold, transcribed from friction_fit in
+# visc.c -- must match exactly, this is the thing under test.
 RE_SMALL = 127.53373025
 A1, A2, A3 = -1.767e-3, 3.177e-2, 2.5614e-1
 
@@ -76,7 +71,7 @@ def _build_block():
 
     Geometry and flow field follow ``test_viscous_cusp_seam.py``'s fixture.
     Deliberately non-degenerate in every velocity component and in r, so
-    every term in ``wall_core`` (V, d, Re, both cf branches if they occur,
+    every term in it (V, d, Re, both cf branches if they occur,
     r for the swirl-work term) is actually exercised.
     """
     pitch = 2.0 * np.pi / NB
@@ -128,7 +123,7 @@ def _build_block():
 def _wall_core_np(
     r, dA0, dA1, dA2, vol, Omega_block, Omega_wall, mu, rho, Vx, Vr, Vt, law
 ):
-    """numpy transcription of viscous_helpers' wall_core, through y+.
+    """numpy transcription of the wall function, through y+.
 
     float64 throughout (the block's own arrays are float32; cast up before
     the divide-heavy tail so this reference isn't itself precision-limited).
@@ -158,8 +153,7 @@ def _wall_core_np(
 
 def _wall_yplus_reference(block, law):
     """Build the six reference face arrays from the block's raw numpy state,
-    following wall_func_iface/jface/kface's exact index conventions (see
-    each call site in set_visc_force)."""
+    from the velocity at the first nodes off each wall."""
     r = np.asarray(block.r, dtype=np.float64)
     rho = np.asarray(block.rho, dtype=np.float64)
     Vx = np.asarray(block.Vx, dtype=np.float64)
@@ -293,8 +287,7 @@ def test_shapes_match_ijk_wall_visc():
     """Each face array's shape matches its own face plane, i.e. the
     corresponding ``ijk_wall_visc`` array's shape with its broadcastable
     leading/middle singleton axis (added there for splatting into the
-    Fortran call, see ``Block.ijk_wall_visc``'s docstring) squeezed out --
-    ``wall_yplus_field``'s outputs are plain rank-2 Fortran arrays."""
+    kernels, see ``Block.ijk_wall_visc``'s docstring) squeezed out."""
     block = _build_block()
     got = ember.block_util.wall_yplus(block)
     wall = block.ijk_wall_visc
@@ -308,7 +301,7 @@ def test_shapes_match_ijk_wall_visc():
 
 def test_zero_on_frictionless_i_faces():
     """The i-faces carry InviscidPatch (frictionless): walli1/wallni == 1.0
-    (free), so wall_yplus_field must leave those two arrays at their initial
+    (free), so wall_yplus must leave those two arrays at their initial
     zero fill, bitwise -- exercising the "non-wall cells stay zero" path."""
     block = _build_block()
     wall = block.ijk_wall_visc
@@ -322,7 +315,7 @@ def test_zero_on_frictionless_i_faces():
 
 def test_nonzero_on_default_noslip_jk_faces():
     """j/k faces carry no patch -> default no-slip walls (wallj1/wallk1 ==
-    0.0), so wall_yplus_field must actually compute y+ there, not leave the
+    0.0), so wall_yplus must actually compute y+ there, not leave the
     zero fill -- exercising the "wall cells get a real value" path before
     the numeric-agreement check below."""
     block = _build_block()
@@ -352,5 +345,5 @@ def test_matches_reference_on_wall_faces(law):
             ref_val,
             rtol=1e-4,
             atol=1e-6,
-            err_msg=f"{key}: wall_yplus_field disagrees with the numpy reference",
+            err_msg=f"{key}: wall_yplus disagrees with the numpy reference",
         )

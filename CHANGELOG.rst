@@ -5,6 +5,30 @@ ember roughly follows `semantic versioning <https://semver.org/>`_ starting at
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.
 
+.. _v0.10.2:
+
+0.10.2 (2026-12-31)
+-------------------
+
+* Provide a wheel for `Pyodide <https://pyodide.org>`_, to run ember in a web browser
+* Fix ``structured_traverse`` and ``structured_multiblock`` silently omitting
+  part of a cut where it leaves the grid part-way up the span or blocks are
+  split across the span
+* Make the solver about a quarter faster on blocks of 300,000 cells or more, and
+  about 15% faster on blocks of 100,000, by using C kernels
+* Fix a march with ``Solver.n_stage = 0`` starting from what a Runge--Kutta march of
+  the same grid had left in memory. Its first step is also no longer of double size
+* Sense shocks for ``Solver.adaptive_smoothing`` on the pressure and temperature of
+  the last Runge--Kutta stage, not evaluated again after it
+* Turn off the damping of slow swings in ``ImplicitSolver`` by default.
+  For a flow that swings, set ``gain_filt`` to 0.0125 as before
+* Add ``equation`` to ``ConvergenceHistory.check_convergence``, to choose the residual it
+  reads. It raises an error if the history does not hold that residual
+* Document the plugins that run SU2, Turbostream and TBLOCK on a grid, and how to write
+  a new one
+* Add benchmarks against TBLOCK and SU2 to the documentation, with a script to rerun the
+  one against SU2
+
 .. _v0.10.1:
 
 0.10.1 (2026-12-30)

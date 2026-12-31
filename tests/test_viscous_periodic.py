@@ -16,7 +16,7 @@ The seam (theta = 0) is placed at a generic phase (pi/4 offset) so that a
 non-transparent boundary cannot be masked by the field being even or odd about
 the seam.
 
-What crosses the seam is O(surface): ``set_tau_q_faces`` writes each boundary
+What crosses the seam is O(surface): ``_visc.shell`` writes each boundary
 face's own tau/q into layer 0 of its buffer and a ``(2*wall - 1)`` ghost into
 layer 1, and ``exchange_faces`` overwrites layer 1 with the partner's layer 0
 wherever a patch connects. So these tests gate the whole seam mechanism, and

@@ -16,11 +16,13 @@ import hashlib
 import importlib.util
 import json
 import runpy
+import sys
 import urllib.error
 from pathlib import Path
 
 import pytest
 
+import ember.implicit
 import ember.solver
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,17 +50,25 @@ def test_there_are_examples():
 @pytest.mark.parametrize("script", SCRIPTS, ids=lambda path: path.stem)
 def test_example_runs(script, monkeypatch):
     """Nothing the script calls has changed under it."""
+    if sys.platform == "emscripten" and "fetch(" in script.read_text(encoding="utf-8"):
+        pytest.skip("Pyodide has no TLS to download a mesh with")
     matplotlib = pytest.importorskip("matplotlib")
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    solve, n_solve = ember.solver.Solver.run, []
+    n_solve = []
 
-    def solve_briefly(self, grid):
-        n_solve.append(self.n_step)
-        return solve(dataclasses.replace(self, n_step=2, n_step_avg=1), grid)
+    def shorten(solver, **settings):
+        solve = solver.run
 
-    monkeypatch.setattr(ember.solver.Solver, "run", solve_briefly)
+        def solve_briefly(self, grid):
+            n_solve.append(self.n_step)
+            return solve(dataclasses.replace(self, n_step=2, **settings), grid)
+
+        monkeypatch.setattr(solver, "run", solve_briefly)
+
+    shorten(ember.solver.Solver, n_step_avg=1)
+    shorten(ember.implicit.ImplicitSolver, n_levels=0)
     monkeypatch.setattr(plt, "show", lambda: None)
     try:
         runpy.run_path(str(script))
@@ -86,7 +96,9 @@ def test_example_output_is_of_these_defaults(script):
     made = example_defaults.read_record(MADE, script)
     assert made is not None, f"No solver settings recorded for {script.name}."
     # Through JSON, as the record went
-    now = json.loads(json.dumps(example_defaults.solver_defaults()))
+    now = json.loads(json.dumps(example_defaults.solver_defaults(script)))
+    assert now, f"{script.name} makes no solver that is known of."
+    assert made.keys() == now.keys(), f"{script.name} now makes other solvers."
     changed = [
         f"{kind}.{key}: {made[kind].get(key)} -> {now[kind].get(key)}"
         for kind in now
@@ -100,10 +112,13 @@ def test_example_output_is_of_these_defaults(script):
     )
 
 
-def test_changed_default_reruns_example(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "call, kind", [("Solver()", "solver"), ("ImplicitSolver()", "implicit_solver")]
+)
+def test_changed_default_reruns_example(call, kind, tmp_path, monkeypatch):
     """A build drops the hash of what it must rerun, and records what has been run."""
     script = tmp_path / "run_it.py"
-    script.write_text("pass\n")
+    script.write_text(f"{call}\n")
     hashed = tmp_path / "run_it.py.md5"
     # Of the text, as sphinx-gallery does: Windows writes another line ending
     digest = hashlib.md5(script.read_text(encoding="utf-8").encode()).hexdigest()
@@ -113,9 +128,10 @@ def test_changed_default_reruns_example(tmp_path, monkeypatch):
     example_defaults.drop_stale(tmp_path, [script])
     assert hashed.exists()
 
-    defaults = example_defaults.solver_defaults()
-    defaults["solver"]["cfl"] += 1.0
-    monkeypatch.setattr(example_defaults, "solver_defaults", lambda: defaults)
+    defaults = example_defaults.solver_defaults(script)
+    assert list(defaults) == [kind, kind.replace("solver", "soft")]
+    defaults[kind]["cfl"] += 1.0
+    monkeypatch.setattr(example_defaults, "solver_defaults", lambda script: defaults)
     example_defaults.drop_stale(tmp_path, [script])
     assert not hashed.exists()
 

@@ -724,7 +724,7 @@ At 1M nodes, serial, from the structured grid to the first step: 69 s before and
 | Viscous terms | 21 | 1 |
 
 What belongs to any unstructured mesh was in `src/ember/_mesh/unstructured_setup.f90`, since removed, and built apart from the solver so as not to change
-how that compiles. What is only for the trial is in `bench/implicit_trial/setup.c`. Of the 8 s left in the march, 2 are the check
+how that compiles. What is only for the trial was in `bench/implicit_trial/setup.c`. Of the 8 s left in the march, 2 are the check
 that the smoothing is stable, which runs the filter 30 times.
 
 ## The loss and the trailing edge on the compressor
@@ -1130,6 +1130,11 @@ over 40 steps by default. Cooling and non-matching joins are refused.
 **Other systems.** 2026-12-28. The header has only what the C uses, as pairs of registers of four. Every operation was run on x86 and on an emulated ARM processor with the same 600 sets
 of numbers, infinities and ties of rounding among them, and gave the same bits. A `long` is 32 bits on Windows, so every whole number from Python is an `int64_t`. ARM Macs pack
 arguments on the stack by size, so none may be declared an `int` either. `.github/workflows/ports.yml` builds and tests this part alone, on pushes to a branch called `ports`.
+
+**Web browsers.** 2026-12-31. `_implicit_c/avx2_on_wasm.h` does the same for WebAssembly, for the Pyodide wheel. It has no fused multiply-add, so a product is rounded first, and no half
+precision, which is made of whole numbers. Compared with x86 on 3000 sets of numbers, and all 65536 halves, every operation gave the same bits, the fused ones against a product and
+a sum. Pointers have 32 bits there, so those that Python writes to a structure are `np.uintp`. On one thread and a grid of 97k nodes a duct takes 2.2 times as long as native, with the
+same error of mass flow. Making the subnormal halves without a multiply was no faster.
 
 **Any gas.** The matrix takes two numbers at each node from the fluid: dP/du at constant density over the density, which is gamma - 1 for a perfect gas, and dP/drho at constant
 energy. The viscosity is that of each node as well. Over the range fitted for `examples/run_sco2_cascade.py`,
@@ -1614,6 +1619,29 @@ to make `rf_mix` of from its own mean, and no target is kept. The structured sol
 Damping on the full grid only slows its drift: without it the turbine is within 0.5 per cent of its end at step 355 and not 495. But marches stop at the same step, and the swing of LISA came back
 with the old mixing planes.
 
+### The damping is off by default (2026-12-31)
+
+The damping was for a swing of LISA that the old mixing planes fed. The examples from their guesses,
+with 2500 to 10,000 steps on the full grid, `tol_settle` 0 there, each against its own end. Loss of LISA is of the worst row:
+
+| | Loss within 1 per cent at step, damping on | Off | Loss off where it stops, per cent, on | Off |
+|---|---|---|---|---|
+| Duct | 10 | 10 | 0.07 at 170 | 0.05 at 170 |
+| Cascade | 30 | 205 | 0.52 at 170 | -0.07 at 245 |
+| sCO2 cascade | 70 | 85 | -0.21 at 245 | -0.03 at 295 |
+| Throttled | 150 | 160 | -0.06 at 270 | -0.01 at 270 |
+| LISA | 1465 | 435 | -1.43 at 570 | 0.65 at 520 |
+
+- **None diverged,** and ends are the same to 0.1 per cent in loss, 0.3 in the last row of LISA, which with
+  damping still drifts by that much at step 4000
+- **The cascade swings without it,** by 1 per cent of loss at first and 0.02 for ever
+- **The duct of the tests drifts with it too:** at step 400 the flow is 2 per cent off its end at the worst node, to 0.04
+  without. By step 3000 the two are the same to 3e-5
+- **A matrix every 10 steps, with viscous terms and mean flow of the boundaries every step,** makes no
+  difference to the steps LISA takes, with damping or without
+- The sCO2 cascade needs `cfl_start=1` from its guess; without damping it left the box of its fit at 10
+- **Not run:** the axial turbine, the compressor and the fan
+
 ## What it would take to match the structured solver
 
 **Overtaken by the multigrid above.** Kept for the costs of a single pass.
@@ -1694,6 +1722,7 @@ there may be something in it. Decide after step 1.
 
 ## Where the trial code is
 
-`bench/implicit_trial`, with a README on how to run it. The scripts for the single-pass runs were
-not kept, but their kernels are in `mgl.c`, and `kind=None` there runs plain passes on
+It was in `bench/implicit_trial`, with a README on how to run it, and has been removed: check out
+`v0.10.1` for the last of it. The scripts for the single-pass runs were
+not kept, but their kernels were in `mgl.c`, and `kind=None` there ran plain passes on
 stored blocks.

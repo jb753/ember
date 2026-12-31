@@ -45,8 +45,8 @@ nothing in setting up or solving the flow asks which equation of state it is.
     import ember.fluid
     import ember.grid
     import ember.patch
-    import ember.solver
     from ember.cases import fetch
+    from ember.implicit import ImplicitSolver
     from ember.realgas_fit import fit, sample_coolprop
 
 
@@ -287,22 +287,26 @@ two, which for a perfect gas would have been a formula.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 138-142
+.. GENERATED FROM PYTHON SOURCE LINES 138-145
 
 Solution
 --------
 
-The solver's defaults suit this case as they did the perfect gas.
+The implicit solver, :class:`~ember.implicit.ImplicitSolver`, takes any fluid, and stops
+by itself once the flow has settled. Its CFL number rises to 1000 over the first steps.
+By default it starts from 10, but the flow would then stray outside the box of the fit
+while it is finding its way from the guess, so here it starts from 1.
 
-.. GENERATED FROM PYTHON SOURCE LINES 142-149
+.. GENERATED FROM PYTHON SOURCE LINES 145-153
 
 .. code-block:: Python
 
 
-    solver = ember.solver.Solver(n_step=1000, n_step_avg=250)
+    solver = ImplicitSolver(n_step=1000, cfl_start=1.0)
     history = solver.run(grid)
     assert not history.diverged
 
+    print(f"Settled in {int(history.i_step[-1])} steps")
     print(f"Mass flow error: {history.err_mdot[-1]:.2%}")
 
 
@@ -313,12 +317,13 @@ The solver's defaults suit this case as they did the perfect gas.
 
  .. code-block:: none
 
-    Mass flow error: 0.07%
+    Settled in 290 steps
+    Mass flow error: 0.00%
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 150-156
+.. GENERATED FROM PYTHON SOURCE LINES 154-160
 
 Performance
 -----------
@@ -327,7 +332,7 @@ Cuts from hub to casing half a chord ahead of the blade and half a chord behind 
 give the pressure rise and the loss, each as a fraction of the inlet dynamic head.
 They will be wanted again once the cascade is throttled.
 
-.. GENERATED FROM PYTHON SOURCE LINES 156-175
+.. GENERATED FROM PYTHON SOURCE LINES 160-179
 
 .. code-block:: Python
 
@@ -358,12 +363,12 @@ They will be wanted again once the cascade is throttled.
 
  .. code-block:: none
 
-    Pressure rise 0.410, loss 0.0052, mass flow 51.35 kg/s
+    Pressure rise 0.406, loss 0.0054, mass flow 51.19 kg/s
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 176-182
+.. GENERATED FROM PYTHON SOURCE LINES 180-186
 
 Flow field
 ----------
@@ -372,7 +377,7 @@ A cut at constant radius through the middle of the slab gives the blade-to-blade
 surface, here coloured by Mach number over two passages. The flow speeds up round
 the leading edge, most on the suction side, and then slows towards the exit.
 
-.. GENERATED FROM PYTHON SOURCE LINES 182-201
+.. GENERATED FROM PYTHON SOURCE LINES 186-205
 
 .. code-block:: Python
 
@@ -398,16 +403,16 @@ the leading edge, most on the suction side, and then slows towards the exit.
 
 
 
-.. image-sg:: /auto_examples/images/sphx_glr_run_sco2_cascade_001.png
+.. image-sg:: /auto_examples/images/sphx_glr_run_sco2_cascade_001.svg
    :alt: run sco2 cascade
-   :srcset: /auto_examples/images/sphx_glr_run_sco2_cascade_001.png
+   :srcset: /auto_examples/images/sphx_glr_run_sco2_cascade_001.svg
    :class: sphx-glr-single-img
 
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 202-207
+.. GENERATED FROM PYTHON SOURCE LINES 206-211
 
 A perfect gas has one specific heat. Here it varies by more than a tenth over the
 passage, and is highest where the gas speeds up over the front of the suction side.
@@ -415,7 +420,7 @@ The compressibility factor, by contrast, hardly varies: the gas is everywhere ab
 half as compressible as a perfect gas would be, which changes the flow without
 showing in a picture of it.
 
-.. GENERATED FROM PYTHON SOURCE LINES 207-224
+.. GENERATED FROM PYTHON SOURCE LINES 211-228
 
 .. code-block:: Python
 
@@ -439,16 +444,16 @@ showing in a picture of it.
 
 
 
-.. image-sg:: /auto_examples/images/sphx_glr_run_sco2_cascade_002.png
+.. image-sg:: /auto_examples/images/sphx_glr_run_sco2_cascade_002.svg
    :alt: run sco2 cascade
-   :srcset: /auto_examples/images/sphx_glr_run_sco2_cascade_002.png
+   :srcset: /auto_examples/images/sphx_glr_run_sco2_cascade_002.svg
    :class: sphx-glr-single-img
 
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 225-230
+.. GENERATED FROM PYTHON SOURCE LINES 229-234
 
 The reason is where the gas is. On the plane of pressure and temperature, the state
 at every node of that surface lies just past the critical point, near which the
@@ -456,7 +461,7 @@ specific heat grows without bound. Round the leading edge the gas expands to bel
 the critical temperature, but at a pressure under that of saturation, so it stays a
 vapour: this is the corner of the dome the fit box was chosen to keep clear of.
 
-.. GENERATED FROM PYTHON SOURCE LINES 230-245
+.. GENERATED FROM PYTHON SOURCE LINES 234-249
 
 .. code-block:: Python
 
@@ -478,16 +483,16 @@ vapour: this is the corner of the dome the fit box was chosen to keep clear of.
 
 
 
-.. image-sg:: /auto_examples/images/sphx_glr_run_sco2_cascade_003.png
+.. image-sg:: /auto_examples/images/sphx_glr_run_sco2_cascade_003.svg
    :alt: run sco2 cascade
-   :srcset: /auto_examples/images/sphx_glr_run_sco2_cascade_003.png
+   :srcset: /auto_examples/images/sphx_glr_run_sco2_cascade_003.svg
    :class: sphx-glr-single-img
 
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 246-254
+.. GENERATED FROM PYTHON SOURCE LINES 250-258
 
 Throttling
 ----------
@@ -498,7 +503,7 @@ for a compressor towards stall, :meth:`~ember.patch.OutletPatch.set_throttle`
 instead has the outlet find the pressure that passes a mass flow we ask for. Here we
 ask for 5% less, and carry on from the solution we have.
 
-.. GENERATED FROM PYTHON SOURCE LINES 254-259
+.. GENERATED FROM PYTHON SOURCE LINES 258-263
 
 .. code-block:: Python
 
@@ -514,12 +519,12 @@ ask for 5% less, and carry on from the solution we have.
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 260-262
+.. GENERATED FROM PYTHON SOURCE LINES 264-266
 
-The history records the mass flow the throttle measured, which overshoots and then
-settles on the target as the outlet pressure finds its new level.
+The history records the mass flow the throttle measured, which falls slightly past the
+target and then settles on it, as the outlet pressure finds its new level.
 
-.. GENERATED FROM PYTHON SOURCE LINES 262-271
+.. GENERATED FROM PYTHON SOURCE LINES 266-275
 
 .. code-block:: Python
 
@@ -535,22 +540,23 @@ settles on the target as the outlet pressure finds its new level.
 
 
 
-.. image-sg:: /auto_examples/images/sphx_glr_run_sco2_cascade_004.png
+.. image-sg:: /auto_examples/images/sphx_glr_run_sco2_cascade_004.svg
    :alt: run sco2 cascade
-   :srcset: /auto_examples/images/sphx_glr_run_sco2_cascade_004.png
+   :srcset: /auto_examples/images/sphx_glr_run_sco2_cascade_004.svg
    :class: sphx-glr-single-img
 
 
 
 
 
-.. GENERATED FROM PYTHON SOURCE LINES 272-275
+.. GENERATED FROM PYTHON SOURCE LINES 276-280
 
 The outlet pressure has risen to choke back the flow. The inlet static pressure has
-risen with it, as the gas arrives more slowly at the same angle, so the pressure
-rise across the blade is much as it was, but the loss has grown.
+risen with it, as the gas arrives more slowly at the same angle. As fractions of the
+inlet dynamic head, the pressure rise across the blade and the loss are much as they
+were.
 
-.. GENERATED FROM PYTHON SOURCE LINES 275-281
+.. GENERATED FROM PYTHON SOURCE LINES 280-286
 
 .. code-block:: Python
 
@@ -568,10 +574,10 @@ rise across the blade is much as it was, but the loss has grown.
 
  .. code-block:: none
 
-    Outlet pressure 7.298 -> 7.348 MPa
-    Mass flow       51.35 -> 48.73 kg/s
-    Pressure rise   0.410 -> 0.403
-    Loss            0.0052 -> 0.0080
+    Outlet pressure 7.298 -> 7.351 MPa
+    Mass flow       51.19 -> 48.64 kg/s
+    Pressure rise   0.406 -> 0.402
+    Loss            0.0054 -> 0.0054
 
 
 
@@ -579,7 +585,7 @@ rise across the blade is much as it was, but the loss has grown.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (9 minutes 59.169 seconds)
+   **Total running time of the script:** (1 minutes 34.727 seconds)
 
 
 .. _sphx_glr_download_auto_examples_run_sco2_cascade.py:

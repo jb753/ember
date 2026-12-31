@@ -20,7 +20,7 @@ do not register, then hashed. Also reported: instruction count and the
 arithmetic mix, so a mismatch is diagnosable rather than merely alarming.
 
 Usage:
-    uv run python bench/codegen_gauge.py set_residual_ [--so PATH] [--json OUT]
+    uv run python bench/codegen_gauge.py residual [--so PATH] [--json OUT]
     uv run python bench/codegen_gauge.py --compare a.json b.json
 """
 
@@ -200,7 +200,7 @@ def compare(a, b):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("symbol", nargs="?", default="set_residual_")
+    ap.add_argument("symbol", nargs="?", default="residual")
     ap.add_argument("--so", default=None)
     ap.add_argument("--json", default=None)
     ap.add_argument("--compare", nargs=2, default=None)
@@ -211,9 +211,9 @@ def main():
 
     so = args.so
     if so is None:
-        import ember.fortran as F  # noqa: PLC0415 - only without --so
+        from ember import _march  # noqa: PLC0415 - only without --so
 
-        so = F.__file__
+        so = _march._lib._name
     fp = fingerprint(so, args.symbol)
     show(fp)
     if args.json:

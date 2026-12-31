@@ -45,10 +45,10 @@ docs/auto_examples/*
 docs/auto_examples/*.cost.json
 !docs/auto_examples/images
 docs/auto_examples/images/*
-!docs/auto_examples/images/sphx_glr_run_*.png
+!docs/auto_examples/images/sphx_glr_run_*.svg
 !docs/auto_examples/images/thumb
 docs/auto_examples/images/thumb/*
-!docs/auto_examples/images/thumb/sphx_glr_run_*.png
+!docs/auto_examples/images/thumb/sphx_glr_run_*.svg
 docs/sg_execution_times.rst
 
 *.pkl

@@ -1,19 +1,4 @@
-"""Tests for Grid.calculate_wdist() and the node-smearing logic in
-Block._get_wall_nodes.
-
-## Node smearing
-
-A node is a wall if *every* face touching it is a wall. The number of faces
-touching a node depends on its topological position:
-
-  interior  thresh=0  always non-wall (inside the block)
-  face      thresh=8  4 i/j/k-faces touch it; all must be non-wall
-  edge      thresh=4  2 faces touch it; both must be non-wall
-  corner    thresh=3  3 faces touch it; all must be non-wall
-
-Consequence: making one face of a block permeable frees the face-centre
-nodes of that face but leaves edge and corner nodes as walls (they are
-still touched by the adjacent wall faces).
+"""Tests for Grid.calculate_wdist() and the limits of a CuspPatch.
 
 ## calculate_wdist integration
 
@@ -26,14 +11,6 @@ wall, so all nodes on it stay at near-zero distance (float32 KDTree noise,
 < 1e-5).
 
 Test cases:
-Node smearing (via Block._get_wall_nodes):
-- test_smear_no_patches_all_boundary_nodes_are_walls
-- test_smear_interior_nodes_never_walls
-- test_smear_face_centre_freed_by_single_permeable_face
-- test_smear_face_centre_node_needs_all_four_touching_faces_free
-- test_smear_edge_node_freed_only_when_both_adjacent_faces_permeable
-- test_smear_corner_node_freed_only_when_all_three_adjacent_faces_permeable
-
 calculate_wdist integration:
 - test_no_patches_all_walls
 - test_inlet_removes_wall
@@ -113,91 +90,6 @@ def passage_block():
     b.set_t(xrt[..., 2])
     b.set_Nb(Nb)
     return b
-
-
-# ---------------------------------------------------------------------------
-# Node smearing: tests via block._get_wall_nodes() (no KDTree involved)
-#
-# Threshold rules:
-#   interior  thresh=0  always non-wall
-#   face      thresh=8  all 4 touching faces must be non-wall
-#   edge      thresh=4  both touching faces must be non-wall
-#   corner    thresh=3  all 3 touching faces must be non-wall
-# ---------------------------------------------------------------------------
-
-
-def test_smear_no_patches_all_boundary_nodes_are_walls(block):
-    """With no patches every boundary node is a wall node."""
-    wall = block._get_wall_nodes()
-    assert wall[0, :, :].all()
-    assert wall[-1, :, :].all()
-    assert wall[:, 0, :].all()
-    assert wall[:, -1, :].all()
-    assert wall[:, :, 0].all()
-    assert wall[:, :, -1].all()
-
-
-def test_smear_interior_nodes_never_walls(block):
-    """Interior nodes (not on any boundary face) are never wall nodes."""
-    assert not block._get_wall_nodes()[1:-1, 1:-1, 1:-1].any()
-
-
-def test_smear_face_centre_freed_by_single_permeable_face(passage_block):
-    """Nodes interior to a permeable face (not on any edge/corner) become non-wall."""
-    passage_block.patches.append(InletPatch(i=0))
-    wall = passage_block._get_wall_nodes()
-    # Interior of the i=0 face: only one face (i=0) touches these nodes
-    # and it is now permeable, so they are no longer walls
-    assert not wall[0, 1:-1, 1:-1].any()
-    # The rest of the i=0 boundary (edges/corners) still touches other walls
-    assert wall[0, 0, :].all()
-    assert wall[0, -1, :].all()
-    assert wall[0, :, 0].all()
-    assert wall[0, :, -1].all()
-
-
-def test_smear_face_centre_node_needs_all_four_touching_faces_free(block):
-    """A partial patch covering only part of a face does not free its uncovered nodes.
-
-    A non-matching patch rather than an inlet: the rule under test is the
-    permeability smearing, and the characteristic inlet cannot be partial.
-    """
-    _, nj, nk = block.shape
-    # Patch covers only the first half of the j/k extent on i=0
-    block.patches.append(NonMatchPatch(i=0, j=(0, nj // 2 - 1), k=(0, nk // 2 - 1)))
-    wall = block._get_wall_nodes()
-    # Nodes inside the patch footprint (interior, not on any edge) are freed
-    assert not wall[0, 1 : nj // 2 - 1, 1 : nk // 2 - 1].any()
-    # Nodes outside the patch footprint on the same face remain walls
-    assert wall[0, nj // 2 :, :].all()
-
-
-def test_smear_edge_node_freed_only_when_both_adjacent_faces_permeable(passage_block):
-    """An edge node (shared by two faces) is freed only when both faces are permeable."""
-    # Edge at i=0, j=0 is shared by the i=0 and j=0 faces
-    passage_block.patches.append(InletPatch(i=0))
-    # With only i=0 permeable the i=0,j=0 edge nodes are still walls
-    assert passage_block._get_wall_nodes()[0, 0, :].all()
-
-    # Now also make j=0 permeable
-    passage_block.patches.append(PeriodicPatch(j=0))
-    # Interior of the shared edge (not at the corners) is now freed
-    assert not passage_block._get_wall_nodes()[0, 0, 1:-1].any()
-
-
-def test_smear_corner_node_freed_only_when_all_three_adjacent_faces_permeable(
-    passage_block,
-):
-    """A corner node is freed only when all three faces meeting at it are permeable."""
-    # Corner (0, 0, 0) is touched by i=0, j=0, k=0 faces
-    passage_block.patches.append(InletPatch(i=0))
-    passage_block.patches.append(PeriodicPatch(j=0))
-    # Two of three faces permeable: corner is still a wall
-    assert passage_block._get_wall_nodes()[0, 0, 0]
-
-    passage_block.patches.append(NonMatchPatch(k=0))
-    # All three faces permeable: corner is freed
-    assert not passage_block._get_wall_nodes()[0, 0, 0]
 
 
 # ---------------------------------------------------------------------------

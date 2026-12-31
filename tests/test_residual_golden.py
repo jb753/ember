@@ -7,8 +7,8 @@ the body force via ``grid.update_sources`` and
 residual (inviscid face-flux balance + body force) via ``block.residual_nd`` and
 compares it against a committed golden reference.
 
-This locks the numerical output of the inviscid residual kernel (``set_residual``
-in ``residual.f90`` and its face-flow helpers). ``test_known_good`` used to cover
+This locks the numerical output of the inviscid residual kernel
+(``ember._march.residual``). ``test_known_good`` used to cover
 the residual, but it drove removed Fortran entry points; this golden replaces it
 for the production ``residual_nd`` path, so a silent change there would be caught.
 
@@ -137,31 +137,6 @@ def test_residual_matches_golden(region):
     # margin rather than to the exact observed value.
     atol = 2e-5 * float(np.abs(expected).max())
     np.testing.assert_allclose(actual, expected, rtol=3e-4, atol=atol)
-
-
-@pytest.mark.parametrize("kb", [1, 2, 3])
-def test_residual_kb_consistent(kb):
-    """The _KB_SLAB depth must not change the residual.
-
-    Compare each kb against the single-slab kb = nk-1 reference. _KB_SLAB
-    drives both fused tiled kernels: set_residual directly, and
-    set_visc_force inside update_sources, whose F_body feeds the residual
-    assembled here. The per-cell arithmetic is identical for every kb (the
-    slab depth only paces how the direction sweeps interleave), so the
-    comparison is exact -- any difference is a slab bookkeeping bug (plane
-    carry, short last slab). kb=3 exercises a short last slab
-    (nk-1 = 8 = 3+3+2).
-    """
-    nk = SHAPE[2]
-    orig = ember.grid._KB_SLAB
-    try:
-        ember.grid._KB_SLAB = nk - 1
-        ref = _assemble()
-        ember.grid._KB_SLAB = kb
-        out = _assemble()
-    finally:
-        ember.grid._KB_SLAB = orig
-    np.testing.assert_array_equal(out, ref)
 
 
 if __name__ == "__main__":

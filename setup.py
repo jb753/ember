@@ -2,14 +2,21 @@
 
 import os
 import platform
-import re
 import shutil
 import subprocess
 import sys
+import sysconfig
 from pathlib import Path
+
+import numpy
+import numpy.f2py
 from setuptools import setup, Extension
 from setuptools.command.build_ext import build_ext
 import glob
+
+# Whether this is a cross-compilation for Pyodide, which runs Python in a web browser. It
+# is if run by `pyodide build`, as cibuildwheel does.
+WASM = "wasm32" in sysconfig.get_platform()
 
 # Set to True to compile with debug flags (gfortran only): no optimisation,
 # strict bounds checking, backtraces. Set to False for optimised release build.
@@ -37,19 +44,17 @@ GFORTRAN_MARCH = os.environ.get("EMBER_MARCH", _default_march)
 # specific regression vs. gfortran 13), so an over-length line built clean
 # here but failed CI's gfortran 13 with -Werror=line-truncation.
 # --param=inline-unit-growth / large-function-growth: GCC's inline budgets are
-# UNIT-level, and at this program's size the defaults bind hard -- set_residual's
-# face helpers were simply not being inlined. Lifting them is worth -53% serial,
-# -36% at 16 ranks and -17% on a full timestep, with the goldens unregenerated
-# (see bench/README.md, "Adopted: pin GCC's unit-level inline budgets"). This
-# exact PAIR is the minimal set:
+# UNIT-level, and the defaults bound hard while the residual was in Fortran: its
+# face helpers were simply not inlined. Lifting them was worth -53% serial,
+# -36% at 16 ranks and -17% on a full timestep. This exact PAIR is the minimal set:
 # it produces codegen bit-identical to lifting all four related budgets, and
-# inline-unit-growth is necessary even though it is worth only 2.3% alone.
+# inline-unit-growth is necessary even though it was worth only 2.3% alone.
 # Portable (no -march dependence), hence a default rather than opt-in.
 # --param=vect-max-version-for-alias-checks: GCC will version a loop for
 # vectorization when it cannot prove the accesses do not alias, but only up to
 # this many runtime checks (default 10) -- past that it silently declines to
-# vectorize at all, reporting only a bare "couldn't vectorize loop". set_tau_q_soa's
-# stage-2 row loop (tau, mu_turb and q, a full-volume loop) needs more than 10:
+# vectorize at all, reporting only a bare "couldn't vectorize loop". A
+# row loop of the viscous stress needed more than 10 while it was in Fortran:
 # seven variable-size automatic row temps, which GCC lowers to pointers it
 # cannot disambiguate from the dummy arrays, against five dummies. At 200 the
 # loop vectorizes at 32 bytes. Found via the link-stage opt-report while gating
@@ -146,88 +151,6 @@ GFORTRAN_DEBUG_FLAGS = "-O0 -g -fcheck=all -fbounds-check -fbacktrace -Wall -Wer
 INTEL_FLAGS = "-O3 -xHost -ipo -no-prec-div -fp-model fast=2 -funroll-loops -inline-forceinline -inline-factor=10000 -fast-transcendentals"
 
 
-# ---------------------------------------------------------------------------
-# Benchmark-only Fortran sources, under bench/subroutines/ (NOT under
-# src/ember/_fortran/, so the production glob below never sees them).
-#
-# These implement A/B variants of production kernels (see bench/README.md)
-# and nothing in src/ember/ calls them. They are EXCLUDED from the build by
-# default, for two reasons:
-#
-#   1. They are dead code in a shipped wheel.
-#   2. They change production's codegen. The build is -flto -fwhole-program,
-#      and GCC's inline budgets (inline-unit-growth, large-unit-insns,
-#      large-function-growth) are UNIT-level: growing the program grows the
-#      absolute inlining budget and silently changes decisions for functions
-#      that did not change. Measured: set_residual's inlined body went from
-#      9,177 to 10,759 instructions, and its scalar divide count from 50 to
-#      70, purely because unrelated arms were added to the same build.
-#
-# EMBER_BENCH_KERNELS selects which to build back in:
-#     (unset)                          production only -- the shipped build
-#     EMBER_BENCH_KERNELS=irs_jacobi   production plus residual_irs_jacobi.f90
-#     EMBER_BENCH_KERNELS=irs_jacobi,irs_dirs
-#     EMBER_BENCH_KERNELS=all          everything under bench/subroutines/
-#
-# Module dependencies between kernels are resolved automatically: asking for
-# one file pulls in any other bench/subroutines/ file whose module it uses.
-#
-# Nothing here is a curated list: any file placed in bench/subroutines/ is
-# automatically selectable by name (see BENCH_SUBROUTINES_DIR below) and
-# automatically excluded from the default build simply by living outside
-# src/ember/_fortran/. There is no allow/deny list to keep in sync.
-BENCH_SUBROUTINES_DIR = "bench/subroutines"
-
-
-def select_bench_kernels():
-    """Which bench/subroutines/*.f90 files EMBER_BENCH_KERNELS asks for, if any."""
-    wanted = os.environ.get("EMBER_BENCH_KERNELS", "").strip()
-    if not wanted:
-        return []
-
-    all_sources = glob.glob(
-        os.path.join(os.path.abspath(BENCH_SUBROUTINES_DIR), "*.f90")
-    )
-    by_name = {os.path.basename(s): s for s in all_sources}
-    if wanted == "all":
-        return all_sources
-
-    extra = set()
-    for tok in (t.strip() for t in wanted.split(",") if t.strip()):
-        for cand in (tok, f"{tok}.f90", f"residual_{tok}.f90"):
-            if cand in by_name:
-                extra.add(cand)
-                break
-        else:
-            raise RuntimeError(
-                f"EMBER_BENCH_KERNELS: unknown kernel {tok!r}. Known: "
-                + ", ".join(sorted(by_name))
-            )
-
-    # Close over `use` dependencies among the bench/subroutines files.
-    def modules(path):
-        txt = open(path).read()
-        return (
-            set(m.lower() for m in re.findall(r"(?im)^\s*module\s+(\w+)\s*$", txt)),
-            set(m.lower() for m in re.findall(r"(?im)^\s*use\s+(\w+)", txt)),
-        )
-
-    owner = {}
-    for name, path in by_name.items():
-        for m in modules(path)[0]:
-            owner[m] = name
-    pending = list(extra)
-    while pending:
-        _, needs = modules(by_name[pending.pop()])
-        for m in needs:
-            dep = owner.get(m)
-            if dep and dep not in extra:
-                extra.add(dep)
-                pending.append(dep)
-
-    return sorted(by_name[n] for n in extra)
-
-
 class F2PyExtension(Extension):
     """Custom extension class for f2py compilation."""
 
@@ -263,10 +186,12 @@ class F2PyBuildExt(build_ext):
             print(f"Stripped unicode characters from {source_file}")
 
     def build_extension(self, ext):
+        if WASM:
+            return self.build_wasm_extension(ext)
         if isinstance(ext, MeshExtension):
             return self.build_mesh_extension(ext)
-        if isinstance(ext, ImplicitExtension):
-            return self.build_implicit_extension(ext)
+        if isinstance(ext, CExtension):
+            return self.build_c_extension(ext)
         if not isinstance(ext, F2PyExtension):
             return super().build_extension(ext)
 
@@ -274,14 +199,6 @@ class F2PyBuildExt(build_ext):
         fortran_sources = glob.glob(
             os.path.join(os.path.abspath(ext.sourcedir), "*.f90")
         )
-        # C kernels alongside (residual_tile.c).
-        c_sources = glob.glob(os.path.join(os.path.abspath(ext.sourcedir), "*.c"))
-
-        # Benchmark-only kernels from bench/subroutines/ are excluded unless
-        # EMBER_BENCH_KERNELS asks for them: they are dead code in production
-        # AND they perturb production's codegen through whole-program inline
-        # budgets. See select_bench_kernels().
-        fortran_sources += select_bench_kernels()
         fortran_sources.sort()
 
         if not fortran_sources:
@@ -371,7 +288,7 @@ class F2PyBuildExt(build_ext):
             # revealed that not one profile had been read.
             "--build-dir",
             os.path.join(build_tmp, "f2py"),
-        ] + fortran_sources + c_sources
+        ] + fortran_sources
         # OpenMP at link: libgomp, as a link argument of the extension alone.
         # NOT -fopenmp in LDFLAGS, which meson also hands the C compiler --
         # Apple clang rejects it outright. gfortran is the linker of a mixed
@@ -492,29 +409,19 @@ def _build_mesh_extension(self, ext):
 F2PyBuildExt.build_mesh_extension = _build_mesh_extension
 
 
-class ImplicitExtension(Extension):
-    """The linear equations of the implicit solver, as a plain shared library.
+class CExtension(Extension):
+    """Kernels in C with OpenMP, as a plain shared library.
 
     Called through ctypes, so it is no Python module, but named as one for setuptools
     to find. Apart from `ember.fortran` for the reason that `ember._meshfort` is.
     """
 
-    SOURCE = "src/ember/_implicit_c/implicit.c"
     X86 = ("x86_64", "AMD64")
-    ARM = ("arm64", "aarch64")
 
-    def __init__(self, name):
+    def __init__(self, name, source, fast_math=True):
         Extension.__init__(self, name, sources=[])
-
-    @staticmethod
-    def supported():
-        """Whether this machine is one it is written for and tested on."""
-        machines = {
-            "linux": ImplicitExtension.X86 + ImplicitExtension.ARM,
-            "win32": ImplicitExtension.X86,
-            "darwin": ImplicitExtension.ARM,
-        }
-        return platform.machine() in machines.get(sys.platform, ())
+        self.source = source
+        self.fast_math = fast_math
 
     @staticmethod
     def compiler():
@@ -527,13 +434,22 @@ class ImplicitExtension(Extension):
         return "gcc-" + version.stdout.split(".")[0].strip()
 
 
-def _build_implicit_extension(self, ext):
-    """Compile the kernels of the implicit solver with the C compiler alone."""
+def _implicit_supported():
+    """Whether this machine is one the implicit solver is written for and tested on."""
+    if WASM:
+        return True
+    arm = ("arm64", "aarch64")
+    machines = {"linux": CExtension.X86 + arm, "win32": CExtension.X86, "darwin": arm}
+    return platform.machine() in machines.get(sys.platform, ())
+
+
+def _build_c_extension(self, ext):
+    """Compile with the C compiler alone."""
     output = Path(self.get_ext_fullpath(ext.name))
     output.parent.mkdir(parents=True, exist_ok=True)
     flags = ["-Ofast", *GFORTRAN_MARCH.split()]
     if platform.machine() in ext.X86:
-        # What its intrinsics need, whatever -march is
+        # What the kernels are written for, whatever -march is
         flags += ["-mavx2", "-mfma", "-mf16c"]
     if sys.platform == "win32":
         # The stack is only aligned to 16 bytes there, and gcc may not allow for it
@@ -542,12 +458,84 @@ def _build_implicit_extension(self, ext):
         flags += ["-Wl,-Bsymbolic"]
     flags += ["-fopenmp"] if _OPENMP else []
     cmd = [os.environ.get("EMBER_CC") or ext.compiler(), *flags, "-shared", "-fPIC"]
-    cmd += ["-o", str(output), ext.SOURCE, "-lm"]
+    cmd += ["-o", str(output), ext.source, "-lm"]
     print(f"Running: {' '.join(cmd)}")
     subprocess.run(cmd, check=True)
 
 
-F2PyBuildExt.build_implicit_extension = _build_implicit_extension
+F2PyBuildExt.build_c_extension = _build_c_extension
+
+
+# WebAssembly, for Pyodide. One thread, and vectors of 128 bits. Emscripten compiles the C
+# and links. The Fortran needs a Flang with that target, from tools/install_wasm_flang.sh,
+# named by EMBER_WASM_FLANG if not on the path. f2py only writes its wrappers, as its own
+# build cannot cross-compile with Flang.
+#
+# emcc is called by name: the CC of `pyodide build` is a wrapper that would export only
+# the PyInit function, and what ctypes calls has none. So the flags of Pyodide's ABI, for
+# exceptions and longjmp, are here too.
+WASM_ABI = ["-fPIC", "-fwasm-exceptions", "-sSUPPORT_LONGJMP=wasm"]
+WASM_CFLAGS = ["-O3", "-msimd128", *WASM_ABI]
+WASM_FFLAGS = [
+    *("--target=wasm32-unknown-emscripten", "-fPIC", "-O3", "-ffast-math"),
+    # The driver has no flag for it. Without, the kernels are over three times slower
+    *("-Xflang", "-target-feature", "-Xflang", "+simd128"),
+]
+
+
+def _build_wasm_extension(self, ext):
+    """Build any of the extensions as a side module of Pyodide."""
+    output = Path(self.get_ext_fullpath(ext.name)).absolute()
+    output.parent.mkdir(parents=True, exist_ok=True)
+    name = ext.name.split(".")[-1]
+    tmp = Path("build", "wasm", name).absolute()
+    if tmp.is_dir():
+        shutil.rmtree(tmp)
+    tmp.mkdir(parents=True)
+
+    def run(*cmd):
+        print(f"Running: {' '.join(map(str, cmd))}", flush=True)
+        subprocess.run(cmd, check=True, cwd=tmp)
+
+    link = ["emcc", "-O2", *WASM_ABI]
+    if isinstance(ext, CExtension):
+        source = Path(ext.source).absolute()
+        fast = ["-ffast-math"] if ext.fast_math else []
+        run("emcc", *WASM_CFLAGS, *fast, "-c", source, "-o", "kernels.o")
+        # 1 to export all functions, for ctypes
+        run(*link, "-sSIDE_MODULE=1", "kernels.o", "-o", output)
+        return
+
+    if isinstance(ext, MeshExtension):
+        sources, skip = ext.SOURCES, ["skip:", *ext.INNER, ":"]
+    else:
+        sources, skip = sorted(glob.glob(os.path.join(ext.sourcedir, "*.f90"))), []
+    sources = [Path(s).absolute() for s in sources]
+    for source in sources:
+        self.strip_unicode_from_fortran(source)
+    f2py = [sys.executable, "-m", "numpy.f2py"]
+    run(*f2py, "-h", f"{name}.pyf", "-m", name, *sources, *skip)
+    run(*f2py, f"{name}.pyf")
+
+    flang = os.environ.get("EMBER_WASM_FLANG", "flang")
+    # A module before what uses it, the wrappers of f2py last
+    sources.sort(key=lambda s: "\nmodule " not in s.read_text())
+    for source in [*sources, *tmp.glob("*-f2pywrappers*.f*")]:
+        run(flang, *WASM_FFLAGS, "-c", source, "-o", f"{source.stem}.o")
+
+    config = sysconfig.get_config_var
+    include = [f"-I{numpy.get_include()}", f"-I{numpy.f2py.get_include()}"]
+    include += [f"-I{config('INCLUDEPY')}"]
+    runtime = Path("src/ember/_wasm/flang_runtime.c").absolute()
+    fortranobject = Path(numpy.f2py.get_include(), "fortranobject.c")
+    for source in (tmp / f"{name}module.c", fortranobject, runtime):
+        run("emcc", *WASM_CFLAGS, *include, "-c", source, "-o", f"{source.stem}.o")
+    objects = sorted(tmp.glob("*.o"))
+    export = f"-sEXPORTED_FUNCTIONS=_PyInit_{name}"
+    run(*link, "-sSIDE_MODULE=2", export, *objects, "-o", output)
+
+
+F2PyBuildExt.build_wasm_extension = _build_wasm_extension
 
 
 def build_extensions():
@@ -555,9 +543,23 @@ def build_extensions():
     return [
         F2PyExtension("ember.fortran", sourcedir="src/ember/_fortran"),
         MeshExtension("ember._meshfort"),
+        CExtension("ember._march_kernels", "src/ember/_march_c/march.c"),
+        CExtension("ember._visc_kernels", "src/ember/_visc_c/visc.c"),
         *(
-            [ImplicitExtension("ember._implicit_kernels")]
-            if ImplicitExtension.supported()
+            [CExtension("ember._implicit_kernels", "src/ember/_implicit_c/implicit.c")]
+            if _implicit_supported()
+            else []
+        ),
+        # Elsewhere pykdtree is a dependency. It is compiled without -ffast-math itself
+        *(
+            [
+                CExtension(
+                    "ember._kdtree_kernels",
+                    "src/ember/_kdtree_c/_kdtree_core.c",
+                    fast_math=False,
+                )
+            ]
+            if WASM
             else []
         ),
     ]

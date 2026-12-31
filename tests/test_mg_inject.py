@@ -2,7 +2,7 @@
 
 Every fine cell under a coarse block takes that block's correction unaltered,
 and the correction -- a cell quantity like the fine term -- rides the same
-``cell_to_node`` scatter. This replaced a cascaded trilinear prolongation whose
+scatter to the nodes. This replaced a cascaded trilinear prolongation whose
 final hop targeted the fine nodes through geometry-derived weights.
 
 What these pin:
@@ -10,13 +10,10 @@ What these pin:
 1. the state increment from the correction is block-uniform before the scatter,
    and after it is that block value on the nodes interior to a block and the
    mean of two blocks on the faces between them;
-2. the block-sum restriction is exactly the transpose of the injection, with no
-   scaling, on any mesh -- of the CELL-TO-CELL pair, which is not the operator
-   the solver applies (that one has the scatter composed onto it);
-3. the DC gain is ``fac_mgrid * sum_l b_l * expon_mgrid**-(l-1)`` fine terms,
+2. the DC gain is ``fac_mgrid * sum_l b_l * expon_mgrid**-(l-1)`` fine terms,
    in closed form.
 
-A fourth property -- the correction vanishes with the residual, so the steady
+A third property -- the correction vanishes with the residual, so the steady
 state is unchanged -- is structural: ``corr_all`` is linear in ``q`` and every
 test here differences against a ``fac_mgrid = 0`` run that relies on it.
 """
@@ -26,11 +23,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-import ember._multigrid
 import ember.block
 import ember.grid
 import ember.solver
-from ember import _buffers, util
+from ember import util
 from ember.block import Block
 from ember.fluid import PerfectFluid
 
@@ -145,7 +141,7 @@ def _reference_correction_cells(residual, dt_vol, vol, scale, fac_mgrid, n_level
 
 
 def _scatter_to_nodes(cell):
-    """``cell_to_node``: every node takes the mean of the cells it touches.
+    """Every node takes the mean of the cells it touches.
 
     A partition of unity everywhere -- 8 cells in the interior, 4 on a face, 2
     on an edge, 1 at a corner -- which is why a block-constant cell field comes
@@ -227,126 +223,7 @@ def test_the_increment_is_uniform_over_a_coarse_block(synthetic):
 
 
 # ---------------------------------------------------------------------------
-# 4.2  Restriction is the transpose of injection
-# ---------------------------------------------------------------------------
-
-
-def _dense_injection(nc, np_):
-    """The injection matrix P as (n_fine, n_coarse), from ``mg_inject_acc``."""
-    nf = 2 * nc
-    cols = []
-    for c in range(nc**3):
-        src = np.asfortranarray(np.zeros((nc, nc, nc, np_), dtype=np.float32))
-        src.reshape(-1, np_, order="F")[c, 0] = 1.0
-        out = np.asfortranarray(np.zeros((nf, nf, nf, np_), dtype=np.float32))
-        ember.fortran.mg_inject_acc(src=src, out=out)
-        cols.append(out[..., 0].reshape(-1, order="F").copy())
-    return np.stack(cols, axis=1)
-
-
-def _dense_restriction(nc, np_):
-    """The block-sum matrix R as (n_coarse, n_fine), from the production kernel.
-
-    Driven through ``rk_mg_noirs`` rather than ``mg_restrict_levels``, whose
-    dummy-procedure smoother f2py exposes as a Python callback. ``dt_vol`` and
-    ``vol`` are 1 and ``fmgrid`` is chosen so that ``coef_1 * dtblk_1 == 1``,
-    which leaves ``corr_all`` holding the bare block sum: the transfer, with
-    nothing of the timestep weighting in it.
-    """
-    nf = 2 * nc
-    ni = nj = nk = nf + 1
-    rows = []
-    for f in range(nf**3):
-        residual = np.asfortranarray(np.zeros((nf, nf, nf, np_), dtype=np.float32))
-        residual.reshape(-1, np_, order="F")[f, 0] = 1.0
-        ones3 = np.asfortranarray(np.ones((nf, nf, nf), dtype=np.float32))
-
-        def Z(*shape):
-            return np.asfortranarray(np.zeros(shape, dtype=np.float32))
-
-        n_corr, n_tri = ember._multigrid.coarse_scratch_sizes(ni, nj, nk, 1, np=np_)
-        corr_all = Z(n_corr)
-        ember.fortran.rk_mg_noirs(
-            cons=Z(ni, nj, nk, np_),
-            snapshot=Z(ni, nj, nk, np_),
-            residual=residual,
-            dt_vol=ones3,
-            vol=ones3,
-            alpha=1.0,
-            cfl=1.0,
-            fmgrid=4.0,  # coef_1 = 1*1*4/2**2 = 1
-            expon_mgrid=EXPON_MGRID,
-            sf_irs=0.0,
-            n_levels=1,
-            rbuf=Z(nf, nf, np_ + 1, 2),
-            tpool=_buffers.omp_pool(nf * nf * (np_ + 1) * 2),
-            dtblk=Z(nc, nc, nc),
-            rawbuf=Z(nc, nc, nc, np_),
-            sdt=Z(nc, nc, nc),
-            sv=Z(nc, nc, nc),
-            corr_all=corr_all,
-            triw=Z(n_tri),
-            rfac=Z(np_),
-            dampin=0.0,
-            rde=Z(nc, nc, nc, np_),
-            qs1=Z(nc, nc, nc, np_),
-            use_rd=0,
-            rf_lag=0.0,
-        )
-        rows.append(corr_all.reshape(nc, nc, nc, np_, order="F")[..., 0].ravel("F"))
-    return np.stack(rows, axis=1)
-
-
-def test_restriction_is_the_transpose_of_injection():
-    """``R == P.T`` exactly, with no scaling and no geometry.
-
-    This is close to true by construction, and that is the point: it is the
-    property two earlier branches spent their effort engineering, and here it
-    falls out of doing less. Nothing in either operator reads the mesh.
-    """
-    nc = 4
-    P = _dense_injection(nc, 1)
-    R = _dense_restriction(nc, 1)
-    assert P.shape == (8**3, 4**3)
-    # The pattern is the transpose EXACTLY -- no entry is anywhere the other is
-    # not -- and every nonzero carries the same value, so there is no per-entry
-    # weight, normalisation or geometry anywhere in the pair. That value is
-    # coef_1 * dtblk_1, driven to 1 above; it belongs to the scaling, not to
-    # the transfer, and lands one ulp off it under -Ofast.
-    np.testing.assert_array_equal(R != 0.0, P.T != 0.0)
-    nonzero = R[R != 0.0]
-    assert nonzero.min() == nonzero.max()
-    np.testing.assert_allclose(R, P.T, rtol=1e-6, atol=0.0)
-    # Every fine cell belongs to exactly one block, and every block owns eight.
-    np.testing.assert_array_equal(P.sum(axis=1), np.ones(8**3, dtype=np.float32))
-    np.testing.assert_array_equal(P.sum(axis=0), 8.0 * np.ones(4**3, dtype=np.float32))
-
-
-def test_the_applied_transfer_is_not_the_adjoint_pair():
-    """Scope of the claim above, asserted rather than only documented.
-
-    What the solver applies is ``S . I``: injection with the cell->node scatter
-    composed onto it. ``S`` is row-stochastic -- which is what carries a
-    block-constant correction through unchanged, and is the whole of 2.1's
-    argument -- but it is not a permutation, so the applied prolongation is not
-    the transpose of the block-sum restriction. The exact adjointness belongs
-    to the cell-to-cell pair and to nothing else.
-    """
-    n = 4  # cells a side
-    S = np.stack(
-        [
-            _scatter_to_nodes(e.reshape(n, n, n, 1))[..., 0].ravel()
-            for e in np.eye(n**3)
-        ],
-        axis=1,
-    )
-    np.testing.assert_allclose(S.sum(axis=1), 1.0)
-    # Interior nodes average eight cells, so S is emphatically not a permutation.
-    assert (S > 0).sum(axis=1).max() == 8
-
-
-# ---------------------------------------------------------------------------
-# 4.3  A constant residual gives the calibrated gain
+# 4.2  A constant residual gives the calibrated gain
 # ---------------------------------------------------------------------------
 
 
@@ -378,12 +255,12 @@ def test_a_constant_residual_gives_the_calibrated_gain():
 
 
 # ---------------------------------------------------------------------------
-# 4.4  Off is off
+# 4.3  Off is off
 # ---------------------------------------------------------------------------
 
 
 # ---------------------------------------------------------------------------
-# 4.5  The correction reaches conserved, on both integrators
+# 4.4  The correction reaches conserved, on both integrators
 # ---------------------------------------------------------------------------
 
 
@@ -473,7 +350,7 @@ def test_the_two_integrators_agree_on_the_correction(synthetic):
 
 
 # ---------------------------------------------------------------------------
-# 4.6  Golden and arena
+# 4.5  Golden
 # ---------------------------------------------------------------------------
 
 
@@ -502,35 +379,6 @@ def test_golden_coarse_increment():
     # the float32-sane band (matching the d_scree vs 2*d_rk check above);
     # a tighter bound only pins one machine's rounding.
     np.testing.assert_allclose(_golden_increment(), want, rtol=1e-4, atol=1e-6)
-
-
-def test_the_buffer_list_matches_the_shapes():
-    """COARSE_NAMES and coarse_shapes must not drift apart.
-
-    They are zipped together at the carve, so a name added to one and not the
-    other silently mislabels every buffer after it.
-    """
-    names = ember._multigrid.COARSE_NAMES
-    shapes = ember._multigrid.coarse_shapes(*SHAPE, N_LEVELS)
-    assert len(names) == len(shapes) == 6
-    assert set(names) == {
-        "dtblk",
-        "rawbuf",
-        "sdt",
-        "sv",
-        "corr_all",
-        "triw",
-    }
-
-
-def test_the_multigrid_carve_fits_the_arena():
-    """The multigrid phase, increment buffer included, fits what the block allocates."""
-    ni, nj, nk = SHAPE
-    block = _make_block(SHAPE)
-    need = (ni - 1) * (nj - 1) * NP * 2 + sum(
-        int(np.prod(s)) for s in ember._multigrid.coarse_shapes(ni, nj, nk, N_LEVELS)
-    )
-    assert need <= block.scratch.size
 
 
 if __name__ == "__main__":

@@ -22,8 +22,8 @@ import ember.cut
 import ember.fluid
 import ember.grid
 import ember.patch
-import ember.solver
 from ember.cases import fetch
+from ember.implicit import ImplicitSolver
 from ember.realgas_fit import fit, sample_coolprop
 
 # %%
@@ -138,12 +138,16 @@ for block in grid:
 # Solution
 # --------
 #
-# The solver's defaults suit this case as they did the perfect gas.
+# The implicit solver, :class:`~ember.implicit.ImplicitSolver`, takes any fluid, and stops
+# by itself once the flow has settled. Its CFL number rises to 1000 over the first steps.
+# By default it starts from 10, but the flow would then stray outside the box of the fit
+# while it is finding its way from the guess, so here it starts from 1.
 
-solver = ember.solver.Solver(n_step=1000, n_step_avg=250)
+solver = ImplicitSolver(n_step=1000, cfl_start=1.0)
 history = solver.run(grid)
 assert not history.diverged
 
+print(f"Settled in {int(history.i_step[-1])} steps")
 print(f"Mass flow error: {history.err_mdot[-1]:.2%}")
 
 # %%
@@ -257,8 +261,8 @@ history = solver.restart().run(grid)
 assert not history.diverged
 
 # %%
-# The history records the mass flow the throttle measured, which overshoots and then
-# settles on the target as the outlet pressure finds its new level.
+# The history records the mass flow the throttle measured, which falls slightly past the
+# target and then settles on it, as the outlet pressure finds its new level.
 
 fig, ax = plt.subplots()
 ax.plot(history.i_step, history.mdot_throttle, label="Measured")
@@ -270,8 +274,9 @@ plt.show()
 
 # %%
 # The outlet pressure has risen to choke back the flow. The inlet static pressure has
-# risen with it, as the gas arrives more slowly at the same angle, so the pressure
-# rise across the blade is much as it was, but the loss has grown.
+# risen with it, as the gas arrives more slowly at the same angle. As fractions of the
+# inlet dynamic head, the pressure rise across the blade and the loss are much as they
+# were.
 
 Cp, Yp, mdot = performance(grid)
 print(f"Outlet pressure {P2 / 1e6:.3f} -> {outlet.P_throttle / 1e6:.3f} MPa")

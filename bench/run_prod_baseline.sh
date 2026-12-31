@@ -12,10 +12,10 @@
 # Two memory controllers, 8 ranks per controller. This is NOT the 8-rank
 # one-socket regime and must not be spliced with it.
 #
-# CPU pinning: set CPUS explicitly ("0 1 2 ... 7") to override, exactly like
-# run_all_arms.sh's own CPUS -- needed on a hybrid part or any machine where
-# consecutive cpu ids are not what you think they are (see that script's
-# comment). Left unset, this auto-detects NRANKS distinct physical cores on
+# CPU pinning: set CPUS explicitly ("0 1 2 ... 7") to override
+# -- needed on a hybrid part or any machine where
+# consecutive cpu ids are not what you think they are.
+# Left unset, this auto-detects NRANKS distinct physical cores on
 # one NUMA node/socket (bench/socket_cpus.py, ported from duct/job_timing.py's
 # detect_socket_cpus) whenever such a node exists -- correct for the 8-rank
 # one-socket regime on any topology, not just the Haswell workstation this
@@ -33,20 +33,16 @@ LAUNCHES="${1:-10}"
 NRANKS="${2:-16}"
 NCELL="${3:-1000000}"
 REPS="${4:-30}"
-ARM="${5:-prod}"
-# Which kernel's arm set: residual (default), irs, update, visc, tauq, viscpair.
-KERNEL="${KERNEL:-residual}"
-# viscpair only: make the duct's k faces periodic ("full" or "hmesh"). The
-# seam-free arm needs a real seam; without one the fused arms never exercise
-# the halo path they model, and callers_pair skips the seam-free arm entirely.
+ARM="${5:-residual}"
+# Make the duct's k faces periodic ("full" or "hmesh"), for the viscous arm: without a
+# seam it has nothing to exchange.
 PERIODIC_K="${PERIODIC_K:-}"
 PERIODIC_ARGS=()
 [ -n "$PERIODIC_K" ] && PERIODIC_ARGS=(--periodic-k "$PERIODIC_K")
 RESULTS="${RESULTS:-bench/results/bench_prod_baseline.jsonl}"
 
 export OMP_NUM_THREADS=1
-# See run_all_arms.sh: `uv run` would otherwise re-sync and rebuild the
-# extension without EMBER_BENCH_KERNELS, silently dropping every arm.
+# `uv run` would otherwise re-sync, and may rebuild what is being timed.
 export UV_NO_SYNC=1
 [ "${KEEP:-0}" = 1 ] || rm -f "$RESULTS"
 
@@ -69,7 +65,7 @@ if [ "${#CPU_LIST[@]}" -lt "$NRANKS" ]; then
 fi
 
 echo "=== $(hostname): $LAUNCHES launches x $NRANKS ranks, ncell=$NCELL, $REPS reps ==="
-echo "=== $REGIME, SMT siblings idle, no flush, arm=$ARM kernel=$KERNEL periodic_k=${PERIODIC_K:-none} ==="
+echo "=== $REGIME, SMT siblings idle, no flush, arm=$ARM periodic_k=${PERIODIC_K:-none} ==="
 
 for ((L = 0; L < LAUNCHES; L++)); do
     # Unique segment per launch so a crashed run cannot poison the next one.
@@ -79,7 +75,7 @@ for ((L = 0; L < LAUNCHES; L++)); do
         EMBER_LAYOUT_PAD="$(layout_pad)" EMBER_BENCH_RANK=$rk EMBER_BARRIER="$BARRIER" \
             taskset -c "${CPU_LIST[$rk]}" uv run python bench/bench_prod_baseline.py \
             --nranks "$NRANKS" --ncell "$NCELL" --reps "$REPS" --arm "$ARM" \
-            --kernel "$KERNEL" "${PERIODIC_ARGS[@]}" \
+            "${PERIODIC_ARGS[@]}" \
             --launch "$L" --json "$RESULTS" &
         pids+=($!)
     done

@@ -2,6 +2,7 @@
 
 Test cases:
 - on a duct, the same converged flow as the explicit solver, in far fewer steps
+- damping of slow swings, off by default, that leaves a settled flow as it is
 - the right-hand side is the residual and the smoothing of the package's own kernels
 - the same flow on any number of threads
 - a real gas: the pressure derivatives of the matrix, and the explicit solver's flow
@@ -217,6 +218,24 @@ def test_the_change_per_step_falls_away():
         change.append(_off(*flows).max())
     assert change[1] < 0.1 * change[0]
     assert change[1] < 3e-4
+
+
+@needs_kernels
+def test_damping_alters_a_march_but_not_a_settled_flow():
+    """Not that two marches end the same, as a damped one drifts there slowly."""
+    conf = ImplicitSolver(n_step=60, n_levels=0, tol_settle=0.0)
+    assert conf.gain_filt == 0
+    damped = dataclasses.replace(conf, gain_filt=0.0125)
+    grids = _duct(), _duct()
+    for grid, each in zip(grids, (conf, damped)):
+        assert not each.run(grid).diverged
+    assert _off(*map(_flow, grids)).max() > 1e-4
+
+    settled = grids[0]
+    dataclasses.replace(conf, n_step=400).restart().run(settled)
+    before = _flow(settled)
+    dataclasses.replace(damped, n_step=100).restart().run(settled)
+    assert _off(_flow(settled), before).max() < 1e-3
 
 
 @needs_kernels

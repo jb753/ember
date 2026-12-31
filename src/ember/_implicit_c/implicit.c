@@ -1,5 +1,5 @@
 /* The linear equations of ember.implicit: their set-up, their matrix, and a multigrid cycle on them.
-   Called by _implicit.py through ctypes. Written in the AVX2, FMA and F16C of x86-64, which avx2_on_arm.h gives in the terms of 64-bit ARM.
+   Called by _implicit.py through ctypes. Written in the AVX2, FMA and F16C of x86-64, which avx2_on_arm.h and avx2_on_wasm.h give in the terms of 64-bit ARM and of WebAssembly.
    Every whole number that Python passes is of 64 bits: a long is not on Windows, and ARM Macs pack arguments by size.
    docs/dev/unstructured_implicit.md has the method and what was tried. */
 /* The implicit step on the blocks of a Grid, whose flow stays in the blocks. Nodes on joins are merged for the linear equations alone.
@@ -19,6 +19,8 @@
 #endif
 #if defined(__aarch64__)
 #include "avx2_on_arm.h"
+#elif defined(__wasm__)
+#include "avx2_on_wasm.h"
 #else
 #include <immintrin.h>
 #endif
@@ -265,7 +267,7 @@ i64 targets(i64 nc,const Ch*c,const int*off,unsigned char*slot,const int*gp,cons
 /* ---- between blocks and nodes: seg holds place in the block, node, and length, of stretches in both ---- */
 #define P3(a,i,j,k) (a)[(i)+(i64)ni*((j)+(i64)nj*(k))]
 /* Residual of the cells of a block and wt times the change by the filter, onto the nodes. With dt, each cell counts by its own time step, and wr is over that of the node */
-/* What `smooth3d_adaptive` of the package adds to the flow, by itself. a: half the second-order factor, b: a sixth of the fourth-order one, along a line. Rows at an end look inwards by s */
+/* What `Grid.smooth` adds to the flow, by itself. a: half the second-order factor, b: a sixth of the fourth-order one, along a line. Rows at an end look inwards by s */
 /* Rows go eight nodes at a time, the last eight again over some of those before. A row of fewer goes by a mask, k */
 #define EIGHTS(i,n) for(int i=0,more_=1;more_&&((i+8<=(n))||((i=(n)<8?0:(n)-8),1));more_=i+8<(n),i+=8)
 AI V some8(const F*p,I8 k,const int few){ return few?_mm256_maskload_ps(p,k):_mm256_loadu_ps(p); }
