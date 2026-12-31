@@ -17,7 +17,7 @@ interface, while the heavy computations run through compiled Fortran for speed.
       Robust
 
    .. figure:: _static/front/speed.svg
-      :alt: Loss against wall time on a duct; ember converges 5.2 times sooner
+      :alt: Loss against wall time on a duct; ember converges 5 times sooner
             than TBLOCK.
 
       Fast
