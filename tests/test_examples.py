@@ -96,7 +96,9 @@ def test_example_output_is_of_these_defaults(script):
     made = example_defaults.read_record(MADE, script)
     assert made is not None, f"No solver settings recorded for {script.name}."
     # Through JSON, as the record went
-    now = json.loads(json.dumps(example_defaults.solver_defaults()))
+    now = json.loads(json.dumps(example_defaults.solver_defaults(script)))
+    assert now, f"{script.name} makes no solver that is known of."
+    assert made.keys() == now.keys(), f"{script.name} now makes other solvers."
     changed = [
         f"{kind}.{key}: {made[kind].get(key)} -> {now[kind].get(key)}"
         for kind in now
@@ -110,10 +112,13 @@ def test_example_output_is_of_these_defaults(script):
     )
 
 
-def test_changed_default_reruns_example(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "call, kind", [("Solver()", "solver"), ("ImplicitSolver()", "implicit_solver")]
+)
+def test_changed_default_reruns_example(call, kind, tmp_path, monkeypatch):
     """A build drops the hash of what it must rerun, and records what has been run."""
     script = tmp_path / "run_it.py"
-    script.write_text("pass\n")
+    script.write_text(f"{call}\n")
     hashed = tmp_path / "run_it.py.md5"
     # Of the text, as sphinx-gallery does: Windows writes another line ending
     digest = hashlib.md5(script.read_text(encoding="utf-8").encode()).hexdigest()
@@ -123,9 +128,10 @@ def test_changed_default_reruns_example(tmp_path, monkeypatch):
     example_defaults.drop_stale(tmp_path, [script])
     assert hashed.exists()
 
-    defaults = example_defaults.solver_defaults()
-    defaults["solver"]["cfl"] += 1.0
-    monkeypatch.setattr(example_defaults, "solver_defaults", lambda: defaults)
+    defaults = example_defaults.solver_defaults(script)
+    assert list(defaults) == [kind, kind.replace("solver", "soft")]
+    defaults[kind]["cfl"] += 1.0
+    monkeypatch.setattr(example_defaults, "solver_defaults", lambda script: defaults)
     example_defaults.drop_stale(tmp_path, [script])
     assert not hashed.exists()
 
