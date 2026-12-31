@@ -1131,6 +1131,11 @@ over 40 steps by default. Cooling and non-matching joins are refused.
 of numbers, infinities and ties of rounding among them, and gave the same bits. A `long` is 32 bits on Windows, so every whole number from Python is an `int64_t`. ARM Macs pack
 arguments on the stack by size, so none may be declared an `int` either. `.github/workflows/ports.yml` builds and tests this part alone, on pushes to a branch called `ports`.
 
+**Web browsers.** 2026-12-31. `_implicit_c/avx2_on_wasm.h` does the same for WebAssembly, for the Pyodide wheel. It has no fused multiply-add, so a product is rounded first, and no half
+precision, which is made of whole numbers. Compared with x86 on 3000 sets of numbers, and all 65536 halves, every operation gave the same bits, the fused ones against a product and
+a sum. Pointers have 32 bits there, so those that Python writes to a structure are `np.uintp`. On one thread and a grid of 97k nodes a duct takes 2.2 times as long as native, with the
+same error of mass flow. Making the subnormal halves without a multiply was no faster.
+
 **Any gas.** The matrix takes two numbers at each node from the fluid: dP/du at constant density over the density, which is gamma - 1 for a perfect gas, and dP/drho at constant
 energy. The viscosity is that of each node as well. Over the range fitted for `examples/run_sco2_cascade.py`,
 gamma - 1 as `get_gamma` gives it has a mean of 0.36 where the first of those is 0.31 to 0.33, and P/rho in the second would be up to 9 per cent out. From the uniform guess of that example the default start leaves the fitted range within 15 steps. With `cfl_start=1` it settles in 240 steps at 275k nodes.

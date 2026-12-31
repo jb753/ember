@@ -18,6 +18,7 @@ Test cases:
   gradient matches finite differences of the cost
 """
 
+import sys
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
@@ -506,6 +507,7 @@ def test_settling_sweeps_in_one_call_are_those_in_many():
     np.testing.assert_array_equal(once, Y)
 
 
+@pytest.mark.skipif(sys.platform == "emscripten", reason="Pyodide has no threads")
 def test_settling_sweeps_on_several_threads_are_those_on_one():
     cases = [ring_case(seed=k) for k in range(8)]
 

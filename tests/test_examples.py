@@ -16,6 +16,7 @@ import hashlib
 import importlib.util
 import json
 import runpy
+import sys
 import urllib.error
 from pathlib import Path
 
@@ -48,6 +49,8 @@ def test_there_are_examples():
 @pytest.mark.parametrize("script", SCRIPTS, ids=lambda path: path.stem)
 def test_example_runs(script, monkeypatch):
     """Nothing the script calls has changed under it."""
+    if sys.platform == "emscripten" and "fetch(" in script.read_text(encoding="utf-8"):
+        pytest.skip("Pyodide has no TLS to download a mesh with")
     matplotlib = pytest.importorskip("matplotlib")
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt

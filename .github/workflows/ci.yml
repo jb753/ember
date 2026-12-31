@@ -188,8 +188,41 @@ jobs:
             wheelhouse/*.whl
             wheelhouse/*.tar.gz
 
+  # The wheel for web browsers, where Pyodide runs Python as WebAssembly. Compiled on
+  # x86_64 Linux whatever it is to run on, so a job of its own rather than a leg of the
+  # matrix above. The artifact's name has publish.yml release it with the others, which it
+  # cannot do if this job fails.
+  build-pyodide:
+    needs: [test, docs]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # setuptools-scm needs full history and tags to compute the version
+          fetch-depth: 0
+
+      - name: Install Flang for WebAssembly
+        run: |
+          tools/install_wasm_flang.sh "$RUNNER_TEMP/flang"
+          echo "EMBER_WASM_FLANG=$RUNNER_TEMP/flang/env/bin/flang" >> "$GITHUB_ENV"
+
+      - name: Build and test the wheel
+        uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
+        env:
+          CIBW_PLATFORM: pyodide
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheels-pyodide
+          path: wheelhouse/*.whl
+          if-no-files-found: error
+
   verify-install:
-    needs: build-wheels
+    # build-pyodide too, or whether its wheel is in the index here would be a matter of
+    # which job ends first
+    needs: [build-wheels, build-pyodide]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
