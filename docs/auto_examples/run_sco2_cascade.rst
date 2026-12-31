@@ -403,9 +403,9 @@ the leading edge, most on the suction side, and then slows towards the exit.
 
 
 
-.. image-sg:: /auto_examples/images/sphx_glr_run_sco2_cascade_001.png
+.. image-sg:: /auto_examples/images/sphx_glr_run_sco2_cascade_001.svg
    :alt: run sco2 cascade
-   :srcset: /auto_examples/images/sphx_glr_run_sco2_cascade_001.png
+   :srcset: /auto_examples/images/sphx_glr_run_sco2_cascade_001.svg
    :class: sphx-glr-single-img
 
 
@@ -444,9 +444,9 @@ showing in a picture of it.
 
 
 
-.. image-sg:: /auto_examples/images/sphx_glr_run_sco2_cascade_002.png
+.. image-sg:: /auto_examples/images/sphx_glr_run_sco2_cascade_002.svg
    :alt: run sco2 cascade
-   :srcset: /auto_examples/images/sphx_glr_run_sco2_cascade_002.png
+   :srcset: /auto_examples/images/sphx_glr_run_sco2_cascade_002.svg
    :class: sphx-glr-single-img
 
 
@@ -483,9 +483,9 @@ vapour: this is the corner of the dome the fit box was chosen to keep clear of.
 
 
 
-.. image-sg:: /auto_examples/images/sphx_glr_run_sco2_cascade_003.png
+.. image-sg:: /auto_examples/images/sphx_glr_run_sco2_cascade_003.svg
    :alt: run sco2 cascade
-   :srcset: /auto_examples/images/sphx_glr_run_sco2_cascade_003.png
+   :srcset: /auto_examples/images/sphx_glr_run_sco2_cascade_003.svg
    :class: sphx-glr-single-img
 
 
@@ -540,9 +540,9 @@ target and then settles on it, as the outlet pressure finds its new level.
 
 
 
-.. image-sg:: /auto_examples/images/sphx_glr_run_sco2_cascade_004.png
+.. image-sg:: /auto_examples/images/sphx_glr_run_sco2_cascade_004.svg
    :alt: run sco2 cascade
-   :srcset: /auto_examples/images/sphx_glr_run_sco2_cascade_004.png
+   :srcset: /auto_examples/images/sphx_glr_run_sco2_cascade_004.svg
    :class: sphx-glr-single-img
 
 
@@ -585,7 +585,7 @@ were.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (1 minutes 40.295 seconds)
+   **Total running time of the script:** (1 minutes 34.727 seconds)
 
 
 .. _sphx_glr_download_auto_examples_run_sco2_cascade.py:

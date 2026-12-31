@@ -116,9 +116,9 @@ where its last index is zero. Here are the three blades at mid-span.
 
 
 
-.. image-sg:: /auto_examples/images/sphx_glr_run_stage_001.png
+.. image-sg:: /auto_examples/images/sphx_glr_run_stage_001.svg
    :alt: run stage
-   :srcset: /auto_examples/images/sphx_glr_run_stage_001.png
+   :srcset: /auto_examples/images/sphx_glr_run_stage_001.svg
    :class: sphx-glr-single-img
 
 
@@ -466,9 +466,9 @@ passages of each row. Each sheet carries the number of blades of its row.
 
 
 
-.. image-sg:: /auto_examples/images/sphx_glr_run_stage_002.png
+.. image-sg:: /auto_examples/images/sphx_glr_run_stage_002.svg
    :alt: run stage
-   :srcset: /auto_examples/images/sphx_glr_run_stage_002.png
+   :srcset: /auto_examples/images/sphx_glr_run_stage_002.svg
    :class: sphx-glr-single-img
 
 
@@ -478,7 +478,7 @@ passages of each row. Each sheet carries the number of blades of its row.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (10 minutes 43.401 seconds)
+   **Total running time of the script:** (10 minutes 35.384 seconds)
 
 
 .. _sphx_glr_download_auto_examples_run_stage.py:

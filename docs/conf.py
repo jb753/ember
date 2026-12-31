@@ -54,6 +54,7 @@ sphinx_gallery_conf = {
     "within_subsection_order": "FileNameSortKey",
     # As many examples at once as sphinx-build's -j, which `make docs-full` sets
     "parallel": True,
+    "image_scrapers": "vector_figures.scraper",  # In _ext
     "matplotlib_animations": False,
     "remove_config_comments": True,
 }
