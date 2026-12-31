@@ -31,7 +31,7 @@ ran on, have changed.
 
 .. only:: html
 
-  .. image:: /auto_examples/images/thumb/sphx_glr_plot_block_basics_thumb.png
+  .. image:: /auto_examples/images/thumb/sphx_glr_plot_block_basics_thumb.svg
     :alt:
 
   :doc:`/auto_examples/plot_block_basics`
@@ -48,7 +48,7 @@ ran on, have changed.
 
 .. only:: html
 
-  .. image:: /auto_examples/images/thumb/sphx_glr_plot_cut_average_thumb.png
+  .. image:: /auto_examples/images/thumb/sphx_glr_plot_cut_average_thumb.svg
     :alt:
 
   :doc:`/auto_examples/plot_cut_average`
@@ -65,7 +65,7 @@ ran on, have changed.
 
 .. only:: html
 
-  .. image:: /auto_examples/images/thumb/sphx_glr_plot_isentropic_nozzle_thumb.png
+  .. image:: /auto_examples/images/thumb/sphx_glr_plot_isentropic_nozzle_thumb.svg
     :alt:
 
   :doc:`/auto_examples/plot_isentropic_nozzle`
@@ -82,7 +82,7 @@ ran on, have changed.
 
 .. only:: html
 
-  .. image:: /auto_examples/images/thumb/sphx_glr_plot_joule_cycle_thumb.png
+  .. image:: /auto_examples/images/thumb/sphx_glr_plot_joule_cycle_thumb.svg
     :alt:
 
   :doc:`/auto_examples/plot_joule_cycle`
@@ -99,7 +99,7 @@ ran on, have changed.
 
 .. only:: html
 
-  .. image:: /auto_examples/images/thumb/sphx_glr_plot_patches_thumb.png
+  .. image:: /auto_examples/images/thumb/sphx_glr_plot_patches_thumb.svg
     :alt:
 
   :doc:`/auto_examples/plot_patches`
@@ -116,7 +116,7 @@ ran on, have changed.
 
 .. only:: html
 
-  .. image:: /auto_examples/images/thumb/sphx_glr_plot_shocked_nozzle_thumb.png
+  .. image:: /auto_examples/images/thumb/sphx_glr_plot_shocked_nozzle_thumb.svg
     :alt:
 
   :doc:`/auto_examples/plot_shocked_nozzle`
@@ -133,7 +133,7 @@ ran on, have changed.
 
 .. only:: html
 
-  .. image:: /auto_examples/images/thumb/sphx_glr_run_cascade_thumb.png
+  .. image:: /auto_examples/images/thumb/sphx_glr_run_cascade_thumb.svg
     :alt:
 
   :doc:`/auto_examples/run_cascade`
@@ -150,7 +150,7 @@ ran on, have changed.
 
 .. only:: html
 
-  .. image:: /auto_examples/images/thumb/sphx_glr_run_duct_thumb.png
+  .. image:: /auto_examples/images/thumb/sphx_glr_run_duct_thumb.svg
     :alt:
 
   :doc:`/auto_examples/run_duct`
@@ -167,7 +167,7 @@ ran on, have changed.
 
 .. only:: html
 
-  .. image:: /auto_examples/images/thumb/sphx_glr_run_sco2_cascade_thumb.png
+  .. image:: /auto_examples/images/thumb/sphx_glr_run_sco2_cascade_thumb.svg
     :alt:
 
   :doc:`/auto_examples/run_sco2_cascade`
@@ -184,7 +184,7 @@ ran on, have changed.
 
 .. only:: html
 
-  .. image:: /auto_examples/images/thumb/sphx_glr_run_stage_thumb.png
+  .. image:: /auto_examples/images/thumb/sphx_glr_run_stage_thumb.svg
     :alt:
 
   :doc:`/auto_examples/run_stage`

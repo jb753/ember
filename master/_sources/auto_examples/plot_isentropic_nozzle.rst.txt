@@ -271,9 +271,9 @@ the throat, where the pressure ratio is lowest.
 
 
 
-.. image-sg:: /auto_examples/images/sphx_glr_plot_isentropic_nozzle_001.png
+.. image-sg:: /auto_examples/images/sphx_glr_plot_isentropic_nozzle_001.svg
    :alt: plot isentropic nozzle
-   :srcset: /auto_examples/images/sphx_glr_plot_isentropic_nozzle_001.png
+   :srcset: /auto_examples/images/sphx_glr_plot_isentropic_nozzle_001.svg
    :class: sphx-glr-single-img
 
 
@@ -283,7 +283,7 @@ the throat, where the pressure ratio is lowest.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.112 seconds)
+   **Total running time of the script:** (0 minutes 0.172 seconds)
 
 
 .. _sphx_glr_download_auto_examples_plot_isentropic_nozzle.py:

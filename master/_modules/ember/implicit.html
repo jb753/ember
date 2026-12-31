@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.implicit &#8212; ember 0.10.1 documentation</title>
+    <title>ember.implicit &#8212; ember 0.10.2 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=261ea15a"></script>
+    <script src="../../_static/documentation_options.js?v=11e62b30"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -35,7 +35,7 @@
 
 
 
-<p class="blurb">Version 0.10.1</p>
+<p class="blurb">Version 0.10.2</p>
 
 
 
@@ -56,6 +56,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../install.html">Installation</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../auto_examples/index.html">Examples</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../benchmarks.html">Benchmarks</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Reference manual</span></p>
 <ul>
@@ -74,6 +75,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../api/solver.html">Solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/implicit.html">Implicit solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/convergence_history.html">Convergence history</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../plugins.html">Solver plugins</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/util.html">Array utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/yaml_util.html">YAML utilities</a></li>
@@ -229,17 +231,18 @@
 <span class="sd">that of the last step, not a mean.</span>
 
 <span class="sd">At a large CFL number a slow swing in the flow can be left, which each step barely</span>
-<span class="sd">damps. Selective frequency damping takes it out: once the start is over, the flow is</span>
-<span class="sd">drawn to its running mean, by more as the changes get smaller. A settled flow is its own</span>
-<span class="sd">mean and is not altered. See :attr:`gain_filt &lt;ImplicitSolver.gain_filt&gt;`.</span>
+<span class="sd">damps. Selective frequency damping, which is off by default, takes it out: once the start</span>
+<span class="sd">is over, the flow is drawn to its running mean, by more as the changes get smaller. A</span>
+<span class="sd">settled flow is its own mean and is not altered. But a slow drift is slowed further, so</span>
+<span class="sd">use it only for a flow that swings. See :attr:`gain_filt &lt;ImplicitSolver.gain_filt&gt;`.</span>
 
 <span class="sd">Limits</span>
 <span class="sd">------</span>
 
 <span class="sd">* Blocks of at least 5 nodes each way, and joins that match node for node.</span>
 <span class="sd">  Non-matching and cooling patches are refused.</span>
-<span class="sd">* Compiled code for x86-64 processors with AVX2 on Linux and Windows, and for 64-bit</span>
-<span class="sd">  ARM ones on macOS and Linux. Elsewhere :meth:`~ImplicitSolver.run` raises an error.</span>
+<span class="sd">* Compiled code for x86-64 processors with AVX2 on Linux and Windows, for 64-bit ARM</span>
+<span class="sd">  ones on macOS and Linux, and for web browsers with Pyodide. Elsewhere :meth:`~ImplicitSolver.run` raises an error.</span>
 
 <span class="sd">Threads are set by ``OMP_NUM_THREADS``, and memory is about 2.4 GB per million nodes.</span>
 
@@ -349,8 +352,9 @@
 <span class="w">    </span><span class="sd">"""Limit on changes far above the mean; 0 for none. As</span>
 <span class="sd">    :attr:`ember.solver.Solver.dampin`."""</span>
 
-    <span class="n">gain_filt</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0125</span>
-<span class="w">    </span><span class="sd">"""Damping of slow swings; 0 for none.</span>
+    <span class="n">gain_filt</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.0</span>
+<span class="w">    </span><span class="sd">"""Damping of slow swings; 0 for none, and 0.0125 is a good value for a flow that has</span>
+<span class="sd">    them. It slows the last of the settling of one that only drifts.</span>
 
 <span class="sd">    The part of the way to its running mean that the flow is moved each step, for each</span>
 <span class="sd">    tenfold fall in the change per step since the damping began, up to</span>

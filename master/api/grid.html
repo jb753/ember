@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Grid &#8212; ember 0.10.1 documentation</title>
+    <title>Grid &#8212; ember 0.10.2 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
@@ -14,7 +14,7 @@
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=261ea15a"></script>
+    <script src="../_static/documentation_options.js?v=11e62b30"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -39,7 +39,7 @@
 
 
 
-<p class="blurb">Version 0.10.1</p>
+<p class="blurb">Version 0.10.2</p>
 
 
 
@@ -60,6 +60,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../install.html">Installation</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../auto_examples/index.html">Examples</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../benchmarks.html">Benchmarks</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Reference manual</span></p>
 <ul class="current">
@@ -126,7 +127,6 @@
 <li class="toctree-l3"><a class="reference internal" href="#ember.grid.GridConnectivity.apply"><code class="docutils literal notranslate"><span class="pre">apply()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.grid.GridConnectivity.clear"><code class="docutils literal notranslate"><span class="pre">clear()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.grid.GridConnectivity.exchange"><code class="docutils literal notranslate"><span class="pre">exchange()</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="#ember.grid.GridConnectivity.exchange_faces"><code class="docutils literal notranslate"><span class="pre">exchange_faces()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.grid.GridConnectivity.exchange_step"><code class="docutils literal notranslate"><span class="pre">exchange_step()</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.grid.GridConnectivity.pair"><code class="docutils literal notranslate"><span class="pre">pair()</span></code></a></li>
 </ul>
@@ -169,6 +169,7 @@
 <li class="toctree-l1"><a class="reference internal" href="solver.html">Solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="implicit.html">Implicit solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="convergence_history.html">Convergence history</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../plugins.html">Solver plugins</a></li>
 <li class="toctree-l1"><a class="reference internal" href="perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="util.html">Array utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="yaml_util.html">YAML utilities</a></li>
@@ -448,7 +449,7 @@ has blown up.</p>
 <tr class="row-odd"><td><p><a class="reference internal" href="#ember.grid.Grid.get_convergence" title="ember.grid.Grid.get_convergence"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.get_convergence</span></code></a>([residual, stations])</p></td>
 <td><p>Grid-representative convergence monitors at one step, non-dimensional.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#ember.grid.Grid.smooth" title="ember.grid.Grid.smooth"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.smooth</span></code></a>(sf4, sf2[, adaptive, sf2_T])</p></td>
+<tr class="row-even"><td><p><a class="reference internal" href="#ember.grid.Grid.smooth" title="ember.grid.Grid.smooth"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.smooth</span></code></a>(sf4, sf2[, adaptive, sf2_T, sensed])</p></td>
 <td><p>Apply blended 2nd/4th-order artificial dissipation to every block.</p></td>
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="#ember.grid.Grid.update_bconds" title="ember.grid.Grid.update_bconds"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.update_bconds</span></code></a>([freeze, cfl])</p></td>
@@ -457,7 +458,7 @@ has blown up.</p>
 <tr class="row-even"><td><p><a class="reference internal" href="#ember.grid.Grid.update_cached_conserved" title="ember.grid.Grid.update_cached_conserved"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.update_cached_conserved</span></code></a>()</p></td>
 <td><p>Refresh conserved-dependent caches on every block.</p></td>
 </tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="#ember.grid.Grid.update_residual" title="ember.grid.Grid.update_residual"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.update_residual</span></code></a>([sf])</p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#ember.grid.Grid.update_residual" title="ember.grid.Grid.update_residual"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.update_residual</span></code></a>([sf, sum_cells])</p></td>
 <td><p>Rebuild the unintegrated net-flow residual on every block.</p></td>
 </tr>
 <tr class="row-even"><td><p><a class="reference internal" href="#ember.grid.Grid.update_sources" title="ember.grid.Grid.update_sources"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Grid.update_sources</span></code></a>(inviscid[, wall_law])</p></td>
@@ -951,9 +952,9 @@ the default, rounds to the nearest cell.</p></li>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="ember.grid.Grid.smooth">
-<span class="sig-name descname"><span class="pre">smooth</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sf4</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sf2</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">adaptive</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sf2_T</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/grid.html#Grid.smooth"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.grid.Grid.smooth" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">smooth</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sf4</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sf2</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">adaptive</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sf2_T</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sensed</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/grid.html#Grid.smooth"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.grid.Grid.smooth" title="Link to this definition">¶</a></dt>
 <dd><p>Apply blended 2nd/4th-order artificial dissipation to every block.</p>
-<p>Both kernels share one stencil family and one set of biased boundary
+<p>Either way it is one stencil family and one set of biased boundary
 closures, so <code class="docutils literal notranslate"><span class="pre">sf4</span></code> and <code class="docutils literal notranslate"><span class="pre">sf2</span></code> mean the same thing either way and a
 run can be switched over without retuning them.</p>
 <dl class="field-list simple">
@@ -963,27 +964,20 @@ run can be switched over without retuning them.</p>
 <li><p><strong>sf2</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a>) – Second-difference smoothing factor. Constant everywhere when
 <code class="docutils literal notranslate"><span class="pre">adaptive</span></code> is False; the <em>ceiling</em> a JST shock sensor scales when
 it is True.</p></li>
-<li><p><strong>adaptive</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – <p>Use the sensor-driven kernel, whose local second-order factor is kept
+<li><p><strong>adaptive</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a>) – Use a shock sensor, whose local second-order factor is kept
 under the most that is stable. <code class="docutils literal notranslate"><span class="pre">sf2</span></code> is the pressure sensor
 weight, and the temperature sensor weight too unless <code class="docutils literal notranslate"><span class="pre">sf2_T</span></code> is
 given, and the fourth-order factor is clipped against the sensor as
 <code class="docutils literal notranslate"><span class="pre">max(sf4</span> <span class="pre">-</span> <span class="pre">sf2n,</span> <span class="pre">0)</span></code>, so the fourth-order term switches off
-inside a shock.</p>
-<p>Costs two nodal sensor passes over
-<a class="reference internal" href="block.html#ember.block.Block.P_nd" title="ember.block.Block.P_nd"><code class="xref py py-attr docutils literal notranslate"><span class="pre">P_nd</span></code></a> and
-<a class="reference internal" href="block.html#ember.block.Block.T_nd" title="ember.block.Block.T_nd"><code class="xref py py-attr docutils literal notranslate"><span class="pre">T_nd</span></code></a>, and nothing else: both are cache
-hits here. <code class="docutils literal notranslate"><span class="pre">update_timestep</span></code> fills the primitive cache every step
-just before the integrator, and the integrator overwrites
-<code class="docutils literal notranslate"><span class="pre">conserved_nd</span></code> in place without bumping the conserved versions –
-the march flushes them at the top of the <em>next</em> step. So the sensor
-is evaluated on the state as it stood before the integrator ran,
-one step behind the state being smoothed. That lag is deliberate
-and it is what makes the sensor free; it matters only where a
-feature moves an appreciable distance in one step.</p>
-</p></li>
-<li><p><strong>sf2_T</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – Temperature sensor weight for the adaptive kernel, <code class="docutils literal notranslate"><span class="pre">sf2</span></code> when
+inside a shock.</p></li>
+<li><p><strong>sf2_T</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – Temperature sensor weight, <code class="docutils literal notranslate"><span class="pre">sf2</span></code> when
 omitted; zero senses on pressure alone. Ignored when <code class="docutils literal notranslate"><span class="pre">adaptive</span></code>
 is False.</p></li>
+<li><p><strong>sensed</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#list" title="(in Python v3.15)"><em>list</em></a><em> of </em><a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#tuple" title="(in Python v3.15)"><em>tuple</em></a><em> of </em><em>Array</em><em>, </em><em>optional</em>) – Nondimensional pressure and temperature of each block for the sensor,
+those of the flow as it is when omitted. The solver gives those it last
+evaluated, before the final march of its step, as the flow changes again
+here and an evaluation would serve nothing else. That matters only where a feature moves an
+appreciable distance in one step.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Raises<span class="colon">:</span></dt>
@@ -1055,11 +1049,11 @@ recompute on next access. Needed after writing <code class="docutils literal not
 
 <dl class="py method">
 <dt class="sig sig-object py" id="ember.grid.Grid.update_residual">
-<span class="sig-name descname"><span class="pre">update_residual</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sf</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/grid.html#Grid.update_residual"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.grid.Grid.update_residual" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">update_residual</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sf</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sum_cells</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/grid.html#Grid.update_residual"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.grid.Grid.update_residual" title="Link to this definition">¶</a></dt>
 <dd><p>Rebuild the unintegrated net-flow residual on every block.</p>
-<p>Fans the fused <code class="docutils literal notranslate"><span class="pre">set_residual</span></code> kernel across the grid, writing each
-block’s <code class="docutils literal notranslate"><span class="pre">residual_nd</span></code> from its frozen P/T cache, face areas, and body
-force. Purely per-block (no inter-block exchange), so it simply loops.</p>
+<p>Runs the residual kernel on each block, writing its
+<code class="docutils literal notranslate"><span class="pre">residual_nd</span></code> from its frozen P/T cache, face areas, and body force.
+Purely per-block (no inter-block exchange), so it simply loops.</p>
 <p>Optional post-processing runs in place on each block’s residual:
 implicit residual smoothing (<code class="docutils literal notranslate"><span class="pre">sf</span></code>).</p>
 <div class="admonition note">
@@ -1081,18 +1075,18 @@ a gain field nor disturbs the restriction.</p>
 </div>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>sf</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – Implicit residual-smoothing (IRS) coefficient (epsilon). <code class="docutils literal notranslate"><span class="pre">0</span></code> (the
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>sf</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – Implicit residual-smoothing (IRS) coefficient (epsilon). <code class="docutils literal notranslate"><span class="pre">0</span></code> (the
 default) disables IRS; <code class="docutils literal notranslate"><span class="pre">&gt;</span> <span class="pre">0</span></code> applies the exact factored-tridiagonal
-smoother to each block: its i-solve inside <code class="docutils literal notranslate"><span class="pre">set_residual</span></code>’s walk
-and its j+k solves via <code class="docutils literal notranslate"><span class="pre">smooth_residual_tri_jk</span></code>, or all three via
-<code class="docutils literal notranslate"><span class="pre">smooth_residual_tri_tiled</span></code> on a block with a cusp. IRS damps
+smoother to each block, mostly inside the kernel’s walk. IRS damps
 high-frequency residual content so the explicit march tolerates a
 higher CFL; because it acts only on the residual (which vanishes at
 convergence) it does not change the steady-state solution. Per-block
-only: block/periodic interfaces are treated as zero-gradient. Borrows
-<code class="docutils literal notranslate"><span class="pre">block.scratch</span></code> as its work buffer – free at this point, since
-<code class="docutils literal notranslate"><span class="pre">set_residual</span></code> has finished with its rolling buffers and the
-march only reuses the arena afterwards.</p>
+only: block/periodic interfaces are treated as zero-gradient.</p></li>
+<li><p><strong>sum_cells</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)"><em>bool</em></a><em>, </em><em>optional</em>) – Also leave the sums of the residual over blocks of eight cells in
+<code class="docutils literal notranslate"><span class="pre">block.store_coarse</span></code>, for the multigrid of the march that follows.
+Costs little here, as the residual is then still in cache.</p></li>
+</ul>
 </dd>
 </dl>
 </dd></dl>
@@ -1108,15 +1102,11 @@ added by the <a class="reference internal" href="#ember.grid.Grid.update_timeste
 <code class="docutils literal notranslate"><span class="pre">add_sources=True</span></code>, from cell averages that kernel already forms.
 <code class="docutils literal notranslate"><span class="pre">F_body_nd</span></code> is complete, and fit for <a class="reference internal" href="#ember.grid.Grid.update_residual" title="ember.grid.Grid.update_residual"><code class="xref py py-meth docutils literal notranslate"><span class="pre">update_residual()</span></code></a>, only
 after both.</p>
-<p>The viscous calculation is phased across the whole grid: every block’s
-BOUNDARY tau/q is computed first, then a single periodic seam exchange
-runs over the face buffers, then interior tau/q and the face fluxes are
-produced together in one walk per block. The nodal transport properties
-both kernels read (mu, kappa, cp) are borrowed from each block’s scratch
-arena rather than cached on the block, filled in the first phase and
-read back in the second. This keeps the seam consistent
-for block-to-block periodic interfaces, where a per-block exchange would
-read a stale neighbour halo.</p>
+<p>The stress beyond the end of a block is that of its periodic neighbour, so
+this goes over the whole grid three times: for the stress in the cells at
+the ends that meet another, to exchange it, and then for the
+force. The nodal viscosity, conductivity and specific heat
+are kept from the first to the last in the scratch of each block.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
@@ -1489,12 +1479,6 @@ where an item has no label.</p>
 <dt class="sig sig-object py" id="ember.grid.GridConnectivity.exchange">
 <span class="sig-name descname"><span class="pre">exchange</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/grid.html#GridConnectivity.exchange"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.grid.GridConnectivity.exchange" title="Link to this definition">¶</a></dt>
 <dd><p>Exchange in/out flux state across mixing-plane patches.</p>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="ember.grid.GridConnectivity.exchange_faces">
-<span class="sig-name descname"><span class="pre">exchange_faces</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/grid.html#GridConnectivity.exchange_faces"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.grid.GridConnectivity.exchange_faces" title="Link to this definition">¶</a></dt>
-<dd><p>Exchange boundary tau/q across periodic patches, face-buffer form.</p>
 </dd></dl>
 
 <dl class="py method">

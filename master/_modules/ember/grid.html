@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.grid &#8212; ember 0.10.1 documentation</title>
+    <title>ember.grid &#8212; ember 0.10.2 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=261ea15a"></script>
+    <script src="../../_static/documentation_options.js?v=11e62b30"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -35,7 +35,7 @@
 
 
 
-<p class="blurb">Version 0.10.1</p>
+<p class="blurb">Version 0.10.2</p>
 
 
 
@@ -56,6 +56,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../install.html">Installation</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../auto_examples/index.html">Examples</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../benchmarks.html">Benchmarks</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Reference manual</span></p>
 <ul>
@@ -74,6 +75,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../api/solver.html">Solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/implicit.html">Implicit solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/convergence_history.html">Convergence history</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../plugins.html">Solver plugins</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/util.html">Array utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/yaml_util.html">YAML utilities</a></li>
@@ -339,7 +341,6 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">pykdtree.kdtree</span><span class="w"> </span><span class="kn">import</span> <span class="n">KDTree</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">ember.average</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">ember.block</span>
@@ -348,7 +349,8 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">ember.mixing_communicator</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">ember.nonmatch_communicator</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">ember.periodic_communicator</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">ember</span><span class="w"> </span><span class="kn">import</span> <span class="n">_buffers</span><span class="p">,</span> <span class="n">_meshfort</span><span class="p">,</span> <span class="n">util</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">ember</span><span class="w"> </span><span class="kn">import</span> <span class="n">_buffers</span><span class="p">,</span> <span class="n">_march</span><span class="p">,</span> <span class="n">_meshfort</span><span class="p">,</span> <span class="n">_visc</span><span class="p">,</span> <span class="n">util</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">ember._kdtree</span><span class="w"> </span><span class="kn">import</span> <span class="n">KDTree</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">ember.collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">GridPatchCollection</span><span class="p">,</span> <span class="n">_LabelledList</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">ember.patch</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">CuspPatch</span><span class="p">,</span>
@@ -359,14 +361,8 @@
     <span class="n">PeriodicPatch</span><span class="p">,</span>
 <span class="p">)</span>
 
-<span class="c1"># k-slab depth for the tiled kernels (set_visc_force, set_residual), in cell</span>
-<span class="c1"># planes per slab. INERT, and kept only as a dummy the bench arms can share</span>
-<span class="c1"># with production: both kernels walk k once with rolling face buffers, which</span>
-<span class="c1"># subsumes the slab blocking, so set_residual's slab loop is a pure re-nesting</span>
-<span class="c1"># of `do k = 1, nk-1` and set_visc_force takes kb only as a sanity guard. What</span>
-<span class="c1"># bounds the concurrent working set is the j-panel width inside each kernel</span>
-<span class="c1"># (RES_JAREA/RES_JMIN, VISC_JAREA). Do not sweep this; see bench/README.md.</span>
-<span class="n">_KB_SLAB</span> <span class="o">=</span> <span class="mi">8</span>
+<span class="c1"># Faces of a block in the order that the residual kernel takes their walls</span>
+<span class="n">_WALLS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"walli1"</span><span class="p">,</span> <span class="s2">"wallni"</span><span class="p">,</span> <span class="s2">"wallj1"</span><span class="p">,</span> <span class="s2">"wallnj"</span><span class="p">,</span> <span class="s2">"wallk1"</span><span class="p">,</span> <span class="s2">"wallnk"</span><span class="p">)</span>
 
 <span class="n">_SF2_MAX</span> <span class="o">=</span> <span class="mf">0.25</span>
 <span class="sd">"""Most the adaptive smoother's local second-order factor, sensor times weight, may be. It</span>
@@ -1503,10 +1499,10 @@
 <div class="viewcode-block" id="Grid.smooth">
 <a class="viewcode-back" href="../../api/grid.html#ember.grid.Grid.smooth">[docs]</a>
     <span class="nd">@util</span><span class="o">.</span><span class="n">profile</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">smooth</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sf4</span><span class="p">,</span> <span class="n">sf2</span><span class="p">,</span> <span class="n">adaptive</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">sf2_T</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">smooth</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sf4</span><span class="p">,</span> <span class="n">sf2</span><span class="p">,</span> <span class="n">adaptive</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">sf2_T</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">sensed</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""Apply blended 2nd/4th-order artificial dissipation to every block.</span>
 
-<span class="sd">        Both kernels share one stencil family and one set of biased boundary</span>
+<span class="sd">        Either way it is one stencil family and one set of biased boundary</span>
 <span class="sd">        closures, so ``sf4`` and ``sf2`` mean the same thing either way and a</span>
 <span class="sd">        run can be switched over without retuning them.</span>
 
@@ -1519,36 +1515,28 @@
 <span class="sd">            ``adaptive`` is False; the *ceiling* a JST shock sensor scales when</span>
 <span class="sd">            it is True.</span>
 <span class="sd">        adaptive : bool</span>
-<span class="sd">            Use the sensor-driven kernel, whose local second-order factor is kept</span>
+<span class="sd">            Use a shock sensor, whose local second-order factor is kept</span>
 <span class="sd">            under the most that is stable. ``sf2`` is the pressure sensor</span>
 <span class="sd">            weight, and the temperature sensor weight too unless ``sf2_T`` is</span>
 <span class="sd">            given, and the fourth-order factor is clipped against the sensor as</span>
 <span class="sd">            ``max(sf4 - sf2n, 0)``, so the fourth-order term switches off</span>
 <span class="sd">            inside a shock.</span>
-
-<span class="sd">            Costs two nodal sensor passes over</span>
-<span class="sd">            :attr:`~ember.block.Block.P_nd` and</span>
-<span class="sd">            :attr:`~ember.block.Block.T_nd`, and nothing else: both are cache</span>
-<span class="sd">            hits here. ``update_timestep`` fills the primitive cache every step</span>
-<span class="sd">            just before the integrator, and the integrator overwrites</span>
-<span class="sd">            ``conserved_nd`` in place without bumping the conserved versions --</span>
-<span class="sd">            the march flushes them at the top of the *next* step. So the sensor</span>
-<span class="sd">            is evaluated on the state as it stood before the integrator ran,</span>
-<span class="sd">            one step behind the state being smoothed. That lag is deliberate</span>
-<span class="sd">            and it is what makes the sensor free; it matters only where a</span>
-<span class="sd">            feature moves an appreciable distance in one step.</span>
 <span class="sd">        sf2_T : float, optional</span>
-<span class="sd">            Temperature sensor weight for the adaptive kernel, ``sf2`` when</span>
+<span class="sd">            Temperature sensor weight, ``sf2`` when</span>
 <span class="sd">            omitted; zero senses on pressure alone. Ignored when ``adaptive``</span>
 <span class="sd">            is False.</span>
+<span class="sd">        sensed : list of tuple of Array, optional</span>
+<span class="sd">            Nondimensional pressure and temperature of each block for the sensor,</span>
+<span class="sd">            those of the flow as it is when omitted. The solver gives those it last</span>
+<span class="sd">            evaluated, before the final march of its step, as the flow changes again</span>
+<span class="sd">            here and an evaluation would serve nothing else. That matters only where a feature moves an</span>
+<span class="sd">            appreciable distance in one step.</span>
 
 <span class="sd">        Raises</span>
 <span class="sd">        ------</span>
 <span class="sd">        ValueError</span>
 <span class="sd">            If a block is under 5 nodes across in any direction.</span>
 <span class="sd">        """</span>
-        <span class="c1"># The kernels' stencils need 5 nodes, and on fewer they stop the</span>
-        <span class="c1"># process without an exception</span>
         <span class="k">for</span> <span class="n">i_block</span><span class="p">,</span> <span class="n">block</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
             <span class="k">if</span> <span class="nb">min</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">5</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
@@ -1556,40 +1544,16 @@
                     <span class="s2">"smoothing needs at least 5 nodes in every direction."</span>
                 <span class="p">)</span>
 
-        <span class="k">for</span> <span class="n">block</span> <span class="ow">in</span> <span class="bp">self</span><span class="p">:</span>
-            <span class="n">ni</span><span class="p">,</span> <span class="n">nj</span><span class="p">,</span> <span class="n">nk</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">conserved_nd</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="mi">3</span><span class="p">]</span>
+        <span class="k">for</span> <span class="n">i_block</span><span class="p">,</span> <span class="n">block</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+            <span class="n">sensor</span> <span class="o">=</span> <span class="p">{}</span>
             <span class="k">if</span> <span class="n">adaptive</span><span class="p">:</span>
-                <span class="c1"># Sensor factors (3 directions) and the accumulated delta.</span>
-                <span class="n">sf2n</span><span class="p">,</span> <span class="n">dx</span> <span class="o">=</span> <span class="n">_buffers</span><span class="o">.</span><span class="n">carve_view</span><span class="p">(</span>
-                    <span class="n">block</span><span class="o">.</span><span class="n">scratch</span><span class="p">,</span> <span class="p">(</span><span class="n">ni</span><span class="p">,</span> <span class="n">nj</span><span class="p">,</span> <span class="n">nk</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="p">(</span><span class="n">ni</span><span class="p">,</span> <span class="n">nj</span><span class="p">,</span> <span class="n">nk</span><span class="p">)</span>
-                <span class="p">)</span>
-                <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">smooth3d_adaptive</span><span class="p">(</span>
-                    <span class="n">x</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">conserved_nd</span><span class="p">,</span>
-                    <span class="n">p</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">P_nd</span><span class="p">,</span>
-                    <span class="n">t</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">T_nd</span><span class="p">,</span>
-                    <span class="n">sf4</span><span class="o">=</span><span class="n">sf4</span><span class="p">,</span>
-                    <span class="n">sf2p</span><span class="o">=</span><span class="n">sf2</span><span class="p">,</span>
-                    <span class="n">sf2t</span><span class="o">=</span><span class="n">sf2</span> <span class="k">if</span> <span class="n">sf2_T</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">sf2_T</span><span class="p">,</span>
-                    <span class="n">sf2n</span><span class="o">=</span><span class="n">sf2n</span><span class="p">,</span>
-                    <span class="n">dx</span><span class="o">=</span><span class="n">dx</span><span class="p">,</span>
-                    <span class="n">s2max</span><span class="o">=</span><span class="n">_SF2_MAX</span><span class="p">,</span>
-                <span class="p">)</span>
-            <span class="k">else</span><span class="p">:</span>
-                <span class="c1"># Rolling k-plane buffer for the in-place sweep: min(6,nk)</span>
-                <span class="c1"># planes (five held for the high-k biased stencils, plus the</span>
-                <span class="c1"># two-plane writeback lag), carved zero-copy from the block</span>
-                <span class="c1"># scratch.</span>
-                <span class="n">kr</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="mi">6</span><span class="p">,</span> <span class="n">nk</span><span class="p">)</span>
-                <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">smooth3d_const</span><span class="p">(</span>
-                    <span class="n">x</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">conserved_nd</span><span class="p">,</span>
-                    <span class="n">sf4</span><span class="o">=</span><span class="n">sf4</span><span class="p">,</span>
-                    <span class="n">sf2</span><span class="o">=</span><span class="n">sf2</span><span class="p">,</span>
-                    <span class="n">xs</span><span class="o">=</span><span class="n">_buffers</span><span class="o">.</span><span class="n">carve_view</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">scratch</span><span class="p">,</span> <span class="p">(</span><span class="n">ni</span><span class="p">,</span> <span class="n">nj</span><span class="p">,</span> <span class="n">kr</span><span class="p">)),</span>
-                    <span class="c1"># Threaded path: one k-range of planes per thread. Sized</span>
-                    <span class="c1"># for one thread's worth of all of them; pages a thread</span>
-                    <span class="c1"># never reaches are never touched.</span>
-                    <span class="n">tpool</span><span class="o">=</span><span class="n">_buffers</span><span class="o">.</span><span class="n">omp_pool</span><span class="p">(</span><span class="n">ni</span> <span class="o">*</span> <span class="n">nj</span> <span class="o">*</span> <span class="n">nk</span><span class="p">),</span>
-                <span class="p">)</span></div>
+                <span class="k">if</span> <span class="n">sensed</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">block</span><span class="o">.</span><span class="n">update_primitive</span><span class="p">()</span>
+                    <span class="n">P</span><span class="p">,</span> <span class="n">T</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">P_nd</span><span class="p">,</span> <span class="n">block</span><span class="o">.</span><span class="n">T_nd</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="n">P</span><span class="p">,</span> <span class="n">T</span> <span class="o">=</span> <span class="n">sensed</span><span class="p">[</span><span class="n">i_block</span><span class="p">]</span>
+                <span class="n">sensor</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"P"</span><span class="p">:</span> <span class="n">P</span><span class="p">,</span> <span class="s2">"T"</span><span class="p">:</span> <span class="n">T</span><span class="p">,</span> <span class="s2">"sf2_T"</span><span class="p">:</span> <span class="n">sf2_T</span><span class="p">,</span> <span class="s2">"sf2_max"</span><span class="p">:</span> <span class="n">_SF2_MAX</span><span class="p">}</span>
+            <span class="n">_march</span><span class="o">.</span><span class="n">smooth</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">conserved_nd</span><span class="p">,</span> <span class="n">sf4</span><span class="p">,</span> <span class="n">sf2</span><span class="p">,</span> <span class="n">scratch</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">scratch</span><span class="p">,</span> <span class="o">**</span><span class="n">sensor</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="Grid.snap_periodic">
@@ -1780,12 +1744,12 @@
 <div class="viewcode-block" id="Grid.update_residual">
 <a class="viewcode-back" href="../../api/grid.html#ember.grid.Grid.update_residual">[docs]</a>
     <span class="nd">@util</span><span class="o">.</span><span class="n">profile</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">update_residual</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sf</span><span class="o">=</span><span class="mf">0.0</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">update_residual</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sf</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">sum_cells</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""Rebuild the unintegrated net-flow residual on every block.</span>
 
-<span class="sd">        Fans the fused ``set_residual`` kernel across the grid, writing each</span>
-<span class="sd">        block's ``residual_nd`` from its frozen P/T cache, face areas, and body</span>
-<span class="sd">        force. Purely per-block (no inter-block exchange), so it simply loops.</span>
+<span class="sd">        Runs the residual kernel on each block, writing its</span>
+<span class="sd">        ``residual_nd`` from its frozen P/T cache, face areas, and body force.</span>
+<span class="sd">        Purely per-block (no inter-block exchange), so it simply loops.</span>
 
 <span class="sd">        Optional post-processing runs in place on each block's residual:</span>
 <span class="sd">        implicit residual smoothing (``sf``).</span>
@@ -1811,16 +1775,15 @@
 <span class="sd">        sf : float, optional</span>
 <span class="sd">            Implicit residual-smoothing (IRS) coefficient (epsilon). ``0`` (the</span>
 <span class="sd">            default) disables IRS; ``&gt; 0`` applies the exact factored-tridiagonal</span>
-<span class="sd">            smoother to each block: its i-solve inside ``set_residual``'s walk</span>
-<span class="sd">            and its j+k solves via ``smooth_residual_tri_jk``, or all three via</span>
-<span class="sd">            ``smooth_residual_tri_tiled`` on a block with a cusp. IRS damps</span>
+<span class="sd">            smoother to each block, mostly inside the kernel's walk. IRS damps</span>
 <span class="sd">            high-frequency residual content so the explicit march tolerates a</span>
 <span class="sd">            higher CFL; because it acts only on the residual (which vanishes at</span>
 <span class="sd">            convergence) it does not change the steady-state solution. Per-block</span>
-<span class="sd">            only: block/periodic interfaces are treated as zero-gradient. Borrows</span>
-<span class="sd">            ``block.scratch`` as its work buffer -- free at this point, since</span>
-<span class="sd">            ``set_residual`` has finished with its rolling buffers and the</span>
-<span class="sd">            march only reuses the arena afterwards.</span>
+<span class="sd">            only: block/periodic interfaces are treated as zero-gradient.</span>
+<span class="sd">        sum_cells : bool, optional</span>
+<span class="sd">            Also leave the sums of the residual over blocks of eight cells in</span>
+<span class="sd">            ``block.store_coarse``, for the multigrid of the march that follows.</span>
+<span class="sd">            Costs little here, as the residual is then still in cache.</span>
 
 <span class="sd">        """</span>
         <span class="k">for</span> <span class="n">block</span> <span class="ow">in</span> <span class="bp">self</span><span class="p">:</span>
@@ -1829,78 +1792,25 @@
             <span class="c1"># time (Block.update_primitive). Called here, at the point of</span>
             <span class="c1"># consumption, so it cannot go stale; a no-op if already current.</span>
             <span class="n">block</span><span class="o">.</span><span class="n">update_primitive</span><span class="p">()</span>
-            <span class="n">i_cusp_start</span><span class="p">,</span> <span class="n">i_cusp_end</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">i_cusp</span>
-            <span class="n">j_cusp_start</span><span class="p">,</span> <span class="n">j_cusp_end</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">j_cusp</span>
-            <span class="n">ni</span><span class="p">,</span> <span class="n">nj</span><span class="p">,</span> <span class="n">nk</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">shape</span>
-            <span class="c1"># Rolling face-flow buffers for the fused k-tiled residual: a</span>
-            <span class="c1"># k-face plane pair and three rows (one i, two alternating j),</span>
-            <span class="c1"># borrowed zero-copy from the leading block.scratch storage.</span>
-            <span class="c1"># planes takes one padding j-row exactly when its component</span>
-            <span class="c1"># stride ni*nj*4 bytes would be a whole page multiple, so the</span>
-            <span class="c1"># k-accumulate's component streams never 4K-alias (see</span>
-            <span class="c1"># set_residual; the pad measurably hurts blocks it cannot help).</span>
-            <span class="n">kb</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">_KB_SLAB</span><span class="p">,</span> <span class="n">nk</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span>
-            <span class="n">njp</span> <span class="o">=</span> <span class="n">nj</span> <span class="o">+</span> <span class="mi">1</span> <span class="k">if</span> <span class="p">(</span><span class="n">ni</span> <span class="o">*</span> <span class="n">nj</span><span class="p">)</span> <span class="o">%</span> <span class="mi">1024</span> <span class="o">==</span> <span class="mi">0</span> <span class="k">else</span> <span class="n">nj</span>
-            <span class="c1"># From the arena directly. This is a different phase from the</span>
-            <span class="c1"># viscous pass, so it reuses the same span the tau/q volume had --</span>
-            <span class="c1"># which is the point of the arena, and is safe only because the</span>
-            <span class="c1"># two are never live together.</span>
-            <span class="c1"># IRS: the i-solve runs inside set_residual's walk, on each</span>
-            <span class="c1"># panel layer while it is cached, unless the cusp correction (which</span>
-            <span class="c1"># changes dU after the walk) applies; then the smoother does it.</span>
-            <span class="n">fuse_irs</span> <span class="o">=</span> <span class="n">sf</span> <span class="o">&gt;</span> <span class="mf">0.0</span> <span class="ow">and</span> <span class="ow">not</span> <span class="p">(</span><span class="n">i_cusp_start</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">nk</span> <span class="o">&gt;</span> <span class="mi">2</span><span class="p">)</span>
-            <span class="n">nirs</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">residual_irs_len</span><span class="p">(</span><span class="n">ni</span><span class="p">)</span>
-            <span class="n">planes</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">irs</span> <span class="o">=</span> <span class="n">_buffers</span><span class="o">.</span><span class="n">carve_view</span><span class="p">(</span>
-                <span class="n">block</span><span class="o">.</span><span class="n">scratch</span><span class="p">,</span> <span class="p">(</span><span class="n">ni</span><span class="p">,</span> <span class="n">njp</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span> <span class="p">(</span><span class="n">ni</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span> <span class="p">(</span><span class="n">nirs</span><span class="p">,)</span>
-            <span class="p">)</span>
+            <span class="n">sums</span> <span class="o">=</span> <span class="kc">None</span>
+            <span class="k">if</span> <span class="n">sum_cells</span> <span class="ow">and</span> <span class="n">block</span><span class="o">.</span><span class="n">n_levels_max</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="n">sums</span> <span class="o">=</span> <span class="n">_march</span><span class="o">.</span><span class="n">Coarse</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">store_coarse</span><span class="p">,</span> <span class="n">block</span><span class="o">.</span><span class="n">shape</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span><span class="o">.</span><span class="n">sums</span>
             <span class="k">with</span> <span class="n">_unlocked</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">residual_nd</span><span class="p">):</span>
-                <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">set_residual</span><span class="p">(</span>
-                    <span class="n">cons</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">conserved_nd</span><span class="p">,</span>
-                    <span class="n">p</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">P_nd</span><span class="p">,</span>
-                    <span class="n">p_offset</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">P_offset_nd</span><span class="p">,</span>
-                    <span class="n">r</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">r_nd</span><span class="p">,</span>
-                    <span class="n">omega</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">Omega_nd</span><span class="p">,</span>
-                    <span class="n">dai</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">dAi_nd</span><span class="p">,</span>
-                    <span class="n">daj</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">dAj_nd</span><span class="p">,</span>
-                    <span class="n">dak</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">dAk_nd</span><span class="p">,</span>
-                    <span class="n">du</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">residual_nd</span><span class="p">,</span>
-                    <span class="n">f_body</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">F_body_nd</span><span class="p">,</span>
-                    <span class="n">planes</span><span class="o">=</span><span class="n">planes</span><span class="p">,</span>
-                    <span class="n">rows</span><span class="o">=</span><span class="n">rows</span><span class="p">,</span>
-                    <span class="o">**</span><span class="n">block</span><span class="o">.</span><span class="n">ijk_wall_conv</span><span class="p">,</span>
-                    <span class="n">i_cusp_start</span><span class="o">=</span><span class="n">i_cusp_start</span><span class="p">,</span>
-                    <span class="n">i_cusp_end</span><span class="o">=</span><span class="n">i_cusp_end</span><span class="p">,</span>
-                    <span class="n">j_cusp_start</span><span class="o">=</span><span class="n">j_cusp_start</span><span class="p">,</span>
-                    <span class="n">j_cusp_end</span><span class="o">=</span><span class="n">j_cusp_end</span><span class="p">,</span>
-                    <span class="n">kb</span><span class="o">=</span><span class="n">kb</span><span class="p">,</span>
-                    <span class="n">njp</span><span class="o">=</span><span class="n">njp</span><span class="p">,</span>
-                    <span class="n">ni</span><span class="o">=</span><span class="n">ni</span><span class="p">,</span>
-                    <span class="n">nj</span><span class="o">=</span><span class="n">nj</span><span class="p">,</span>
-                    <span class="n">nk</span><span class="o">=</span><span class="n">nk</span><span class="p">,</span>
-                    <span class="n">sf_i</span><span class="o">=</span><span class="n">sf</span> <span class="k">if</span> <span class="n">fuse_irs</span> <span class="k">else</span> <span class="mf">0.0</span><span class="p">,</span>
-                    <span class="n">irs</span><span class="o">=</span><span class="n">irs</span><span class="p">,</span>
-                    <span class="n">tpool</span><span class="o">=</span><span class="n">_buffers</span><span class="o">.</span><span class="n">omp_pool</span><span class="p">(</span><span class="n">ni</span> <span class="o">*</span> <span class="n">njp</span> <span class="o">*</span> <span class="mi">10</span> <span class="o">+</span> <span class="n">ni</span> <span class="o">*</span> <span class="mi">15</span> <span class="o">+</span> <span class="n">nirs</span><span class="p">),</span>
-                <span class="p">)</span>
-                <span class="k">if</span> <span class="n">sf</span> <span class="o">&gt;</span> <span class="mf">0.0</span><span class="p">:</span>
-                    <span class="c1"># Exact factored-tridiagonal IRS (Jameson ADI): a direct</span>
-                    <span class="c1"># solve. Scratch is just the Thomas coefficients, 2*(nci+ncj+nck)</span>
-                    <span class="c1"># floats, from block.scratch. Free here: set_residual is</span>
-                    <span class="c1"># done with it and the march reuses it only after this</span>
-                    <span class="c1"># returns.</span>
-                    <span class="n">nwork</span> <span class="o">=</span> <span class="mi">2</span> <span class="o">*</span> <span class="p">((</span><span class="n">ni</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="o">+</span> <span class="p">(</span><span class="n">nj</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)</span> <span class="o">+</span> <span class="p">(</span><span class="n">nk</span> <span class="o">-</span> <span class="mi">1</span><span class="p">))</span>
-                    <span class="n">smoother</span> <span class="o">=</span> <span class="p">(</span>
-                        <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">smooth_residual_tri_jk</span>
-                        <span class="k">if</span> <span class="n">fuse_irs</span>
-                        <span class="k">else</span> <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">smooth_residual_tri_tiled</span>
-                    <span class="p">)</span>
-                    <span class="n">smoother</span><span class="p">(</span>
-                        <span class="n">du</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">residual_nd</span><span class="p">,</span>
-                        <span class="n">sf</span><span class="o">=</span><span class="n">sf</span><span class="p">,</span>
-                        <span class="n">work</span><span class="o">=</span><span class="n">_buffers</span><span class="o">.</span><span class="n">carve_view</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">scratch</span><span class="p">,</span> <span class="p">(</span><span class="n">nwork</span><span class="p">,)),</span>
-                        <span class="n">ni</span><span class="o">=</span><span class="n">ni</span><span class="p">,</span>
-                        <span class="n">nj</span><span class="o">=</span><span class="n">nj</span><span class="p">,</span>
-                        <span class="n">nk</span><span class="o">=</span><span class="n">nk</span><span class="p">,</span>
-                    <span class="p">)</span></div>
+                <span class="n">_march</span><span class="o">.</span><span class="n">residual</span><span class="p">(</span>
+                    <span class="n">block</span><span class="o">.</span><span class="n">conserved_nd</span><span class="p">,</span>
+                    <span class="n">block</span><span class="o">.</span><span class="n">P_nd</span><span class="p">,</span>
+                    <span class="n">block</span><span class="o">.</span><span class="n">P_offset_nd</span><span class="p">,</span>
+                    <span class="n">block</span><span class="o">.</span><span class="n">r_nd</span><span class="p">,</span>
+                    <span class="n">block</span><span class="o">.</span><span class="n">Omega_nd</span><span class="p">,</span>
+                    <span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">dAi_nd</span><span class="p">,</span> <span class="n">block</span><span class="o">.</span><span class="n">dAj_nd</span><span class="p">,</span> <span class="n">block</span><span class="o">.</span><span class="n">dAk_nd</span><span class="p">),</span>
+                    <span class="n">block</span><span class="o">.</span><span class="n">F_body_nd</span><span class="p">,</span>
+                    <span class="p">[</span><span class="n">block</span><span class="o">.</span><span class="n">ijk_wall_conv</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">_WALLS</span><span class="p">],</span>
+                    <span class="p">(</span><span class="o">*</span><span class="n">block</span><span class="o">.</span><span class="n">i_cusp</span><span class="p">,</span> <span class="o">*</span><span class="n">block</span><span class="o">.</span><span class="n">j_cusp</span><span class="p">),</span>
+                    <span class="n">sf</span><span class="p">,</span>
+                    <span class="n">block</span><span class="o">.</span><span class="n">residual_nd</span><span class="p">,</span>
+                    <span class="n">sums</span><span class="o">=</span><span class="n">sums</span><span class="p">,</span>
+                    <span class="n">scratch</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">scratch</span><span class="p">,</span>
+                <span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="Grid.update_sources">
@@ -1917,15 +1827,11 @@
 <span class="sd">        ``F_body_nd`` is complete, and fit for :meth:`update_residual`, only</span>
 <span class="sd">        after both.</span>
 
-<span class="sd">        The viscous calculation is phased across the whole grid: every block's</span>
-<span class="sd">        BOUNDARY tau/q is computed first, then a single periodic seam exchange</span>
-<span class="sd">        runs over the face buffers, then interior tau/q and the face fluxes are</span>
-<span class="sd">        produced together in one walk per block. The nodal transport properties</span>
-<span class="sd">        both kernels read (mu, kappa, cp) are borrowed from each block's scratch</span>
-<span class="sd">        arena rather than cached on the block, filled in the first phase and</span>
-<span class="sd">        read back in the second. This keeps the seam consistent</span>
-<span class="sd">        for block-to-block periodic interfaces, where a per-block exchange would</span>
-<span class="sd">        read a stale neighbour halo.</span>
+<span class="sd">        The stress beyond the end of a block is that of its periodic neighbour, so</span>
+<span class="sd">        this goes over the whole grid three times: for the stress in the cells at</span>
+<span class="sd">        the ends that meet another, to exchange it, and then for the</span>
+<span class="sd">        force. The nodal viscosity, conductivity and specific heat</span>
+<span class="sd">        are kept from the first to the last in the scratch of each block.</span>
 
 <span class="sd">        Parameters</span>
 <span class="sd">        ----------</span>
@@ -1941,139 +1847,47 @@
         <span class="c1"># and re-lock at the end, so consumers (the residual kernels) only ever</span>
         <span class="c1"># see an immutable array.</span>
         <span class="k">with</span> <span class="n">_unlocked</span><span class="p">(</span><span class="o">*</span><span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">F_body_nd</span> <span class="k">for</span> <span class="n">block</span> <span class="ow">in</span> <span class="bp">self</span><span class="p">)):</span>
-            <span class="c1"># set_visc_force ASSIGNS components 1-4 over every cell (its</span>
-            <span class="c1"># accumulate writes, it does not add), so zeroing them first would</span>
-            <span class="c1"># be a full write thrown away. Only the mass component, which no</span>
-            <span class="c1"># viscous term reaches but the SFD force adds into, needs it.</span>
+            <span class="c1"># The viscous force is written over, so only the mass component, which</span>
+            <span class="c1"># it does not have but the SFD force adds into, needs zeroing</span>
             <span class="k">for</span> <span class="n">block</span> <span class="ow">in</span> <span class="bp">self</span><span class="p">:</span>
                 <span class="n">fill</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">F_body_nd</span> <span class="k">if</span> <span class="n">inviscid</span> <span class="k">else</span> <span class="n">block</span><span class="o">.</span><span class="n">F_body_nd</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
                 <span class="n">_buffers</span><span class="o">.</span><span class="n">par_fill</span><span class="p">(</span><span class="n">fill</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
 
             <span class="k">if</span> <span class="ow">not</span> <span class="n">inviscid</span><span class="p">:</span>
                 <span class="n">law</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">block_util</span><span class="o">.</span><span class="n">_wall_law_code</span><span class="p">(</span><span class="n">wall_law</span><span class="p">)</span>
-                <span class="c1"># The face buffers are pure scratch (always writeable); no locking</span>
-                <span class="c1"># needed. First viscous phase: tau/q on the boundary SHELL only</span>
-                <span class="c1"># (mixing-length vorticity</span>
-                <span class="c1"># always evaluated absolute-frame). Interior tau/q is not computed</span>
-                <span class="c1"># here at all -- set_visc_force produces it inside its own k walk,</span>
-                <span class="c1"># into a rolling cell-plane pair that never reaches memory -- so</span>
-                <span class="c1"># what this phase leaves behind, and all the seam exchange below</span>
-                <span class="c1"># has to carry, is O(surface).</span>
-                <span class="k">for</span> <span class="n">block</span> <span class="ow">in</span> <span class="bp">self</span><span class="p">:</span>
-                    <span class="c1"># See Grid.update_residual: fill the primitive cache eagerly</span>
-                    <span class="c1"># (T_nd below is otherwise the access that pays for the whole</span>
-                    <span class="c1"># chain in this method).</span>
+                <span class="n">periodic</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">connectivity</span><span class="o">.</span><span class="n">periodic</span><span class="o">.</span><span class="n">_get_communicator</span><span class="p">()</span>
+                <span class="n">meets</span> <span class="o">=</span> <span class="p">{(</span><span class="n">bid</span><span class="p">,</span> <span class="n">face</span><span class="p">)</span> <span class="k">for</span> <span class="p">(</span><span class="n">bid</span><span class="p">,</span> <span class="n">_</span><span class="p">),</span> <span class="n">face</span> <span class="ow">in</span> <span class="n">periodic</span><span class="o">.</span><span class="n">face_of</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
+                <span class="n">work</span> <span class="o">=</span> <span class="p">[]</span>
+                <span class="k">for</span> <span class="n">bid</span><span class="p">,</span> <span class="n">block</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
                     <span class="n">block</span><span class="o">.</span><span class="n">update_primitive</span><span class="p">()</span>
-                    <span class="c1"># The transport trio is borrowed from the arena, not cached on</span>
-                    <span class="c1"># the block: this phase and the face-flux phase below are its</span>
-                    <span class="c1"># only readers in the step, so keeping three nodal volumes</span>
-                    <span class="c1"># allocated for the whole run bought nothing. Filled here and</span>
-                    <span class="c1"># read back there -- across the seam exchange, exactly as the</span>
-                    <span class="c1"># face buffers are -- from the one carve that owns the viscous</span>
-                    <span class="c1"># layout (see ember.block._carve_viscous).</span>
-                    <span class="n">faces</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="p">(</span><span class="n">mu</span><span class="p">,</span> <span class="n">kappa</span><span class="p">,</span> <span class="n">cp</span><span class="p">)</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">block</span><span class="o">.</span><span class="n">_carve_viscous</span><span class="p">(</span>
-                        <span class="n">block</span>
-                    <span class="p">)</span>
-                    <span class="n">block</span><span class="o">.</span><span class="n">_fill_transport_nd</span><span class="p">(</span><span class="n">mu</span><span class="o">=</span><span class="n">mu</span><span class="p">,</span> <span class="n">kappa</span><span class="o">=</span><span class="n">kappa</span><span class="p">,</span> <span class="n">cp</span><span class="o">=</span><span class="n">cp</span><span class="p">)</span>
-                    <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">set_tau_q_faces</span><span class="p">(</span>
-                        <span class="n">cons</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">conserved_nd</span><span class="p">,</span>
-                        <span class="n">t</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">T_nd</span><span class="p">,</span>
-                        <span class="n">mu</span><span class="o">=</span><span class="n">mu</span><span class="p">,</span>
-                        <span class="n">cp</span><span class="o">=</span><span class="n">cp</span><span class="p">,</span>
-                        <span class="n">kappa</span><span class="o">=</span><span class="n">kappa</span><span class="p">,</span>
-                        <span class="n">pr_turb</span><span class="o">=</span><span class="n">_PR_TURB</span><span class="p">,</span>
-                        <span class="n">wdist</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">wdist_nd</span><span class="p">,</span>
-                        <span class="n">fac_lam</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">fac_lam</span><span class="p">,</span>
-                        <span class="n">vol</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">vol_nd</span><span class="p">,</span>
-                        <span class="n">dai</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">dAi_nd</span><span class="p">,</span>
-                        <span class="n">daj</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">dAj_nd</span><span class="p">,</span>
-                        <span class="n">dak</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">dAk_nd</span><span class="p">,</span>
-                        <span class="n">r</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">r_nd</span><span class="p">,</span>
-                        <span class="n">omega_block</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">Omega_nd</span><span class="p">,</span>
-                        <span class="n">f_i1</span><span class="o">=</span><span class="n">faces</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span>
-                        <span class="n">f_ini</span><span class="o">=</span><span class="n">faces</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span>
-                        <span class="n">f_j1</span><span class="o">=</span><span class="n">faces</span><span class="p">[</span><span class="mi">2</span><span class="p">],</span>
-                        <span class="n">f_jnj</span><span class="o">=</span><span class="n">faces</span><span class="p">[</span><span class="mi">3</span><span class="p">],</span>
-                        <span class="n">f_k1</span><span class="o">=</span><span class="n">faces</span><span class="p">[</span><span class="mi">4</span><span class="p">],</span>
-                        <span class="n">f_knk</span><span class="o">=</span><span class="n">faces</span><span class="p">[</span><span class="mi">5</span><span class="p">],</span>
-                        <span class="o">**</span><span class="n">block</span><span class="o">.</span><span class="n">ijk_wall_visc</span><span class="p">,</span>
-                    <span class="p">)</span>
+                    <span class="n">faces</span><span class="p">,</span> <span class="n">transport</span><span class="p">,</span> <span class="n">scratch</span> <span class="o">=</span> <span class="n">ember</span><span class="o">.</span><span class="n">block</span><span class="o">.</span><span class="n">_carve_viscous</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>
+                    <span class="c1"># Only the ends that meet another, or are joined by a cusp</span>
+                    <span class="n">ends</span> <span class="o">=</span> <span class="p">{</span><span class="mi">4</span><span class="p">,</span> <span class="mi">5</span><span class="p">}</span> <span class="k">if</span> <span class="n">block</span><span class="o">.</span><span class="n">i_cusp</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">else</span> <span class="nb">set</span><span class="p">()</span>
+                    <span class="n">faces</span> <span class="o">=</span> <span class="p">[</span>
+                        <span class="n">x</span> <span class="k">if</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">ends</span> <span class="ow">or</span> <span class="p">(</span><span class="n">bid</span><span class="p">,</span> <span class="n">i</span><span class="p">)</span> <span class="ow">in</span> <span class="n">meets</span> <span class="k">else</span> <span class="kc">None</span>
+                        <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">x</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">faces</span><span class="p">)</span>
+                    <span class="p">]</span>
+                    <span class="n">work</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">block</span><span class="p">,</span> <span class="n">transport</span><span class="p">,</span> <span class="n">faces</span><span class="p">,</span> <span class="n">scratch</span><span class="p">))</span>
+                    <span class="n">block</span><span class="o">.</span><span class="n">_fill_transport_nd</span><span class="p">(</span><span class="o">*</span><span class="n">transport</span><span class="p">)</span>
+                    <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">x</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">faces</span><span class="p">):</span>
+                        <span class="n">_visc</span><span class="o">.</span><span class="n">shell</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">transport</span><span class="p">,</span> <span class="n">_PR_TURB</span><span class="p">,</span> <span class="n">faces</span><span class="p">)</span>
 
-                <span class="c1"># One seam exchange after all boundary tau/q are fresh (see method</span>
-                <span class="c1"># docstring). It reads each face buffer's layer 0 and writes its</span>
-                <span class="c1"># partner's layer 1, so unlike the volume exchange it replaced it</span>
-                <span class="c1"># is a plain copy needing no temporary.</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">connectivity</span><span class="o">.</span><span class="n">periodic</span><span class="o">.</span><span class="n">exchange_faces</span><span class="p">()</span>
+                <span class="n">periodic</span><span class="o">.</span><span class="n">exchange_faces</span><span class="p">()</span>
 
-                <span class="c1"># Second viscous phase: interior tau/q and the face fluxes in one</span>
-                <span class="c1"># walk, accumulated into F_body_nd -- see set_visc_force's header</span>
-                <span class="c1"># comment. The cusp seam is handled inside the kernel, from the</span>
-                <span class="c1"># two k face buffers.</span>
-                <span class="k">for</span> <span class="n">block</span> <span class="ow">in</span> <span class="bp">self</span><span class="p">:</span>
-                    <span class="n">i_cusp_start</span><span class="p">,</span> <span class="n">i_cusp_end</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">i_cusp</span>
-                    <span class="n">j_cusp_start</span><span class="p">,</span> <span class="n">j_cusp_end</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">j_cusp</span>
-                    <span class="c1"># Everything the kernel takes from the arena, from one carve</span>
-                    <span class="c1"># (ember.block._carve_viscous): the six face buffers it reads</span>
-                    <span class="c1"># its halo from, the rolling tau/q cell-plane pair it produces</span>
-                    <span class="c1"># into, and the rolling face-flow planes and rows. All four</span>
-                    <span class="c1"># reach this one call, so carving them together is what makes</span>
-                    <span class="c1"># them disjoint.</span>
-                    <span class="c1"># The transport trio comes back out of the same carve that</span>
-                    <span class="c1"># the boundary phase filled it through.</span>
-                    <span class="n">faces</span><span class="p">,</span> <span class="n">tq</span><span class="p">,</span> <span class="n">planes</span><span class="p">,</span> <span class="n">rows</span><span class="p">,</span> <span class="n">vel</span><span class="p">,</span> <span class="p">(</span><span class="n">mu</span><span class="p">,</span> <span class="n">kappa</span><span class="p">,</span> <span class="n">cp</span><span class="p">)</span> <span class="o">=</span> <span class="p">(</span>
-                        <span class="n">ember</span><span class="o">.</span><span class="n">block</span><span class="o">.</span><span class="n">_carve_viscous</span><span class="p">(</span><span class="n">block</span><span class="p">)</span>
-                    <span class="p">)</span>
-                    <span class="c1"># mu_turb is a data-row field the public property serves</span>
-                    <span class="c1"># read-only; grab a writeable view so the kernel can leave the</span>
-                    <span class="c1"># cell-centred mixing-length viscosity in place. Tolerate an</span>
-                    <span class="c1"># uninitialised field on entry since this pass is its producer.</span>
+                <span class="k">for</span> <span class="n">block</span><span class="p">,</span> <span class="n">transport</span><span class="p">,</span> <span class="n">faces</span><span class="p">,</span> <span class="n">scratch</span> <span class="ow">in</span> <span class="n">work</span><span class="p">:</span>
+                    <span class="c1"># A field of the data that this is the first to write</span>
                     <span class="n">mu_turb</span> <span class="o">=</span> <span class="n">block</span><span class="o">.</span><span class="n">_get_data_by_keys</span><span class="p">(</span>
                         <span class="p">(</span><span class="s2">"mu_turb"</span><span class="p">,),</span> <span class="n">raise_uninit</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">writeable</span><span class="o">=</span><span class="kc">True</span>
                     <span class="p">)</span>
-                    <span class="n">ember</span><span class="o">.</span><span class="n">fortran</span><span class="o">.</span><span class="n">set_visc_force</span><span class="p">(</span>
-                        <span class="n">cons</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">conserved_nd</span><span class="p">,</span>
-                        <span class="n">vol</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">vol_nd</span><span class="p">,</span>
-                        <span class="n">dai</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">dAi_nd</span><span class="p">,</span>
-                        <span class="n">daj</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">dAj_nd</span><span class="p">,</span>
-                        <span class="n">dak</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">dAk_nd</span><span class="p">,</span>
-                        <span class="n">omega_block</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">Omega_nd</span><span class="p">,</span>
-                        <span class="n">r</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">r_nd</span><span class="p">,</span>
-                        <span class="n">mu</span><span class="o">=</span><span class="n">mu</span><span class="p">,</span>
-                        <span class="n">fvisc</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">F_body_nd</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">:],</span>
-                        <span class="n">t</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">T_nd</span><span class="p">,</span>
-                        <span class="n">cp</span><span class="o">=</span><span class="n">cp</span><span class="p">,</span>
-                        <span class="n">kappa</span><span class="o">=</span><span class="n">kappa</span><span class="p">,</span>
-                        <span class="n">pr_turb</span><span class="o">=</span><span class="n">_PR_TURB</span><span class="p">,</span>
-                        <span class="n">wdist</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">wdist_nd</span><span class="p">,</span>
-                        <span class="n">fac_lam</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">fac_lam</span><span class="p">,</span>
-                        <span class="n">mu_turb</span><span class="o">=</span><span class="n">mu_turb</span><span class="p">,</span>
-                        <span class="n">f_i1</span><span class="o">=</span><span class="n">faces</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span>
-                        <span class="n">f_ini</span><span class="o">=</span><span class="n">faces</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span>
-                        <span class="n">f_j1</span><span class="o">=</span><span class="n">faces</span><span class="p">[</span><span class="mi">2</span><span class="p">],</span>
-                        <span class="n">f_jnj</span><span class="o">=</span><span class="n">faces</span><span class="p">[</span><span class="mi">3</span><span class="p">],</span>
-                        <span class="n">f_k1</span><span class="o">=</span><span class="n">faces</span><span class="p">[</span><span class="mi">4</span><span class="p">],</span>
-                        <span class="n">f_knk</span><span class="o">=</span><span class="n">faces</span><span class="p">[</span><span class="mi">5</span><span class="p">],</span>
-                        <span class="n">tq</span><span class="o">=</span><span class="n">tq</span><span class="p">,</span>
-                        <span class="n">planes</span><span class="o">=</span><span class="n">planes</span><span class="p">,</span>
-                        <span class="n">rows</span><span class="o">=</span><span class="n">rows</span><span class="p">,</span>
-                        <span class="n">vel</span><span class="o">=</span><span class="n">vel</span><span class="p">,</span>
-                        <span class="n">tpool</span><span class="o">=</span><span class="n">_buffers</span><span class="o">.</span><span class="n">omp_pool</span><span class="p">(</span>
-                            <span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">ni</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">*</span> <span class="p">(</span><span class="n">block</span><span class="o">.</span><span class="n">nj</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">*</span> <span class="mi">18</span>
-                            <span class="o">+</span> <span class="n">block</span><span class="o">.</span><span class="n">ni</span> <span class="o">*</span> <span class="n">block</span><span class="o">.</span><span class="n">nj</span> <span class="o">*</span> <span class="mi">8</span>
-                            <span class="o">+</span> <span class="n">block</span><span class="o">.</span><span class="n">ni</span> <span class="o">*</span> <span class="mi">12</span>
-                            <span class="o">+</span> <span class="n">block</span><span class="o">.</span><span class="n">ni</span> <span class="o">*</span> <span class="n">vel</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span> <span class="o">*</span> <span class="mi">9</span>
-                        <span class="p">),</span>
-                        <span class="o">**</span><span class="n">block</span><span class="o">.</span><span class="n">ijk_wall_visc</span><span class="p">,</span>
-                        <span class="o">**</span><span class="n">block</span><span class="o">.</span><span class="n">Omega_wall_nd</span><span class="p">,</span>
-                        <span class="n">i_cusp_start</span><span class="o">=</span><span class="n">i_cusp_start</span><span class="p">,</span>
-                        <span class="n">i_cusp_end</span><span class="o">=</span><span class="n">i_cusp_end</span><span class="p">,</span>
-                        <span class="n">j_cusp_start</span><span class="o">=</span><span class="n">j_cusp_start</span><span class="p">,</span>
-                        <span class="n">j_cusp_end</span><span class="o">=</span><span class="n">j_cusp_end</span><span class="p">,</span>
-                        <span class="n">wall_law</span><span class="o">=</span><span class="n">law</span><span class="p">,</span>
-                        <span class="c1"># 0: panel width from the kernel's own VISC_JAREA. Nothing</span>
-                        <span class="c1"># marches with anything else; the argument exists so the</span>
-                        <span class="c1"># tests can sweep it (see test_viscous_phases_golden).</span>
-                        <span class="n">jbw_in</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span>
+                    <span class="n">_visc</span><span class="o">.</span><span class="n">force</span><span class="p">(</span>
+                        <span class="n">block</span><span class="p">,</span>
+                        <span class="n">transport</span><span class="p">,</span>
+                        <span class="n">_PR_TURB</span><span class="p">,</span>
+                        <span class="n">faces</span><span class="p">,</span>
+                        <span class="n">block</span><span class="o">.</span><span class="n">F_body_nd</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="mi">1</span><span class="p">:],</span>
+                        <span class="n">mu_turb</span><span class="p">,</span>
+                        <span class="n">law</span><span class="o">=</span><span class="n">law</span><span class="p">,</span>
+                        <span class="n">scratch</span><span class="o">=</span><span class="n">scratch</span><span class="p">,</span>
                     <span class="p">)</span>
                     <span class="c1"># The kernel has now populated mu_turb; mark it initialised so</span>
                     <span class="c1"># later reads through the public property succeed.</span>
@@ -2153,7 +1967,7 @@
                     <span class="n">dai</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">dAi_nd</span><span class="p">,</span>
                     <span class="n">daj</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">dAj_nd</span><span class="p">,</span>
                     <span class="n">dak</span><span class="o">=</span><span class="n">block</span><span class="o">.</span><span class="n">dAk_nd</span><span class="p">,</span>
-                    <span class="c1"># Produced by the viscous pass (set_visc_force, via</span>
+                    <span class="c1"># Produced by the viscous pass (ember._visc.force, via</span>
                     <span class="c1"># update_sources), so it is still zero on a grid that has not</span>
                     <span class="c1"># yet marched -- tolerate it uninitialised. Zero mu_turb makes</span>
                     <span class="c1"># lam_diff vanish and dt_vol fall back to the convective limit.</span>
@@ -2532,7 +2346,7 @@
 <span class="w">        </span><span class="sd">"""Build (and cache) the communicator for this patch type.</span>
 
 <span class="sd">        Private to the connectivity machinery: prefer the delegating methods</span>
-<span class="sd">        (:meth:`apply`, :meth:`exchange_faces`, :meth:`exchange`) at call sites.</span>
+<span class="sd">        (:meth:`apply`, :meth:`exchange`) at call sites.</span>
 
 <span class="sd">        Returns</span>
 <span class="sd">        -------</span>
@@ -2573,13 +2387,6 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">exchange</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""Exchange in/out flux state across mixing-plane patches."""</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_communicator</span><span class="p">()</span><span class="o">.</span><span class="n">exchange</span><span class="p">()</span></div>
-
-
-<div class="viewcode-block" id="GridConnectivity.exchange_faces">
-<a class="viewcode-back" href="../../api/grid.html#ember.grid.GridConnectivity.exchange_faces">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">exchange_faces</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">"""Exchange boundary tau/q across periodic patches, face-buffer form."""</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_communicator</span><span class="p">()</span><span class="o">.</span><span class="n">exchange_faces</span><span class="p">()</span></div>
 
 
 <div class="viewcode-block" id="GridConnectivity.exchange_step">

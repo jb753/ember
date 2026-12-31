@@ -339,9 +339,9 @@ here of the density, and the difference between the mass flows out and in.
 
 
 
-.. image-sg:: /auto_examples/images/sphx_glr_run_cascade_001.png
+.. image-sg:: /auto_examples/images/sphx_glr_run_cascade_001.svg
    :alt: run cascade
-   :srcset: /auto_examples/images/sphx_glr_run_cascade_001.png
+   :srcset: /auto_examples/images/sphx_glr_run_cascade_001.svg
    :class: sphx-glr-single-img
 
 
@@ -415,9 +415,9 @@ the measurements closely, a little low over the rear of the suction side.
 
 
 
-.. image-sg:: /auto_examples/images/sphx_glr_run_cascade_002.png
+.. image-sg:: /auto_examples/images/sphx_glr_run_cascade_002.svg
    :alt: run cascade
-   :srcset: /auto_examples/images/sphx_glr_run_cascade_002.png
+   :srcset: /auto_examples/images/sphx_glr_run_cascade_002.svg
    :class: sphx-glr-single-img
 
 
@@ -452,9 +452,9 @@ one pitch.
 
 
 
-.. image-sg:: /auto_examples/images/sphx_glr_run_cascade_003.png
+.. image-sg:: /auto_examples/images/sphx_glr_run_cascade_003.svg
    :alt: run cascade
-   :srcset: /auto_examples/images/sphx_glr_run_cascade_003.png
+   :srcset: /auto_examples/images/sphx_glr_run_cascade_003.svg
    :class: sphx-glr-single-img
 
 
@@ -464,7 +464,7 @@ one pitch.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 23.567 seconds)
+   **Total running time of the script:** (0 minutes 16.995 seconds)
 
 
 .. _sphx_glr_download_auto_examples_run_cascade.py:

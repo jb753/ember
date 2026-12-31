@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Block utilities &#8212; ember 0.10.1 documentation</title>
+    <title>Block utilities &#8212; ember 0.10.2 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
@@ -14,7 +14,7 @@
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=261ea15a"></script>
+    <script src="../_static/documentation_options.js?v=11e62b30"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -39,7 +39,7 @@
 
 
 
-<p class="blurb">Version 0.10.1</p>
+<p class="blurb">Version 0.10.2</p>
 
 
 
@@ -60,6 +60,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../install.html">Installation</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../auto_examples/index.html">Examples</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../benchmarks.html">Benchmarks</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Reference manual</span></p>
 <ul class="current">
@@ -95,6 +96,7 @@
 <li class="toctree-l1"><a class="reference internal" href="solver.html">Solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="implicit.html">Implicit solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="convergence_history.html">Convergence history</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../plugins.html">Solver plugins</a></li>
 <li class="toctree-l1"><a class="reference internal" href="perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="util.html">Array utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="yaml_util.html">YAML utilities</a></li>
@@ -501,12 +503,8 @@ blade, a pitch of a whole revolution, and copies that coincide.</p></li>
 <span class="sig-prename descclassname"><span class="pre">block_util.</span></span><span class="sig-name descname"><span class="pre">wall_yplus</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">block</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">wall_law</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'fit'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/block_util.html#wall_yplus"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.block_util.wall_yplus" title="Link to this definition">¶</a></dt>
 <dd><p>y+ on all six wall-adjacent boundary faces of <code class="docutils literal notranslate"><span class="pre">block</span></code>.</p>
 <p>Post-processing only – NOT part of the per-step viscous kernel.
-<code class="docutils literal notranslate"><span class="pre">wall_yplus_field</span></code> (<code class="docutils literal notranslate"><span class="pre">_fortran/viscous.f90</span></code>) reuses the exact Re/cf/d
-that <code class="docutils literal notranslate"><span class="pre">set_visc_force</span></code>’s own wall function uses (both call the shared
-<code class="docutils literal notranslate"><span class="pre">wall_core</span></code>), so this cannot silently drift from what the solver
-actually modeled at a face; it carries none of <code class="docutils literal notranslate"><span class="pre">set_visc_force</span></code>’s
-k-slab/rolling-buffer machinery since it costs O(surface) per call, not
-O(volume) per step.</p>
+It comes from the same C as the wall function in the viscous force, so it
+cannot drift from what the solver modelled at a face.</p>
 <p>The height is the wall-adjacent cell thickness <code class="docutils literal notranslate"><span class="pre">vol/|dA|</span></code>, i.e. the
 distance to the first off-wall <em>node</em> – the point whose velocity the wall
 function actually samples in this cell-vertex scheme, so this is y+ where

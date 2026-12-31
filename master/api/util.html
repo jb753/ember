@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Array utilities &#8212; ember 0.10.1 documentation</title>
+    <title>Array utilities &#8212; ember 0.10.2 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
@@ -14,7 +14,7 @@
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=261ea15a"></script>
+    <script src="../_static/documentation_options.js?v=11e62b30"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -39,7 +39,7 @@
 
 
 
-<p class="blurb">Version 0.10.1</p>
+<p class="blurb">Version 0.10.2</p>
 
 
 
@@ -60,6 +60,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../install.html">Installation</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../auto_examples/index.html">Examples</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../benchmarks.html">Benchmarks</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Reference manual</span></p>
 <ul class="current">
@@ -78,6 +79,7 @@
 <li class="toctree-l1"><a class="reference internal" href="solver.html">Solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="implicit.html">Implicit solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="convergence_history.html">Convergence history</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../plugins.html">Solver plugins</a></li>
 <li class="toctree-l1"><a class="reference internal" href="perturbation.html">Jacobians</a></li>
 <li class="toctree-l1 current"><a class="current reference internal" href="#">Array utilities</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="#flow-angle-and-coordinate-conversions">Flow angle and coordinate conversions</a></li>
@@ -1057,14 +1059,10 @@ Fortran ordering for optimal performance.</p>
 </dd>
 </dl>
 <p class="rubric">Notes</p>
-<p>When <code class="docutils literal notranslate"><span class="pre">out</span></code> is given, <code class="docutils literal notranslate"><span class="pre">A</span></code> and <code class="docutils literal notranslate"><span class="pre">b</span></code> are checked against two specific
-hot-path shapes – the per-grid-point 5x5 Jacobian contractions the
-solver runs every iteration – and dispatched to a specialised Fortran
-kernel if they match. Any other shape combination falls back to
-<code class="docutils literal notranslate"><span class="pre">numpy.matmul(...,</span> <span class="pre">out=...)</span></code>, which is still correct but without the
-specialised kernel. Either way <code class="docutils literal notranslate"><span class="pre">out</span></code> is updated in place and returned
-by identity.</p>
-<p>The two fast-path shapes, with <code class="docutils literal notranslate"><span class="pre">b.shape[-1]</span></code> fixed at 5 in every case:</p>
+<p>When <code class="docutils literal notranslate"><span class="pre">out</span></code> is given, the shapes below go to specialised Fortran
+kernels, and most others to <code class="docutils literal notranslate"><span class="pre">numpy.matmul(...,</span> <span class="pre">out=...)</span></code>. Either way
+<code class="docutils literal notranslate"><span class="pre">out</span></code> is updated in place and returned by identity.</p>
+<p>The shapes with a kernel:</p>
 <ul>
 <li><p><strong>Single batch axis</strong>: <code class="docutils literal notranslate"><span class="pre">b.shape</span> <span class="pre">==</span> <span class="pre">(N,</span> <span class="pre">5)</span></code> and <code class="docutils literal notranslate"><span class="pre">A.shape</span> <span class="pre">==</span> <span class="pre">(N,</span> <span class="pre">5,</span> <span class="pre">5)</span></code> – one matrix per vector, no broadcasting.</p></li>
 <li><p><strong>Three-dimensional grid with one broadcast</strong>: <code class="docutils literal notranslate"><span class="pre">b.shape</span> <span class="pre">===</span> <span class="pre">(ni,</span> <span class="pre">nj,</span> <span class="pre">nk,</span> <span class="pre">5)</span></code>,
@@ -1078,12 +1076,19 @@ across <span class="math notranslate nohighlight">\(k\)</span></p></li>
 <span class="math notranslate nohighlight">\((j,k)\)</span></p></li>
 </ul>
 <p>A parallel set of kernels handles the same three broadcast patterns
-for <code class="docutils literal notranslate"><span class="pre">b.shape[-1]</span> <span class="pre">==</span> <span class="pre">2</span></code> instead of 5.
-Any other broadcast pattern within the 3-grid-axis case,  including
-a full <code class="docutils literal notranslate"><span class="pre">A</span></code> shape <code class="docutils literal notranslate"><span class="pre">(ni,</span> <span class="pre">nj,</span> <span class="pre">nk,</span> <span class="pre">n,</span> <span class="pre">m)</span></code> with no broadcast axis at
-all, falls back to <a class="reference external" href="https://numpy.org/doc/stable/reference/generated/numpy.matmul.html#numpy.matmul" title="(in NumPy v2.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">numpy.matmul</span></code></a>.</p>
+for <code class="docutils literal notranslate"><span class="pre">b.shape[-1]</span> <span class="pre">==</span> <span class="pre">2</span></code> instead of 5.</p>
 </li>
 </ul>
+<p>Some shapes close to these are sent to a kernel that cannot take them, and
+raise a ValueError where <a class="reference external" href="https://numpy.org/doc/stable/reference/generated/numpy.matmul.html#numpy.matmul" title="(in NumPy v2.5)"><code class="xref py py-obj docutils literal notranslate"><span class="pre">numpy.matmul</span></code></a> would not:</p>
+<ul class="simple">
+<li><p><strong>Single batch axis</strong>: vectors of a length other than 5, or one matrix
+for every vector.</p></li>
+<li><p><strong>Three-dimensional grid</strong>: an <code class="docutils literal notranslate"><span class="pre">A</span></code> of leading shape <code class="docutils literal notranslate"><span class="pre">(1,</span> <span class="pre">nj,</span> <span class="pre">1)</span></code> or
+<code class="docutils literal notranslate"><span class="pre">(1,</span> <span class="pre">1,</span> <span class="pre">1)</span></code>, or any of the three broadcasts above with vectors of a
+length other than 2 or 5.</p></li>
+</ul>
+<p>Without <code class="docutils literal notranslate"><span class="pre">out</span></code> there is no such limit.</p>
 <p class="rubric">Examples</p>
 <div class="doctest highlight-default notranslate"><div class="highlight"><pre><span></span><span class="gp">&gt;&gt;&gt; </span><span class="c1"># Stack of 3x3 matrices with 3-element vectors</span>
 <span class="gp">&gt;&gt;&gt; </span><span class="n">A</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">randn</span><span class="p">(</span><span class="mi">10</span><span class="p">,</span> <span class="mi">5</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">,</span> <span class="n">order</span><span class="o">=</span><span class="s1">'F'</span><span class="p">)</span>

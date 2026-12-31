@@ -307,9 +307,9 @@ patch face is one singleton-dimension slice.
 
 
 
-.. image-sg:: /auto_examples/images/sphx_glr_plot_patches_001.png
+.. image-sg:: /auto_examples/images/sphx_glr_plot_patches_001.svg
    :alt: plot patches
-   :srcset: /auto_examples/images/sphx_glr_plot_patches_001.png
+   :srcset: /auto_examples/images/sphx_glr_plot_patches_001.svg
    :class: sphx-glr-single-img
 
 
@@ -319,7 +319,7 @@ patch face is one singleton-dimension slice.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.102 seconds)
+   **Total running time of the script:** (0 minutes 0.145 seconds)
 
 
 .. _sphx_glr_download_auto_examples_plot_patches.py:

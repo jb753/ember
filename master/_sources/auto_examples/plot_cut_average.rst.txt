@@ -256,9 +256,9 @@ straight off the block.
 
 
 
-.. image-sg:: /auto_examples/images/sphx_glr_plot_cut_average_001.png
+.. image-sg:: /auto_examples/images/sphx_glr_plot_cut_average_001.svg
    :alt: Structured cut (quadrilaterals), Unstructured cut (triangles)
-   :srcset: /auto_examples/images/sphx_glr_plot_cut_average_001.png
+   :srcset: /auto_examples/images/sphx_glr_plot_cut_average_001.svg
    :class: sphx-glr-single-img
 
 
@@ -268,7 +268,7 @@ straight off the block.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (0 minutes 0.102 seconds)
+   **Total running time of the script:** (0 minutes 0.190 seconds)
 
 
 .. _sphx_glr_download_auto_examples_plot_cut_average.py:

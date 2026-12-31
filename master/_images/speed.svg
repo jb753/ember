@@ -256,7 +256,7 @@ L 56.6 121.7
 " style="fill: none; stroke: #4c4c4c; stroke-width: 1.2; stroke-linecap: round"/>
    </g>
    <g id="text_3">
-    <text style="font-size: 9px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #333333" x="100.804598" y="117.091086" transform="rotate(-0 100.804598 117.091086)">5.2x faster</text>
+    <text style="font-size: 9px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: middle; fill: #333333" x="100.804598" y="117.091086" transform="rotate(-0 100.804598 117.091086)">5x faster</text>
    </g>
    <g id="text_4">
     <text style="font-size: 9px; font-family: 'DejaVu Sans', 'Bitstream Vera Sans', 'Computer Modern Sans Serif', 'Lucida Grande', 'Verdana', 'Geneva', 'Lucid', 'Arial', 'Helvetica', 'Avant Garde', sans-serif; text-anchor: start; fill: #ff7f0e" x="40.172256" y="47.029866" transform="rotate(-0 40.172256 47.029866)">ember</text>

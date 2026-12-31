@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Block &#8212; ember 0.10.1 documentation</title>
+    <title>Block &#8212; ember 0.10.2 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
@@ -14,7 +14,7 @@
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=261ea15a"></script>
+    <script src="../_static/documentation_options.js?v=11e62b30"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -39,7 +39,7 @@
 
 
 
-<p class="blurb">Version 0.10.1</p>
+<p class="blurb">Version 0.10.2</p>
 
 
 
@@ -60,6 +60,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../install.html">Installation</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../auto_examples/index.html">Examples</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../benchmarks.html">Benchmarks</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Reference manual</span></p>
 <ul class="current">
@@ -195,6 +196,7 @@
 <li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.scratch"><code class="docutils literal notranslate"><span class="pre">scratch</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.sinBeta"><code class="docutils literal notranslate"><span class="pre">sinBeta</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.store"><code class="docutils literal notranslate"><span class="pre">store</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.store_coarse"><code class="docutils literal notranslate"><span class="pre">store_coarse</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.store_mgrid"><code class="docutils literal notranslate"><span class="pre">store_mgrid</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.t"><code class="docutils literal notranslate"><span class="pre">t</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="#ember.block.Block.T_nd"><code class="docutils literal notranslate"><span class="pre">T_nd</span></code></a></li>
@@ -285,6 +287,7 @@
 <li class="toctree-l1"><a class="reference internal" href="solver.html">Solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="implicit.html">Implicit solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="convergence_history.html">Convergence history</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../plugins.html">Solver plugins</a></li>
 <li class="toctree-l1"><a class="reference internal" href="perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="util.html">Array utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="yaml_util.html">YAML utilities</a></li>
@@ -1023,10 +1026,13 @@ as arguments that broadcast to the block shape.</p>
 <tr class="row-even"><td><p><a class="reference internal" href="#ember.block.Block.store" title="ember.block.Block.store"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Block.store</span></code></a></p></td>
 <td><p>Persistent cross-step solver buffer, nodal shape (ni, nj, nk, 5).</p></td>
 </tr>
-<tr class="row-odd"><td><p><a class="reference internal" href="#ember.block.Block.store_mgrid" title="ember.block.Block.store_mgrid"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Block.store_mgrid</span></code></a></p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#ember.block.Block.store_coarse" title="ember.block.Block.store_coarse"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Block.store_coarse</span></code></a></p></td>
+<td><p>Persistent buffer of the coarse multigrid levels, flat.</p></td>
+</tr>
+<tr class="row-even"><td><p><a class="reference internal" href="#ember.block.Block.store_mgrid" title="ember.block.Block.store_mgrid"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Block.store_mgrid</span></code></a></p></td>
 <td><p>Persistent buffer of the lagged multigrid correction, flat.</p></td>
 </tr>
-<tr class="row-even"><td><p><a class="reference internal" href="#ember.block.Block.tau_q_faces" title="ember.block.Block.tau_q_faces"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Block.tau_q_faces</span></code></a></p></td>
+<tr class="row-odd"><td><p><a class="reference internal" href="#ember.block.Block.tau_q_faces" title="ember.block.Block.tau_q_faces"><code class="xref py py-obj docutils literal notranslate"><span class="pre">Block.tau_q_faces</span></code></a></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">(i1,</span> <span class="pre">ini,</span> <span class="pre">j1,</span> <span class="pre">jnj,</span> <span class="pre">k1,</span> <span class="pre">knk)</span></code>.</p></td>
 </tr>
 </tbody>
@@ -1930,7 +1936,7 @@ cache hit.</p>
 derives it where it walks instead: the velocity and the kinetic energy,
 which the kernels needing them rebuild from the conserved state as they
 sweep rather than reading a stored copy, and the stagnation enthalpy
-(<a class="reference internal" href="#ember.block.Block.ho_nd" title="ember.block.Block.ho_nd"><code class="xref py py-attr docutils literal notranslate"><span class="pre">ho_nd</span></code></a>, which <code class="docutils literal notranslate"><span class="pre">set_residual</span></code> builds from <code class="docutils literal notranslate"><span class="pre">cons</span></code> and the
+(<a class="reference internal" href="#ember.block.Block.ho_nd" title="ember.block.Block.ho_nd"><code class="xref py py-attr docutils literal notranslate"><span class="pre">ho_nd</span></code></a>, which the residual builds from <code class="docutils literal notranslate"><span class="pre">cons</span></code> and the
 pressure at its own face corners).</p>
 <p>Returns early when the caches are already current, so calling it
 more often than necessary costs a handful of dict lookups.</p>
@@ -2132,7 +2138,7 @@ by the next. The limiter multall applies to the assembled increment
 needs a block mean of that increment, and ember’s multigrid scatter
 never materialises the increment full-volume, so the normaliser is
 lagged one call rather than costing a second traversal (see
-<code class="docutils literal notranslate"><span class="pre">scree.f90</span></code>’s <code class="docutils literal notranslate"><span class="pre">damp_increment</span></code>). The <code class="docutils literal notranslate"><span class="pre">scale</span></code> factor makes the
+<code class="docutils literal notranslate"><span class="pre">march</span></code> in <code class="docutils literal notranslate"><span class="pre">_march_c/march.c</span></code>). The <code class="docutils literal notranslate"><span class="pre">scale</span></code> factor makes the
 stored value independent of the march coefficient, so the lag carries
 across RK stages of differing <code class="docutils literal notranslate"><span class="pre">alpha</span></code> without mis-scaling.</p>
 <p>Seeded to zeros, which is the identity soft-clip: the first call of a
@@ -2272,7 +2278,7 @@ changes in <span class="math notranslate nohighlight">\(h_0\)</span> are physica
 <span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">ho_nd</span></span><a class="headerlink" href="#ember.block.Block.ho_nd" title="Link to this definition">¶</a></dt>
 <dd><p>Nondimensional stagnation enthalpy <span class="math notranslate nohighlight">\(h_0/u_\mathrm{ref}\)</span> [-].</p>
 <p>Derived, not cached: each access allocates. The solver’s one whole-block
-consumer, <code class="docutils literal notranslate"><span class="pre">set_residual</span></code>, does not come through here – it forms the
+consumer, the residual, does not come through here – it forms the
 same quantity at the face corners it is already walking, from the
 conserved state and the pressure it is already handed:</p>
 <div class="math notranslate nohighlight">
@@ -2352,7 +2358,7 @@ PeriodicPatch.</p>
 <dd><p>Per-face wall indicator dict for the convective (inviscid) kernel.</p>
 <p>Treats all PERMEABLE_TYPES as non-wall. Keys walli1, wallni, wallj1,
 wallnj, wallk1, wallnk, each a float32 array (0.0=wall, 1.0=free) for
-splatting into the inviscid Fortran kernel call (<code class="xref py py-func docutils literal notranslate"><span class="pre">set_residual()</span></code>).</p>
+the residual kernel.</p>
 <p>Cached: patches must not be modified after first access.</p>
 </dd></dl>
 
@@ -2527,7 +2533,7 @@ faces; overridden by RotatingPatch faces.</p>
 <dd><p>Nondimensional pressure datum for the flux/source kernels [-], scalar.</p>
 <p>Mean nondimensional pressure, computed once on first access and then
 frozen (no data keys, so the cache never invalidates). The flux
-divergence (residual.f90) and the polar source (polar.f90) both subtract
+divergence (march.c) and the polar source (polar.f90) both subtract
 this datum from the pressure, so a uniform offset cancels exactly and
 only reduces float32 round-off; the converged solution is independent of
 its value, which is why a fixed datum is fine and recomputing it every
@@ -2699,12 +2705,10 @@ entry and nothing may rely on what it holds after a kernel returns.
 Left writeable so callers can pass it straight to an <code class="docutils literal notranslate"><span class="pre">intent(inout)</span></code>
 kernel without toggling <code class="docutils literal notranslate"><span class="pre">flags.writeable</span></code>.</p>
 <p>THE ONE ARENA. Every throwaway buffer in the step comes from here,
-including the six boundary tau/q face buffers (<a class="reference internal" href="#ember.block.Block.tau_q_faces" title="ember.block.Block.tau_q_faces"><code class="xref py py-attr docutils literal notranslate"><span class="pre">tau_q_faces</span></code></a>),
-<code class="docutils literal notranslate"><span class="pre">set_visc_force</span></code>’s rolling tau/q cell-plane pair, the nodal transport
-trio the viscous kernels read, the nodal acoustic speed
-<code class="docutils literal notranslate"><span class="pre">set_timestep_sources</span></code> reads, <code class="docutils literal notranslate"><span class="pre">set_residual</span></code>’s and
-<code class="docutils literal notranslate"><span class="pre">set_visc_force</span></code>’s rolling planes and rows, the IRS work vector, and
-the multigrid coarse scratch. It is sized from whichever phase needs
+including the six boundary tau/q face buffers (<a class="reference internal" href="#ember.block.Block.tau_q_faces" title="ember.block.Block.tau_q_faces"><code class="xref py py-attr docutils literal notranslate"><span class="pre">tau_q_faces</span></code></a>), the
+nodal transport trio of the viscous force, the nodal acoustic speed
+<code class="docutils literal notranslate"><span class="pre">set_timestep_sources</span></code> reads, and what the kernels of
+the viscous force, residual and march carry from layer to layer. It is sized from whichever phase needs
 most, so every phase fits without it being resized.</p>
 <p>THE RULE, and it is the whole safety argument. Buffers that reach the
 same kernel call must be carved in ONE call, which packs
@@ -2739,6 +2743,21 @@ carry state between stages.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Return type<span class="colon">:</span></dt>
 <dd class="field-odd"><p>Array, <a class="reference internal" href="#ember.block.Block.shape" title="ember.block.Block.shape">shape</a> (<a class="reference internal" href="#ember.block.Block.ni" title="ember.block.Block.ni">ni</a>, <a class="reference internal" href="#ember.block.Block.nj" title="ember.block.Block.nj">nj</a>, <a class="reference internal" href="#ember.block.Block.nk" title="ember.block.Block.nk">nk</a>, 5)</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="ember.block.Block.store_coarse">
+<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">store_coarse</span></span><a class="headerlink" href="#ember.block.Block.store_coarse" title="Link to this definition">¶</a></dt>
+<dd><p>Persistent buffer of the coarse multigrid levels, flat.</p>
+<p>Laid out by the march: the sums of the residual, which
+<a class="reference internal" href="grid.html#ember.grid.Grid.update_residual" title="ember.grid.Grid.update_residual"><code class="xref py py-meth docutils literal notranslate"><span class="pre">ember.grid.Grid.update_residual()</span></code></a> leaves here for the march to use, the
+time steps of the coarse levels, and the sums of the step before. Sized for
+the most levels there may be.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Return type<span class="colon">:</span></dt>
+<dd class="field-odd"><p>Array, 1D</p>
 </dd>
 </dl>
 </dd></dl>
@@ -2803,32 +2822,21 @@ for each stage, so there is room for nine stages.</p>
 <span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">tau_q_faces</span></span><a class="headerlink" href="#ember.block.Block.tau_q_faces" title="Link to this definition">¶</a></dt>
 <dd><p><code class="docutils literal notranslate"><span class="pre">(i1,</span> <span class="pre">ini,</span> <span class="pre">j1,</span> <span class="pre">jnj,</span> <span class="pre">k1,</span> <span class="pre">knk)</span></code>.</p>
 <p>WARNING – PURE TRANSIENT SCRATCH, and a VIEW into <a class="reference internal" href="#ember.block.Block.scratch" title="ember.block.Block.scratch"><code class="xref py py-attr docutils literal notranslate"><span class="pre">scratch</span></code></a>, not
-its own allocation. Valid only within a single viscous pass and only in
-the slots it refreshes: <code class="docutils literal notranslate"><span class="pre">set_tau_q_faces</span></code> writes them,
-<code class="docutils literal notranslate"><span class="pre">exchange_faces</span></code> overwrites the halo layer wherever a patch connects,
-and <code class="docutils literal notranslate"><span class="pre">set_visc_force</span></code> reads them back, all within one
-<a class="reference internal" href="grid.html#ember.grid.Grid.update_sources" title="ember.grid.Grid.update_sources"><code class="xref py py-meth docutils literal notranslate"><span class="pre">ember.grid.Grid.update_sources()</span></code></a>.</p>
-<p>This is the ONLY tau/q that reaches memory: <code class="docutils literal notranslate"><span class="pre">set_visc_force</span></code> makes
-interior tau/q inside its own k walk, into a rolling cell-plane pair,
-so what a viscous pass must keep is O(surface). They are also all the
-periodic seam exchange carries, freeing the kernel’s halo source from
-the block’s topology.</p>
+its own allocation. Valid only within a single
+<a class="reference internal" href="grid.html#ember.grid.Grid.update_sources" title="ember.grid.Grid.update_sources"><code class="xref py py-meth docutils literal notranslate"><span class="pre">ember.grid.Grid.update_sources()</span></code></a>, which uses only the ends of a block
+that have a periodic neighbour or a cusp.</p>
 <p>Each face carries TWO layers on its trailing axis:</p>
 <ul class="simple">
-<li><p>layer 0, the block’s own edge-cell tau/q, from the boundary producer;</p></li>
-<li><p>layer 1, the halo value the face-flux kernel reads. The producer
-seeds it to <code class="docutils literal notranslate"><span class="pre">(2*wall</span> <span class="pre">-</span> <span class="pre">1)</span> <span class="pre">*</span> <span class="pre">layer0</span></code> – <code class="docutils literal notranslate"><span class="pre">+edge</span></code> for a permeable or
+<li><p>layer 0, the block’s own edge-cell tau/q;</p></li>
+<li><p>layer 1, that beyond the block, which the viscous force reads. It
+starts as <code class="docutils literal notranslate"><span class="pre">(2*wall</span> <span class="pre">-</span> <span class="pre">1)</span> <span class="pre">*</span> <span class="pre">layer0</span></code> – <code class="docutils literal notranslate"><span class="pre">+edge</span></code> for a permeable or
 slip face, so the boundary face takes the single-sided stress,
 <code class="docutils literal notranslate"><span class="pre">-edge</span></code> for a viscous wall, so the face average is zero – and the
-periodic exchange then overwrites it wherever a patch connects.
-The sign applied once here spares the consumer any wall mask.</p></li>
+periodic exchange then overwrites it wherever a patch connects.</p></li>
 </ul>
 <p>Keeping the layers apart makes that exchange a one-directional copy,
 layer 0 to layer 1, needing no temporary and tolerating a face paired to
-itself. The component axis sits second so the <code class="docutils literal notranslate"><span class="pre">(edge,</span> <span class="pre">component)</span></code>
-block is contiguous, the order the face-flux kernel walks. The cusp seam
-correction reads layer 0 too: <code class="docutils literal notranslate"><span class="pre">k1</span></code> and <code class="docutils literal notranslate"><span class="pre">knk</span></code> hold both k cell planes
-and their halos for the whole call.</p>
+itself.</p>
 <dl class="field-list simple">
 <dt class="field-odd">Returns<span class="colon">:</span></dt>
 <dd class="field-odd"><p><code class="docutils literal notranslate"><span class="pre">(i1,</span> <span class="pre">ini,</span> <span class="pre">j1,</span> <span class="pre">jnj,</span> <span class="pre">k1,</span> <span class="pre">knk)</span></code>, shapes <code class="docutils literal notranslate"><span class="pre">(nj-1,</span> <span class="pre">9,</span> <span class="pre">nk-1,</span> <span class="pre">2)</span></code>,

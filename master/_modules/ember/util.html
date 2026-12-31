@@ -4,7 +4,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ember.util &#8212; ember 0.10.1 documentation</title>
+    <title>ember.util &#8212; ember 0.10.2 documentation</title>
     <link rel="stylesheet" type="text/css" href="../../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../../_static/alabaster.css?v=f6a572b4" />
@@ -13,7 +13,7 @@
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../../_static/documentation_options.js?v=261ea15a"></script>
+    <script src="../../_static/documentation_options.js?v=11e62b30"></script>
     <script src="../../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../../_static/sg-tags.js?v=d80f6fa4"></script>
@@ -35,7 +35,7 @@
 
 
 
-<p class="blurb">Version 0.10.1</p>
+<p class="blurb">Version 0.10.2</p>
 
 
 
@@ -56,6 +56,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../../install.html">Installation</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../auto_examples/index.html">Examples</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../benchmarks.html">Benchmarks</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Reference manual</span></p>
 <ul>
@@ -74,6 +75,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../../api/solver.html">Solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/implicit.html">Implicit solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/convergence_history.html">Convergence history</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../../plugins.html">Solver plugins</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/util.html">Array utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../../api/yaml_util.html">YAML utilities</a></li>
@@ -1469,15 +1471,11 @@
 
 <span class="sd">    Notes</span>
 <span class="sd">    -----</span>
-<span class="sd">    When ``out`` is given, ``A`` and ``b`` are checked against two specific</span>
-<span class="sd">    hot-path shapes -- the per-grid-point 5x5 Jacobian contractions the</span>
-<span class="sd">    solver runs every iteration -- and dispatched to a specialised Fortran</span>
-<span class="sd">    kernel if they match. Any other shape combination falls back to</span>
-<span class="sd">    ``numpy.matmul(..., out=...)``, which is still correct but without the</span>
-<span class="sd">    specialised kernel. Either way ``out`` is updated in place and returned</span>
-<span class="sd">    by identity.</span>
+<span class="sd">    When ``out`` is given, the shapes below go to specialised Fortran</span>
+<span class="sd">    kernels, and most others to ``numpy.matmul(..., out=...)``. Either way</span>
+<span class="sd">    ``out`` is updated in place and returned by identity.</span>
 
-<span class="sd">    The two fast-path shapes, with ``b.shape[-1]`` fixed at 5 in every case:</span>
+<span class="sd">    The shapes with a kernel:</span>
 
 <span class="sd">    - **Single batch axis**: ``b.shape == (N, 5)`` and ``A.shape == (N, 5, 5)`` -- one matrix per vector, no broadcasting.</span>
 <span class="sd">    - **Three-dimensional grid with one broadcast**: ``b.shape === (ni, nj, nk, 5)``,</span>
@@ -1492,9 +1490,17 @@
 
 <span class="sd">      A parallel set of kernels handles the same three broadcast patterns</span>
 <span class="sd">      for ``b.shape[-1] == 2`` instead of 5.</span>
-<span class="sd">      Any other broadcast pattern within the 3-grid-axis case,  including</span>
-<span class="sd">      a full ``A`` shape ``(ni, nj, nk, n, m)`` with no broadcast axis at</span>
-<span class="sd">      all, falls back to :obj:`numpy.matmul`.</span>
+
+<span class="sd">    Some shapes close to these are sent to a kernel that cannot take them, and</span>
+<span class="sd">    raise a ValueError where :obj:`numpy.matmul` would not:</span>
+
+<span class="sd">    - **Single batch axis**: vectors of a length other than 5, or one matrix</span>
+<span class="sd">      for every vector.</span>
+<span class="sd">    - **Three-dimensional grid**: an ``A`` of leading shape ``(1, nj, 1)`` or</span>
+<span class="sd">      ``(1, 1, 1)``, or any of the three broadcasts above with vectors of a</span>
+<span class="sd">      length other than 2 or 5.</span>
+
+<span class="sd">    Without ``out`` there is no such limit.</span>
 
 <span class="sd">    Examples</span>
 <span class="sd">    --------</span>

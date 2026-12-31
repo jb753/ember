@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Turbine stage &#8212; ember 0.10.1 documentation</title>
+    <title>Turbine stage &#8212; ember 0.10.2 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
@@ -14,14 +14,14 @@
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=261ea15a"></script>
+    <script src="../_static/documentation_options.js?v=11e62b30"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
     <script defer="defer" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js"></script>
     <link rel="index" title="Index" href="../genindex.html" />
     <link rel="search" title="Search" href="../search.html" />
-    <link rel="next" title="Geometry and indexing" href="../coordinate_system.html" />
+    <link rel="next" title="Benchmarks" href="../benchmarks.html" />
     <link rel="prev" title="Real-gas compressor cascade" href="run_sco2_cascade.html" />
    
   <link rel="stylesheet" href="../_static/custom.css" type="text/css" />
@@ -39,7 +39,7 @@
 
 
 
-<p class="blurb">Version 0.10.1</p>
+<p class="blurb">Version 0.10.2</p>
 
 
 
@@ -72,6 +72,7 @@
 <li class="toctree-l2 current"><a class="current reference internal" href="#">Turbine stage</a></li>
 </ul>
 </li>
+<li class="toctree-l1"><a class="reference internal" href="../benchmarks.html">Benchmarks</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Reference manual</span></p>
 <ul>
@@ -90,6 +91,7 @@
 <li class="toctree-l1"><a class="reference internal" href="../api/solver.html">Solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../api/implicit.html">Implicit solver</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../api/convergence_history.html">Convergence history</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../plugins.html">Solver plugins</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../api/perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../api/util.html">Array utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../api/yaml_util.html">YAML utilities</a></li>
@@ -155,7 +157,7 @@
   <li><a href="../index.html">Documentation overview</a><ul>
   <li><a href="index.html">Examples</a><ul>
       <li>Previous: <a href="run_sco2_cascade.html" title="previous chapter">Real-gas compressor cascade</a></li>
-      <li>Next: <a href="../coordinate_system.html" title="next chapter">Geometry and indexing</a></li>
+      <li>Next: <a href="../benchmarks.html" title="next chapter">Benchmarks</a></li>
   </ul></li>
   </ul></li>
 </ul>
@@ -233,7 +235,7 @@ where its last index is zero. Here are the three blades at mid-span.</p>
 </span><span class="n">ax</span><span class="o">.</span><span class="n">set_ylabel</span><span class="p">(</span><span class="s2">&quot;</span><span class="s2">Tangential distance [m]</span><span class="s2">&quot;</span><span class="p">)</span><span class="w">
 </span><span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">(</span><span class="p">)</span><span class="w">
 </span></pre></div></div>
-<img src="../_images/sphx_glr_run_stage_001.png" srcset="../_images/sphx_glr_run_stage_001.png" alt="run stage" class = "sphx-glr-single-img"/></section>
+<img src="../_images/sphx_glr_run_stage_001.svg" srcset="../_images/sphx_glr_run_stage_001.svg" alt="run stage" class = "sphx-glr-single-img"/></section>
 <section id="rotation">
 <h2>Rotation<a class="headerlink" href="#rotation" title="Link to this heading">¶</a></h2>
 <p>Every block is solved in a frame that turns at its own angular velocity, and its
@@ -322,7 +324,7 @@ take time to settle. So first comes a short march with
 </span><span class="k">assert</span> <span class="ow">not</span> <a class="sphx-glr-backref-module-ember-convergence_history sphx-glr-backref-type-py-property reference internal" href="../api/convergence_history.html#ember.convergence_history.ConvergenceHistory.diverged" title="ember.convergence_history.ConvergenceHistory.diverged"><span class="n">history</span><span class="o">.</span><span class="n">diverged</span></a><span class="w">
 </span><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="s2">Mass flow error: </span><span class="si">{</span><a class="sphx-glr-backref-module-ember-convergence_history sphx-glr-backref-type-py-property reference internal" href="../api/convergence_history.html#ember.convergence_history.ConvergenceHistory.err_mdot" title="ember.convergence_history.ConvergenceHistory.err_mdot"><span class="n">history</span><span class="o">.</span><span class="n">err_mdot</span></a><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="si">:</span><span class="s2">.2%</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span><span class="w">
 </span></pre></div></div>
-<div class="sphx-glr-script-out highlight-none notranslate"><div class="highlight"><pre><span></span>Mass flow error: 0.50%
+<div class="sphx-glr-script-out highlight-none notranslate"><div class="highlight"><pre><span></span>Mass flow error: 0.51%
 </pre></div>
 </div>
 </section>
@@ -341,7 +343,7 @@ rather than to start from a guess. Another 500 steps all but close the mass flow
 </span><span class="k">assert</span> <span class="ow">not</span> <a class="sphx-glr-backref-module-ember-convergence_history sphx-glr-backref-type-py-property reference internal" href="../api/convergence_history.html#ember.convergence_history.ConvergenceHistory.diverged" title="ember.convergence_history.ConvergenceHistory.diverged"><span class="n">history</span><span class="o">.</span><span class="n">diverged</span></a><span class="w">
 </span><span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">&quot;</span><span class="s2">Mass flow error: </span><span class="si">{</span><a class="sphx-glr-backref-module-ember-convergence_history sphx-glr-backref-type-py-property reference internal" href="../api/convergence_history.html#ember.convergence_history.ConvergenceHistory.err_mdot" title="ember.convergence_history.ConvergenceHistory.err_mdot"><span class="n">history</span><span class="o">.</span><span class="n">err_mdot</span></a><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="si">:</span><span class="s2">.2%</span><span class="si">}</span><span class="s2">&quot;</span><span class="p">)</span><span class="w">
 </span></pre></div></div>
-<div class="sphx-glr-script-out highlight-none notranslate"><div class="highlight"><pre><span></span>Mass flow error: -0.07%
+<div class="sphx-glr-script-out highlight-none notranslate"><div class="highlight"><pre><span></span>Mass flow error: -0.06%
 </pre></div>
 </div>
 </section>
@@ -404,7 +406,7 @@ passages of each row. Each sheet carries the number of blades of its row.</p>
 </span><span class="n">fig</span><span class="o">.</span><span class="n">colorbar</span><span class="p">(</span><span class="n">contours</span><span class="p">,</span> <span class="n">label</span><span class="o">=</span><span class="s2">&quot;</span><span class="s2">Relative Mach number</span><span class="s2">&quot;</span><span class="p">)</span><span class="w">
 </span><span class="n">plt</span><span class="o">.</span><span class="n">show</span><span class="p">(</span><span class="p">)</span><span class="w">
 </span></pre></div></div>
-<img src="../_images/sphx_glr_run_stage_002.png" srcset="../_images/sphx_glr_run_stage_002.png" alt="run stage" class = "sphx-glr-single-img"/><p class="sphx-glr-timing"><strong>Total running time of the script:</strong> (11 minutes 43.506 seconds)</p>
+<img src="../_images/sphx_glr_run_stage_002.svg" srcset="../_images/sphx_glr_run_stage_002.svg" alt="run stage" class = "sphx-glr-single-img"/><p class="sphx-glr-timing"><strong>Total running time of the script:</strong> (10 minutes 35.384 seconds)</p>
 <div class="sphx-glr-footer sphx-glr-footer-example docutils container" id="sphx-glr-download-auto-examples-run-stage-py">
 <div class="sphx-glr-download sphx-glr-download-jupyter docutils container">
 <p><a class="reference download internal" download="" href="../_downloads/48a58e34fede064bdffbb13ae3a9ef10/run_stage.ipynb"><code class="xref download docutils literal notranslate"><span class="pre">Download</span> <span class="pre">Jupyter</span> <span class="pre">notebook:</span> <span class="pre">run_stage.ipynb</span></code></a></p>

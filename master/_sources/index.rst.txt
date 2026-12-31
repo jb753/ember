@@ -17,7 +17,7 @@ interface, while the heavy computations run through compiled Fortran for speed.
       Robust
 
    .. figure:: _static/front/speed.svg
-      :alt: Loss against wall time on a duct; ember converges 5.2 times sooner
+      :alt: Loss against wall time on a duct; ember converges 5 times sooner
             than TBLOCK.
 
       Fast
@@ -33,6 +33,7 @@ interface, while the heavy computations run through compiled Fortran for speed.
 
    install
    auto_examples/index
+   benchmarks
 
 .. toctree::
    :maxdepth: 3
@@ -53,6 +54,7 @@ interface, while the heavy computations run through compiled Fortran for speed.
    api/solver
    api/implicit
    api/convergence_history
+   plugins
    api/perturbation
    api/util
    api/yaml_util

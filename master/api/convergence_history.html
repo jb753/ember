@@ -5,7 +5,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
-    <title>Convergence history &#8212; ember 0.10.1 documentation</title>
+    <title>Convergence history &#8212; ember 0.10.2 documentation</title>
     <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
     <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
     <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=f6a572b4" />
@@ -14,14 +14,14 @@
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-binder.css?v=f4aeca0c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-dataframe.css?v=2082cf3c" />
     <link rel="stylesheet" type="text/css" href="../_static/sg_gallery-rendered-html.css?v=1277b6f3" />
-    <script src="../_static/documentation_options.js?v=261ea15a"></script>
+    <script src="../_static/documentation_options.js?v=11e62b30"></script>
     <script src="../_static/doctools.js?v=fd6eb6e6"></script>
     <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="../_static/sg-tags.js?v=d80f6fa4"></script>
     <script defer="defer" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js"></script>
     <link rel="index" title="Index" href="../genindex.html" />
     <link rel="search" title="Search" href="../search.html" />
-    <link rel="next" title="Jacobians" href="perturbation.html" />
+    <link rel="next" title="Solver plugins" href="../plugins.html" />
     <link rel="prev" title="Implicit solver" href="implicit.html" />
    
   <link rel="stylesheet" href="../_static/custom.css" type="text/css" />
@@ -39,7 +39,7 @@
 
 
 
-<p class="blurb">Version 0.10.1</p>
+<p class="blurb">Version 0.10.2</p>
 
 
 
@@ -60,6 +60,7 @@
 <ul>
 <li class="toctree-l1"><a class="reference internal" href="../install.html">Installation</a></li>
 <li class="toctree-l1"><a class="reference internal" href="../auto_examples/index.html">Examples</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../benchmarks.html">Benchmarks</a></li>
 </ul>
 <p class="caption" role="heading"><span class="caption-text">Reference manual</span></p>
 <ul class="current">
@@ -119,6 +120,7 @@
 </li>
 </ul>
 </li>
+<li class="toctree-l1"><a class="reference internal" href="../plugins.html">Solver plugins</a></li>
 <li class="toctree-l1"><a class="reference internal" href="perturbation.html">Jacobians</a></li>
 <li class="toctree-l1"><a class="reference internal" href="util.html">Array utilities</a></li>
 <li class="toctree-l1"><a class="reference internal" href="yaml_util.html">YAML utilities</a></li>
@@ -183,7 +185,7 @@
 <ul>
   <li><a href="../index.html">Documentation overview</a><ul>
       <li>Previous: <a href="implicit.html" title="previous chapter">Implicit solver</a></li>
-      <li>Next: <a href="perturbation.html" title="next chapter">Jacobians</a></li>
+      <li>Next: <a href="../plugins.html" title="next chapter">Solver plugins</a></li>
   </ul></li>
 </ul>
 </div>
@@ -214,9 +216,9 @@ means; only the mass flow, enthalpy, and entropy are per-station quantities.</p>
 <p>Throughout, <em>record</em> means one entry in the history, and <em>row</em> is reserved for
 a blade row of the machine.</p>
 <p>A history is <em>returned to you</em> by <a class="reference internal" href="solver.html#ember.solver.Solver.run" title="ember.solver.Solver.run"><code class="xref py py-meth docutils literal notranslate"><span class="pre">ember.solver.Solver.run()</span></code></a>; it is not something
-you build directly. <a class="reference internal" href="#ember.convergence_history.ConvergenceHistory.from_grid" title="ember.convergence_history.ConvergenceHistory.from_grid"><code class="xref py py-meth docutils literal notranslate"><span class="pre">ConvergenceHistory.from_grid()</span></code></a>,
-<a class="reference internal" href="#ember.convergence_history.ConvergenceHistory.record_convergence" title="ember.convergence_history.ConvergenceHistory.record_convergence"><code class="xref py py-meth docutils literal notranslate"><span class="pre">ConvergenceHistory.record_convergence()</span></code></a> exist for the solver to call, and
-are of no use outside it.</p>
+you build directly. <a class="reference internal" href="#ember.convergence_history.ConvergenceHistory.from_grid" title="ember.convergence_history.ConvergenceHistory.from_grid"><code class="xref py py-meth docutils literal notranslate"><span class="pre">ConvergenceHistory.from_grid()</span></code></a> and
+<a class="reference internal" href="#ember.convergence_history.ConvergenceHistory.record_convergence" title="ember.convergence_history.ConvergenceHistory.record_convergence"><code class="xref py py-meth docutils literal notranslate"><span class="pre">ConvergenceHistory.record_convergence()</span></code></a> are for a solver to call: ember’s own, or
+a plugin for another one (<a class="reference internal" href="../plugins.html"><span class="doc">Solver plugins</span></a>).</p>
 <section id="reading-a-history">
 <h2>Reading a history<a class="headerlink" href="#reading-a-history" title="Link to this heading">¶</a></h2>
 <p>Run a simulation, then read the monitors as plain numpy arrays:</p>
@@ -350,7 +352,7 @@ division would under-allocate when <code class="docutils literal notranslate"><s
 
 <dl class="py method">
 <dt class="sig sig-object py" id="ember.convergence_history.ConvergenceHistory.check_convergence">
-<span class="sig-name descname"><span class="pre">check_convergence</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">decay</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">slope</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cfl</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/convergence_history.html#ConvergenceHistory.check_convergence"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.convergence_history.ConvergenceHistory.check_convergence" title="Link to this definition">¶</a></dt>
+<span class="sig-name descname"><span class="pre">check_convergence</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">decay</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">slope</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cfl</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">equation</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'drhoe'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/ember/convergence_history.html#ConvergenceHistory.check_convergence"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#ember.convergence_history.ConvergenceHistory.check_convergence" title="Link to this definition">¶</a></dt>
 <dd><p>True when every enabled convergence criterion is met.</p>
 <p>Three independent signals reduce the history to a single verdict, and
 the result is their logical AND. Each criterion is disabled by passing
@@ -359,10 +361,10 @@ divergence alone.</p>
 <ul class="simple">
 <li><p><strong>Divergence</strong> reads <a class="reference internal" href="#ember.convergence_history.ConvergenceHistory.diverged" title="ember.convergence_history.ConvergenceHistory.diverged"><code class="xref py py-attr docutils literal notranslate"><span class="pre">diverged</span></code></a> only; it never touches the
 residual. A diverged march is never converged.</p></li>
-<li><p><strong>Decay</strong> and <strong>slope</strong> read the energy residual <code class="docutils literal notranslate"><span class="pre">drhoe</span></code> (column 4
-of <a class="reference internal" href="#ember.convergence_history.ConvergenceHistory.residual" title="ember.convergence_history.ConvergenceHistory.residual"><code class="xref py py-attr docutils literal notranslate"><span class="pre">residual</span></code></a>), the strictest conserved-variable residual and
-the one that lags in a stalled march, over the <code class="docutils literal notranslate"><span class="pre">i_log</span> <span class="pre">+</span> <span class="pre">1</span></code> written
-records.</p></li>
+<li><p><strong>Decay</strong> and <strong>slope</strong> read the residual of one <code class="docutils literal notranslate"><span class="pre">equation</span></code>, over
+the <code class="docutils literal notranslate"><span class="pre">i_log</span> <span class="pre">+</span> <span class="pre">1</span></code> written records. The default is energy, the
+strictest conserved-variable residual and the one that lags in a
+stalled march. A residual with gaps in it is never converged.</p></li>
 </ul>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
@@ -379,10 +381,17 @@ disables the check.</p></li>
 <li><p><strong>cfl</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/functions.html#float" title="(in Python v3.15)"><em>float</em></a><em>, </em><em>optional</em>) – CFL number used to march, scaling the pseudo-time step so the slope
 is comparable across runs with different step sizes. Only affects
 the <code class="docutils literal notranslate"><span class="pre">slope</span></code> criterion.</p></li>
+<li><p><strong>equation</strong> (<a class="reference external" href="https://docs.python.org/3/builtins/stdtypes.html#str" title="(in Python v3.15)"><em>str</em></a><em>, </em><em>optional</em>) – Which residual <code class="docutils literal notranslate"><span class="pre">decay</span></code> and <code class="docutils literal notranslate"><span class="pre">slope</span></code> read: <code class="docutils literal notranslate"><span class="pre">&quot;drho&quot;</span></code>,
+<code class="docutils literal notranslate"><span class="pre">&quot;drhoVx&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;drhoVr&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;drhorVt&quot;</span></code> or <code class="docutils literal notranslate"><span class="pre">&quot;drhoe&quot;</span></code>, as ordered
+in <a class="reference internal" href="#ember.convergence_history.ConvergenceHistory.residual" title="ember.convergence_history.ConvergenceHistory.residual"><code class="xref py py-attr docutils literal notranslate"><span class="pre">residual</span></code></a>. Another solver may report only some of them.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Return type<span class="colon">:</span></dt>
 <dd class="field-even"><p><a class="reference external" href="https://docs.python.org/3/builtins/functions.html#bool" title="(in Python v3.15)">bool</a></p>
+</dd>
+<dt class="field-odd">Raises<span class="colon">:</span></dt>
+<dd class="field-odd"><p><a class="reference external" href="https://docs.python.org/3/builtins/exceptions.html#ValueError" title="(in Python v3.15)"><strong>ValueError</strong></a> – If <code class="docutils literal notranslate"><span class="pre">equation</span></code> is not one of the above, or <code class="docutils literal notranslate"><span class="pre">decay</span></code> or <code class="docutils literal notranslate"><span class="pre">slope</span></code>
+    is enabled and the history does not hold that residual.</p>
 </dd>
 </dl>
 </dd></dl>
@@ -703,7 +712,7 @@ residual at a floor many orders of magnitude above the smallest normal
 float, rather than descending to zero: a uniform inviscid duct marched
 to a standstill still reports <code class="docutils literal notranslate"><span class="pre">~2.6e-6</span></code>.</p>
 <p>The exception is a history rebuilt from an external solver log (e.g. by
-the ember-cfd-ts parser), which may recover only the density residual and
+the ember-cfd-ts parser), which may recover only one residual and
 leave the other four NaN.</p>
 </dd></dl>
 
