@@ -19,7 +19,9 @@ classifiers = [
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.3,<3",
-    "pykdtree>=1.4.3",
+    "pykdtree>=1.4.3; sys_platform != 'emscripten'",
+    # Pyodide has no pykdtree, and ember._kdtree uses this instead
+    "scipy>=1.18; sys_platform == 'emscripten'",
     "pyyaml>=6.0.3,<7",
 ]
 
@@ -74,7 +76,8 @@ version_file = "src/ember/_version.py"
 
 [tool.cibuildwheel]
 build = "cp312-* cp313-* cp314-*"
-skip = "*-musllinux*"
+# PyPI takes wheels for Pyodide from its ABI of 2026, which is of Python 3.14
+skip = "*-musllinux* cp313-pyodide*"
 # That of the runner: ci.yml has an x86_64 and an arm64 one for Linux
 archs = ["native"]
 # numpy 2.5 only ships manylinux_2_27/manylinux_2_28 wheels (no
@@ -111,6 +114,11 @@ test-command = "pytest {project}/tests -q"
 archs = ["AMD64"]
 environment = { CC = "gcc", CXX = "g++", FC = "gfortran" }
 test-command = "pytest {project}/tests -q"
+
+[tool.cibuildwheel.pyodide]
+# For web browsers. Cross-compiled, with the compiler of tools/install_wasm_flang.sh
+test-requires = ["pytest", "matplotlib"]
+test-command = "{project}/tools/test_pyodide.sh"
 
 [dependency-groups]
 docs = [

@@ -178,7 +178,6 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 
 import numpy as np
-from pykdtree.kdtree import KDTree
 
 import ember.average
 import ember.block
@@ -188,6 +187,7 @@ import ember.mixing_communicator
 import ember.nonmatch_communicator
 import ember.periodic_communicator
 from ember import _buffers, _march, _meshfort, _visc, util
+from ember._kdtree import KDTree
 from ember.collections import GridPatchCollection, _LabelledList
 from ember.patch import (
     CuspPatch,

@@ -37,6 +37,7 @@ except ValueError as err:
 """
 
 
+@pytest.mark.skipif(sys.platform == "emscripten", reason="Pyodide has no subprocesses")
 @pytest.mark.parametrize("adaptive", [False, True])
 @pytest.mark.parametrize(
     "call",
