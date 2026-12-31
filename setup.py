@@ -418,9 +418,10 @@ class CExtension(Extension):
 
     X86 = ("x86_64", "AMD64")
 
-    def __init__(self, name, source):
+    def __init__(self, name, source, fast_math=True):
         Extension.__init__(self, name, sources=[])
         self.source = source
+        self.fast_math = fast_math
 
     @staticmethod
     def compiler():
@@ -499,7 +500,8 @@ def _build_wasm_extension(self, ext):
     link = ["emcc", "-O2", *WASM_ABI]
     if isinstance(ext, CExtension):
         source = Path(ext.source).absolute()
-        run("emcc", *WASM_CFLAGS, "-ffast-math", "-c", source, "-o", "kernels.o")
+        fast = ["-ffast-math"] if ext.fast_math else []
+        run("emcc", *WASM_CFLAGS, *fast, "-c", source, "-o", "kernels.o")
         # 1 to export all functions, for ctypes
         run(*link, "-sSIDE_MODULE=1", "kernels.o", "-o", output)
         return
@@ -546,6 +548,18 @@ def build_extensions():
         *(
             [CExtension("ember._implicit_kernels", "src/ember/_implicit_c/implicit.c")]
             if _implicit_supported()
+            else []
+        ),
+        # Elsewhere pykdtree is a dependency. It is compiled without -ffast-math itself
+        *(
+            [
+                CExtension(
+                    "ember._kdtree_kernels",
+                    "src/ember/_kdtree_c/_kdtree_core.c",
+                    fast_math=False,
+                )
+            ]
+            if WASM
             else []
         ),
     ]

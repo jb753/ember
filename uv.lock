@@ -351,7 +351,6 @@ dependencies = [
     { name = "numpy" },
     { name = "pykdtree", marker = "sys_platform != 'emscripten'" },
     { name = "pyyaml" },
-    { name = "scipy", marker = "sys_platform == 'emscripten'" },
 ]
 
 [package.optional-dependencies]
@@ -397,7 +396,6 @@ requires-dist = [
     { name = "numpy", specifier = ">=2.3,<3" },
     { name = "pykdtree", marker = "sys_platform != 'emscripten'", specifier = ">=1.4.3" },
     { name = "pyyaml", specifier = ">=6.0.3,<7" },
-    { name = "scipy", marker = "sys_platform == 'emscripten'", specifier = ">=1.18" },
 ]
 provides-extras = ["fit"]
 
@@ -1514,15 +1512,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/ae/f9/41dc953bbeb056c17
 wheels = [
     { url = "https://files.pythonhosted.org/packages/04/54/6f679c435d28e0a568d8e8a7c0a93a09010818634c3c3907fc98d8983770/roman_numerals-4.1.0-py3-none-any.whl", hash = "sha256:647ba99caddc2cc1e55a51e4360689115551bf4476d90e8162cf8c345fe233c7", size = 7676, upload-time = "2025-12-17T18:25:33.098Z" },
 ]
-
-[[package]]
-name = "scipy"
-version = "1.18.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "numpy" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/7e/74/66de6258867beb2ef08f35f9f2ac017a52cacd5081714d239ff1a442d458/scipy-1.18.1.tar.gz", hash = "sha256:52c4b7422442aba924d03ad4019852b08a92e64ea187b933135687bfe2747307", size = 30781235, upload-time = "2026-08-21T23:28:50.599Z" }
 
 [[package]]
 name = "snowballstemmer"
