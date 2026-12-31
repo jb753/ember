@@ -33,6 +33,7 @@ interface, while the heavy computations run through compiled Fortran for speed.
 
    install
    auto_examples/index
+   benchmarks
 
 .. toctree::
    :maxdepth: 3
