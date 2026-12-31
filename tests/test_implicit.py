@@ -7,6 +7,7 @@ Test cases:
 - the same flow on any number of threads
 - a real gas: the pressure derivatives of the matrix, and the explicit solver's flow
 - cusps: links between the two sides that conserve, and a jump that is kept
+- momentum of wall nodes through the wall: solved for if asked, and seen by no other node
 - a start on half the grid, and a march that stops once the flow has settled
 - a throttle that finds the exit pressure for its mass flow
 - boundary conditions altered by a function as it marches
@@ -369,6 +370,90 @@ def test_sweeps_alternate_after_the_first_steps(monkeypatch):
     sweeps.clear()
     conf.restart().run(_duct())
     assert sweeps == turn * 3
+
+
+def _through_walls(equations, rows):
+    """The part through the wall of rows of the equations, at wall nodes that change."""
+    wall = (equations.wall_lane >= 0) & (equations.hidden_lane == 0)
+    r = equations.r_lane[wall]
+    mom = np.stack((rows[1][wall], rows[2][wall], rows[3][wall] / r), axis=1)
+    along = np.einsum("nij,nj->ni", equations.proj[equations.wall_lane[wall]], mom)
+    return wall, mom, mom - along
+
+
+@needs_kernels
+@pytest.mark.parametrize("sweep", ["both", "forward", "backward"])
+@pytest.mark.parametrize("build", [_duct, _cusped])
+def test_the_momentum_through_walls_alters_no_other_change(build, sweep):
+    """Only wall nodes get any, and it is all through the wall."""
+    changes = []
+    for wall_momentum in (False, True):
+        grid = build()
+        # Takes the flow through walls off, for both to be of the same flow
+        implicit._March(grid, ImplicitSolver(n_step=1))
+        conf = ImplicitSolver(n_step=1, dampin=0.0, wall_momentum=wall_momentum)
+        march = implicit._March(grid, conf)
+        march.update_bconds(0)
+        march.update_residual(0, True)
+        march.equations.update_matrix(1000.0)
+        march.equations.solve(sweep)
+        changes.append(np.array(march.equations.b).reshape(5, -1))
+    more = changes[1] - changes[0]
+    wall, mom, through = _through_walls(march.equations, more)
+    assert np.abs(mom).max() > 0
+    assert not more[:, ~wall].any()
+    assert not more[[0, 4]].any()
+    assert np.abs(mom - through).max() < 1e-4 * np.abs(mom).max()
+
+
+@needs_kernels
+def test_wall_nodes_meet_the_momentum_equation_through_the_wall():
+    """Which is left unmet where the flow is held along walls."""
+    left = []
+    for wall_momentum in (False, True):
+        conf = ImplicitSolver(n_step=1000, tol_settle=0.0, wall_momentum=wall_momentum)
+        grid = _duct()
+        assert not conf.run(grid).diverged
+        march = implicit._March(grid, dataclasses.replace(conf, wall_momentum=True))
+        march.update_bconds(0)
+        march.update_residual(0, True)
+        rows = np.array(march.equations.b).reshape(5, -1)
+        left.append(np.linalg.norm(_through_walls(march.equations, rows)[2]))
+    assert left[1] < 0.2 * left[0]
+
+
+@needs_kernels
+def test_threads_do_not_change_the_momentum_through_walls():
+    pool = ember.fortran.omp_pool
+    before = int(pool.pool_nthreads())
+    flows = []
+    try:
+        for n in (1, 3):
+            pool.pool_set_nthreads(n)
+            grid = _cusped()
+            ImplicitSolver(n_step=8, n_levels=0, wall_momentum=True).run(grid)
+            flows.append(_flow(grid))
+    finally:
+        pool.pool_set_nthreads(before)
+    assert _off(*flows).max() < 1e-4
+
+
+@needs_kernels
+def test_coarse_grids_and_soft_starts_hold_the_flow_along_walls(monkeypatch):
+    solved = []
+    run_level = ImplicitSolver._run_level
+
+    def spy(self, *args, **kwargs):
+        solved.append(self.wall_momentum)
+        return run_level(self, *args, **kwargs)
+
+    monkeypatch.setattr(ImplicitSolver, "_run_level", spy)
+    assert not ImplicitSolver(n_step=5).wall_momentum
+    conf = ImplicitSolver(n_step=5, wall_momentum=True)
+    conf.run(_duct())
+    assert solved == [False, True]
+    assert conf.restart().wall_momentum
+    assert not conf.soft().wall_momentum
 
 
 def test_links_across_a_cusp_conserve():

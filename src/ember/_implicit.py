@@ -82,7 +82,7 @@ class _Fine(ctypes.Structure):
         + _fields(ctypes.c_int64, "ep")
         + _fields(_PTR, "jid jpl cpl cid")
         + _fields(ctypes.c_int64, "nj joff ncpl")
-        + _fields(_PTR, "xj sj")
+        + _fields(_PTR, "xj sj wk wb")
     )
 
 
@@ -259,19 +259,33 @@ class Equations:
     :meth:`solve` and :meth:`add`.
     """
 
-    def __init__(self, grid, *, inviscid, sf4, sf2, dampin, ef=0.05, slope=2.0):
+    def __init__(
+        self,
+        grid,
+        *,
+        inviscid,
+        sf4,
+        sf2,
+        dampin,
+        wall_momentum=False,
+        ef=0.05,
+        slope=2.0,
+    ):
         """Set up the equations of a grid.
 
         Parameters
         ----------
         grid : Grid
             Holds the flow, which is left alone but for the part of it through walls.
+            With `wall_momentum` that is left as well.
         inviscid : bool
             Leave viscous terms out of the matrix.
         sf4, sf2 : float
             Smoothing factors, as :meth:`ember.grid.Grid.smooth` has them, a step.
         dampin : float
             Limit on large changes, as :attr:`ember.solver.Solver.dampin`.
+        wall_momentum : bool
+            Solve for the momentum of wall nodes through the wall, not hold it at zero.
         ef : float
             Least speed of the upwinding in the matrix, over the fastest wave's.
         slope : float
@@ -308,8 +322,12 @@ class Equations:
         self._set_up_join_rows()
         self._set_up_threads(shape)
         self._set_up_flow()
+        # What the C needs of the diagonal at wall nodes, and room for the right side
+        self.wall_rows = _aligned(50 * len(self.proj)) if wall_momentum else None
+        self.b_held = _aligned(self.b.size) if wall_momentum else None
         self._set_up_struct(ef)
-        self._remove_flow_through_walls()
+        if not wall_momentum:
+            self._remove_flow_through_walls()
 
     def _by_lane(self, values, dtype="f4", fill=0):
         out = _aligned(self.sn.size, dtype, fill)
@@ -646,6 +664,8 @@ class Equations:
             "cid": self.own_id,
             "xj": self.x_join,
             "sj": self.state_join,
+            "wk": self.wall_rows,
+            "wb": self.b_held,
         }
         self.c_fine = _Fine(
             nc=self.n_chunk,

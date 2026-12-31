@@ -1642,6 +1642,37 @@ with 2500 to 10,000 steps on the full grid, `tol_settle` 0 there, each against i
 - The sCO2 cascade needs `cfl_start=1` from its guess; without damping it left the box of its fit at 10
 - **Not run:** the axial turbine, the compressor and the fan
 
+### Momentum of wall nodes through the wall (2026-12-31)
+
+Near a leading edge the pressure along the wall is in a zigzag from node to node, which the explicit solver
+mostly does not have at its defaults. It is there at any CFL number, and comes back from the smooth flow of the explicit solver.
+
+- **Cause.** The projection holds the flow along the wall, so the momentum equation through it is not met. The
+  explicit solver with the same projection, no smoothing of the residual and no `dampin` has the same zigzag
+- **Why not just leave the projection out.** The residual of a wall node does not depend on its own normal velocity, as the wall
+  face is shut, so the filter alone restrains it. But the matrix passes it on to the neighbours. That diverges at a CFL number of 1000
+- **`wall_momentum`.** The step is as before. Then each wall node solves its own rows for the part through the wall,
+  with what its neighbours have just changed by, and they see none of it. 2 to 10 per cent on the solve
+
+Axial turbine stages, 500 steps from a guess, held then solved for. Zigzag is the root mean square over the first tenth of each
+surface at mid-span, per cent of inlet stagnation pressure:
+
+| | Stator pressure side | Stator suction | Rotor suction | Rotor pressure | Efficiency, per cent |
+|---|---|---|---|---|---|
+| 0581 | 1.00, 0.77 | 0.38, 0.15 | 0.74, 0.37 | 0.12, 0.09 | 93.73, 93.74 |
+| 0510 | 0.36, 0.38 | 0.17, 0.21 | 0.59, 0.20 | 0.14, 0.08 | 92.94, 92.92 |
+| 0040 | 1.46, 1.03 | 1.37, 1.30 | 0.90, 0.93 | 1.73, 1.01 | 91.83, 92.00 |
+| 0053 | 0.19, 0.27 | 0.65, 0.27 | 0.58, 0.13 | 0.98, 0.71 | 92.12, 92.37 |
+| 0487 | 0.32, 0.15 | 0.60, 0.15 | 0.19, 0.16 | 0.44, 0.23 | 94.10, 94.04 |
+
+- **On the coarse grid it diverged** within 40 steps from the guess: 0581 with no limit on the step through the wall, and 0510 and
+  0487 with a CFL number of 1 for it. So coarser grids hold the flow along walls
+- **From a flow with the zigzag** it had not lost it after 400 steps
+- **Not known:** which efficiency is right where it moves, by 0.24 points and 8 per cent of rotor loss on 0053. Not checked against
+  the explicit solver there, which is why it is off by default
+- What is left of the zigzag comes down if the residual is smoothed as the explicit solver does, to 0.43, 0.23, 0.38 and 0.07
+  on 0581. Not in the package
+
 ## What it would take to match the structured solver
 
 **Overtaken by the multigrid above.** Kept for the costs of a single pass.
