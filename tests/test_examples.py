@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pytest
 
+import ember.implicit
 import ember.solver
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,13 +56,19 @@ def test_example_runs(script, monkeypatch):
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    solve, n_solve = ember.solver.Solver.run, []
+    n_solve = []
 
-    def solve_briefly(self, grid):
-        n_solve.append(self.n_step)
-        return solve(dataclasses.replace(self, n_step=2, n_step_avg=1), grid)
+    def shorten(solver, **settings):
+        solve = solver.run
 
-    monkeypatch.setattr(ember.solver.Solver, "run", solve_briefly)
+        def solve_briefly(self, grid):
+            n_solve.append(self.n_step)
+            return solve(dataclasses.replace(self, n_step=2, **settings), grid)
+
+        monkeypatch.setattr(solver, "run", solve_briefly)
+
+    shorten(ember.solver.Solver, n_step_avg=1)
+    shorten(ember.implicit.ImplicitSolver, n_levels=0)
     monkeypatch.setattr(plt, "show", lambda: None)
     try:
         runpy.run_path(str(script))

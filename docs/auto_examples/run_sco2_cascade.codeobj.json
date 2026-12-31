@@ -35,6 +35,50 @@
    "name": "float32"
   }
  ],
+ "ImplicitSolver": [
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "ember.implicit",
+   "module_short": "ember.implicit",
+   "name": "ImplicitSolver"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "ImplicitSolver"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "ember.solver",
+   "module_short": "ember.solver",
+   "name": "BaseSolver"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "ember",
+   "module_short": "ember",
+   "name": "BaseSolver"
+  },
+  {
+   "is_class": true,
+   "is_explicit": false,
+   "module": "abc",
+   "module_short": "abc",
+   "name": "ABC"
+  },
+  {
+   "is_class": false,
+   "is_explicit": false,
+   "module": "ember.implicit",
+   "module_short": "ember.implicit",
+   "name": "ImplicitSolver"
+  }
+ ],
  "O": [
   {
    "is_class": false,
@@ -1238,6 +1282,15 @@
    "name": "read_plot3d"
   }
  ],
+ "ember.implicit.ImplicitSolver": [
+  {
+   "is_class": false,
+   "is_explicit": true,
+   "module": "ember.implicit",
+   "module_short": "ember.implicit",
+   "name": "ImplicitSolver"
+  }
+ ],
  "ember.patch.InviscidPatch": [
   {
    "is_class": true,
@@ -1289,50 +1342,6 @@
    "module": "ember.patch.OutletPatch",
    "module_short": "ember.patch.OutletPatch",
    "name": "set_throttle"
-  }
- ],
- "ember.solver.Solver": [
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "ember.solver",
-   "module_short": "ember.solver",
-   "name": "Solver"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "ember",
-   "module_short": "ember",
-   "name": "Solver"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "ember.solver",
-   "module_short": "ember.solver",
-   "name": "BaseSolver"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "ember",
-   "module_short": "ember",
-   "name": "BaseSolver"
-  },
-  {
-   "is_class": true,
-   "is_explicit": false,
-   "module": "abc",
-   "module_short": "abc",
-   "name": "ABC"
-  },
-  {
-   "is_class": false,
-   "is_explicit": false,
-   "module": "ember.solver",
-   "module_short": "ember.solver",
-   "name": "Solver"
   }
  ],
  "fetch": [
@@ -2633,32 +2642,32 @@
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "ember.solver",
-   "module_short": "ember.solver",
-   "name": "Solver"
+   "module": "ember.implicit",
+   "module_short": "ember.implicit",
+   "name": "ImplicitSolver"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "ember",
    "module_short": "ember",
-   "name": "Solver"
+   "name": "ImplicitSolver"
   }
  ],
  "solver.restart": [
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "ember.solver",
-   "module_short": "ember.solver",
-   "name": "Solver.restart"
+   "module": "ember.implicit",
+   "module_short": "ember.implicit",
+   "name": "ImplicitSolver.restart"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "ember",
    "module_short": "ember",
-   "name": "Solver.restart"
+   "name": "ImplicitSolver.restart"
   },
   {
    "is_class": false,
@@ -2686,16 +2695,16 @@
   {
    "is_class": false,
    "is_explicit": false,
-   "module": "ember.solver",
-   "module_short": "ember.solver",
-   "name": "Solver.run"
+   "module": "ember.implicit",
+   "module_short": "ember.implicit",
+   "name": "ImplicitSolver.run"
   },
   {
    "is_class": false,
    "is_explicit": false,
    "module": "ember",
    "module_short": "ember",
-   "name": "Solver.run"
+   "name": "ImplicitSolver.run"
   },
   {
    "is_class": false,
