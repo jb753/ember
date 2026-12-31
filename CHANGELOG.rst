@@ -5,15 +5,6 @@ ember roughly follows `semantic versioning <https://semver.org/>`_ starting at
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.
 
-.. _v0.10.3:
-
-0.10.3 (unreleased)
--------------------
-
-* Add ``wall_momentum`` to ``ImplicitSolver``, off by default, to solve for the momentum of
-  wall nodes through the wall and not hold it at zero. It reduces a zigzag in the pressure
-  near leading edges, and losses can change by several per cent
-
 .. _v0.10.2:
 
 0.10.2 (2026-12-31)

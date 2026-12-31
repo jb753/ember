@@ -585,7 +585,7 @@ were.
 
 .. rst-class:: sphx-glr-timing
 
-   **Total running time of the script:** (1 minutes 36.730 seconds)
+   **Total running time of the script:** (1 minutes 34.727 seconds)
 
 
 .. _sphx_glr_download_auto_examples_run_sco2_cascade.py:

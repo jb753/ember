@@ -33,14 +33,6 @@ Three costs are spread over steps. The matrix is built every :attr:`n_step_matri
 outlet and mixing conditions are linear about every
 :attr:`n_step_ref <ImplicitSolver.n_step_ref>`.
 
-**Walls.** No flow crosses a wall face, but a node on the wall is free to have some
-through it. By default it is held at zero, and the momentum equation of the node through
-the wall is then not met. This can leave the pressure along the wall in a zigzag from
-node to node near a leading edge. With :attr:`~ImplicitSolver.wall_momentum`, each wall
-node solves that equation as well, after the rest of the step. It is only for the grid
-given, not a coarser one, where it can diverge from a poor guess. A flow that already has
-the zigzag is slow to lose it, so start afresh and not from one.
-
 **Start.** A first march begins on a grid of half the nodes each way, at an eighth of the
 cost of a step, and its flow is interpolated onto the grid given. Most of the slow
 settling is then done where it is cheap. :attr:`~ImplicitSolver.n_levels` is the number
@@ -190,11 +182,6 @@ class ImplicitSolver(BaseSolver):
 
     wall_law: str = "fit"
     """Wall function. As :attr:`ember.solver.Solver.wall_law`."""
-
-    wall_momentum: bool = False
-    """Solve for the momentum of wall nodes through the wall, in place of holding it at
-    zero, on the grid given. Losses can change by several per cent. Not for a march from a
-    poor guess with no coarser grid."""
 
     dampin: float = 25.0
     """Limit on changes far above the mean; 0 for none. As
@@ -347,9 +334,7 @@ class ImplicitSolver(BaseSolver):
             chain.append(chain[-1].resample(0.5, mult=_MULT_COARSE))
 
         n_coarse = _N_COARSE if self.tol_settle else _N_COARSE_UNTESTED
-        start = replace(
-            self, n_step=n_coarse, n_step_both=n_coarse, wall_momentum=False
-        )
+        start = replace(self, n_step=n_coarse, n_step_both=n_coarse)
         coarser = None
         while chain:
             level = chain.pop()
@@ -372,9 +357,9 @@ class ImplicitSolver(BaseSolver):
     def soft(self, n_step=None):
         """Return a copy detuned for a robust start; see :meth:`ember.solver.BaseSolver.soft`.
 
-        Its CFL number rises to 50 only, over twice as many steps, and flow through walls
-        is held at zero. It marches every step asked for, on the grid given only. The
-        default march has a gentle start of its own, so few cases should need this.
+        Its CFL number rises to 50 only, over twice as many steps. It marches every step
+        asked for, on the grid given only. The default march has a gentle start of its
+        own, so few cases should need this.
 
         Parameters
         ----------
@@ -396,7 +381,6 @@ class ImplicitSolver(BaseSolver):
             n_step_ramp=80,
             sf4=0.01,
             dampin=10.0,
-            wall_momentum=False,
             tol_settle=0.0,
             n_levels=0,
             n_step_visc=1,
@@ -415,7 +399,6 @@ class _March:
             sf4=conf.sf4,
             sf2=conf.sf2,
             dampin=conf.dampin,
-            wall_momentum=conf.wall_momentum,
         )
         # The viscous force that the polar source is added to, for steps that hold it
         self.force = [np.empty(b.vol_nd.shape, "f4", order="F") for b in grid]
