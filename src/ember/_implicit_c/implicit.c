@@ -1,5 +1,5 @@
 /* The linear equations of ember.implicit: their set-up, their matrix, and a multigrid cycle on them.
-   Called by _implicit.py through ctypes. Written in the AVX2, FMA and F16C of x86-64, which avx2_on_arm.h gives in the terms of 64-bit ARM.
+   Called by _implicit.py through ctypes. Written in the AVX2, FMA and F16C of x86-64, which avx2_on_arm.h and avx2_on_wasm.h give in the terms of 64-bit ARM and of WebAssembly.
    Every whole number that Python passes is of 64 bits: a long is not on Windows, and ARM Macs pack arguments by size.
    docs/dev/unstructured_implicit.md has the method and what was tried. */
 /* The implicit step on the blocks of a Grid, whose flow stays in the blocks. Nodes on joins are merged for the linear equations alone.
@@ -19,6 +19,8 @@
 #endif
 #if defined(__aarch64__)
 #include "avx2_on_arm.h"
+#elif defined(__wasm__)
+#include "avx2_on_wasm.h"
 #else
 #include <immintrin.h>
 #endif

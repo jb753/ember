@@ -11,7 +11,7 @@ public API without a deprecation period.
 -------------------
 
 * Provide a wheel for `Pyodide <https://pyodide.org>`_, to run ember in a web browser, on
-  one thread and without ``ember.implicit``
+  one thread
 * Fix ``structured_traverse`` and ``structured_multiblock`` leaving part of a cut out
   without saying so, where it leaves the grid part-way up the span or blocks are
   split across the span. They raise an error instead

@@ -96,7 +96,7 @@ _CHUNK = np.dtype(
 _BLOCK = np.dtype(
     [(k, "i4") for k in ("ni", "nj", "nk")]
     + [("n0", "i8")]
-    + [(k, "u8") for k in ["U", "P", "T", "R", "seg", "sp"]],
+    + [(k, np.uintp) for k in ["U", "P", "T", "R", "seg", "sp"]],
     align=True,
 )
 _LINK = np.dtype([("pl", "i4"), ("at", "i4"), ("S", "f4", 3)])
@@ -833,7 +833,7 @@ class Equations:
     def update_timestep(self):
         """Take the least time step of the cells round each node, at a CFL of one."""
         self.dt[self.sn >= 0] = 1e30
-        steps = np.array([_address(b.dt_vol_nd) for b in self.blocks], "u8")
+        steps = np.array([_address(b.dt_vol_nd) for b in self.blocks], np.uintp)
         args = (self.table, self.planes, len(self.planes), steps, 8 * self.n_reg)
         _call("least", *args, self.dt)
         self.dt /= self.n_cell_lane

@@ -436,7 +436,7 @@ class CExtension(Extension):
 def _implicit_supported():
     """Whether this machine is one the implicit solver is written for and tested on."""
     if WASM:
-        return False
+        return True
     arm = ("arm64", "aarch64")
     machines = {"linux": CExtension.X86 + arm, "win32": CExtension.X86, "darwin": arm}
     return platform.machine() in machines.get(sys.platform, ())

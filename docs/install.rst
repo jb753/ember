@@ -75,7 +75,7 @@ it such as JupyterLite, install ember with:
    await micropip.install("ember-cfd")
 
 ember runs there on one thread, at about half the speed of one thread outside the
-browser, and :mod:`ember.implicit` is not available.
+browser. For :mod:`ember.implicit` it is a third to a half.
 
 From source
 -----------
