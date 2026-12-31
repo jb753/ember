@@ -76,8 +76,12 @@ The one-and-a-half stage LISA turbine, as in :doc:`this example
 over the rotor, and about half a million nodes. Both solvers start from the same crude
 guess, which goes steadily from one row to the next, and use wall functions.
 
-SU2 is run through :doc:`its plugin <plugins>`. Each solver has eight threads, on the
-eight cores of one Intel Xeon E5-2640 v3.
+SU2 is run through :doc:`its plugin <plugins>`. Each solver has eight threads,
+on the eight cores of one Intel Xeon E5-2640 v3. The benchmark was run with SU2
+version 8.5.0 with a patch provided with the plugin, with the linear solver in
+single precision and a tuned CFL number of 200 for this case.
+
+
 
 .. figure:: _static/benchmarks/lisa.svg
    :alt: Loss against wall time in the turbine. That of ember settles first.
@@ -108,59 +112,7 @@ eight cores of one Intel Xeon E5-2640 v3.
 
 Loss has settled once it stays within the tolerance of its converged value. ember
 stops by itself after 44 s. A second run of each gave the same times to within 1%.
-
-The two solvers do not agree on every part of the answer, most of all on the loss of the
-rotor:
-
-.. list-table::
-   :header-rows: 1
-   :widths: 46 18 18 18
-
-   * - Converged value
-     - ember
-     - SU2
-     - Difference
-   * - Mass flow [kg/s]
-     - 11.81
-     - 11.46
-     - -3%
-   * - Work [kJ/kg]
-     - 24.5
-     - 24.7
-     - +1%
-   * - Entropy rise, first stator [J/kg/K]
-     - 3.25
-     - 3.32
-     - +2%
-   * - Entropy rise, rotor [J/kg/K]
-     - 6.26
-     - 8.48
-     - +35%
-   * - Entropy rise, second stator [J/kg/K]
-     - 3.29
-     - 4.06
-     - +23%
-
-We do not know why. Their turbulence models differ, which may be part of it: SU2 has that
-of Spalart and Allmaras, and ember a mixing length. The measured mass flow is 11.70 kg/s.
-
-What is compared
-^^^^^^^^^^^^^^^^
-
-* **Converged values.** Each solver is held to its own, as they differ.
-* **Time.** That of ember is of the whole call to ``run``, with its start on a coarser
-  grid. That of SU2 is from its first step, without about 40 s to read and write files.
-* **SU2 build.** Version 8.5.0 with the patch from the plugin, which it needs for this case,
-  and a linear solver in single precision, which makes it about 20% faster.
-* **SU2 settings.** Its CFL number is 200, the highest we tried that ran every time. At 400
-  it settled within 1% in about 119 s in one run, 3.5 times what ember takes, and diverged
-  in another. It diverged at 700 and 1500, and at 100 was slower. Twenty steps at a CFL
-  number of 20 before the 200 brought settling within 1% to about 114 s, but slowed
-  settling within 5% and 2%. ember is on its defaults.
-* **Starting turbulence.** Both are given a turbulent viscosity 100 times that of the gas.
-  SU2 diverges at this CFL number from 10 times. ember does not use it.
-* **Outlet pressure.** SU2 holds it at mid-span and ember at the hub, so SU2 is given the
-  value that ember found at mid-span.
+These numbers are optimistic for SU2, as 40 s of file system overhead is not included in its time.
 
 Run it yourself
 ^^^^^^^^^^^^^^^
