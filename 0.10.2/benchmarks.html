@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="./">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>Benchmarks &#8212; ember 0.10.2 documentation</title>
+    <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=5ecbeea2" />
+    <link rel="stylesheet" type="text/css" href="_static/basic.css?v=b08954a9" />
+    <link rel="stylesheet" type="text/css" href="_static/alabaster.css?v=f6a572b4" />
+    <link rel="stylesheet" type="text/css" href="_static/sphinx_autodoc_typehints.css?v=057ac668" />
+    <link rel="stylesheet" type="text/css" href="_static/sg_gallery.css?v=c83e6b79" />
+    <link rel="stylesheet" type="text/css" href="_static/sg_gallery-binder.css?v=f4aeca0c" />
+    <link rel="stylesheet" type="text/css" href="_static/sg_gallery-dataframe.css?v=2082cf3c" />
+    <link rel="stylesheet" type="text/css" href="_static/sg_gallery-rendered-html.css?v=1277b6f3" />
+    <script src="_static/documentation_options.js?v=11e62b30"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/sg-tags.js?v=d80f6fa4"></script>
+    <script defer="defer" src="https://cdn.jsdelivr.net/npm/mathjax@4/tex-mml-chtml.js"></script>
+    <link rel="index" title="Index" href="genindex.html" />
+    <link rel="search" title="Search" href="search.html" />
+    <link rel="next" title="Geometry and indexing" href="coordinate_system.html" />
+    <link rel="prev" title="Turbine stage" href="auto_examples/run_stage.html" />
+   
+  <link rel="stylesheet" href="_static/custom.css" type="text/css" />
+  
+
+  
+  
+
+  </head><body>
+  <div class="document">
+    
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+<h1 class="logo"><a href="index.html">ember</a></h1>
+
+
+
+<p class="blurb">Version 0.10.2</p>
+
+
+
+
+
+
+
+<search id="searchbox" style="display: none" role="search">
+    <div class="searchformwrapper">
+    <form class="search" action="search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script><h3>Navigation</h3>
+<p class="caption" role="heading"><span class="caption-text">Getting started</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="install.html">Installation</a></li>
+<li class="toctree-l1"><a class="reference internal" href="auto_examples/index.html">Examples</a></li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Benchmarks</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#duct">Duct</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#turbine">Turbine</a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Reference manual</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="coordinate_system.html">Geometry and indexing</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/fluid.html">Fluid</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/realgas_fit.html">Tabulated property fitting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/block.html">Block</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/block_util.html">Block utilities</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/set_iterative.html">Iterative flow-field setters</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/grid.html">Grid</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/communicators.html">Communicators</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/patch.html">Patch</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/average.html">Averaging</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/cut.html">Cutting</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/unstructured.html">Unstructured blocks</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/solver.html">Solver</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/implicit.html">Implicit solver</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/convergence_history.html">Convergence history</a></li>
+<li class="toctree-l1"><a class="reference internal" href="plugins.html">Solver plugins</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/perturbation.html">Jacobians</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/util.html">Array utilities</a></li>
+<li class="toctree-l1"><a class="reference internal" href="api/yaml_util.html">YAML utilities</a></li>
+<li class="toctree-l1"><a class="reference internal" href="references.html">Bibliography</a></li>
+<li class="toctree-l1"><a class="reference internal" href="changelog.html">Version history</a></li>
+</ul>
+
+
+<hr />
+<ul>
+    
+    <li class="toctree-l1"><a href="https://github.com/jb753/ember">Source code repository</a></li>
+    
+</ul>
+
+<div id="ember-versions" hidden>
+    <h3>Versions</h3>
+    <select id="ember-version-select" aria-label="Documentation version"></select>
+</div>
+<script>
+(function () {
+    // pathto('', 1) is the relative path to this version's root, so one more
+    // level up is the site root holding versions.json and the version dirs.
+    var root = "./" + "../";
+    var current = "0.10.2";
+    var page = "benchmarks.html";
+    var box = document.getElementById("ember-versions");
+    var select = document.getElementById("ember-version-select");
+
+    function go() {
+        var base = root + select.value;
+        // Prefer the same page in the target version, but fall back to its
+        // index: pages come and go between releases.
+        fetch(base + page, {method: "HEAD"}).then(function (response) {
+            window.location.href = response.ok ? base + page : base;
+        }).catch(function () {
+            window.location.href = base;
+        });
+    }
+
+    fetch(root + "versions.json").then(function (response) {
+        if (!response.ok) {
+            throw new Error("versions.json: " + response.status);
+        }
+        return response.json();
+    }).then(function (data) {
+        data.versions.forEach(function (version) {
+            var option = document.createElement("option");
+            option.value = version.url;
+            option.textContent = version.name;
+            option.selected = version.name === current;
+            select.appendChild(option);
+        });
+        select.addEventListener("change", go);
+        box.hidden = false;
+    }).catch(function () {
+        // Single-version or local build; leave the picker hidden.
+    });
+})();
+</script><div class="relations">
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="index.html">Documentation overview</a><ul>
+      <li>Previous: <a href="auto_examples/run_stage.html" title="previous chapter">Turbine stage</a></li>
+      <li>Next: <a href="coordinate_system.html" title="next chapter">Geometry and indexing</a></li>
+  </ul></li>
+</ul>
+</div>
+
+
+
+
+
+
+
+
+        </div>
+      </div>
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          
+
+          <div class="body" role="main">
+            
+  <section id="benchmarks">
+<h1>Benchmarks<a class="headerlink" href="#benchmarks" title="Link to this heading">¶</a></h1>
+<p>These compare ember with two other solvers for turbomachinery, on the same mesh and the
+same processor, by the wall time to reach a settled answer.</p>
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 30.0%" />
+<col style="width: 22.0%" />
+<col style="width: 30.0%" />
+<col style="width: 18.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Case</p></th>
+<th class="head"><p>Against</p></th>
+<th class="head"><p>Solver in ember</p></th>
+<th class="head"><p>Speedup</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><a class="reference internal" href="#duct">Duct</a></p></td>
+<td><p>TBLOCK</p></td>
+<td><p><a class="reference internal" href="api/solver.html#ember.solver.Solver" title="ember.solver.Solver"><code class="xref py py-class docutils literal notranslate"><span class="pre">Solver</span></code></a></p></td>
+<td><p>About 5</p></td>
+</tr>
+<tr class="row-odd"><td><p><a class="reference internal" href="#turbine">Turbine</a></p></td>
+<td><p>SU2</p></td>
+<td><p><a class="reference internal" href="api/implicit.html#ember.implicit.ImplicitSolver" title="ember.implicit.ImplicitSolver"><code class="xref py py-class docutils literal notranslate"><span class="pre">ImplicitSolver</span></code></a></p></td>
+<td><p>3 to 4</p></td>
+</tr>
+</tbody>
+</table>
+<p>Speedup depends on the case, and on what is taken as settled, so each section below
+gives more than one measure of it.</p>
+<section id="duct">
+<h2>Duct<a class="headerlink" href="#duct" title="Link to this heading">¶</a></h2>
+<p>The flow in an annular duct, on a mesh of a million nodes with a <span class="math notranslate nohighlight">\(y^+\)</span> of about 30
+at the walls. The Mach number is 0.3, and the Reynolds number on hydraulic diameter is
+<span class="math notranslate nohighlight">\(6 \times 10^5\)</span>. The march starts from a uniform flow with a ramp and noise of 1%
+added to the velocity.</p>
+<p>TBLOCK is John Denton’s multi-block solver, from which the methods of ember descend. It
+is run at its default settings, in single precision, and compiled with the same flags. As
+in production, all eight cores of a processor are busy, each with a run of its own. The
+processor is an Intel Xeon E5-2640 v3.</p>
+<figure class="align-default" id="id1">
+<img alt="Errors in mass flow and loss against wall time in the duct. Every scheme of ember falls faster than TBLOCK." src="_images/duct.svg" />
+<figcaption>
+<p><span class="caption-text">Errors in the mass flow and loss at the outlet, against wall time as a fraction of
+that which TBLOCK takes to settle to 1% of its loss. RK4 + IRS, Runge–Kutta with
+implicit residual smoothing, is the default in ember.</span><a class="headerlink" href="#id1" title="Link to this image">¶</a></p>
+</figcaption>
+</figure>
+<p>The speedup of the default scheme over TBLOCK, by four measures:</p>
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 75.0%" />
+<col style="width: 25.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Measure</p></th>
+<th class="head"><p>Speedup</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Time simulated for each second of wall time</p></td>
+<td><p>6.9</p></td>
+</tr>
+<tr class="row-odd"><td><p>Rate at which the error in mass flow decays</p></td>
+<td><p>5.5</p></td>
+</tr>
+<tr class="row-even"><td><p>Wall time for loss to settle within 3%</p></td>
+<td><p>7.6</p></td>
+</tr>
+<tr class="row-odd"><td><p>Wall time for loss to settle within 1%</p></td>
+<td><p>3.6</p></td>
+</tr>
+</tbody>
+</table>
+<p>The last two depend on the tolerance. That of 3% flatters ember, whose loss overshoots by
+2.3%, and that of 1% flatters TBLOCK, whose loss overshoots by 0.8%.</p>
+<p>These results are from a paper in preparation. TBLOCK is not publicly available, so we
+do not provide a script.</p>
+</section>
+<section id="turbine">
+<h2>Turbine<a class="headerlink" href="#turbine" title="Link to this heading">¶</a></h2>
+<p>The one-and-a-half stage LISA turbine, as in <a class="reference internal" href="auto_examples/run_stage.html"><span class="doc">this example</span></a>: three blade rows with mixing planes between them, a tip gap
+over the rotor, and about half a million nodes. Both solvers start from the same crude
+guess, which goes steadily from one row to the next, and use wall functions.</p>
+<p>SU2 is run through <a class="reference internal" href="plugins.html"><span class="doc">its plugin</span></a>. Each solver has eight threads,
+on the eight cores of one Intel Xeon E5-2640 v3. The benchmark was run with SU2
+version 8.5.0 with a patch provided with the plugin, with the linear solver in
+single precision and a tuned CFL number of 200 for this case.</p>
+<figure class="align-default" id="id2">
+<img alt="Loss against wall time in the turbine. That of ember settles first." src="_images/lisa.svg" />
+<figcaption>
+<p><span class="caption-text">Entropy rise through the turbine, as a fraction of its converged value. The line for
+ember starts late, as it is first marched on a coarser grid.</span><a class="headerlink" href="#id2" title="Link to this image">¶</a></p>
+</figcaption>
+</figure>
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 40.0%" />
+<col style="width: 20.0%" />
+<col style="width: 20.0%" />
+<col style="width: 20.0%" />
+</colgroup>
+<thead>
+<tr class="row-odd"><th class="head"><p>Wall time for loss to settle</p></th>
+<th class="head"><p>ember</p></th>
+<th class="head"><p>SU2</p></th>
+<th class="head"><p>Speedup</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Within 5%</p></td>
+<td><p>19 s</p></td>
+<td><p>71 s</p></td>
+<td><p>3.8</p></td>
+</tr>
+<tr class="row-odd"><td><p>Within 2%</p></td>
+<td><p>30 s</p></td>
+<td><p>99 s</p></td>
+<td><p>3.4</p></td>
+</tr>
+<tr class="row-even"><td><p>Within 1%</p></td>
+<td><p>34 s</p></td>
+<td><p>138 s</p></td>
+<td><p>4.1</p></td>
+</tr>
+</tbody>
+</table>
+<p>Loss has settled once it stays within the tolerance of its converged value. ember
+stops by itself after 44 s. A second run of each gave the same times to within 1%.
+These numbers are optimistic for SU2, as 40 s of file system overhead is not included in its time.</p>
+<section id="run-it-yourself">
+<h3>Run it yourself<a class="headerlink" href="#run-it-yourself" title="Link to this heading">¶</a></h3>
+<p>Install the plugin and build SU2 as <a class="reference external" href="https://github.com/jb753/ember-cfd-su2">its README</a> describes, with <code class="docutils literal notranslate"><span class="pre">-Denable-mixedprec=true</span></code>
+added to the options of <code class="docutils literal notranslate"><span class="pre">meson.py</span></code>. Then, from a copy of the ember repository:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>pip<span class="w"> </span>install<span class="w"> </span>matplotlib
+python<span class="w"> </span>benchmarks/lisa.py<span class="w"> </span>/path/to/SU2_CFD<span class="w"> </span>--threads<span class="w"> </span><span class="m">8</span>
+</pre></div>
+</div>
+<p>This takes about 10 minutes, prints the tables above, and plots the figure to
+<code class="docutils literal notranslate"><span class="pre">lisa.pdf</span></code>. On a machine with more than one processor, keep it to the cores of one, for
+example with <code class="docutils literal notranslate"><span class="pre">numactl</span> <span class="pre">--physcpubind=0-7</span> <span class="pre">--membind=0</span></code>.</p>
+</section>
+</section>
+</section>
+
+
+          </div>
+          
+        </div>
+      </div>
+    <div class="clearer"></div>
+  </div>
+    <div class="footer">
+      &#169;2023–2026, James Brind.
+      
+      |
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.2.0</a>
+      &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
+      
+      |
+      <a href="_sources/benchmarks.rst.txt"
+          rel="nofollow">Page source</a>
+    </div>
+
+    
+
+    
+  </body>
+</html>
