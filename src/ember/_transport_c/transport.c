@@ -49,26 +49,27 @@ typedef int64_t i64;
 #define NH 3 /* links from a node to the next along i, j and k */
 enum { REGULAR = 1, FIRST = 2 }; /* kinds of place: off the joins; the first of its node */
 
-/* A coarse level, (D - M) x = b. g: group of each row in the next, or -1; em: link of the next
- * that each link adds to, -1 - group inside one, INT_MIN if dropped; cc: first row of each of the
- * ncc colours, none for a level that one thread does */
+/* A coarse level, (D - M) x = b. up: first link of each row to one after it; g: group of each row
+ * in the next, or -1; em: link of the next that each link adds to, -1 - group inside one, INT_MIN if
+ * dropped; cc: first row of each of the ncc colours, none for a level that one thread does */
 typedef struct {
     i64 n, ncc;
-    const int *st, *nb, *g, *em, *cc;
+    const int *st, *up, *nb, *g, *em, *cc;
     float *M, *D, *Di, *x, *b, *r;
 } Level;
 
 /* The finest. shp, p0: nodes each way and first place of each of the nb blocks; N: places;
  * plane: block and index of each of the np planes; kind, g: of each place; held: 1 if the value is
- * set; em: link of the first coarse level of each link from its lower node; rev: the link the other
- * way. Of the nl lanes of nodes on joins: jst, jp: places; tw, tm, te: place across a cusp or -1,
- * mass flow from it, coarse link; jc: first lane of each of the njc colours */
+ * set; gst, gp: the first place of each node of a group; em: link of the first coarse level of each
+ * link from its lower node; rev: the link the other way. Of the nl lanes of nodes on joins: jst,
+ * jp: places; tw, tm, te: place across a cusp or -1, mass flow from it, coarse link; jc: first lane
+ * of each of the njc colours */
 typedef struct {
     i64 nb, N, np, nl, njc;
     const i64 *shp, *p0;
     const int *plane;
     const unsigned char *kind, *held;
-    const int *g, *em, *rev, *jst, *jp, *tw, *te, *jc;
+    const int *g, *gst, *gp, *em, *rev, *jst, *jp, *tw, *te, *jc;
     const float *tm;
     float *m, *K, *D, *Di, *b, *x, *r;
     i64 *prog;
@@ -296,20 +297,51 @@ INLINE float sum_join(const Fine *L, i64 l)
               p0 = L->p0[L->plane[2 * (u)]] + ni * nj * L->plane[2 * (u) + 1]
 #define MAX_RUN 256 /* places in a row at once */
 
-INLINE void line(const Fine *L, const i64 *s, i64 p, i64 ni, int up)
+/* As sum_row, over the neighbours before each place alone */
+NOINLINE void sum_before(const Fine *L, const i64 *s, i64 p, i64 n, const float *x, float *R t)
 {
-    float t[MAX_RUN];
-    for (i64 a = 0; a < ni; a += MAX_RUN) {
-        const i64 i0 = up ? (ni - 1 - a) / MAX_RUN * MAX_RUN : a, n = ni - i0 < MAX_RUN ? ni - i0 : MAX_RUN, q = p + i0;
+    const i64 oj = s[0], ok = s[0] * s[1];
+    const float *mj = L->m + L->N + p - oj, *kj = L->K + L->N + p - oj, *xj = x + p - oj;
+    const float *mk = L->m + 2 * L->N + p - ok, *kk = L->K + 2 * L->N + p - ok, *xk = x + p - ok;
+    for (i64 i = 0; i < n; i++)
+        t[i] = (fabsf(mk[i]) + mk[i] + kk[i]) * xk[i] + (fabsf(mj[i]) + mj[i] + kj[i]) * xj[i];
+}
+
+/* Solve for the places of a line in turn. Each is c + a times the one before it in the sweep, so
+ * that all but this is done for many at once. Places on joins keep what they have. The sweep
+ * forwards starts from zero, and what is ahead of it adds nothing */
+NOINLINE void line(const Fine *L, const i64 *s, i64 p, i64 ni, int up)
+{
+    float c[MAX_RUN], a[MAX_RUN];
+    for (i64 from = 0; from < ni; from += MAX_RUN) {
         /* Counted from the start of the line, so that the runs are the same either way */
-        sum_row(L, s, q, n, L->x, t);
+        const i64 i0 = up ? (ni - 1 - from) / MAX_RUN * MAX_RUN : from, n = ni - i0 < MAX_RUN ? ni - i0 : MAX_RUN,
+                  q = p + i0;
+        const float *m = L->m + q, *K = L->K + q, *b = L->b + q, *Di = L->Di + q;
         const unsigned char *kind = L->kind + q;
-        const float *b = L->b + q, *Di = L->Di + q;
         float *x = L->x + q;
-        for (i64 v = 0; v < n; v++) {
-            const i64 i = up ? n - 1 - v : v;
-            if (kind[i] & REGULAR)
-                x[i] = Di[i] * (b[i] + t[i] + along(L, q + i));
+        if (up) {
+            sum_row(L, s, q, n, L->x, c);
+            for (i64 i = 0; i < n; i++) {
+                const float wl = fabsf(m[i - 1]) + m[i - 1] + K[i - 1], wu = fabsf(m[i]) - m[i] + K[i];
+                const int free = kind[i] & REGULAR;
+                a[i] = free ? Di[i] * wu : 0;
+                c[i] = free ? Di[i] * (b[i] + c[i] + wl * x[i - 1]) : x[i];
+            }
+            float y = x[n];
+            for (i64 i = n - 1; i >= 0; i--)
+                x[i] = y = c[i] + a[i] * y;
+        } else {
+            sum_before(L, s, q, n, L->x, c);
+            for (i64 i = 0; i < n; i++) {
+                const float wl = fabsf(m[i - 1]) + m[i - 1] + K[i - 1];
+                const int free = kind[i] & REGULAR;
+                a[i] = free ? Di[i] * wl : 0;
+                c[i] = free ? Di[i] * (b[i] + c[i]) : 0;
+            }
+            float y = x[-1];
+            for (i64 i = 0; i < n; i++)
+                x[i] = y = c[i] + a[i] * y;
         }
     }
 }
@@ -357,6 +389,12 @@ NOINLINE void sweep_joins(Fine *L, int up)
     }
 }
 
+NOINLINE void left_row(i64 n, const float *m, const float *K, const float *b, const float *D, const float *x, float *R r)
+{
+    for (i64 i = 0; i < n; i++)
+        r[i] += (fabsf(m[i - 1]) + m[i - 1] + K[i - 1]) * x[i - 1] + (fabsf(m[i]) - m[i] + K[i]) * x[i + 1] + b[i] - D[i] * x[i];
+}
+
 /* What the change so far leaves of b */
 NOINLINE void left(Fine *L)
 {
@@ -366,8 +404,7 @@ NOINLINE void left(Fine *L)
         for (i64 j = 0; j < nj; j++) {
             const i64 p = p0 + ni * j;
             sum_row(L, s, p, ni, L->x, L->r + p);
-            for (i64 i = 0; i < ni; i++)
-                L->r[p + i] += along(L, p + i) + L->b[p + i] - L->D[p + i] * L->x[p + i];
+            left_row(ni, L->m + p, L->K + p, L->b + p, L->D + p, L->x + p, L->r + p);
         }
     }
     LANES(l, 0, L->nl) if (L->jst[l + 1] > L->jst[l])
@@ -387,6 +424,14 @@ INLINE float around(const Level *L, i64 i)
     return t;
 }
 INLINE void relax(Level *L, i64 i) { L->x[i] = L->Di[i] * (L->b[i] + around(L, i)); }
+/* The same in a sweep forwards from zero, where the rows ahead add nothing */
+INLINE void start(Level *L, i64 i)
+{
+    float t = L->b[i];
+    for (int k = L->st[i]; k < L->up[i]; k++)
+        t += L->M[k] * L->x[L->nb[k]];
+    L->x[i] = L->Di[i] * t;
+}
 INLINE void residue(Level *L, i64 i) { L->r[i] = L->b[i] + around(L, i) - L->D[i] * L->x[i]; }
 INLINE void back(Level *L, i64 i)
 {
@@ -399,11 +444,12 @@ INLINE void back(Level *L, i64 i)
 static void cycle(Level *L, i64 nl, int zero)
 {
     const i64 n = L->n;
-    if (zero)
-        memset(L->x, 0, sizeof(float) * n);
     for (int k = 0; k < (nl == 1 ? 10 : 1); k++) {
         for (i64 i = 0; i < n; i++)
-            relax(L, i);
+            if (zero && !k)
+                start(L, i);
+            else
+                relax(L, i);
         if (nl == 1)
             for (i64 i = n - 1; i >= 0; i--)
                 relax(L, i);
@@ -434,10 +480,14 @@ static void cycles(Level *L, i64 nl, int zero)
         cycle(L, nl, zero);
         return;
     }
-    if (zero)
-        LANES(i, 0, L->n) L->x[i] = 0;
     for (i64 c = 0; c < L->ncc; c++)
-        LANES(i, L->cc[c], L->cc[c + 1]) relax(L, i);
+        LANES(i, L->cc[c], L->cc[c + 1])
+        {
+            if (zero)
+                start(L, i);
+            else
+                relax(L, i);
+        }
     LANES(i, 0, L->n) residue(L, i);
     {
         MINE(L[1].n); /* each thread adds to groups of its own, in the order of the rows */
@@ -579,6 +629,17 @@ i64 entries(const Fine *L, const Level *C, int *em, int *te)
     return lost;
 }
 
+/* The first link of each row to one after it, where they are in order */
+void ahead(i64 n, const int *R st, const int *R nb, int *R up)
+{
+    for (i64 i = 0; i < n; i++) {
+        int k = st[i];
+        while (k < st[i + 1] && nb[k] < i)
+            k++;
+        up[i] = k;
+    }
+}
+
 /* The way back along each link of a level. Returns how many have none */
 i64 reverse(i64 n, const int *R st, const int *R nb, int *R rev)
 {
@@ -646,14 +707,13 @@ double step(Fine *L, Level *C, i64 nl, float *f)
         sweep_joins(L, 0);
         if (nl) {
             left(L);
+            LANES(I, 0, C->n)
             {
-                MINE(C->n);
-                memset(C->b + lo, 0, sizeof(float) * (hi - lo));
-                for (i64 p = 0; p < L->N; p++)
-                    if (L->g[p] >= lo && L->g[p] < hi && L->kind[p] & FIRST)
-                        C->b[L->g[p]] += L->r[p];
+                float sum = 0;
+                for (int e = L->gst[I]; e < L->gst[I + 1]; e++)
+                    sum += L->r[L->gp[e]];
+                C->b[I] = sum;
             }
-#pragma omp barrier
             cycles(C, nl, 1);
             LANES(p, 0, L->N) if (L->g[p] >= 0) L->x[p] += C->x[L->g[p]];
         }

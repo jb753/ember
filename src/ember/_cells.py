@@ -18,7 +18,7 @@ from ember import _march
 
 _NAME = "_cells_kernels" + (sysconfig.get_config_var("EXT_SUFFIX") or ".so")
 _lib = ctypes.CDLL(str(Path(__file__).with_name(_NAME)))
-for _name in ("average", "flow", "gradient", "rates"):
+for _name in ("average", "flow", "gradient", "internal", "rates"):
     getattr(_lib, _name).restype = None
 
 
@@ -72,6 +72,14 @@ def gradient(block, x, scale, out):
     shape = block.shape
     fields = (_nodal(x, shape), *_geometry(block))
     _call("gradient", shape, *fields, scale, (out, (*_cells(shape), 3)))
+
+
+def internal(cons, r, out):
+    """Internal energy per mass, from conserved variables and radius at the same points."""
+    shape = r.shape
+    _call(
+        "internal", (r.size,), _nodal(cons, (*shape, 5)), _nodal(r, shape), (out, shape)
+    )
 
 
 def rates(block, scale, curl=None, rate=None):

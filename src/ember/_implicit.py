@@ -73,7 +73,7 @@ class _TransportLevel(ctypes.Structure):
     """``Level`` of the C of transport."""
 
     _fields_ = _fields(ctypes.c_int64, "n ncc") + _fields(
-        _PTR, "st nb g em cc M D Di x b r"
+        _PTR, "st up nb g em cc M D Di x b r"
     )
 
 
@@ -82,7 +82,7 @@ class _TransportFine(ctypes.Structure):
 
     _fields_ = (
         _fields(ctypes.c_int64, "nb N np nl njc")
-        + _fields(_PTR, "shp p0 plane kind held g em rev jst jp tw te jc tm")
+        + _fields(_PTR, "shp p0 plane kind held g gst gp em rev jst jp tw te jc tm")
         + _fields(_PTR, "m K D Di b x r prog")
     )
 
@@ -937,7 +937,7 @@ class TransportEquations:
             "jst": self.join_at,
             "jp": join,
             "jc": (8 * (eq.colour_chunk - eq.n_reg)).astype("i4"),
-            "te": np.empty(self.join_at.size, "i4"),
+            "te": np.full(self.join_at.size, np.iinfo("i4").min, "i4"),
             "m": self.mass,
             "K": self.diffusion,
             "D": self.diag,
@@ -947,6 +947,11 @@ class TransportEquations:
             "r": new(),
             "prog": np.zeros(16 * (len(plane) + 1), "i8"),
         }
+        # The first place of each node that is in a group, by group
+        place = np.flatnonzero((kind & 2 > 0) & (group >= 0))
+        arrays["gp"] = place[np.argsort(group[place], kind="stable")].astype("i4")
+        count = np.bincount(group[place], minlength=eq.levels[1]["st"].size - 1)
+        arrays["gst"] = np.cumsum(np.r_[0, count]).astype("i4")
         self._set_up_cusps(grid, eq, own)
         arrays.update(tw=self.cusp_place, tm=self.cusp_mass)
         self._set_up_shares(shape, eq)
@@ -1023,25 +1028,46 @@ class TransportEquations:
     def _set_up_levels(self, arrays, n_plane):
         """Coarse levels on the rows of those of the flow, and what the C reads.
 
+        With six links to a node and not 26, many of theirs have nothing in them.
         Each field has a matrix of its own there, kept from step to step.
         """
         eq = self.equations
+
+        def fine():
+            return _TransportFine(
+                nb=len(self.blocks),
+                N=self.n_place,
+                np=n_plane,
+                nl=self.join_at.size - 1,
+                njc=eq.colour_chunk.size - 1,
+                **{k: _address(v) for k, v in arrays.items()},
+            )
+
+        rows = [
+            {k: old.get(k) for k in ("st", "nb", "g", "em")} for old in eq.levels[1:]
+        ]
+        st, nb = rows[0]["st"], rows[0]["nb"]
+        n = st.size - 1
+        rev = np.empty(nb.size, "i4")
+        lost = self._call("reverse", n, st, nb, rev)
+        _check(lost == 0, "a link between groups is one way")
+        first = _TransportLevel(n, 0, st=_address(st), nb=_address(nb))
+        args = (ctypes.byref(fine()), ctypes.byref(first), arrays["em"], arrays["te"])
+        _check(self._call("entries", *args) == 0, "groups that meet have no link")
+        arrays["rev"] = _drop_empty(rows, [arrays["em"], arrays["te"]], rev)
+
         levels = []
-        for i, old in enumerate(eq.levels[1:]):
-            n, n_link = old["st"].size - 1, old["nb"].size
-            level = {k: old.get(k) for k in ("st", "nb", "g", "em")}
+        for row, colour in zip(rows, eq.colours):
+            n, n_link = row["st"].size - 1, row["nb"].size
+            level = row | {"cc": colour, "up": np.empty(n, "i4")}
+            self._call("ahead", n, row["st"], row["nb"], level["up"])
             level |= {k: _aligned(n + 8) for k in ("x", "b", "r")}
-            level |= {"cc": eq.colours[i]}
             matrices = {
                 name: {"M": _aligned(n_link + 8), "D": _aligned(n + 8)}
                 | {"Di": _aligned(n + 8)}
                 for name in self.model.names
             }
-            levels.append((n, eq.colours[i].size - 1, level, matrices))
-        rev = np.empty(levels[0][2]["nb"].size, "i4")
-        args = (levels[0][0], levels[0][2]["st"], levels[0][2]["nb"], rev)
-        _check(self._call("reverse", *args) == 0, "a link between groups is one way")
-        arrays["rev"] = rev
+            levels.append((n, colour.size - 1, level, matrices))
         self.arrays, self.levels = arrays, levels  # For what the C has to outlive it
         self.c_levels = {
             name: (_TransportLevel * len(levels))(
@@ -1056,17 +1082,7 @@ class TransportEquations:
             )
             for name in self.model.names
         }
-        self.c_fine = _TransportFine(
-            nb=len(self.blocks),
-            N=self.n_place,
-            np=n_plane,
-            nl=self.join_at.size - 1,
-            njc=eq.colour_chunk.size - 1,
-            **{k: _address(v) for k, v in arrays.items()},
-        )
-        coarse = self.c_levels[self.model.names[0]]
-        args = (ctypes.byref(self.c_fine), coarse, arrays["em"], arrays["te"])
-        _check(self._call("entries", *args) == 0, "groups that meet have no link")
+        self.c_fine = fine()
 
     def _place(self, array, i):
         """What is of block `i` in an array by place."""
@@ -1194,6 +1210,32 @@ class TransportEquations:
             if not np.isfinite(size):
                 raise DivergenceError(f"Transported field {name!r} is not finite.")
             self._write(name)
+
+
+def _drop_empty(rows, finest, rev):
+    """Leave out the links of coarse levels that no finer one adds to.
+
+    `rows` has the levels, and `finest` which link of the first of them each of the finest
+    level adds to. Both are changed in place. `rev` is the way back along each link of the
+    first level, and is returned for those that are left.
+    """
+    for i, row in enumerate(rows):
+        used = np.zeros(row["nb"].size, bool)
+        for to in finest:
+            used[to[to >= 0]] = True
+        if i == 0:
+            used[rev[used]] = True
+        new = np.cumsum(used, dtype="i4") - 1
+        for to in finest:
+            to[to >= 0] = new[to[to >= 0]]
+        if i == 0:
+            rev = new[rev[used]]
+        row["st"] = np.r_[0, np.cumsum(used)].astype("i4")[row["st"]]
+        row["nb"] = row["nb"][used]
+        if row["em"] is not None:
+            row["em"] = row["em"][used]
+            finest = [row["em"]]
+    return rev
 
 
 def _mean(arrays):

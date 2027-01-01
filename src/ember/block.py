@@ -1220,7 +1220,9 @@ class Block(ember._struct.StructuredData):
             nodal = self._get_data_by_keys(keys, raise_uninit=False)
             if keys == flow:
                 r = self._get_data_by_keys(("r",), raise_uninit=False)
-                _cells.flow(nodal, self._u_nd_uninit, r, out)
+                u = util.empty(self.shape)
+                _cells.internal(nodal, r, u)
+                _cells.flow(nodal, u, r, out)
             elif keys == ("mu_turb",):
                 out[...] = self._mu_turb_cell_nd
             else:
@@ -4586,6 +4588,16 @@ class _CellBlock(Block):
     and be wrong, with no error, and what is of walls, patches or the solver belongs to
     the block. All of that raises here, and on slices and copies.
     """
+
+    @cached_array("rho", "rhoVx", "rhoVr", "rhorVt", "rhoe")
+    def _u_nd_uninit(self, out):
+        """As for any block, but for rounding: transport equations need it at each step."""
+        keys = ("rho", "rhoVx", "rhoVr", "rhorVt", "rhoe")
+        cons = self._get_data_by_keys(keys, raise_uninit=False)
+        r = self._get_data_by_keys(("r",), raise_uninit=False)
+        out = _allocate_or_reuse(out, self.shape)
+        _cells.internal(cons, r, out)
+        return out
 
     cells = _not_at_cells("cells", "its points are the cells already")
 

@@ -63,6 +63,23 @@ NOINLINE void energy_row(i64 n, i64 ni, i64 nij, const float *R rho, const float
     }
 }
 
+NOINLINE void internal_row(i64 n, i64 nn, const float *R c, const float *R r, float *R u)
+{
+    const float *c1 = c + nn, *c2 = c1 + nn, *c3 = c2 + nn, *c4 = c3 + nn;
+    for (i64 i = 0; i < n; i++) {
+        const float v = 1 / c[i], x = c1[i] * v, y = c2[i] * v, z = c3[i] * v / r[i];
+        u[i] = c4[i] * v - 0.5f * (x * x + y * y + z * z);
+    }
+}
+
+/* Internal energy per mass from the conserved variables, at n points */
+void internal(i64 n, const float *cons, const float *r, float *u)
+{
+#pragma omp parallel for schedule(static) if (n >= OMP_MIN)
+    for (i64 at = 0; at < n; at += 1024)
+        internal_row(n - at < 1024 ? n - at : 1024, n, cons + at, r + at, u + at);
+}
+
 /* Conserved variables of the cells. Density and momenta are the mean of the corners. So is the
  * internal energy per volume, to which the kinetic energy of those means is added. */
 void flow(i64 ni, i64 nj, i64 nk, const float *cons, const float *u, const float *r, float *out)
