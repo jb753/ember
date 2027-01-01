@@ -213,7 +213,8 @@ def build_duct_grid(
     block.patches["inlet"].set_Alpha(Alpha_in)
     block.patches["inlet"].set_Beta(0.0)
     block.patches["outlet"].set_P(P_out)
-    block.patches["outlet"].set_backflow_ho_s(ho, so)
+    # As from fluid at rest: with Po it would be driven in as fast as the flow goes out
+    block.patches["outlet"].set_backflow_Po_To(P_out, To_in)
     block.patches["outlet"].set_backflow_Vt(0.0)
 
     # Optional pitchwise periodicity: the duct's k faces are walls by default,

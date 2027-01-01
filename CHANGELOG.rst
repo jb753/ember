@@ -30,6 +30,10 @@ public API without a deprecation period.
 * Fix the drag of surfaces with slip, :class:`ember.patch.InviscidPatch`, in both solvers.
   They took the shear stress and heat flux of the flow beside them, and now have neither.
   Results change where a flow with slip surfaces has shear near them
+* Log a warning when flow reverses at an :class:`ember.patch.OutletPatch` that has no backflow
+  stagnation state set, with the one that is assumed
+* Bring backflow into the duct of ``ember.cases.build_duct_grid`` with the static pressure of
+  the exit for its stagnation pressure, as from fluid at rest, and not that of the inlet
 * Correct the documentation of the mixing length, which uses the vorticity in the frame
   of the block and not the absolute one
 

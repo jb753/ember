@@ -87,3 +87,12 @@ def test_fetch_refuses_what_it_does_not_expect(served):
         cases.fetch("a.p3d")
     with pytest.raises(ValueError, match="No file 'b.p3d'"):
         cases.fetch("b.p3d")
+
+
+def test_build_duct_backflow_is_from_fluid_at_rest():
+    """Its stagnation pressure is the static pressure at the exit, which drives nothing in."""
+    block = build_duct_grid(20000, nj=17, nk=17)[0]
+    outlet = block.patches.outlet[0]
+    ho, s, P = (float(np.mean(outlet._target[..., row])) for row in (0, 1, 4))
+    fluid = block.fluid
+    assert float(fluid.get_P(*fluid.set_h_s(ho, s))) == pytest.approx(P, rel=1e-4)

@@ -33,7 +33,10 @@ velocity in the exit surface.
 :meth:`OutletPatch.set_backflow_ho_s` and its companions prescribe them; left
 alone, they are seeded once from the pitchwise mean of the exit plane as it
 stands at the first timestep and frozen there, which for a run started from a
-design guess is the design exit state. :math:`V_s` is the exception: it is
+design guess is the design exit state. That has the stagnation pressure of the main stream,
+which drives the backflow in about as fast as the main stream leaves, so a warning is logged
+the first time a station reverses with no stagnation state set. Fluid at rest downstream has
+the static pressure of the exit for its stagnation pressure. :math:`V_s` is the exception: it is
 pinned at zero rather than prescribed or seeded, so backflow enters normal to
 the exit surface whatever that surface's orientation. Reversal confined to nodes within a
 station whose mean still runs forward is left to the interior march. Imposing the
@@ -47,12 +50,15 @@ ember.patch.InletPatch : The inflow counterpart
 ember.perturbation.chic_to_mix : Jacobian the mean-mode solves are built on
 """
 
+import logging
 from types import MappingProxyType
 
 import numpy as np
 
 from ember import average, util
 from ember.nonreflecting import NonReflectingPatch
+
+logger = logging.getLogger(__name__)
 
 
 class OutletPatch(NonReflectingPatch):
@@ -105,6 +111,19 @@ class OutletPatch(NonReflectingPatch):
     # settable; attach_to_block pins it at zero.
     _target_seeded = (0, 1, 3)
 
+    # Whether a reversed station has been reported, which is done once
+    _warned_backflow = False
+
+    def _calc_reference(self):
+        super()._calc_reference()
+        if (
+            not self._warned_backflow
+            and "stagnation" not in self._prescribed
+            and self._entering.any()
+        ):
+            self._warned_backflow = True
+            self._warn_backflow()
+
     def _clear_throttle(self):
         """Forget the throttle: no setpoint, no gains, no controller memory."""
         # None means no throttle and the prescribed pressure stands as set.
@@ -142,6 +161,24 @@ class OutletPatch(NonReflectingPatch):
         c._mdot = self._mdot
         # _P_last_nd is derived from the solution, so it is rebuilt by
         # update_target on the new block rather than copied, as _ref is.
+
+    def _warn_backflow(self):
+        """Report that flow comes in through the outlet in a state that nobody chose."""
+        fluid, back = self.block_view.fluid, self._entering
+        ho, s, P = (self._target[..., row].ravel()[back].mean() for row in (0, 1, 4))
+        rho, u = fluid.set_h_s(ho, s)
+        Po = fluid.get_P(rho, u) * fluid.P_ref
+        logger.warning(
+            "Flow has reversed at %d of %d span stations of outlet %r, which has no "
+            "backflow state set. It comes in with a stagnation pressure of %.6g Pa, from "
+            "the exit plane at the first step, where the static pressure set is %.6g Pa. "
+            "Give the state downstream with set_backflow_Po_To or set_backflow_ho_s.",
+            back.sum(),
+            back.size,
+            self.label,
+            Po,
+            P * fluid.P_ref,
+        )
 
     def _write_backflow_Vt(self, Vt):
         """Write the backflow swirl row from ``Vt`` [m/s]."""

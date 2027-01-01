@@ -1359,6 +1359,31 @@ def test_backflow_seeds_from_the_exit_plane_when_not_set():
     np.testing.assert_array_equal(patch._target[..., 0:4], seed)
 
 
+@pytest.mark.parametrize("state", ["none", "swirl", "ho_s", "Po_To", "forward"])
+def test_backflow_in_a_state_nobody_chose_is_reported_once(state, caplog):
+    """Only if a station reverses, and only without a stagnation state."""
+    block = _backflow_block(rev_span=() if state == "forward" else (1,))
+    patch = _backflow_patch(block, backflow=False)
+    if state == "swirl":
+        patch.set_backflow_Vt(BACK_VT)
+    elif state == "ho_s":
+        patch.set_backflow_ho_s(*_snapshot()[:2])
+    elif state == "Po_To":
+        patch.set_backflow_Po_To(P_MEAN, 320.0)
+    with caplog.at_level("WARNING", logger="ember.outlet"):
+        for _ in range(3):
+            patch.update_soln()
+
+    messages = [x.getMessage() for x in caplog.records if "reversed" in x.getMessage()]
+    assert len(messages) == (state in ("none", "swirl"))
+    if messages:
+        # The seed is the state of the exit plane, and so is the pressure quoted
+        Po = float(np.asarray(block.Po)[-1, 1].mean())
+        quoted = float(messages[0].split("stagnation pressure of ")[1].split()[0])
+        assert quoted == pytest.approx(Po, rel=1e-3)
+        assert "at 1 of" in messages[0] and "outlet_nrbc" in messages[0]
+
+
 def test_copy_carries_the_backflow_state():
     """The prescribed state survives a copy; what is derived from the solution does not."""
     block = _backflow_block(rev_span=(2,))
