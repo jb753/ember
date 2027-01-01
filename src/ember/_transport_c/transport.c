@@ -522,13 +522,14 @@ static void first(const Fine *L, Level *C)
         offsets(s, o);
         for (i64 p = L->p0[b]; p < p1; p++) {
             const int I = L->g[p];
-            if (I < lo || I >= hi)
+            if (I < lo || I >= hi || L->held[p])
                 continue;
             if (L->kind[p] & FIRST)
                 C->D[I] += L->D[p];
             for (int h = 0; h < NH; h++) {
                 const i64 up = h * L->N + p, low = up - o[h];
-                const int eu = L->em[up], el = L->em[low];
+                /* A node that is held does not change, and so has no part in the coarse levels */
+                const int eu = L->held[p + o[h]] ? INT_MIN : L->em[up], el = L->held[p - o[h]] ? INT_MIN : L->em[low];
                 const float wu = fabsf(L->m[up]) - L->m[up] + L->K[up], wl = fabsf(L->m[low]) + L->m[low] + L->K[low];
                 if (eu >= 0)
                     C->M[eu] += wu;
@@ -542,7 +543,7 @@ static void first(const Fine *L, Level *C)
         }
     }
     for (i64 l = 0; l < L->nl; l++) {
-        if (L->tw[l] < 0)
+        if (L->tw[l] < 0 || L->held[L->tw[l]] || L->held[L->jp[L->jst[l]]])
             continue;
         const int I = L->g[L->jp[L->jst[l]]], e = L->te[l];
         const float w = fabsf(L->tm[l]) + L->tm[l];
@@ -716,11 +717,11 @@ double step(Fine *L, Level *C, i64 nl, i64 n, float *f)
             {
                 float sum = 0;
                 for (int e = L->gst[I]; e < L->gst[I + 1]; e++)
-                    sum += L->r[L->gp[e]];
+                    sum += L->held[L->gp[e]] ? 0 : L->r[L->gp[e]];
                 C->b[I] = sum;
             }
             cycles(C, nl, 1);
-            LANES(p, 0, L->N) if (L->g[p] >= 0) L->x[p] += C->x[L->g[p]];
+            LANES(p, 0, L->N) if (L->g[p] >= 0 && !L->held[p]) L->x[p] += C->x[L->g[p]];
         }
         sweep_joins(L, 1);
         sweep_lines(L, 1);

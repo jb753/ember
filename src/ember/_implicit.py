@@ -909,11 +909,9 @@ class TransportEquations:
         ).astype("i4")
         self.lane = eq.lane[eq.ids]
         self.many = eq.many[eq.ids].astype("f4")
-        self.held = np.ones(n_place, "u1")
-        self.held[self.to_place] = 0
         group = np.full(n_place, -1, "i4")
         group[self.to_place] = eq.levels[0]["g"][eq.ids]
-        self._set_up_inlets(grid)
+        self._set_up_held(grid)
 
         # Nodes off the lines, by lane, with empty ones in between
         own = slice(8 * eq.n_reg, None)
@@ -933,7 +931,7 @@ class TransportEquations:
             "p0": self.place0.astype("i8"),
             "plane": np.array(plane, "i4"),
             "kind": kind,
-            "held": self.held,
+            "held": self.held[model.names[0]],  # Then that of the field at hand
             "g": group,
             "em": np.empty(3 * n_place, "i4"),
             "jst": self.join_at,
@@ -974,18 +972,27 @@ class TransportEquations:
     def _call(name, *args):
         return _call(name, *args, lib=_transport_lib)
 
-    def _set_up_inlets(self, grid):
-        """Hold the nodes of the inlets, and keep the values they are to have."""
+    def _set_up_held(self, grid):
+        """Find the nodes of inlets and walls, and which each field is held at."""
+        eq = self.equations
         self.inlets = []
+        at_inlet, at_wall = (np.zeros(eq.n, bool) for _ in range(2))
         for i, block in enumerate(grid):
+            ids = eq.ids[eq.node0[i] : eq.node0[i + 1]]
             for patch in block.patches.inlet:
                 ijk = tuple(patch.get_ijk_node().reshape(-1, 3).T)
                 place = np.ravel_multi_index(ijk, block.shape, order="F")
                 self.inlets.append((patch, self.place0[i] + place))
-                node = self.equations.ids[self.equations.node0[i] + place]
-                hold = np.zeros(self.equations.n, "u1")
-                hold[node] = 1
-                self.held[self.to_place] |= hold[self.equations.ids]
+                at_inlet[ids[place]] = True
+            at_wall[ids[_wall_nodes(block).ravel(order="F")]] = True
+        self.walls = self.to_place[at_wall[eq.ids]]
+        self.at_wall = _by_name(self.model.at_wall, self.model.names, "at_wall")
+        self.held = {}
+        for name in self.model.names:
+            held = np.ones(self.n_place, "u1")
+            hold = at_inlet | at_wall if name in self.at_wall else at_inlet
+            held[self.to_place] = hold[eq.ids]
+            self.held[name] = held
 
     def _set_up_cusps(self, grid, eq, own):
         """For each lane off the lines the place over a cusp from it, and the area."""
@@ -1106,6 +1113,8 @@ class TransportEquations:
             self.field[self.to_place[joined]] = mean
         for patch, place in self.inlets:
             self.field[place] = patch.fields[name].ravel()
+        if name in self.at_wall:
+            self.field[self.walls] = self.at_wall[name]
 
     def _write(self, name):
         for i, block in enumerate(self.blocks):
@@ -1170,6 +1179,7 @@ class TransportEquations:
             args = (self.share_at.size - 1, self.share_at, self.share, self.mass)
             self._call("share", *args)
             self._cusp_flow()
+        self.c_fine.held = _address(self.held[name])
         n_level = len(self.levels) if coarse else 0
         args = (ctypes.byref(self.c_fine), self.c_levels[name], n_level, self.field)
         self._call("build", *args)
@@ -1242,6 +1252,21 @@ def _drop_empty(rows, finest, rev):
 
 def _mean(arrays):
     return sum(float(a.sum(dtype="f8")) for a in arrays) / sum(a.size for a in arrays)
+
+
+def _wall_nodes(block):
+    """Nodes of a block on a wall that the flow sticks to, as a mask."""
+    out = np.zeros(block.shape, bool)
+    for axis, letter in enumerate("ijk"):
+        nodes = np.moveaxis(out, axis, 0)
+        for end, name in ((0, f"wall{letter}1"), (-1, f"walln{letter}")):
+            wall = np.moveaxis(block.ijk_wall_visc[name], axis, 0)[0] == 0
+            # The four corners of each face
+            nodes[end, :-1, :-1] |= wall
+            nodes[end, 1:, :-1] |= wall
+            nodes[end, :-1, 1:] |= wall
+            nodes[end, 1:, 1:] |= wall
+    return out
 
 
 def _by_name(values, names, what):

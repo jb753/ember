@@ -3,6 +3,7 @@
 Test cases:
 - an exact solution of advection, diffusion and decay, to first order along either way across
 - the matrix is that of an independent sum over the cells, with a cusp and joins too
+- the same for a field held at a value on walls, which it has there and not on slip walls
 - the same field on a block in two halves, and with the axes in another order or reversed
 - the same field on any number of threads
 - flow across the lines of the grid, at a long time step, without diffusion
@@ -160,6 +161,32 @@ def test_the_field_is_that_of_an_exact_solution(across):
     assert 1.8 < one / two < 2.5
 
 
+def test_a_field_held_on_walls_is_that_of_an_exact_solution():
+    """A sine from wall to wall that fades by diffusion to them, on slip walls across."""
+    rho, U = 1e5 / (287.142857 * 300), STEADY[0]
+    mu = rho * U * SIDE / 20
+    spread = mu * (np.pi / SIDE) ** 2
+    rate = (-rho * U + np.sqrt((rho * U) ** 2 + 4 * mu * spread)) / (2 * mu)
+    fields = []
+    for n in (9, 17, 33):
+        grid = _box((2 * n - 1, 5, n))
+        block = grid[0]
+        block.patches.extend([ember.patch.InviscidPatch(j=j) for j in (0, -1)])
+        y = np.linspace(0, 1, n)
+        block.patches.inlet[0].set_field("c", 2 + np.sin(np.pi * y))
+        model = Tracer(mu)
+        model.at_wall = {"c": 2.0}
+        found = _solve(grid, model, 40)[0]
+        assert np.all(found[:, :, [0, -1]] == 2)
+        skip = (n - 1) // 8
+        fields.append(found[::skip, :, ::skip])
+    exact = 2 + np.sin(np.pi * y) * np.exp(-rate * np.asarray(block.x))
+    assert np.abs(found - exact)[: 3 * n // 2].max() < 0.01
+    # As above, by the change from grid to grid
+    one, two = (np.abs(b - a)[:13].max() for a, b in itertools.pairwise(fields))
+    assert 1.8 < one / two < 2.5
+
+
 def _rows(march):
     """Weights, diagonal and right-hand side, from a sum over the cells of each block."""
     transport, eq = march.transport, march.equations
@@ -248,8 +275,10 @@ def _profile(shape):
     return (np.cos(7 * y)[:, None] * np.sin(5 * z + 1))[None]
 
 
-def test_a_block_in_two_has_the_same_field():
+@pytest.mark.parametrize("at_wall", [{}, {"c": 0.5}])
+def test_a_block_in_two_has_the_same_field(at_wall):
     shape, model = (25, 13, 11), Tracer(0.1, 3.0)
+    model.at_wall = at_wall
     whole, halves = _box(shape, _swirl), _box(shape, _swirl, cut=9)
     for grid in (whole, halves):
         grid[0].patches.inlet[0].set_field("c", _profile(shape))
@@ -543,6 +572,13 @@ def test_a_model_is_checked():
     model.names = "c"
     with pytest.raises(TypeError, match="tuple"):
         ImplicitSolver(n_step=1, transport=model).run(_ready())
+
+
+def test_a_wall_value_of_no_field_is_refused():
+    model = Tracer()
+    model.at_wall = {"d": 0.0}
+    with pytest.raises(ValueError, match="at_wall"):
+        ImplicitSolver(n_step=1, n_levels=0, transport=model).run(_ready())
 
 
 def test_a_field_that_is_not_finite_stops_the_march(monkeypatch):
