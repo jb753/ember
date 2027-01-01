@@ -1182,6 +1182,9 @@ def _run(grid, conf):
             grid.finalise_average()
         else:
             grid.update_cached_conserved()
+    if conf.n_step and not conf.inviscid:
+        for block in grid:
+            block._store_mu_turb()
 
     _log_rss("march end, n_levels=%d", conf.n_levels)
 
@@ -1249,7 +1252,8 @@ def _run_full_mgrid(grid, conf):
     histories = []
     for i, level_grid in enumerate(chain):  # i == in-step MG depth for this mesh
         if i > 0:
-            level_grid.interp_from_grid(chain[i - 1])  # prolong previous solution
+            # Prolong previous solution. This grid has the fields it was given
+            level_grid.interp_from_grid(chain[i - 1], fields=False)
             _log_rss("fmg: interpolated onto level %d", i)
         logger.info(
             "FMG level %d/%d, shape(s) %s",

@@ -80,7 +80,7 @@ def test_viscous_pair_survives_degenerate_shapes(shape):
     fvisc = viscous_util.run_pair(block, PR_TURB)
 
     assert np.all(np.isfinite(fvisc)), f"non-finite viscous force at {shape}"
-    mu_turb = np.asarray(block.mu_turb)[:-1, :-1, :-1]
+    mu_turb = block._mu_turb_cell_nd
     assert np.all(np.isfinite(mu_turb)) and np.all(mu_turb >= 0.0)
 
     # "Did the kernel do anything" is asked of mu_turb, which the walk writes

@@ -1223,7 +1223,7 @@ class Grid(_LabelledList):
         for tgt_block, block_arrays in zip(self, arrays):
             ember.block_util.interp_from_arrays(tgt_block, block_arrays)
 
-    def interp_from_grid(self, src):
+    def interp_from_grid(self, src, fields=True):
         """Interpolate the solution from another grid onto this one.
 
         Assumes the source grid has the same block topology as this one, but
@@ -1239,10 +1239,14 @@ class Grid(_LabelledList):
         ----------
         src : Grid
             Source Grid providing the solution.
+        fields : bool, optional
+            Whether to interpolate the named :attr:`~ember.block.Block.fields` of the source
+            too. A solver that starts on coarser grids does not, as `src` then has only
+            what was resampled from this grid.
 
         """
         for tgt_block, src_block in zip(self, src):
-            ember.block_util.interp_from_grid(tgt_block, src_block)
+            ember.block_util.interp_from_grid(tgt_block, src_block, fields)
 
     def resample(self, factors, mult=1):
         """Resample all blocks, returning a new Grid at the new resolution.
@@ -1633,23 +1637,18 @@ class Grid(_LabelledList):
                 periodic.exchange_faces()
 
                 for block, transport, faces, scratch in work:
-                    # A field of the data that this is the first to write
-                    mu_turb = block._get_data_by_keys(
-                        ("mu_turb",), raise_uninit=False, writeable=True
-                    )
-                    _visc.force(
-                        block,
-                        transport,
-                        _PR_TURB,
-                        faces,
-                        block.F_body_nd[..., 1:],
-                        mu_turb,
-                        law=law,
-                        scratch=scratch,
-                    )
-                    # The kernel has now populated mu_turb; mark it initialised so
-                    # later reads through the public property succeed.
-                    block._versions["mu_turb"] += 1
+                    mu_turb = block._mu_turb_cell_nd
+                    with _unlocked(mu_turb):
+                        _visc.force(
+                            block,
+                            transport,
+                            _PR_TURB,
+                            faces,
+                            block.F_body_nd[..., 1:],
+                            mu_turb,
+                            law=law,
+                            scratch=scratch,
+                        )
 
     @util.profile
     def update_timestep(
@@ -1723,10 +1722,10 @@ class Grid(_LabelledList):
                     daj=block.dAj_nd,
                     dak=block.dAk_nd,
                     # Produced by the viscous pass (ember._visc.force, via
-                    # update_sources), so it is still zero on a grid that has not
-                    # yet marched -- tolerate it uninitialised. Zero mu_turb makes
-                    # lam_diff vanish and dt_vol fall back to the convective limit.
-                    mu_turb=block._get_data_by_keys(("mu_turb",), raise_uninit=False),
+                    # update_sources). Before the first it is from the nodes, and zero
+                    # if it was never set there, which makes lam_diff vanish and
+                    # dt_vol fall back to the convective limit.
+                    mu_turb=block._mu_turb_cell_nd,
                     vol=block.vol_nd,
                     rf=rf,
                     fac_visc=fac_visc,

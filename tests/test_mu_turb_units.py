@@ -56,9 +56,9 @@ def make_block(scales=SCALES[1], Omega=0.0, swirl=0.0):
 
 
 def solve_mu_turb(block):
-    """Turbulent viscosity of each cell from the viscous kernel, as users read it."""
+    """Turbulent viscosity of each cell from the viscous kernel [kg/m/s]."""
     Grid([block]).update_sources(inviscid=False)
-    return block.mu_turb[:-1, :-1, :-1]
+    return block._mu_turb_cell_nd * block._mu_ref
 
 
 @pytest.mark.parametrize("scales", SCALES)
@@ -152,8 +152,7 @@ def test_timestep_does_not_depend_on_scales():
 def test_interpolates_between_scales():
     """A solution keeps its viscosity on a grid with other reference scales."""
     source = make_block(SCALES[1], swirl=80.0)
-    solve_mu_turb(source)
-    source.set_mu_turb(np.full(SHAPE, source.mu_turb[0, 0, 0]))
+    source.set_mu_turb(solve_mu_turb(source)[0, 0, 0])
     target = make_block(SCALES[2])
     Grid([target]).interp_from_grid(Grid([source]))
     np.testing.assert_allclose(target.mu_turb, source.mu_turb, rtol=1e-5)

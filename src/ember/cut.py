@@ -42,6 +42,7 @@ import numpy as np
 import ember._traverse
 import ember.fortran
 import ember.grid
+from ember._struct import same_variables
 from ember.block import Block
 from ember.unstructured import UnstructuredBlock, _nodes_like
 
@@ -656,17 +657,16 @@ def _unstructured_row(blocks, xr_cut):
     crosses; a row whose blocks the cut crosses with different blade counts,
     rotation or length scales raises.
     """
+    # Reject the blocks the curve does not reach before building any
+    # distance field. This also keeps out a block that only the rays
+    # running on from the curve's ends would cut.
+    blocks = same_variables(b for b in blocks if _cut_reaches_block(xr_cut, b))
+
     verts = []
     faces = []
     n_node = 0
     crossed = []
     for block in blocks:
-        # Reject the blocks the curve does not reach before building any
-        # distance field. This also keeps out a block that only the rays
-        # running on from the curve's ends would cut.
-        if not _cut_reaches_block(xr_cut, block):
-            continue
-
         # Get triangles for this block, or None if the cut misses it
         cut_block = _marching_cubes(block._data, *_distance_args(xr_cut, block))
 

@@ -54,7 +54,8 @@ import numpy as np
 import ember.collections
 import ember.fortran
 from ember import _visc, util
-from ember.block import Block
+from ember._struct import same_variables
+from ember.block import Block, _CellBlock
 from ember.unstructured import UnstructuredBlock
 
 logger = logging.getLogger(__name__)
@@ -132,7 +133,12 @@ def _concatenate_two_blocks(block1, block2, axis=0):
             f"Incompatible shapes for concatenation: {shape1} and {shape2} "
             f"along axis {axis}"
         )
+    if any(isinstance(b, _CellBlock) for b in (block1, block2)):
+        raise TypeError(
+            "Cannot concatenate Block.cells: join the blocks, then take it."
+        )
     _check_metadata_matches(block1, block2)
+    data1, data2 = (b._data for b in same_variables((block1, block2)))
 
     # The faces that meet, the last of block1 and the first of block2
     interface = [
@@ -163,8 +169,9 @@ def _concatenate_two_blocks(block1, block2, axis=0):
     if Omega:
         result._metadata["Omega"] = max(Omega, key=abs)
 
-    result._data = np.concatenate([block1._data, block2._data], axis=axis)
-    for key in block1._data_keys:
+    result._data_inds = block1._data_inds
+    result._data = np.concatenate([data1, data2], axis=axis)
+    for key in block1._data_inds:
         if block1._versions[key] and block2._versions[key]:
             result._versions[key] = 1
 
@@ -582,15 +589,29 @@ def interp_from_arrays(block, arrays, crit=None):
         If a different-shape interpolation produces values outside the
         source's range -- trilinear interpolation must not create new extrema.
     """
+    data_out = _interp(arrays, block.shape, crit)
+    block.set_P_T(data_out[..., 0], data_out[..., 1])
+    block.set_Vx(data_out[..., 2])
+    block.set_Vr(data_out[..., 3])
+    block.set_Vt(data_out[..., 4])
+    block.set_mu_turb(data_out[..., 5])
+
+    assert np.all(np.isfinite(block.T)) and np.all(block.T > 0), (
+        "Target block has non-finite or non-positive temperatures after interpolation"
+    )
+
+
+def _interp(arrays, shape, crit):
+    """Arrays of one shape interpolated to another, stacked on the last axis."""
     data_in = np.stack([np.asarray(a, dtype=np.float32) for a in arrays], axis=-1)
     src_shape = data_in.shape[:3]
 
-    logger.debug("interp: src %s -> block %s", src_shape, block.shape)
+    logger.debug("interp: src %s -> block %s", src_shape, shape)
 
-    if src_shape == tuple(block.shape):
+    if src_shape == tuple(shape):
         data_out = data_in
     else:
-        coords = _interp_coords(block.shape, src_shape, crit)
+        coords = _interp_coords(shape, src_shape, crit)
 
         data_out = ember.fortran.map_coordinates_3d(
             data_in, coords[0], coords[1], coords[2]
@@ -604,19 +625,10 @@ def interp_from_arrays(block, arrays, crit=None):
         assert np.all(data_out >= lo - tol) and np.all(data_out <= hi + tol), (
             "Interpolated values exceed source bounds"
         )
-
-    block.set_P_T(data_out[..., 0], data_out[..., 1])
-    block.set_Vx(data_out[..., 2])
-    block.set_Vr(data_out[..., 3])
-    block.set_Vt(data_out[..., 4])
-    block.set_mu_turb(data_out[..., 5])
-
-    assert np.all(np.isfinite(block.T)) and np.all(block.T > 0), (
-        "Target block has non-finite or non-positive temperatures after interpolation"
-    )
+    return data_out
 
 
-def interp_from_grid(block, src):
+def interp_from_grid(block, src, fields=True):
     """Interpolate the solution on ``src`` onto ``block``.
 
     A thin unpacking of :func:`interp_from_arrays`: the state is read off
@@ -630,12 +642,15 @@ def interp_from_grid(block, src):
         Target block to receive the interpolated solution.
     src : Block
         Source block providing the solution.
+    fields : bool, optional
+        Whether to interpolate the named fields of ``src`` too, and set them on ``block``.
     """
-    interp_from_arrays(
-        block,
-        [getattr(src, name) for name in STATE],
-        crit=_patch_crit(block, src),
-    )
+    crit = _patch_crit(block, src)
+    interp_from_arrays(block, [getattr(src, name) for name in STATE], crit=crit)
+    if fields and src.fields:
+        data = _interp(src.fields.values(), block.shape, crit)
+        for i, name in enumerate(src.fields):
+            block.set_field(name, data[..., i])
 
 
 def repeat_pitchwise(block, n_passage):

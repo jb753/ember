@@ -41,7 +41,8 @@ def run_visc_force(block, pr_turb, i_cusp=None, j_cusp=None, rows=0):
     fbody = block.F_body_nd
     fbody.flags.writeable = True
     fbody.fill(0.0)
-    mu_turb = block._get_data_by_keys(("mu_turb",), raise_uninit=False, writeable=True)
+    mu_turb = block._mu_turb_cell_nd
+    mu_turb.flags.writeable = True
     faces, transport, scratch = ember.block._carve_viscous(block)
     block._fill_transport_nd(*transport)
     _visc.force(
@@ -58,9 +59,7 @@ def run_visc_force(block, pr_turb, i_cusp=None, j_cusp=None, rows=0):
         rows=rows,
         scratch=scratch,
     )
-    # The kernel is mu_turb's producer, so mark it initialised for any later
-    # read through the public property.
-    block._versions["mu_turb"] += 1
+    mu_turb.flags.writeable = False
     fbody.flags.writeable = False
     return np.array(fbody[..., 1:], dtype=np.float64)
 

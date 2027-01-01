@@ -188,7 +188,7 @@ def _reference(block, transport, law=0, faces=None):
 def _force(block, transport, faces=(None,) * 6, **kwargs):
     ni, nj, nk = block.shape
     out = np.full((ni - 1, nj - 1, nk - 1, 4), np.nan, "f4", order="F")
-    mu_t = np.full(block.shape, np.nan, "f4", order="F")
+    mu_t = np.full((ni - 1, nj - 1, nk - 1), np.nan, "f4", order="F")
     _visc.force(block, transport, PR_TURB, faces, out, mu_t, **kwargs)
     return out, mu_t
 
@@ -231,7 +231,7 @@ def test_force_is_that_of_the_definition(shape, law):
         assert 0.02 < count["laminar"] / count["wall"] < 0.98
     got, got_mu = _force(block, transport, law=law)
     _close(got, want)
-    _close(got_mu[:-1, :-1, :-1, None], mu_t[..., None])
+    _close(got_mu[..., None], mu_t[..., None])
 
 
 @pytest.mark.parametrize("shape", SHAPES)

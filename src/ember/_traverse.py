@@ -33,6 +33,7 @@ import ember.cut
 import ember.fortran
 import ember.grid
 from ember._kdtree import KDTree
+from ember._struct import same_variables
 from ember.nonmatch import NonMatchPatch
 from ember.nonreflecting import NonReflectingPatch
 from ember.notwall import NotWallPatch
@@ -1303,7 +1304,9 @@ def _rows_multiblock(rows, xr_cut, factor, untwist):
     """The sheets of every row the cut crosses, and the error of the last
     row it missed."""
     sheets, missed = [], None
+    xr_ext = ember.cut._extend_ends(xr_cut, ember.cut._CUT_EXTEND)
     for row in rows:
+        row = same_variables(b for b in row if ember.cut._cut_reaches_block(xr_ext, b))
         try:
             sheets += _row_multiblock(row, xr_cut, factor, untwist)
         except ValueError as exc:

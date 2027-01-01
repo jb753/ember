@@ -150,6 +150,31 @@ def derived_array(func):
     return property(wrapper)
 
 
+def same_variables(instances):
+    """List instances so that their data arrays can be joined.
+
+    Where the variables of one are in another order than those of the first it is replaced by
+    a view that has them in the order of the first, and a copy of its data. Raises if any has
+    variables that another has not.
+    """
+    instances = list(instances)
+    for i, x in enumerate(instances):
+        x._check_layout()
+        first = instances[0]._data_inds
+        if x._data_inds.keys() != first.keys():
+            names = sorted(x._data_inds.keys() ^ first.keys())
+            raise ValueError(
+                f"Cannot join blocks with different fields: only some of them have "
+                f"{', '.join(map(repr, names))}."
+            )
+        if x._data_inds != first:
+            instances[i] = x.view()
+            cols = [x._data_inds[k] for k in sorted(first, key=first.get)]
+            instances[i]._data = np.asfortranarray(x._data[..., cols])
+            instances[i]._data_inds = first
+    return instances
+
+
 class StructuredData:
     """General storage of arrays with metadata in one sliceable object.
 
@@ -162,7 +187,11 @@ class StructuredData:
     _defaults = MappingProxyType({})
 
     _data_keys = ()
-    """String keys for each subarray in the data array."""
+    """String keys for each subarray in the data array of a new instance."""
+
+    _layout = 0
+    """Number of variables that had been added when this instance took its data array. A
+    view for which it is not that in the versions, which it shares, has an old array."""
 
     def __init__(self, shape=()):
         """Allocate the data array.
@@ -174,14 +203,15 @@ class StructuredData:
 
         """
 
+        # Column of each variable. This instance's own, as more may be added to the ones
+        # of its class; never altered but replaced, as views share it
+        self._data_inds = {k: i for i, k in enumerate(self._data_keys)}
+
         assert self.nvar > 0, "StructuredData must have at least one variable."
 
         self._data = util.full(tuple(shape) + (self.nvar,), np.nan)
 
         self._metadata = {}
-
-        # Setup inverse mapping of keys to indices from _data_rows
-        self._data_inds = {k: i for i, k in enumerate(self._data_keys)}
 
         # Single version counter for all data and metadata keys
         self._versions = defaultdict(int)
@@ -244,13 +274,50 @@ class StructuredData:
 
     def _bare_copy(self):
         """Create a new instance sharing metadata/init dicts, bypassing __init__."""
+        self._check_layout()
         out = object.__new__(self.__class__)
         out._metadata = self._metadata
         out._versions = self._versions
         out._data = self._data
         out._data_inds = self._data_inds
+        out._layout = self._layout
         out._store = {}
         return out
+
+    def _add_variable(self, key):
+        """Add a variable, NaN throughout, which takes a new and wider data array.
+
+        Views taken before hold the old one still, and raise when next used.
+        """
+        data = np.empty((*self.shape, self.nvar + 1), dtype=f32, order="F")
+        data[..., :-1] = self._data
+        data[..., -1] = np.nan
+        self._data = data
+        self._data_inds = {**self._data_inds, key: self.nvar}
+        self._versions["_layout"] += 1
+        self._layout = self._versions["_layout"]
+
+    def _check_layout(self):
+        """Raise if a variable was added to what this is a view of after it was taken."""
+        if self._layout != self._versions["_layout"]:
+            raise ValueError(
+                f"A field was added to the {type(self).__name__} that this is a view of "
+                f"after the view was taken, so it has old data: take the view again."
+            )
+
+    def _take_variables(self, other):
+        """Give this new instance the variables of another and the versions of its data."""
+        other._check_layout()
+        if self._data_inds != other._data_inds:
+            shape = self.shape
+            new = util.full((*shape, other.nvar), np.nan)
+            for key, ind in self._data_inds.items():
+                if key in other._data_inds:
+                    new[..., other._data_inds[key]] = self._data[..., ind]
+            self._data = new
+        self._data_inds = other._data_inds
+        self._versions = other._versions.copy()
+        self._layout = other._layout
 
     def _get_data_by_keys(self, keys, raise_uninit=True, writeable=False):
         """Extract data by variable name(s).
@@ -273,6 +340,10 @@ class StructuredData:
             for a single key, (*self.shape, len(keys)) for multiple keys.
 
         """
+
+        # As _check_layout, without the cost of a call
+        if self._layout != self._versions["_layout"]:
+            self._check_layout()
 
         # Check that keys are initialised
         if raise_uninit:
@@ -343,6 +414,7 @@ class StructuredData:
             Whether to mark the variables as initialised. Defaults to True.
         """
         self._raise_if_frozen("data")
+        self._check_layout()
 
         # For a single key, add the trailing variable dimension that the rest
         # of this method expects, mirroring the old _set_data_by_key behaviour.
@@ -422,8 +494,9 @@ class StructuredData:
         # backing array alone would leave the fluid, L_ref, Omega and Nb of a
         # frozen instance writeable through any slice of it.
         self._raise_if_frozen("metadata")
+        self._check_layout()
 
-        if key in self._data_keys:
+        if key in self._data_inds:
             raise ValueError(
                 f"Cannot set metadata key '{key}' - conflicts with data key"
             )
@@ -510,8 +583,8 @@ class StructuredData:
 
         """
         out = self.__class__(shape=shape)
+        out._take_variables(self)
         out._metadata = self._metadata.copy()
-        out._versions = self._versions.copy()
         return out
 
     def flip(self, axis):
@@ -583,6 +656,7 @@ class StructuredData:
         axis = self._normalise_axis(axis)
         out = self.view()
         out._data = np.mean(self._data, axis=axis, keepdims=keepdims)
+        out._versions = self._versions.copy()
 
         return out
 
@@ -609,6 +683,7 @@ class StructuredData:
         with warnings.catch_warnings():
             warnings.filterwarnings("ignore", "Mean of empty slice", RuntimeWarning)
             out._data = np.nanmean(self._data, axis=axis)
+        out._versions = self._versions.copy()
 
         return out
 
@@ -802,7 +877,7 @@ class StructuredData:
     @property
     def nvar(self):
         """Number of variables stored at each spatial point."""
-        return len(self._data_keys)
+        return len(self._data_inds)
 
     @property
     def shape(self):

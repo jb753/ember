@@ -106,6 +106,31 @@ def test_wall_distance_is_the_same_at_any_thread_count():
         np.testing.assert_array_equal(wdist, found[0])
 
 
+def test_cells_and_gradients_are_the_same_at_any_thread_count():
+    """Each cell is formed on its own, from the nodes of its corners."""
+    grid = build_duct_grid(NCELL)
+    block = grid[0]
+    wave = np.sin(40.0 * block.x + 30.0 * block.r + 20.0 * block.t)
+    block.set_Vx(100.0 + 20.0 * wave)
+    block.set_Vr(10.0 * wave)
+    block.set_mu_turb(1e-3 * (2.0 + wave))
+    nt0 = _nthreads()
+    try:
+        found = []
+        for nt in (1, *THREADS):
+            fortran.omp_pool.pool_set_nthreads(nt)
+            block.clear_cache()
+            cells = block.cells
+            found.append([cells.conserved.copy(), cells.mu_turb.copy()])
+            found[-1] += [block.grad(wave), block.vorticity, block.strain_rate]
+    finally:
+        fortran.omp_pool.pool_set_nthreads(nt0)
+    for got in found[1:]:
+        for a, b in zip(got, found[0]):
+            assert np.ptp(b) > 0.0
+            np.testing.assert_allclose(a, b, rtol=1e-6, atol=1e-6 * np.abs(b).max())
+
+
 def test_set_nthreads_takes_effect():
     nt0 = _nthreads()
     try:

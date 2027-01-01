@@ -50,7 +50,7 @@ def _fused(cons, r, P, vol, f_body, P_offset):
         dai=_fort(np.ones((3, NI, NJ - 1, NK - 1))),
         daj=_fort(np.ones((3, NI - 1, NJ, NK - 1))),
         dak=_fort(np.ones((3, NI - 1, NJ - 1, NK))),
-        mu_turb=_fort(np.zeros((NI, NJ, NK))),
+        mu_turb=_fort(np.zeros((NI - 1, NJ - 1, NK - 1))),
         vol=vol,
         rf=0.2,
         fac_visc=1.0,

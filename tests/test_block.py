@@ -2684,6 +2684,7 @@ EXPECTED_PROPERTY_GROUPS = (
     "Geometry",
     "Kinematics",
     "Thermodynamic state",
+    "Cells",
     "Combined",
     "Grid shape and array metadata",
     "Metadata",
@@ -2738,6 +2739,7 @@ EXPECTED_METHOD_GROUPS = (
     "Reduction over a spatial axis",
     "Cache",
     "Diagnostics",
+    "Gradient of an array",
     "Referred to a reference state",
 )
 

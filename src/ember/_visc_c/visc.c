@@ -587,7 +587,7 @@ static void walk(const Block *g, i64 j0, i64 j1, i64 k0, i64 k1, float *scr)
         for (i64 j = a; j < z; j++)
             EACH_RUN {
                 const int mine = j >= j0 && j < j1, own = inside && mine, store = k > k0 && mine;
-                const i64 node = i0 + ni * j + nij * k, cell = i0 + nci * (j + ncj * k);
+                const i64 cell = i0 + nci * (j + ncj * k);
                 const int odd = k & 1;
                 const float *const N[4] = {NODE(j, k), NODE(j + 1, k), NODE(j, k + 1), NODE(j + 1, k + 1)};
                 float *rec = REC(j);
@@ -604,7 +604,7 @@ static void walk(const Block *g, i64 j0, i64 j1, i64 k0, i64 k1, float *scr)
                 }
                 means(PAIR(j), PAIR(j + 1), n, rec, w->M[0]);
                 gradients(N, rec, row, odd, n, w);
-                stress(g, within(g->vol + cell, g->vol + nc, WP, tv), n, w, own ? g->mut + node : none);
+                stress(g, within(g->vol + cell, g->vol + nc, WP, tv), n, w, own ? g->mut + cell : none);
                 if (mine && k > 0 && k >= k0)
                     near_k(w, n, rec, odd, g->om, store ? g->f + cell - nij_c : none, store ? nc : WP);
                 else
@@ -829,9 +829,8 @@ i64 force_len(i64 ni, i64 nj, i64 nk)
     return walk_len(ni, panel(ni, nj, 0));
 }
 
-/* The force f(cells, 4) on the cells, and their turbulent viscosity at the node of each that
- * is first along all of i, j and k. The tau and q of the neighbours are in hi0 to hk1, null
- * where there are none. The rows of a panel are at most `rows`, or as force_len has it for 0. */
+/* The force f(cells, 4) on the cells, and their turbulent viscosity mut(cells). The tau and q
+ * of the neighbours are in hi0 to hk1, null where there are none. The rows of a panel are at most `rows`, or as force_len has it for 0. */
 void force(FIELDS, const float *oi0, const float *oi1, const float *oj0, const float *oj1, const float *ok0,
            const float *ok1, float *hi0, float *hi1, float *hj0, float *hj1, float *hk0, float *hk1, i64 ic0, i64 ic1,
            i64 jc0, i64 jc1, i64 law, i64 rows, float *mut, float *f, float *scr, float *pool, i64 lpool, i64 npool)

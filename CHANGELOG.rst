@@ -10,6 +10,15 @@ public API without a deprecation period.
 0.10.3 (unreleased)
 -------------------
 
+* Add ``Block.cells``, a block of the values at the centres of the cells
+* Add ``Block.grad``, the gradient of a nodal array in each cell, and ``Block.vorticity``,
+  ``Block.vorticity_rel`` and ``Block.strain_rate``
+* Add ``Block.set_field`` and ``Block.fields``, to store nodal fields under names of your
+  own. They go with the block through slices, copies, files, cuts, resampling and
+  ``Grid.interp_from_grid``
+* Make ``Block.mu_turb`` a value at the nodes after a run of either solver, zero on
+  viscous walls. It was the value of the cell after each node, and in a file saved by an
+  earlier version still is, until the solver is run again
 * Fix ``Block.mu_turb`` not being in kg/m/s after a run of either solver. A value from
   ``Block.set_mu_turb`` in a file saved by an earlier version, and not run since, now
   reads wrong and should be set again

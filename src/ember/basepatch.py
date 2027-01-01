@@ -427,6 +427,15 @@ class Patch(ABC):
 
         return tuple(slices)
 
+    def _take_views(self, block):
+        """Take views of the block where the patch is, and one layer inside.
+
+        Also for when the block has a new data array, as with a new field: unlike
+        :meth:`attach_to_block`, this leaves what the patch holds of a march.
+        """
+        self._block_view = block[self.slice]
+        self._block_view_offset_1 = block[self._get_offset_slice(1)]
+
     def _copy(self, c):
         """Copy subclass-specific state onto a freshly constructed patch ``c``."""
 
@@ -548,10 +557,8 @@ class Patch(ABC):
             )
         self._validate_and_resolve_limits(block.shape)
 
-        # The reference and both views are set together, and only here
         self._block_ref = weakref.ref(block)
-        self._block_view = block[self.slice]
-        self._block_view_offset_1 = block[self._get_offset_slice(1)]
+        self._take_views(block)
 
     def attach_to_block_resampled(self, block, src):
         """Attach to a resampled ``block``, carrying ``src``'s span-varying state.

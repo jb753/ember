@@ -280,7 +280,7 @@ class ImplicitSolver(BaseSolver):
             except DivergenceError as err:
                 logger.error("Solver diverged at step %d: %s", i_step, err)
                 history.diverged = True
-                return history.trim()
+                break
 
             sample = (i_step + 1) % _N_SAMPLE == 0
             log = i_step % self.n_step_log == 0
@@ -303,7 +303,11 @@ class ImplicitSolver(BaseSolver):
             if self.tol_settle:
                 logger.info("Not settled after %d steps", self.n_step)
 
-        grid.update_cached_conserved()
+        if not history.diverged:
+            grid.update_cached_conserved()
+        if self.n_step and not self.inviscid:
+            for block in grid:
+                block._store_mu_turb()
         return history.trim()
 
     def restart(self):
@@ -339,7 +343,7 @@ class ImplicitSolver(BaseSolver):
         while chain:
             level = chain.pop()
             if coarser is not None:
-                level.interp_from_grid(coarser)
+                level.interp_from_grid(coarser, fields=False)
                 _carry_throttle(coarser, level)
             if self.n_levels:
                 logger.info("Marching shape(s) %s", [block.shape for block in level])

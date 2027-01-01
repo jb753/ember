@@ -35,14 +35,14 @@ __all__ = ["UnstructuredBlock"]
 def _nodes_like(block, n_node):
     """New 1D :class:`~ember.block.Block` carrying the point metadata of `block`.
 
-    The fluid, length scale, rotation, blade count and label come across;
+    The fluid, length scale, rotation, blade count, label and names of fields come across;
     the patches of `block` do not. The data are left NaN for the caller to
     fill, and are marked set, as :meth:`Block.empty
     <ember._struct.StructuredData.empty>` marks them.
     """
     out = ember.block.Block((n_node,))
+    out._take_variables(block)
     out._metadata.update({k: v for k, v in block._metadata.items() if k != "patches"})
-    out._versions = block._versions.copy()
     return out
 
 

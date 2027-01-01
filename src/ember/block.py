@@ -215,6 +215,7 @@ Miscellaneous:
 .. autosummary::
 
    Block.set_fac_lam
+   Block.set_field
    Block.set_mu_turb
 
 .. _block-properties:
@@ -291,6 +292,26 @@ Pure equation-of-state outputs and transport properties, evaluated from
    Block.s
    Block.T
    Block.u
+
+Cells:
+
+Values at the centres of cells, and the gradients there of what is on the nodes;
+see :ref:`block-cells`.
+
+.. autosummary::
+
+   Block.cells
+   Block.strain_rate
+   Block.vorticity
+   Block.vorticity_rel
+
+Gradient of an array:
+
+Not a property, because it needs the nodal array to take the gradient of.
+
+.. autosummary::
+
+   Block.grad
 
 Combined:
 
@@ -374,6 +395,7 @@ Miscellaneous:
 .. autosummary::
 
    Block.damp_rfac
+   Block.fields
    Block.i_cusp
    Block.i_perk
    Block.ijk_wall_conv
@@ -437,6 +459,33 @@ directly and are not usually needed by end users.
 
 
 
+.. _block-cells:
+
+Cells and gradients
+===================
+
+The flow is stored at the nodes. :attr:`Block.cells <ember.block.Block.cells>` is a second
+:class:`Block`, whose points are the centres of the cells, and so has the same properties
+there. All that is formed from the grid is on the block itself, in arrays of the same shape:
+volumes :attr:`Block.vol <ember.block.Block.vol>`, gradients :meth:`Block.grad
+<ember.block.Block.grad>`, :attr:`Block.vorticity <ember.block.Block.vorticity>` and
+:attr:`Block.strain_rate <ember.block.Block.strain_rate>`. The mass in a block, and its
+dissipation by molecular viscosity if the flow is incompressible, are then::
+
+    mass = (block.cells.rho * block.vol).sum()
+    loss = (block.cells.mu * block.strain_rate**2 * block.vol).sum()
+
+In each cell the gradient of a nodal array :math:`f` is, by Gauss over its faces,
+
+.. math::
+
+    \nabla f = \frac{1}{\delta\mathcal{V}} \sum_\mathrm{faces}
+    \left(f_\mathrm{face} - \bar f\right) \delta A
+
+with :math:`f_\mathrm{face}` the mean of the four corners of a face, :math:`\bar f` that of the
+eight of the cell, and areas outwards. It is second order, and zero for a uniform field. Its
+components are :math:`(\partial/\partial x, \partial/\partial r, (1/r)\,\partial/\partial\theta)`.
+
 Example usage
 =============
 
@@ -495,6 +544,7 @@ Indexing and slicing return a view over a sub-region::
 
 import logging
 import math
+from collections.abc import Mapping
 from functools import wraps
 from types import MappingProxyType
 
@@ -504,7 +554,7 @@ import ember._struct
 import ember.collections
 import ember.fortran
 import ember.perturbation
-from ember import _buffers, _march, _multigrid, _visc, util
+from ember import _buffers, _cells, _march, _multigrid, _visc, util
 from ember._struct import cached_array, cached_object, derived_array, scratch_array
 from ember.util import pol_to_pseudocart
 
@@ -931,6 +981,13 @@ class _MaskedBlock:
         @wraps(attr)
         def wrapper(*args, **kwargs):
             block = self._block
+            if name == "set_field":
+                field = args[0] if args else kwargs.get("name")
+                if field not in block.fields:
+                    raise ValueError(
+                        f"The block has no field {field!r} yet, so it cannot be set "
+                        f"through a mask: set it on the whole block first."
+                    )
             keep = ~self._mask
             saved = block._data.copy()  # snapshot whole backing array
             attr(*args, **kwargs)  # mutate full field
@@ -940,6 +997,40 @@ class _MaskedBlock:
             block.clear_cache()
 
         return wrapper
+
+
+class _Fields(Mapping):
+    """What :attr:`Block.fields <ember.block.Block.fields>` gives."""
+
+    def __init__(self, block):
+        self._block = block
+
+    def __getitem__(self, name):
+        block = self._block
+        if name not in self:
+            what = f"No field {name!r}. Those set are: {', '.join(self) or 'none'}."
+            if isinstance(getattr(type(block), str(name), None), property):
+                what += f" {name} is a property: use block.{name}."
+            raise KeyError(what)
+        return block._get_data_by_keys((name,))
+
+    def __setitem__(self, name, value):
+        raise TypeError(f"Use block.set_field({name!r}, value) to set a field.")
+
+    def __contains__(self, name):
+        block = self._block
+        return name in block._data_inds and name not in block._data_keys
+
+    def __iter__(self):
+        return filter(self.__contains__, self._block._data_inds)
+
+    def __len__(self):
+        return sum(1 for _ in self)
+
+    def __repr__(self):
+        return (
+            f"<fields of a {type(self._block).__name__}: {', '.join(self) or 'none'}>"
+        )
 
 
 def _viscous_face_shapes(ni, nj, nk):
@@ -1099,6 +1190,42 @@ class Block(ember._struct.StructuredData):
             patches._block = self
             for patch in patches:
                 patch.attach_to_block(self)
+
+    def _check_has_cells(self, what):
+        if self.ndim != 3:
+            raise ValueError(f"{what} is only defined for a three-dimensional block.")
+
+    def _rates(self, what, **out):
+        """Fill arrays for :func:`ember._cells.rates`, in 1/s."""
+        self._check_has_cells(what)
+        self._get_data_by_keys(("rho", "rhoVx", "rhoVr", "rhorVt"))
+        _cells.rates(self, self._V_ref / self.L_ref, **out)
+
+    def _update_cells(self, done, cells):
+        """Average to `cells` what has changed since the versions in `done`."""
+        flow = ("rho", "rhoVx", "rhoVr", "rhorVt", "rhoe")
+        others = [(k,) for k in self._data_inds if k not in flow]
+        # The radius is in the kinetic energy
+        for keys, depends in ((flow, (*flow, "r")), *((k, k) for k in others)):
+            versions = self._get_version(depends)
+            if done.get(keys) == versions or not any(map(self._versions.get, keys)):
+                continue
+            out = cells._get_data_by_keys(keys, raise_uninit=False, writeable=True)
+            nodal = self._get_data_by_keys(keys, raise_uninit=False)
+            if keys == flow:
+                r = self._get_data_by_keys(("r",), raise_uninit=False)
+                _cells.flow(nodal, self._u_nd_uninit, r, out)
+            else:
+                _cells.average(nodal, out)
+            done[keys] = versions
+            for k in keys:
+                # Left unset if it is so on the nodes
+                cells._versions[k] += bool(self._versions[k])
+
+        patches = cells._metadata["patches"]
+        cells._metadata = {**self._metadata, "patches": patches}
+        for k in self._metadata:
+            cells._versions[k] = self._versions[k]
 
     def _update_ref_scales(self):
         """Re-derive the patches' nondimensional values after a scale change."""
@@ -1314,6 +1441,45 @@ class Block(ember._struct.StructuredData):
         mu_turb_nd = self._get_data_by_keys(("mu_turb",), raise_uninit=False)
         fac = np.float32(old_mu_ref / self._mu_ref)
         self._set_data_by_keys(("mu_turb",), mu_turb_nd * fac, store_init=False)
+
+    @cached_array("mu_turb")
+    def _mu_turb_cell_nd(self, out):
+        """Turbulent viscosity of the cells on the scale of :attr:`mu_nd`, shape (ni-1, nj-1, nk-1).
+
+        Where the solver keeps its own during a march. The viscous force writes it
+        (:meth:`ember.grid.Grid.update_sources`), for the time step and the matrix of the
+        implicit solver, and :meth:`_store_mu_turb` puts it on the nodes at the end. If
+        the nodes are set it is the mean of the corners of each cell, until written again.
+        """
+        out = _allocate_or_reuse(out, self.shape_cell)
+        ind = self._data_inds["mu_turb"]
+        ember.fortran.node_to_cell(self._data[..., ind : ind + 1], out[..., np.newaxis])
+        return out
+
+    def _store_mu_turb(self):
+        """Put the turbulent viscosity of the cells on the nodes, zero on viscous walls.
+
+        A node takes the mean of the cells of this block that touch it.
+        """
+        nodes = self._mu_turb_cell_nd
+        for axis in range(3):
+            # Along one axis at a time, each time to one more: half the sum of the two
+            # beside, and at the ends the one there is
+            first, last = (
+                nodes.take([i], axis=axis) for i in (0, nodes.shape[axis] - 1)
+            )
+            nodes = np.concatenate([first, nodes, last], axis=axis)
+            n = nodes.shape[axis]
+            below = nodes[(slice(None),) * axis + (slice(0, n - 1),)]
+            above = nodes[(slice(None),) * axis + (slice(1, n),)]
+            nodes = 0.5 * (below + above)
+        ends = ((axis, end) for axis in range(3) for end in (0, -1))
+        for (axis, end), wall in zip(ends, self.ijk_wall_visc.values()):
+            # Each face at an end of the block, to its four nodes
+            wall = np.pad(np.squeeze(wall, axis=axis) == 0.0, 1)
+            touch = wall[1:, 1:] | wall[:-1, 1:] | wall[1:, :-1] | wall[:-1, :-1]
+            nodes[(slice(None),) * axis + (end,)][touch] = 0.0
+        self._set_data_by_keys(("mu_turb",), nodes)
 
     @property
     def _Vt_rel_nd_uninit(self):
@@ -1554,6 +1720,83 @@ class Block(ember._struct.StructuredData):
         if np.any(~np.isfinite(fac_lam)) or np.any(fac_lam < 0) or np.any(fac_lam > 1):
             raise ValueError("fac_lam must be finite and in [0, 1].")
         self._set_data_by_keys(("fac_lam",), fac_lam)
+
+    def set_field(self, name, value):
+        """Store a nodal field under a name, to go with the block.
+
+        It is then read from :attr:`fields`, and carried by slices, copies and files, by cuts and
+        by interpolation to other grids. It is kept in the units given, whatever the
+        reference scales.
+
+        A new name takes a wider array for all the data, and one copy to it. So set new fields
+        first, as views taken before then, such as ``block[0]``, raise when next used. A name
+        that is there already is written over, and that can also be done through a view.
+
+        To work on an array once, as with :meth:`grad`, there is no need of a name.
+
+        Parameters
+        ----------
+        name : str
+            A Python identifier with no leading underscore, that is not one of the names
+            that the block uses for its raw data and metadata, such as ``rho`` or ``fluid``.
+        value : array-like
+            Must be finite, and broadcast to block shape.
+
+        Examples
+        --------
+        ::
+
+            # example: field
+            from ember.block import Block
+            import numpy as np
+
+            b = Block((4,))
+            b.set_field("c", np.linspace(0.0, 1.5, 4))
+            print(b.fields["c"])      # [0.  0.5 1.  1.5]
+            print(b[1:3].fields["c"]) # [0.5 1. ]
+            print(list(b.fields))     # ['c']
+
+        """
+        self._raise_if_frozen("a field")
+        self._check_layout()
+        if (
+            not isinstance(name, str)
+            or not name.isidentifier()
+            or name.startswith("_")
+            or name in self._data_keys
+            or name in self._metadata
+            or name in ("fluid", "patches", *self._defaults)
+        ):
+            raise ValueError(
+                f"A field cannot be called {name!r}: it needs a Python identifier with no "
+                f"leading underscore that the block does not use for its own data."
+            )
+        value = np.asarray(value, dtype=np.float32)
+        if np.any(~np.isfinite(value)):
+            raise ValueError(f"Field {name!r} must be finite.")
+        if name not in self._data_inds:
+            patches = self._metadata["patches"]
+            if patches._block is not self:
+                raise ValueError(
+                    f"Field {name!r} is new, and cannot be added through a view: set it on "
+                    f"the whole block, or on a copy() of this."
+                )
+            # Before anything is altered
+            try:
+                np.broadcast_to(value if self.ndim else value.squeeze(), self.shape)
+            except ValueError:
+                raise ValueError(
+                    f"Cannot set {name!r} from a value of shape {value.shape}, which "
+                    f"does not broadcast to the data shape {self.shape}."
+                ) from None
+            self._add_variable(name)
+            # These go with the nodes before, and raise if used
+            _, cells = self._store.pop("cells", (None, None))
+            if cells is not None:
+                cells._versions["_layout"] += 1
+            for patch in patches:
+                patch._take_views(self)
+        self._set_data_by_keys((name,), value)
 
     def set_fluid(self, fluid_new):
         """Set equation of state preserving any existing flow field.
@@ -2461,6 +2704,59 @@ class Block(ember._struct.StructuredData):
         out._metadata["patches"] = ember.collections.BlockPatchCollection(out)
         return out
 
+    def grad(self, f):
+        r"""Gradient of a nodal array `f` in the cells of a 3D block.
+
+        ::
+
+            g = block.grad(block.P)  # Shape (ni-1, nj-1, nk-1, 3)
+            g = block.grad(block.P / block.rho)
+
+        The components are :math:`(\partial f/\partial x, \partial f/\partial r,
+        (1/r)\,\partial f/\partial\theta)`, on the last axis as for :attr:`Vxrt`. The face areas
+        :attr:`dAi`, :attr:`dAj` and :attr:`dAk` have theirs on the first. See
+        :ref:`block-cells` for the calculation.
+
+        .. warning::
+
+            The result is the plain derivatives of the numbers given. For :attr:`Vr`,
+            :attr:`Vt`, :attr:`Vt_rel`, or an array made from one that is still a component
+            along :math:`r` or :math:`\theta`, such as :attr:`rhoVr`, these are not the gradient of
+            the velocity: as those directions turn with :math:`\theta`, it has further terms
+            such as :math:`V_\theta/r`. Use :attr:`vorticity` or :attr:`strain_rate`, or add the
+            terms. :attr:`Vx`, magnitudes such as :attr:`V`, and the angular momentum
+            :math:`r V_\theta` are scalars, and need none.
+
+        With the terms added, the divergence of the velocity is::
+
+            c = block.cells
+            div = (block.grad(block.Vx)[..., 0] + block.grad(block.Vr)[..., 1]
+                   + block.grad(block.Vt)[..., 2] + c.Vr / c.r)
+
+        Parameters
+        ----------
+        f : Array, shape (ni, nj, nk)
+            One number for each node.
+
+        Returns
+        -------
+        Array, shape (ni-1, nj-1, nk-1, 3)
+            Gradient, in the units of `f` per metre. Read-only, and not cached, so keep it if
+            it is wanted again.
+
+        """
+        self._check_has_cells("grad")
+        f = np.asarray(f)
+        if f.shape != self.shape:
+            raise ValueError(
+                f"grad needs an array of one number for each node, of shape "
+                f"{self.shape}, not {f.shape}."
+            )
+        out = util.empty((*self.shape_cell, 3))
+        _cells.gradient(self, f, 1.0 / self.L_ref, out)
+        out.flags.writeable = False
+        return out
+
     def masked(self, mask):
         r"""Confine subsequent setters to the nodes where `mask` is True.
 
@@ -2536,7 +2832,7 @@ class Block(ember._struct.StructuredData):
 
         # Data: each field occupies 1/nvar of the contiguous array
         bytes_per_field = self._data.nbytes // self.nvar
-        data_usage = {key: bytes_per_field for key in self._data_keys}
+        data_usage = {key: bytes_per_field for key in self._data_inds}
 
         # Metadata
         metadata_usage = {}
@@ -2552,6 +2848,8 @@ class Block(ember._struct.StructuredData):
             result = entry[1]
             if isinstance(result, np.ndarray):
                 cache_usage[key] = result.nbytes
+            elif isinstance(result, Block):
+                cache_usage[key] = result._data.nbytes
             else:
                 cache_usage[key] = sys.getsizeof(result)
 
@@ -2700,6 +2998,51 @@ class Block(ember._struct.StructuredData):
 
         """
         return np.degrees(np.arctan2(self.Vr, self.Vx))
+
+    @property
+    def cells(self):
+        r"""Flow and coordinates at the centres of the cells of a 3D block, a :class:`Block` of shape ``(ni-1, nj-1, nk-1)``.
+
+        Everything that :class:`Block` gives at a point, in the usual units::
+
+            c = block.cells
+            T_mean = (c.T * c.rho * block.vol).sum() / (c.rho * block.vol).sum()
+
+        Coordinates, density, momentum, :attr:`wdist`, :attr:`fac_lam` and :attr:`mu_turb` are
+        the mean of the eight corners of each cell. So is the internal energy per volume
+        :math:`\rho u`, and the total is this and the kinetic energy of the mean momentum.
+        Averaging the total energy instead would count the variation of velocity across a cell
+        as heat, and raise its pressure and temperature. As it is, :attr:`P` of a
+        perfect gas is the mean of the corners, while :attr:`rhoe` is not.
+
+        Other properties are those of this state, such as :attr:`s` or :attr:`Ma`. They
+        differ from the mean of the nodal property to second order in the size of the cell.
+
+        It is read-only, and kept up to date in place: what a variable holds from before a
+        change to the flow also changes at the next access. Take a :meth:`copy` to keep a state,
+        or to alter one.
+
+        Volumes, areas and gradients are formed from the nodes of the grid, and are on the block
+        itself: ``block.vol``, not ``block.cells.vol``, which raises.
+        """
+        if self.ndim != 3 or min(self.shape) < 2:
+            raise ValueError(
+                f"Only a 3D block with two or more nodes each way has cells, not one "
+                f"of shape {self.shape}."
+            )
+        done, cells = self._store.get("cells", (None, None))
+        if cells is None:
+            done, cells = {}, _CellBlock(self.shape_cell)
+            cells._take_variables(self)
+            cells._versions.clear()
+            cells._layout = 0
+            self._store["cells"] = (done, cells)
+        cells._data.flags.writeable = True
+        try:
+            self._update_cells(done, cells)
+        finally:
+            cells._data.flags.writeable = False
+        return cells
 
     @derived_array
     def conserved(self):
@@ -2996,6 +3339,23 @@ class Block(ember._struct.StructuredData):
         return self._get_data_by_keys(("fac_lam",), raise_uninit=False)
 
     @property
+    def fields(self):
+        """Fields that were set by name, a read-only mapping from each to a nodal array.
+
+        ::
+
+            block.set_field("c", value)
+            block.fields["c"]
+            list(block.fields)  # In the order that they were added
+
+        On a slice each array is the part in the slice, and on :attr:`cells` it is the mean
+        of the corners of each cell. Only what was set by :meth:`set_field` is here: pressure,
+        say, is :attr:`P`.
+        """
+        self._check_layout()
+        return _Fields(self)
+
+    @property
     def flat(self):
         """Flatten all axes into a single axis, returning a view rather than a copy.
 
@@ -3277,10 +3637,12 @@ class Block(ember._struct.StructuredData):
 
     @derived_array
     def mu_turb(self):
-        r"""Turbulent viscosity :math:`\mu_\mathrm{turb}` [kg/m/s].
+        r"""Turbulent viscosity :math:`\mu_\mathrm{turb}` [kg/m/s], nodal array.
 
-        The solver finds one value for each cell, and puts it at the first node of the
-        cell. The last nodes along each axis are left as they were.
+        The solver works with one value for each cell. At the end of a viscous run a node
+        takes the mean of the cells of its block that touch it, or zero on a viscous wall. This
+        is then a little smoother than what the solver used. It does not change during a
+        run, so a run that is interrupted leaves it as it was.
         """
         return self._get_data_by_keys(("mu_turb",)) * self._mu_ref
 
@@ -3684,6 +4046,23 @@ class Block(ember._struct.StructuredData):
         return util.zeros(5 * (math.prod(self.shape) + 2 * n_coarse))
 
     @derived_array
+    def strain_rate(self):
+        r"""Magnitude of the strain rate :math:`\dot\gamma` [1/s], cell array of a 3D block.
+
+        .. math::
+            \dot\gamma = \sqrt{2 S_{ij} S_{ij}}, \qquad
+            S_{ij} = \tfrac{1}{2}\left(\nabla V + \nabla V^\mathrm{T}\right)_{ij}
+
+        with the terms in :math:`V_r/r` and :math:`V_\theta/r` of polar coordinates. It is the same
+        in a rotating frame. In incompressible flow :math:`\mu \dot\gamma^2` is the dissipation
+        per volume. The stress of the solver has simpler normal components, so its work is
+        not exactly this. See :ref:`block-cells` for the gradients.
+        """
+        out = util.empty(self.shape_cell if self.ndim == 3 else ())
+        self._rates("strain_rate", rate=out)
+        return out
+
+    @derived_array
     def t(self):
         r"""Circumferential coordinate :math:`\theta` [rad], nodal array."""
         return self._get_data_by_keys(("t",))
@@ -3871,6 +4250,37 @@ class Block(ember._struct.StructuredData):
         if self.ndim != 3:
             raise ValueError("volume is only defined for a three-dimensional block.")
         out = _get_vol(self._xrt_nd, self.dAi_nd, self.dAj_nd, self.dAk_nd, out)
+        return out
+
+    @derived_array
+    def vorticity(self):
+        r"""Vorticity of the absolute velocity :math:`\nabla\times\mathbf{V}` [1/s], cell array of a 3D block with three components on the last axis.
+
+        .. math::
+            \nabla\times\mathbf{V} = \begin{bmatrix}
+            \dfrac{\partial V_\theta}{\partial r} + \dfrac{V_\theta}{r}
+            - \dfrac{1}{r}\dfrac{\partial V_r}{\partial\theta} \\[1em]
+            \dfrac{1}{r}\dfrac{\partial V_x}{\partial\theta}
+            - \dfrac{\partial V_\theta}{\partial x} \\[1em]
+            \dfrac{\partial V_r}{\partial x} - \dfrac{\partial V_x}{\partial r}
+            \end{bmatrix}
+
+        The components are along :math:`x`, :math:`r` and :math:`\theta`. See :ref:`block-cells` for
+        the gradients, and :attr:`vorticity_rel` for the frame of the block.
+        """
+        out = util.empty((*self.shape_cell, 3) if self.ndim == 3 else ())
+        self._rates("vorticity", curl=out)
+        return out
+
+    @derived_array
+    def vorticity_rel(self):
+        r"""Vorticity in the frame of the block :math:`\nabla\times\mathbf{V}^\mathrm{rel}` [1/s], cell array of a 3D block with three components on the last axis.
+
+        :attr:`vorticity` less :math:`2\Omega` in the axial component. This is what the mixing
+        length of the solver uses.
+        """
+        out = self.vorticity.copy(order="F")
+        out[..., 0] -= 2.0 * self.Omega
         return out
 
     @derived_array
@@ -4150,3 +4560,41 @@ class Block(ember._struct.StructuredData):
     )
 
     T = _make_fluid_property("T", "Temperature [K], nodal array.", "T")
+
+
+def _not_at_cells(name, advice):
+    """Property that refuses `name`, for :class:`_CellBlock`."""
+
+    def getter(self):
+        raise AttributeError(f"Block.cells has no {name}: {advice}.")
+
+    return property(getter, doc=f"Not at cells: {advice}.")
+
+
+class _CellBlock(Block):
+    """What :attr:`Block.cells` gives: a block whose points are centres of cells.
+
+    It has all that is at a point. What is formed from the grid would take the centres for nodes
+    and be wrong, with no error, and what is of walls, patches or the solver belongs to
+    the block. All of that raises here, and on slices and copies.
+    """
+
+    cells = _not_at_cells("cells", "its points are the cells already")
+
+
+_NODES = ("vol", "dAi", "dAj", "dAk", "dA_quad")
+_NODES += tuple(f"{name}_nd" for name in _NODES)
+_NODES += ("grad", "vorticity", "vorticity_rel", "strain_rate")
+_NODES += ("shape_cell", "shape_iface", "shape_jface", "shape_kface")
+for _name in _NODES:
+    _advice = f"it is formed from the nodes of the grid, so use block.{_name}"
+    setattr(_CellBlock, _name, _not_at_cells(_name, _advice))
+
+_OWN = ("ijk_wall_conv", "ijk_wall_visc", "Omega_wall", "Omega_wall_nd")
+_OWN += ("i_cusp", "j_cusp", "i_perk", "n_levels_max", "tau_q_faces")
+_OWN += ("residual_nd", "F_body_nd", "dt_vol_nd", "scratch", "damp_rfac")
+_OWN += ("conserved_avg_nd", "conserved_filt_nd", "store", "store_coarse")
+_OWN += ("store_mgrid",)
+for _name in _OWN:
+    _advice = f"it belongs to the block itself, so use block.{_name}"
+    setattr(_CellBlock, _name, _not_at_cells(_name, _advice))

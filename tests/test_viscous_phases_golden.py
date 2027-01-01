@@ -194,7 +194,7 @@ def _run_phase2(rows=0, mu=None, kappa=None):
     fbody = block.F_body_nd
     fbody.flags.writeable = True
     fbody.fill(0.0)
-    mu_turb = block._get_data_by_keys(("mu_turb",), raise_uninit=False, writeable=True)
+    mu_turb = np.empty(block.shape_cell, np.float32, order="F")
 
     transport = (
         block.mu_nd if mu is None else mu,
@@ -204,8 +204,7 @@ def _run_phase2(rows=0, mu=None, kappa=None):
     _visc.force(
         block, transport, PR_TURB, block.tau_q_faces, fbody[..., 1:], mu_turb, rows=rows
     )
-    # mu_turb's final node in each axis is padding the kernel never writes.
-    return np.array(fbody[..., 1:]), np.array(mu_turb[:-1, :-1, :-1])
+    return np.array(fbody[..., 1:]), mu_turb
 
 
 def _assert_matches_golden(actual, expected):

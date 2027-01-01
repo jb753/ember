@@ -447,7 +447,8 @@ def _build_c_extension(self, ext):
     """Compile with the C compiler alone."""
     output = Path(self.get_ext_fullpath(ext.name))
     output.parent.mkdir(parents=True, exist_ok=True)
-    flags = ["-Ofast", *GFORTRAN_MARCH.split()]
+    fast = ["-Ofast"] if ext.fast_math else ["-O3", "-fno-math-errno"]
+    flags = [*fast, *GFORTRAN_MARCH.split()]
     if platform.machine() in ext.X86:
         # What the kernels are written for, whatever -march is
         flags += ["-mavx2", "-mfma", "-mf16c"]
@@ -545,6 +546,9 @@ def build_extensions():
         MeshExtension("ember._meshfort"),
         CExtension("ember._march_kernels", "src/ember/_march_c/march.c"),
         CExtension("ember._visc_kernels", "src/ember/_visc_c/visc.c"),
+        CExtension(
+            "ember._cells_kernels", "src/ember/_cells_c/cells.c", fast_math=False
+        ),
         *(
             [CExtension("ember._implicit_kernels", "src/ember/_implicit_c/implicit.c")]
             if _implicit_supported()

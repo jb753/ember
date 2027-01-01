@@ -115,9 +115,7 @@ subroutine set_timestep_sources( &
     real, intent(in) :: dAj(3, ni-1, nj, nk-1)
     real, intent(in) :: dAk(3, ni-1, nj-1, nk)
 
-    ! Cell-centred turbulent viscosity at each cell's low-corner node (i,j,k);
-    ! the final node in each axis is padding and is never read here.
-    real, intent(in) :: mu_turb(ni, nj, nk)
+    real, intent(in) :: mu_turb(ni-1, nj-1, nk-1)   ! Cell turbulent viscosity
     real, intent(in) :: vol(ni-1, nj-1, nk-1)       ! Cell volume
 
     ! Cell-centered unscaled volumetric timestep (output)

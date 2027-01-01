@@ -352,7 +352,7 @@ NOINL void leastplane(int ni,int nj,int nk,int k,const F*restrict dt,const int*r
 void least(const Bl*B,const int*pl,i64 npl,const F*const*dt,i64 nreg8,F*o){
   #pragma omp parallel for schedule(dynamic,1)
   for(i64 i=0;i<npl;i++){const Bl*q=B+pl[2*i];const int k=pl[2*i+1];leastplane(q->ni,q->nj,q->nk,k,dt[pl[2*i]],q->seg+3*q->sp[k],nreg8,o);} }
-NOINL void strengthpart(int k,int ni,int nj,const F*restrict g,const F*restrict mt,const F*restrict mu,F slope,i64 ncell,F*restrict kc){ int mi=ni-1; i64 c=(i64)k*mi*(nj-1); for(int j=0;j<nj-1;j++,c+=mi){const i64 at=ni*(j+(i64)nj*k);const F*m=mt+at,*l=mu+at,*q=g+3*c;for(int i=0;i<mi;i++){F v=l[i]+slope*m[i];kc[c+i]=v*q[3*i];kc[c+i+ncell]=v*q[3*i+1];kc[c+i+2*ncell]=v*q[3*i+2];}} }
+NOINL void strengthpart(int k,int ni,int nj,const F*restrict g,const F*restrict mt,const F*restrict mu,F slope,i64 ncell,F*restrict kc){ int mi=ni-1; i64 c=(i64)k*mi*(nj-1); for(int j=0;j<nj-1;j++,c+=mi){const i64 at=ni*(j+(i64)nj*k);const F*m=mt+c,*l=mu+at,*q=g+3*c;for(int i=0;i<mi;i++){F v=l[i]+slope*m[i];kc[c+i]=v*q[3*i];kc[c+i+ncell]=v*q[3*i+1];kc[c+i+2*ncell]=v*q[3*i+2];}} }
 void strength(i64 ni,i64 nj,i64 nk,const F*g,const F*mt,const F*mu,F slope,i64 ncell,F*kc){
   #pragma omp parallel for schedule(static) if((i64)ni*nj*nk>20000)
   for(int k=0;k<nk-1;k++)strengthpart(k,ni,nj,g,mt,mu,slope,ncell,kc); }

@@ -795,11 +795,10 @@ class Equations:
             args += (self.n_stride, _at(self.state, place))
             _call("state", *args)
             if self.viscous:
-                mu_turb = b._get_data_by_keys(("mu_turb",), raise_uninit=False)
                 mu = self.mu[place : place + b.size].reshape(b.shape, order="F")
                 b._fill_transport_nd(mu=mu)
-                args = (*b.shape, self.cell_shape[cell:], mu_turb, mu, self.slope)
-                args += (int(self.cell0[-1]), _at(self.strength, cell))
+                args = (*b.shape, self.cell_shape[cell:], b._mu_turb_cell_nd)
+                args += (mu, self.slope, int(self.cell0[-1]), _at(self.strength, cell))
                 _call("strength", *args)
         self.drag[:] = 0
         args = (len(self.wall_cell), self.wall_cell, self.wall_cell_lane)

@@ -46,7 +46,7 @@ def set_polar_source(cons, r, p, p_offset, vol, net_flow):
         dai=_fort(np.ones((3, ni, nj - 1, nk - 1))),
         daj=_fort(np.ones((3, ni - 1, nj, nk - 1))),
         dak=_fort(np.ones((3, ni - 1, nj - 1, nk))),
-        mu_turb=_fort(np.zeros((ni, nj, nk))),
+        mu_turb=_fort(np.zeros((ni - 1, nj - 1, nk - 1))),
         vol=vol,
         rf=1.0,
         fac_visc=1.0,

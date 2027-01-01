@@ -109,8 +109,7 @@ def force(
     out : Array
         Force on the cells, of shape ``(ni-1, nj-1, nk-1, 4)``, written over.
     mu_turb : Array
-        Nondimensional turbulent viscosity of a cell at its first node, the last along
-        each axis left.
+        Nondimensional turbulent viscosity of the cells, written over.
     law : int
         Of the wall: 0 for the curve fit and 1 for that of Reichardt.
     cusp : tuple of int, optional
@@ -120,7 +119,7 @@ def force(
     scratch : Array, optional
         Memory of :func:`scratch_len` numbers.
     """
-    ni, nj, nk = block.shape
+    cells = tuple(n - 1 for n in block.shape)
     if cusp is None:
         cusp = (*block.i_cusp, *block.j_cusp)
     if cusp[0] and (faces[4] is None or faces[5] is None):
@@ -133,8 +132,8 @@ def force(
         *cusp,
         law,
         rows,
-        (mu_turb, (ni, nj, nk)),
-        (out, (ni - 1, nj - 1, nk - 1, 4)),
+        (mu_turb, cells),
+        (out, (*cells, 4)),
         *_scratch(scratch, scratch_len(block.shape)),
         lib=_lib,
     )

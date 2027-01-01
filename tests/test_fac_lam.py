@@ -72,7 +72,7 @@ def _viscous_pair(block):
     """Both viscous kernels on ``block``; returns (faces, fvisc, mu_turb)."""
     faces = [np.array(f) for f in viscous_util.fill_faces(block, PR_TURB)]
     fvisc = viscous_util.run_visc_force(block, PR_TURB)
-    return faces, fvisc, np.array(block.mu_turb[:-1, :-1, :-1])
+    return faces, fvisc, np.array(block._mu_turb_cell_nd)
 
 
 def _pair_at(fac_lam, wdist=None):
