@@ -258,9 +258,10 @@ adds the cell sources from the cell averages its timestep walk already forms:
   ``Solver.gain_filt`` is nonzero.
 
 The mixing-length turbulent viscosity uses a fixed turbulent Prandtl number
-of 1.0 and is evaluated from the absolute-frame vorticity magnitude. No-slip
-walls take their shear stress from a wall function, a skin-friction law in the
-Reynolds number of the wall-adjacent cell, chosen by ``Solver.wall_law``.
+of 1.0 and is evaluated from the magnitude of the vorticity in the frame of the
+block, so fluid that turns with a rotating block has none. No-slip walls take their
+shear stress from a wall function, a skin-friction law in the Reynolds number of the
+wall-adjacent cell, chosen by ``Solver.wall_law``.
 ``Solver.fac_visc`` multiplies the turbulent-diffusion timestep radius
 independently of this, tightening the viscous stability limit to recover the
 inviscid stable CFL where needed.

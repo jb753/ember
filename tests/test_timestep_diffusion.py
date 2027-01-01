@@ -74,8 +74,9 @@ def test_viscous_timestep_matches_max_of_spectral_radii():
 
     # A large uniform turbulent viscosity so the diffusion radius dominates in
     # at least some cells (thin/edge cells first).
-    mu_turb = 50.0
-    block.set_mu_turb(np.full(SHAPE, mu_turb, dtype=np.float32))
+    mu_turb_nd = 50.0
+    mu_ref = block.fluid.rhoV_ref * block.L_ref
+    block.set_mu_turb(np.full(SHAPE, mu_turb_nd * mu_ref, dtype=np.float32))
     grid.update_timestep(rf=1.0)
     dt_visc = block.dt_vol_nd
 
@@ -88,7 +89,7 @@ def test_viscous_timestep_matches_max_of_spectral_radii():
     Sj = 0.5 * (block.dAj_nd[:, :, :-1] + block.dAj_nd[:, :, 1:])
     Sk = 0.5 * (block.dAk_nd[:, :, :, :-1] + block.dAk_nd[:, :, :, 1:])
     s2 = np.maximum.reduce([(Si**2).sum(0), (Sj**2).sum(0), (Sk**2).sum(0)])
-    lam_diff = mu_turb * s2 / (rho * vol)
+    lam_diff = mu_turb_nd * s2 / (rho * vol)
     expected = 1.0 / np.maximum(lam_conv, lam_diff)
 
     np.testing.assert_allclose(dt_visc, expected, rtol=1e-5)

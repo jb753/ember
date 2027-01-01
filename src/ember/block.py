@@ -1301,6 +1301,21 @@ class Block(ember._struct.StructuredData):
         return self.fluid.V_ref if "fluid" in self._metadata else 1.0
 
     @property
+    def _mu_ref(self):
+        """Viscosity reference scale [kg/m/s], that of :attr:`mu_nd`.
+
+        With no fluid set, its part of the scale is 1.0, as for :attr:`_V_ref`.
+        """
+        rhoV_ref = self.fluid.rhoV_ref if "fluid" in self._metadata else 1.0
+        return rhoV_ref * self.L_ref
+
+    def _rescale_mu_turb(self, old_mu_ref):
+        """Keep the turbulent viscosity in kg/m/s after a change of scale."""
+        mu_turb_nd = self._get_data_by_keys(("mu_turb",), raise_uninit=False)
+        fac = np.float32(old_mu_ref / self._mu_ref)
+        self._set_data_by_keys(("mu_turb",), mu_turb_nd * fac, store_init=False)
+
+    @property
     def _Vt_rel_nd_uninit(self):
         r"""Nondimensional relative tangential velocity [-], own contiguous buffer.
 
@@ -1589,7 +1604,9 @@ class Block(ember._struct.StructuredData):
             Vr = Vr_nd * old.V_ref
             Vt = Vt_nd * old.V_ref
 
+        old_mu_ref = self._mu_ref
         self._set_metadata_by_key("fluid", fluid_new)
+        self._rescale_mu_turb(old_mu_ref)
 
         if has_old:
             # Recompute nondimensional state with new fluid
@@ -1670,8 +1687,9 @@ class Block(ember._struct.StructuredData):
         if not np.isscalar(L_ref) or L_ref <= 0 or not np.isfinite(L_ref):
             raise ValueError("L_ref must be a positive finite scalar.")
 
-        old_L_ref = self.L_ref
+        old_L_ref, old_mu_ref = self.L_ref, self._mu_ref
         self._set_metadata_by_key("L_ref", np.float32(L_ref))
+        self._rescale_mu_turb(old_mu_ref)
         L_fac = np.float32(old_L_ref / L_ref)
 
         q = self.conserved_nd
@@ -1727,7 +1745,7 @@ class Block(ember._struct.StructuredData):
         mu_turb = _listlike_to_array(mu_turb)
         if np.any(mu_turb < 0) or np.any(~np.isfinite(mu_turb)):
             raise ValueError("mu_turb must be positive and finite.")
-        self._set_data_by_keys(("mu_turb",), mu_turb)
+        self._set_data_by_keys(("mu_turb",), mu_turb / self._mu_ref)
 
     def set_Nb(self, Nb):
         """Set number of blades in the row containing this block.
@@ -3257,10 +3275,14 @@ class Block(ember._struct.StructuredData):
         self._fill_transport_nd(mu=out)
         return out
 
-    @property
+    @derived_array
     def mu_turb(self):
-        r"""Turbulent viscosity :math:`\mu_\mathrm{turb}` [kg/m/s]."""
-        return self._get_data_by_keys(("mu_turb",))
+        r"""Turbulent viscosity :math:`\mu_\mathrm{turb}` [kg/m/s].
+
+        The solver finds one value for each cell, and puts it at the first node of the
+        cell. The last nodes along each axis are left as they were.
+        """
+        return self._get_data_by_keys(("mu_turb",)) * self._mu_ref
 
     @property
     def n_levels_max(self):

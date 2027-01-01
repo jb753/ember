@@ -109,7 +109,8 @@ def force(
     out : Array
         Force on the cells, of shape ``(ni-1, nj-1, nk-1, 4)``, written over.
     mu_turb : Array
-        Turbulent viscosity of a cell at its first node, the last along each axis left.
+        Nondimensional turbulent viscosity of a cell at its first node, the last along
+        each axis left.
     law : int
         Of the wall: 0 for the curve fit and 1 for that of Reichardt.
     cusp : tuple of int, optional

@@ -5,6 +5,17 @@ ember roughly follows `semantic versioning <https://semver.org/>`_ starting at
 0.1.0. However, until 1.0.0, minor releases may make breaking changes to the
 public API without a deprecation period.
 
+.. _v0.10.3:
+
+0.10.3 (unreleased)
+-------------------
+
+* Fix ``Block.mu_turb`` not being in kg/m/s after a run of either solver. A value from
+  ``Block.set_mu_turb`` in a file saved by an earlier version, and not run since, now
+  reads wrong and should be set again
+* Correct the documentation of the mixing length, which uses the vorticity in the frame
+  of the block and not the absolute one
+
 .. _v0.10.2:
 
 0.10.2 (2026-12-31)
