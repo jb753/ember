@@ -5,7 +5,7 @@ precision: gradients by Gauss, the mixing length, the mean stress on each face,
 the wall function, and the flows through all faces added up. The block it is
 compared on has nothing in it that is zero, uniform or symmetric by luck: a
 skewed mesh, swirl, walls that turn at speeds of their own, faces that are
-partly wall, and viscosity, conductivity, specific heat and laminar fraction
+partly wall, surfaces with slip, and viscosity, conductivity, specific heat and laminar fraction
 that all vary.
 """
 
@@ -16,8 +16,10 @@ import pytest
 from test_wall_yplus import A1, A2, A3, RE_SMALL, _reichardt_cf_np
 
 import ember.block
+import ember.grid
 from ember import _visc, fortran, util
 from ember.fluid import PerfectFluid
+from ember.inviscid import InviscidPatch
 
 ENDS = ("i1", "ni", "j1", "nj", "k1", "nk")
 PR_TURB = 0.9
@@ -54,13 +56,17 @@ def _build(shape, cusp=None):
     block.set_fac_lam(_wave(shape, 9, 0.0, 0.8).astype("f4"))
 
     rng = np.random.default_rng(10)
-    weight, spin = {}, {}
+    weight, solid, spin = {}, {}, {}
     for end, plane in block.ijk_wall_visc.items():
         # A third each of walls, of free faces and of faces that are partly both
         w = rng.uniform(-1.0, 2.0, plane.shape).clip(0.0, 1.0)
         weight[end] = np.asfortranarray(w.astype("f4"))
+        # A half of them solid too, where they are not wall
+        slips = rng.random(plane.shape) < 0.5
+        solid[end] = np.asfortranarray(np.where(slips, 0.0, w).astype("f4"))
     if cusp:
-        weight["wallk1"][:] = weight["wallnk"][:] = 1.0
+        for faces in (weight, solid):
+            faces["wallk1"][:] = faces["wallnk"][:] = 1.0
     for end, plane in block.Omega_wall_nd.items():
         s = float(block.Omega_nd) * rng.uniform(-1.0, 2.0, plane.shape)
         spin[end] = np.asfortranarray(s.astype("f4"))
@@ -68,7 +74,7 @@ def _build(shape, cusp=None):
     names = "conserved_nd T_nd r_nd wdist_nd fac_lam vol_nd dAi_nd dAj_nd dAk_nd"
     out = types.SimpleNamespace(**{x: getattr(block, x) for x in names.split()})
     out.shape, out.Omega_nd = shape, block.Omega_nd
-    out.ijk_wall_visc, out.Omega_wall_nd = weight, spin
+    out.ijk_wall_visc, out.ijk_wall_conv, out.Omega_wall_nd = weight, solid, spin
     out.i_cusp, out.j_cusp = cusp or ((0, 0), (0, 0))
 
     # Viscosity by which both sides of the limit of mu_t and of the switch in the
@@ -127,7 +133,7 @@ def _reference(block, transport, law=0, faces=None):
     for a in range(3):
         ends = []
         for end in (0, 1):
-            w = np.asarray(block.ijk_wall_visc[f"wall{ENDS[2 * a + end]}"], f8)
+            w = np.asarray(block.ijk_wall_conv[f"wall{ENDS[2 * a + end]}"], f8)
             x = (2.0 * w - 1.0) * tq[_at(a, slice(-1, None) if end else slice(0, 1))]
             if faces is not None and faces[2 * a + end] is not None:
                 halo = np.asarray(faces[2 * a + end], f8)[..., 1]
@@ -244,7 +250,7 @@ def test_shell_is_the_stress_at_the_ends(shape):
     tq = _reference(block, transport)[0]
     for i, face in enumerate(_shell(block, transport)):
         want = np.moveaxis(tq[_at(i // 2, -(i % 2))], 0, 1)
-        w = block.ijk_wall_visc[f"wall{ENDS[i]}"].squeeze(i // 2)[:, None]
+        w = block.ijk_wall_conv[f"wall{ENDS[i]}"].squeeze(i // 2)[:, None]
         scale = np.abs(tq).max(axis=(1, 2, 3))[:, None]
         assert np.abs((face[..., 0] - want) / scale).max() < 2e-4
         assert np.abs((face[..., 1] - (2 * w - 1) * want) / scale).max() < 2e-4
@@ -344,3 +350,27 @@ def test_arguments_are_checked():
         _force(block, transport, scratch=np.empty(10, "f4"))
     with pytest.raises(ValueError, match="cusp"):
         _force(block, transport, cusp=(1, 5, 1, 7))
+
+
+def test_surfaces_with_slip_have_no_drag():
+    """So with slip all round, a block has no force from outside, torque or heat."""
+    shape = (12, 9, 10)
+    block = ember.block.Block(shape=shape)
+    xrt = util.linmesh3((0.0, 0.3), (0.5, 0.8), (0.0, 0.2), shape)
+    for m, name in enumerate("xrt"):
+        getattr(block, f"set_{name}")(xrt[..., m] + _wave(shape, m, 0.0, 0.008))
+    block.set_fluid(PerfectFluid(cp=1005.0, gamma=1.4, mu=1.8e-3, Pr=0.72))
+    block.set_P_T(1e5, _wave(shape, 4, 280.0, 340.0).astype("f4"))
+    for m, name in enumerate(("Vx", "Vr", "Vt")):
+        getattr(block, f"set_{name}")(_wave(shape, 5 + m, 50.0, 150.0).astype("f4"))
+    block.set_Nb(31)
+    for a in "ijk":
+        block.patches.extend([InviscidPatch(**{a: end}) for end in (0, -1)])
+    grid = ember.grid.Grid([block])
+    grid.set_L_ref(0.1)
+    block.set_wdist(0.01)
+    grid.update_sources(False)
+    force = np.asarray(block.F_body_nd, "f8")[..., [1, 3, 4]]  # That along r turns
+    net, size = force.sum(axis=(0, 1, 2)), np.abs(force).sum(axis=(0, 1, 2))
+    assert (size > 0).all()
+    assert np.abs(net / size).max() < 1e-5

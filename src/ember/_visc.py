@@ -55,6 +55,7 @@ def _fields(block, transport, Pr_turb):
         block.Omega_nd,
         Pr_turb,
         *_on_ends(block.ijk_wall_visc, "wall{}", nodes),
+        *_on_ends(block.ijk_wall_conv, "wall{}", nodes),
     )
 
 

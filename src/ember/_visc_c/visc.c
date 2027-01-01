@@ -19,8 +19,9 @@
  *
  * Beyond the block, tau is that of the neighbour where there is one, for which the caller
  * has the edge cells of every block from shell() first. Elsewhere it is that of the cell
- * inside times 2 w - 1, where w is 0 at a wall and 1 where there is none. At a wall the
- * wall function then gives the flow, from the velocity at the first nodes off it.
+ * inside times 2 w - 1, where w is 0 on any solid surface and 1 where there is none. So
+ * nothing goes through a surface with slip. At a wall without, the wall function then gives
+ * the flow, from the velocity at the first nodes off it.
  *
  * The walk goes up in k over a panel of j rows. A cell has its stress and the flows through
  * its near faces along j and k formed together, as all share the sums over the corners.
@@ -129,7 +130,9 @@ typedef struct {
     i64 ni, nj, nk;
     const float *cons, *T, *r, *mean[NMEAN], *vol, *dA[3];
     float om, prt;
-    const float *wall[6], *spin[6]; /* on faces at each end along i, j and k */
+    /* On the faces at each end along i, j and k: 0 on walls without slip, 0 on those with it too,
+     * and the spin of the walls */
+    const float *wall[6], *solid[6], *spin[6];
     i64 law;
     float *halo[6]; /* tau and q beside the ends, (m, 9, n, 2): inside, then beyond */
     float *mut, *f;
@@ -513,7 +516,7 @@ INLINE Wall wall_at(const Block *g, int end, i64 a, i64 b)
 static void beyond(const Block *g, int end, i64 a, i64 b, i64 n, const float *t, float *out)
 {
     const i64 na = end < 2 ? g->nj - 1 : g->ni - 1, nb = end < 4 ? g->nk - 1 : g->nj - 1;
-    const float *w = g->wall[end] + a + na * b, *h = g->halo[end];
+    const float *w = g->solid[end] + a + na * b, *h = g->halo[end];
     if (h)
         h += a + na * 9 * (b + nb);
     for (i64 i = 0; i < n; i++)
@@ -786,10 +789,12 @@ static void split(i64 ncj, i64 nck, i64 nt, i64 *w, i64 *np, i64 *nch)
     i64 ni, i64 nj, i64 nk, const float *cons, const float *T, const float *r, const float *mu, \
         const float *cp, const float *kappa, const float *dist, const float *lam, const float *vol, \
         const float *dAi, const float *dAj, const float *dAk, float om, float Pr, \
-        const float *wi0, const float *wi1, const float *wj0, const float *wj1, const float *wk0, const float *wk1
+        const float *wi0, const float *wi1, const float *wj0, const float *wj1, const float *wk0, const float *wk1, \
+        const float *si0, const float *si1, const float *sj0, const float *sj1, const float *sk0, const float *sk1
 #define BLOCK \
     .ni = ni, .nj = nj, .nk = nk, .cons = cons, .T = T, .r = r, .mean = {cons, cp, mu, kappa, dist, lam}, .vol = vol, \
-    .dA = {dAi, dAj, dAk}, .om = om, .prt = 1.0f / Pr, .wall = {wi0, wi1, wj0, wj1, wk0, wk1}
+    .dA = {dAi, dAj, dAk}, .om = om, .prt = 1.0f / Pr, .wall = {wi0, wi1, wj0, wj1, wk0, wk1}, \
+    .solid = {si0, si1, sj0, sj1, sk0, sk1}
 
 /* tau and q in the cells at the ends of the block, to hi0 to hk1 where they are not null: the
  * cells themselves, and as beyond the block if it has no neighbour. */
@@ -811,7 +816,7 @@ void shell(FIELDS, float *hi0, float *hi1, float *hj0, float *hj1, float *hk0, f
                 float t[9 * WP];
                 const i64 n = x ? imin(WI, na - a) : 1;
                 shell_run(g, x ? a : at, x == 0 ? a : x == 1 ? at : q, x == 2 ? at : q, n, t);
-                const float *w = g->wall[end] + a + na * q;
+                const float *w = g->solid[end] + a + na * q;
                 for (int m = 0; m < 9; m++) {
                     float *o = h + a + na * (m + 9 * q);
                     for (i64 i = 0; i < n; i++) {

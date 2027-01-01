@@ -27,6 +27,9 @@ public API without a deprecation period.
 * Fix ``Block.mu_turb`` not being in kg/m/s after a run of either solver. A value from
   ``Block.set_mu_turb`` in a file saved by an earlier version, and not run since, now
   reads wrong and should be set again
+* Fix the drag of surfaces with slip, :class:`ember.patch.InviscidPatch`, in both solvers.
+  They took the shear stress and heat flux of the flow beside them, and now have neither.
+  Results change where a flow with slip surfaces has shear near them
 * Correct the documentation of the mixing length, which uses the vorticity in the frame
   of the block and not the absolute one
 
