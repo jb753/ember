@@ -695,13 +695,18 @@ void build(Fine *L, Level *C, i64 nl, const float *f)
     }
 }
 
-/* The change x of every node, by a sweep forwards, the coarse levels and a sweep back. With none
- * of them, the two sweeps. Added to f. Returns the sum of the squares of the change */
-double step(Fine *L, Level *C, i64 nl, float *f)
+/* Add to f the change x of every node, by n cycles on the same equations: a sweep forwards, the
+ * coarse levels and a sweep back. With no coarse levels, the two sweeps. Each cycle starts from zero
+ * with what the one before it left in b. Returns the sum of the squares of the changes */
+double step(Fine *L, Level *C, i64 nl, i64 n, float *f)
 {
     double size = 0;
 #pragma omp parallel
-    {
+    for (i64 v = 0; v < n; v++) {
+        if (v) {
+            left(L);
+            LANES(p, 0, L->N) L->b[p] = L->r[p];
+        }
         LANES(p, 0, L->N) L->x[p] = 0;
         sweep_lines(L, 0);
         sweep_joins(L, 0);
@@ -719,10 +724,11 @@ double step(Fine *L, Level *C, i64 nl, float *f)
         }
         sweep_joins(L, 1);
         sweep_lines(L, 1);
-        LANES(p, 0, L->N) f[p] += L->x[p];
+#pragma omp for reduction(+ : size) schedule(static)
+        for (i64 p = 0; p < L->N; p++) {
+            f[p] += L->x[p];
+            size += (double)L->x[p] * L->x[p];
+        }
     }
-#pragma omp parallel for reduction(+ : size) schedule(static)
-    for (i64 p = 0; p < L->N; p++)
-        size += (double)L->x[p] * L->x[p];
     return size;
 }

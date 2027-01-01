@@ -62,7 +62,7 @@ grid is where the full one begins, and a flow off its target is not settled.
 **Transport.** With :attr:`~ImplicitSolver.transport`, fields that the flow carries are
 solved for too; see :mod:`ember.transport`. Each time that the viscous terms are updated, and
 so the turbulent viscosity, each field takes a step of its own, from linear equations on the
-same nodes, by both sweeps and the same multigrid.
+same nodes, by two cycles of both sweeps and the same multigrid.
 They start on the coarser grid as the flow does, and the march goes on until they have
 settled as well: the mean of each over the grid, and over the outlets, is held to a fifth of
 :attr:`~ImplicitSolver.tol_settle` of its root mean square.

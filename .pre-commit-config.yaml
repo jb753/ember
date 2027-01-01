@@ -4,6 +4,9 @@
 default_install_hook_types: [pre-commit, commit-msg]
 # Hooks run once, before the commit; only those naming a stage run elsewhere.
 default_stages: [pre-commit]
+# Stop at the first hook that fails or changes a file. They go from quick to slow, so the
+# tests and the docs only run on a tree that is formatted and passes every check.
+fail_fast: true
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
@@ -20,6 +23,22 @@ repos:
       - id: check-yaml
       - id: check-toml
       - id: debug-statements
+
+  # The only ruff: not a dev dependency, and CI lints through this hook too.
+  # The rev pins ruff, which gains rules between releases. Bump deliberately.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: 38633d9dcfcefeec97cfd6ca7d3466f08dd696d4  # frozen: v0.17.7
+    hooks:
+      # Lint the same tree CI does on every commit, not only the staged files,
+      # so an error already in the tree cannot pass here and fail in CI.
+      - id: ruff-check
+        args: [--fix, src, tests]
+        pass_filenames: false
+        always_run: true
+      - id: ruff-format
+        args: [--config, "extend-exclude = ['_version.py']", src, tests]
+        pass_filenames: false
+        always_run: true
 
   - repo: local
     hooks:
@@ -96,19 +115,3 @@ repos:
         entry: tools/check_no_claude_commit_msg.sh
         language: script
         stages: [commit-msg]
-
-  # The only ruff: not a dev dependency, and CI lints through this hook too.
-  # The rev pins ruff, which gains rules between releases. Bump deliberately.
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: 38633d9dcfcefeec97cfd6ca7d3466f08dd696d4  # frozen: v0.17.7
-    hooks:
-      # Lint the same tree CI does on every commit, not only the staged files,
-      # so an error already in the tree cannot pass here and fail in CI.
-      - id: ruff-check
-        args: [--fix, src, tests]
-        pass_filenames: false
-        always_run: true
-      - id: ruff-format
-        args: [--config, "extend-exclude = ['_version.py']", src, tests]
-        pass_filenames: false
-        always_run: true

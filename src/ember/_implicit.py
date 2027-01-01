@@ -49,6 +49,8 @@ _DROPPED = -(2**31)  # Mark of a link to a node that is in no group
 _N_RUN = 256  # Runs of regular chunks that threads take in turns
 _N_COLOUR = 500  # Rows from which a coarse level is solved by all threads
 _N_COARSEST = 60  # Rows at which no coarser level is made
+_N_CYCLE = 2  # Of each step of a transported field, which by one lags the flow where
+# cells stretch a lot across a duct
 _ORDER = np.array([0, 4, 1, 5, 2, 6, 3, 7])  # When each lane of a chunk is solved
 
 _PTR = ctypes.c_void_p
@@ -1206,7 +1208,7 @@ class TransportEquations:
             self._read(name)
             self._assemble(name, coefs, i_name == 0, new_matrix)
             args = (ctypes.byref(self.c_fine), self.c_levels[name], len(self.levels))
-            size = self._call("step", *args, self.field)
+            size = self._call("step", *args, _N_CYCLE, self.field)
             if not np.isfinite(size):
                 raise DivergenceError(f"Transported field {name!r} is not finite.")
             self._write(name)
