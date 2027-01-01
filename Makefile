@@ -26,7 +26,7 @@ compile :: venv
 	@uv pip uninstall . > /dev/null 2>&1 || true
 	@echo "Installing package..."
 	@rm -rf build dist src/*.egg-info
-	@rm -f ./src/ember/fortran.*.so ./src/ember/_meshfort.*.so ./src/ember/_implicit_kernels.*.so ./src/ember/_march_kernels.*.so ./src/ember/_visc_kernels.*.so ./src/ember/_cells_kernels.*.so
+	@rm -f ./src/ember/fortran.*.so ./src/ember/_meshfort.*.so ./src/ember/_implicit_kernels.*.so ./src/ember/_march_kernels.*.so ./src/ember/_visc_kernels.*.so ./src/ember/_cells_kernels.*.so ./src/ember/_transport_kernels.*.so
 	@uv pip install -e . --force-reinstall > /dev/null  || { echo "Error: Package installation failed"; exit 1; }
 	@echo "Package installed successfully"
 

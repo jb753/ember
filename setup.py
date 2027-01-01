@@ -549,6 +549,11 @@ def build_extensions():
         CExtension(
             "ember._cells_kernels", "src/ember/_cells_c/cells.c", fast_math=False
         ),
+        CExtension(
+            "ember._transport_kernels",
+            "src/ember/_transport_c/transport.c",
+            fast_math=False,
+        ),
         *(
             [CExtension("ember._implicit_kernels", "src/ember/_implicit_c/implicit.c")]
             if _implicit_supported()

@@ -114,6 +114,14 @@ class InletPatch(NonReflectingPatch):
         Vm = np.sqrt(Vn**2 + Vs**2)
         return ho_nd, s_nd, Vt / Vm, Vs / Vm, prim[..., 4]
 
+    def _setup(self):
+        super()._setup()
+        self._fields = {}
+
+    def _copy(self, c):
+        super()._copy(c)
+        c._fields = {name: value.copy() for name, value in self._fields.items()}
+
     def _convert_targets(self):
         super()._convert_targets()
         prescribed = self._prescribed
@@ -256,6 +264,39 @@ class InletPatch(NonReflectingPatch):
         self._write_Beta(Beta)
         self._prescribe("Beta", Beta)
 
+    def set_field(self, name, value):
+        """Prescribe a field that the flow carries in, for a :class:`~ember.transport.Transport`.
+
+        Each node is held at its own value, so unlike the rest of the inflow it may vary over the
+        pitch. It is written to :attr:`Block.fields <ember.block.Block.fields>` when a solver
+        runs, and not here.
+
+        Parameters
+        ----------
+        name : str
+            One of :attr:`Transport.names <ember.transport.Transport.names>`.
+        value : float or array
+            In the units of the field, and finite. A number, a profile with one value
+            for each span station, or an array that broadcasts to
+            :attr:`~ember.patch.Patch.shape`.
+        """
+        if not isinstance(name, str):
+            raise TypeError(f"The name of a field should be a string, not {name!r}.")
+        value = np.array(value, "f4")
+        if not np.isfinite(value).all():
+            raise ValueError(f"Field {name!r} must be finite.")
+        if value.ndim == 1 and value.size == self.shape[self.span_dim]:
+            value = self._span_bcast(value)
+        try:
+            np.broadcast_to(value, self.shape)
+        except ValueError:
+            raise ValueError(
+                f"Field {name!r} of shape {value.shape} does not fit a patch of shape "
+                f"{self.shape}: give a number, one value for each of the "
+                f"{self.shape[self.span_dim]} span stations, or an array over the patch."
+            ) from None
+        self._fields[name] = value.reshape((1,) * (3 - value.ndim) + value.shape)
+
     def set_ho_s(self, ho, s):
         r"""Prescribe the inflow stagnation enthalpy and entropy.
 
@@ -305,6 +346,23 @@ class InletPatch(NonReflectingPatch):
         self._write_stagnation(Po, To)
         self._prescribe("stagnation", Po, To)
 
+    def attach_to_block_resampled(self, block, src):
+        """As for any condition on a face, and with the values of :meth:`set_field`."""
+        super().attach_to_block_resampled(block, src)
+        for name, value in src._fields.items():
+            for axis in np.flatnonzero(np.array(value.shape) > 1):
+                # Along the span by distance, as the rest, and by node over the pitch
+                if axis == self.span_dim:
+                    old, new = src.spf, self.spf
+                else:
+                    old, new = (np.linspace(0, 1, p.shape[axis]) for p in (src, self))
+                value = np.apply_along_axis(
+                    lambda line, old=old, new=new: np.interp(new, old, line),
+                    axis,
+                    value,
+                )
+            self._fields[name] = value.astype("f4")
+
     @property
     def Alpha(self):
         r"""Prescribed inflow yaw angle :math:`\alpha` [deg]. Inverse of :meth:`set_Alpha`."""
@@ -321,6 +379,13 @@ class InletPatch(NonReflectingPatch):
         """
         Beta_face = np.arcsin(self.sinBeta)
         return np.degrees(Beta_face) + np.degrees(self.chi_node)
+
+    @property
+    def fields(self):
+        """Fields that :meth:`set_field` prescribed, a read-only mapping from name to an array of :attr:`~ember.patch.Patch.shape`."""
+        return MappingProxyType(
+            {k: np.broadcast_to(v, self.shape) for k, v in self._fields.items()}
+        )
 
     @property
     def Po(self):

@@ -69,6 +69,7 @@ CONFIGURATIONS = {
             ("set_Alpha", (_SPAN,), {}),
             ("set_Beta", (3.0,), {}),
             ("set_backflow_P", (0.9e5,), {}),
+            ("set_field", ("c", _SPAN), {}),
         ],
         {},
     ),

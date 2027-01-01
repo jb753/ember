@@ -642,14 +642,16 @@ def interp_from_grid(block, src, fields=True):
         Target block to receive the interpolated solution.
     src : Block
         Source block providing the solution.
-    fields : bool, optional
-        Whether to interpolate the named fields of ``src`` too, and set them on ``block``.
+    fields : bool or sequence of str, optional
+        Whether to interpolate the named fields of ``src`` too, and set them on ``block``,
+        or the names of those to.
     """
     crit = _patch_crit(block, src)
     interp_from_arrays(block, [getattr(src, name) for name in STATE], crit=crit)
-    if fields and src.fields:
-        data = _interp(src.fields.values(), block.shape, crit)
-        for i, name in enumerate(src.fields):
+    names = list(src.fields) if fields is True else list(fields or ())
+    if names:
+        data = _interp([src.fields[name] for name in names], block.shape, crit)
+        for i, name in enumerate(names):
             block.set_field(name, data[..., i])
 
 

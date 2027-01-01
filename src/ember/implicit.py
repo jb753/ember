@@ -59,6 +59,14 @@ should be on target. That uses the change in mass flow that the last move made o
 first, an estimate from the dynamic head at the exit. The pressure found on half the
 grid is where the full one begins, and a flow off its target is not settled.
 
+**Transport.** With :attr:`~ImplicitSolver.transport`, fields that the flow carries are
+solved for too; see :mod:`ember.transport`. Each time that the viscous terms are updated, and
+so the turbulent viscosity, each field takes a step of its own, from linear equations on the
+same nodes, by both sweeps and the same multigrid.
+They start on the coarser grid as the flow does, and the march goes on until they have
+settled as well: the mean of each over the grid, and over the outlets, is held to a fifth of
+:attr:`~ImplicitSolver.tol_settle` of its root mean square.
+
 **End.** The march of the grid given stops when it has settled, or after
 :attr:`~ImplicitSolver.n_step` steps. It has settled when the mass flow, the work and
 the entropy rise of each row have a small enough slope: their means over the last 50
@@ -99,6 +107,7 @@ from ember.convergence_history import ConvergenceHistory
 from ember.grid import DivergenceError
 from ember.patch import CoolingPatch, NonMatchPatch
 from ember.solver import BaseSolver, _apply_bcond_relaxation, _validate_throttle
+from ember.transport import Transport
 
 __all__ = ["ImplicitSolver"]
 
@@ -201,6 +210,9 @@ class ImplicitSolver(BaseSolver):
     n_step_filt: int = 30
     """Steps over which the running mean follows the flow."""
 
+    transport: Transport | None = None
+    """Fields to solve for along with the flow, if any."""
+
     n_step_matrix: int = 40
     """Steps between builds of the matrix."""
 
@@ -244,6 +256,10 @@ class ImplicitSolver(BaseSolver):
             raise ValueError(
                 f"n_step_settle must be a positive multiple of {_N_SAMPLE}, "
                 f"got {self.n_step_settle}."
+            )
+        if not isinstance(self.transport, Transport | None):
+            raise TypeError(
+                f"transport must be an instance of Transport, got {self.transport!r}."
             )
         for name in ("cfl", "cfl_start"):
             if not getattr(self, name) > 0:
@@ -289,10 +305,15 @@ class ImplicitSolver(BaseSolver):
             if log:
                 history.record_convergence(i_step, conv)
                 logger.info("%s", history.format_message(n_step=self.n_step))
-            march.step(i_step, cfl, new_matrix)
+            try:
+                march.step(i_step, cfl, new_matrix)
+            except DivergenceError as err:
+                logger.error("Solver diverged at step %d: %s", i_step, err)
+                history.diverged = True
+                break
 
             if sample:
-                settling.add(conv)
+                settling.add(conv, march.transport and march.transport.get_monitors())
             throttle.step(i_step)
             if (i_step + 1) % self.n_step_settle == 0:
                 on_target = throttle.on_target() and adjusted
@@ -333,6 +354,10 @@ class ImplicitSolver(BaseSolver):
         """
         del workdir
         _validate(grid)
+        names = ()
+        if self.transport is not None:
+            _validate_transport(grid, self.transport)
+            names = self.transport.names
         chain = [grid]
         for _ in range(self.n_levels):
             chain.append(chain[-1].resample(0.5, mult=_MULT_COARSE))
@@ -343,7 +368,7 @@ class ImplicitSolver(BaseSolver):
         while chain:
             level = chain.pop()
             if coarser is not None:
-                level.interp_from_grid(coarser, fields=False)
+                level.interp_from_grid(coarser, fields=names)
                 _carry_throttle(coarser, level)
             if self.n_levels:
                 logger.info("Marching shape(s) %s", [block.shape for block in level])
@@ -404,6 +429,11 @@ class _March:
             sf2=conf.sf2,
             dampin=conf.dampin,
         )
+        self.transport = None
+        if conf.transport is not None and conf.transport.names:
+            self.transport = _implicit.TransportEquations(
+                grid, self.equations, conf.transport
+            )
         # The viscous force that the polar source is added to, for steps that hold it
         self.force = [np.empty(b.vol_nd.shape, "f4", order="F") for b in grid]
         # Running mean of the flow, and size of the change, smoothed and at first
@@ -429,6 +459,9 @@ class _March:
             gain = float(np.clip(conf.gain_filt * fall, 0.0, conf.gain_filt_max))
             self.equations.damp(gain, 1 / conf.n_step_filt, self.mean)
 
+    def _is_visc_step(self, i_step):
+        return i_step < _N_START or i_step % self.conf.n_step_visc == 0
+
     def step(self, i_step, cfl, new_matrix):
         """Solve for the change of the flow, and make it."""
         if new_matrix:
@@ -439,6 +472,9 @@ class _March:
         self.equations.add()
         if self.conf.gain_filt:
             self._damp(i_step, size)
+        # The turbulent viscosity only changes with the viscous terms
+        if self.transport and (new_matrix or self._is_visc_step(i_step)):
+            self.transport.step(cfl, new_matrix)
 
     def update_bconds(self, i_step):
         """As :meth:`ember.grid.Grid.update_bconds`, but for the mean flow held."""
@@ -463,7 +499,7 @@ class _March:
         grid, conf = self.grid, self.conf
         if new_matrix:
             grid.check_nan()  # Before the time step, which needs a speed of sound
-        if i_step < _N_START or i_step % conf.n_step_visc == 0:
+        if self._is_visc_step(i_step):
             grid.update_sources(conf.inviscid, conf.wall_law)
             for block, force in zip(grid, self.force):
                 force[:] = block.F_body_nd[..., 2]
@@ -557,13 +593,15 @@ class _Settling:
         self.turns = any(np.any(block.Omega) for block in grid)
         self.samples = []
         self.chunks = []  # The mean of each
+        self.scale = ()
         self.n_quiet = 0
 
-    def add(self, conv):
-        """Take in the monitors of one step."""
+    def add(self, conv, fields=None):
+        """Take in the monitors of one step, and those of fields with the scale of each."""
         rise = conv.s[1::2] - conv.s[::2]
         work = [conv.ho[-1] - conv.ho[0]] if self.turns else []
-        self.samples.append(np.concatenate(([np.mean(conv.mdot)], work, rise)))
+        fields, self.scale = fields or ((), ())
+        self.samples.append(np.concatenate(([np.mean(conv.mdot)], work, rise, fields)))
 
     def end_chunk(self):
         """Close a chunk; true if the flow has settled."""
@@ -576,7 +614,12 @@ class _Settling:
         now = np.mean(used[-self.n_mean :], axis=0)
         tol = np.full(now.size, self.tol)
         tol[: 1 + self.turns] *= _FAC_TOL_FLOW
-        quiet = (np.abs(now - was) < tol * np.abs(was)).all()
+        limit = tol * np.abs(was)
+        if len(self.scale):
+            # A field may have a mean of zero, or be zero throughout
+            tol_field = _FAC_TOL_FLOW * self.tol
+            limit[-len(self.scale) :] = tol_field * np.array(self.scale) + 1e-30
+        quiet = (np.abs(now - was) < limit).all()
         self.n_quiet = self.n_quiet + 1 if quiet else 0
         return self.n_quiet >= self.n_times
 
@@ -609,3 +652,26 @@ def _validate(grid):
                 f"Block {i} has {block.shape} nodes, and ImplicitSolver needs at least "
                 f"{_MIN_NODES} each way."
             )
+
+
+def _validate_transport(grid, transport):
+    """Check that the fields are there, with values for what comes in."""
+    if isinstance(transport.names, str):
+        raise TypeError(
+            f"Transport.names should be a tuple, as in ({transport.names!r},), not a string."
+        )
+    if grid.patches.mixing:
+        raise NotImplementedError("Transport equations do not cover mixing planes yet.")
+    for i, block in enumerate(grid):
+        for name in transport.names:
+            if name not in block.fields:
+                raise ValueError(
+                    f"Block {i} has no field {name!r} to solve for: give a first guess with "
+                    f"block.set_field({name!r}, value)."
+                )
+            for patch in block.patches.inlet:
+                if name not in patch.fields:
+                    raise ValueError(
+                        f"{patch} of block {i} has no value for the field {name!r}: give one "
+                        f"with patch.set_field({name!r}, value)."
+                    )

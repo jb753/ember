@@ -16,6 +16,11 @@ public API without a deprecation period.
 * Add ``Block.set_field`` and ``Block.fields``, to store nodal fields under names of your
   own. They go with the block through slices, copies, files, cuts, resampling and
   ``Grid.interp_from_grid``
+* Add ``ember.transport`` and ``ImplicitSolver.transport``, to solve for fields that the
+  flow carries along with it, with a diffusivity and a source of your own. Mixing planes
+  are not covered yet
+* Add ``InletPatch.set_field`` and ``InletPatch.fields``, the values of fields at an inlet
+* Keep ``Block.cells.mu_turb`` up to date during a march
 * Make ``Block.mu_turb`` a value at the nodes after a run of either solver, zero on
   viscous walls. It was the value of the cell after each node, and in a file saved by an
   earlier version still is, until the solver is run again

@@ -1239,10 +1239,10 @@ class Grid(_LabelledList):
         ----------
         src : Grid
             Source Grid providing the solution.
-        fields : bool, optional
+        fields : bool or sequence of str, optional
             Whether to interpolate the named :attr:`~ember.block.Block.fields` of the source
-            too. A solver that starts on coarser grids does not, as `src` then has only
-            what was resampled from this grid.
+            too, or the names of those to. A solver that starts on coarser grids does not, as `src` then has only
+            what was resampled from this grid, but for any that it has solved for.
 
         """
         for tgt_block, src_block in zip(self, src):
@@ -1649,6 +1649,7 @@ class Grid(_LabelledList):
                             law=law,
                             scratch=scratch,
                         )
+                    block._versions["_mu_turb_cell"] += 1
 
     @util.profile
     def update_timestep(

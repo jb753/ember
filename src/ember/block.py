@@ -1206,21 +1206,29 @@ class Block(ember._struct.StructuredData):
         flow = ("rho", "rhoVx", "rhoVr", "rhorVt", "rhoe")
         others = [(k,) for k in self._data_inds if k not in flow]
         # The radius is in the kinetic energy
-        for keys, depends in ((flow, (*flow, "r")), *((k, k) for k in others)):
-            versions = self._get_version(depends)
-            if done.get(keys) == versions or not any(map(self._versions.get, keys)):
+        depends = {k: k for k in others} | {flow: (*flow, "r")}
+        # A solver writes that of the cells themselves as it marches
+        mu_turb = ("mu_turb", "_mu_turb_cell")
+        depends["mu_turb",] = mu_turb
+        is_set = {k: bool(self._versions[k]) for k in self._data_inds}
+        is_set["mu_turb"] = any(self._get_version(mu_turb))
+        for keys in depends:
+            versions = self._get_version(depends[keys])
+            if done.get(keys) == versions or not any(map(is_set.get, keys)):
                 continue
             out = cells._get_data_by_keys(keys, raise_uninit=False, writeable=True)
             nodal = self._get_data_by_keys(keys, raise_uninit=False)
             if keys == flow:
                 r = self._get_data_by_keys(("r",), raise_uninit=False)
                 _cells.flow(nodal, self._u_nd_uninit, r, out)
+            elif keys == ("mu_turb",):
+                out[...] = self._mu_turb_cell_nd
             else:
                 _cells.average(nodal, out)
             done[keys] = versions
             for k in keys:
                 # Left unset if it is so on the nodes
-                cells._versions[k] += bool(self._versions[k])
+                cells._versions[k] += is_set[k]
 
         patches = cells._metadata["patches"]
         cells._metadata = {**self._metadata, "patches": patches}

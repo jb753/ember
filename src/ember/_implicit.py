@@ -1,7 +1,8 @@
 """The linear equations of the implicit solver, on the nodes of a multi-block grid.
 
 :class:`Equations` holds what :class:`~ember.implicit.ImplicitSolver` needs
-between steps. The flow stays in the blocks, whose own kernels give the residual.
+between steps, and :class:`TransportEquations` the same for fields that the flow
+carries. The flow stays in the blocks, whose own kernels give the residual.
 Only here are nodes that meet at a join one node, and the compiled code that solves
 for the change at every node is ``_implicit_c/implicit.c``, called through ctypes.
 
@@ -26,11 +27,17 @@ from pathlib import Path
 import numpy as np
 
 import ember.fortran
-from ember.grid import _SF2_MAX
+from ember.grid import _SF2_MAX, DivergenceError
 
 _NAME = "_implicit_kernels" + (sysconfig.get_config_var("EXT_SUFFIX") or ".so")
 _PATH = Path(__file__).with_name(_NAME)
 _lib = ctypes.CDLL(str(_PATH)) if _PATH.exists() else None
+
+_path = Path(__file__).with_name(_NAME.replace("implicit", "transport"))
+_transport_lib = ctypes.CDLL(str(_path))
+for _name in ("block_len", "entries", "reverse"):
+    getattr(_transport_lib, _name).restype = ctypes.c_int64
+_transport_lib.step.restype = ctypes.c_double
 
 _LONG = "collect merge face project rows number lines apart stretches targets rhs share"
 if _lib is not None:
@@ -60,6 +67,24 @@ class _Level(ctypes.Structure):
     """``Lev`` of the C: a coarse level."""
 
     _fields_ = _fields(_INT, "n") + _fields(_PTR, "st nb M D Di g x b r em")
+
+
+class _TransportLevel(ctypes.Structure):
+    """``Level`` of the C of transport."""
+
+    _fields_ = _fields(ctypes.c_int64, "n ncc") + _fields(
+        _PTR, "st nb g em cc M D Di x b r"
+    )
+
+
+class _TransportFine(ctypes.Structure):
+    """``Fine`` of the C of transport."""
+
+    _fields_ = (
+        _fields(ctypes.c_int64, "nb N np nl njc")
+        + _fields(_PTR, "shp p0 plane kind held g em rev jst jp tw te jc tm")
+        + _fields(_PTR, "m K D Di b x r prog")
+    )
 
 
 class _Halves(ctypes.Structure):
@@ -149,9 +174,9 @@ def _convert(arg):
     return arg
 
 
-def _call(name, *args):
+def _call(name, *args, lib=_lib):
     """Call a function of the C, whose reals are single and whose integers are 64-bit."""
-    return getattr(_lib, name)(*map(_convert, args))
+    return getattr(lib, name)(*map(_convert, args))
 
 
 def _check(ok, what):
@@ -837,3 +862,365 @@ class Equations:
         _call("least", *args, self.dt)
         self.dt /= self.n_cell_lane
         self.weight[:] = 1 / (self.dt * self.many_lane)
+
+
+class TransportEquations:
+    """Implicit equations for the fields of a :class:`~ember.transport.Transport`.
+
+    The unknowns are at the nodes, as for the flow, and the order of the sweeps and the
+    groups of the multigrid are those of its :class:`Equations`. The fields are solved for
+    one after another, each with a matrix of its own, and they are kept in the blocks.
+
+    Its links are the six along the lines of the mesh, though, and not those with all 26
+    nodes round it, in the matrix as in the balance. See ``_transport_c/transport.c`` for why, and for the balance at a node.
+
+    That is upwind to first order, and has the mass flow into the node
+    times the field there taken off: the mass balance of a flow is only ever zero with its
+    smoothing, and what is left of it would be a source of the field. So a uniform field
+    stays so in any flow.
+    """
+
+    def __init__(self, grid, equations, model):
+        """Set up for the grid and the :class:`Equations` of its flow.
+
+        Parameters
+        ----------
+        grid : Grid
+            Holds the flow, and the fields, whose values at joined nodes are made one.
+        equations : Equations
+            Those of the flow on `grid`. Its time step is read at each step.
+        model : Transport
+        """
+        self.blocks, self.model, self.equations = list(grid), model, equations
+        eq = equations
+        shape = np.array([b.shape for b in self.blocks], "i8")
+
+        # By place, with a gap before each block and after the last
+        gap = int((shape[:, 0] * (shape[:, 1] + 1)).max()) + 16
+        gap = (gap + 15) // 16 * 16
+        size = shape.prod(1)
+        self.place0 = gap + np.cumsum(np.r_[0, (size + gap + 15) // 16 * 16])
+        self.n_place = n_place = int(self.place0[-1])
+        self.place0 = self.place0[:-1]
+        self.to_place = np.concatenate(
+            [p + np.arange(n) for p, n in zip(self.place0, size)]
+        ).astype("i4")
+        self.lane = eq.lane[eq.ids]
+        self.many = eq.many[eq.ids].astype("f4")
+        self.held = np.ones(n_place, "u1")
+        self.held[self.to_place] = 0
+        group = np.full(n_place, -1, "i4")
+        group[self.to_place] = eq.levels[0]["g"][eq.ids]
+        self._set_up_inlets(grid)
+
+        # Nodes off the lines, by lane, with empty ones in between
+        own = slice(8 * eq.n_reg, None)
+        self.join_at, join = eq.copy_at, self.to_place[eq.copy]
+        kind = np.zeros(n_place, "u1")
+        kind[self.to_place] = 3 * (eq.off_line[eq.ids] == 0)  # Regular, and the first
+        kind[join[self.join_at[:-1][eq.sn[own] >= 0]]] = 2
+        plane = [(i, k) for i, n in enumerate(shape[:, 2]) for k in range(n)]
+
+        def new(n=1):
+            return _aligned(n * n_place, fill=0)
+
+        self.mass, self.diffusion = new(3), new(3)
+        self.diag, self.rhs, self.rate, self.field = (new() for _ in range(4))
+        arrays = {
+            "shp": shape,
+            "p0": self.place0.astype("i8"),
+            "plane": np.array(plane, "i4"),
+            "kind": kind,
+            "held": self.held,
+            "g": group,
+            "em": np.empty(3 * n_place, "i4"),
+            "jst": self.join_at,
+            "jp": join,
+            "jc": (8 * (eq.colour_chunk - eq.n_reg)).astype("i4"),
+            "te": np.empty(self.join_at.size, "i4"),
+            "m": self.mass,
+            "K": self.diffusion,
+            "D": self.diag,
+            "Di": new(),
+            "b": self.rhs,
+            "x": new(),
+            "r": new(),
+            "prog": np.zeros(16 * (len(plane) + 1), "i8"),
+        }
+        self._set_up_cusps(grid, eq, own)
+        arrays.update(tw=self.cusp_place, tm=self.cusp_mass)
+        self._set_up_shares(shape, eq)
+        self._set_up_levels(arrays, len(plane))
+        ni, nj = shape[:, 0], shape[:, 1]
+        self.n_scratch = max(
+            self._call("block_len", int(i), int(j)) for i, j in zip(ni, nj)
+        )
+        n_thread = self._call("threads")
+        self.scratch = _aligned(self.n_scratch * n_thread, fill=None)
+        self.versions = {}
+        for name in model.names:
+            # The functions of the model are to see one value a node, and those of inlets
+            self._read(name)
+            self._write(name)
+
+    @staticmethod
+    def _call(name, *args):
+        return _call(name, *args, lib=_transport_lib)
+
+    def _set_up_inlets(self, grid):
+        """Hold the nodes of the inlets, and keep the values they are to have."""
+        self.inlets = []
+        for i, block in enumerate(grid):
+            for patch in block.patches.inlet:
+                ijk = tuple(patch.get_ijk_node().reshape(-1, 3).T)
+                place = np.ravel_multi_index(ijk, block.shape, order="F")
+                self.inlets.append((patch, self.place0[i] + place))
+                node = self.equations.ids[self.equations.node0[i] + place]
+                hold = np.zeros(self.equations.n, "u1")
+                hold[node] = 1
+                self.held[self.to_place] |= hold[self.equations.ids]
+
+    def _set_up_cusps(self, grid, eq, own):
+        """For each lane off the lines the place over a cusp from it, and the area."""
+        twin, area = cusp_links(grid, eq.ids, eq.n)
+        node = eq.sn[own]
+        # A node at the end of a cusp is on both its sides
+        has = (node >= 0) & (twin[node] >= 0) & (eq.ids[twin[node]] != node)
+        self.cusp_lane = np.flatnonzero(has)
+        node = node[has]
+        # That of the flow is a quarter, for one of the four nodes that face each
+        self.cusp_area = 4 * area[node]
+        self.cusp_ends = self.to_place[eq.first[node]], self.to_place[twin[node]]
+        self.cusp_place = np.full(self.join_at.size, -1, "i4")
+        self.cusp_place[self.cusp_lane] = self.cusp_ends[1]
+        self.cusp_mass = np.zeros(self.join_at.size, "f4")
+
+    def _set_up_shares(self, shape, eq):
+        """Links between the same two nodes in more than one block, or end of a block."""
+        keys, links = [], []
+        for i, s in enumerate(shape):
+            node = eq.ids[eq.node0[i] : eq.node0[i + 1]]
+            place = np.flatnonzero(eq.many[node] > 1)
+            ijk = np.stack(np.unravel_index(place, s, order="F"))
+            for h, step in enumerate(np.eye(3, dtype=int)):
+                other = ijk + step[:, None]
+                inside = ((other >= 0) & (other < s[:, None])).all(0)
+                one = place[inside]
+                two = np.ravel_multi_index(tuple(other[:, inside]), s, order="F")
+                joined = eq.many[node[two]] > 1
+                one, two = one[joined], two[joined]
+                link = h * self.n_place + self.place0[i] + one
+                one, two = node[one].astype("i8"), node[two].astype("i8")
+                links.append(np.where(one < two, link, -1 - link))
+                keys.append(np.minimum(one, two) * eq.n + np.maximum(one, two))
+        links, keys = np.concatenate(links), np.concatenate(keys)
+        order = np.argsort(keys, kind="stable")
+        _, count = np.unique(keys, return_counts=True)
+        shared = np.repeat(count > 1, count)
+        self.share = links[order][shared].astype("i4")
+        self.share_at = np.cumsum(np.r_[0, count[count > 1]]).astype("i4")
+
+    def _set_up_levels(self, arrays, n_plane):
+        """Coarse levels on the rows of those of the flow, and what the C reads.
+
+        Each field has a matrix of its own there, kept from step to step.
+        """
+        eq = self.equations
+        levels = []
+        for i, old in enumerate(eq.levels[1:]):
+            n, n_link = old["st"].size - 1, old["nb"].size
+            level = {k: old.get(k) for k in ("st", "nb", "g", "em")}
+            level |= {k: _aligned(n + 8) for k in ("x", "b", "r")}
+            level |= {"cc": eq.colours[i]}
+            matrices = {
+                name: {"M": _aligned(n_link + 8), "D": _aligned(n + 8)}
+                | {"Di": _aligned(n + 8)}
+                for name in self.model.names
+            }
+            levels.append((n, eq.colours[i].size - 1, level, matrices))
+        rev = np.empty(levels[0][2]["nb"].size, "i4")
+        args = (levels[0][0], levels[0][2]["st"], levels[0][2]["nb"], rev)
+        _check(self._call("reverse", *args) == 0, "a link between groups is one way")
+        arrays["rev"] = rev
+        self.arrays, self.levels = arrays, levels  # For what the C has to outlive it
+        self.c_levels = {
+            name: (_TransportLevel * len(levels))(
+                *[
+                    _TransportLevel(
+                        n,
+                        n_colour,
+                        **{k: _convert(v) for k, v in (level | matrices[name]).items()},
+                    )
+                    for n, n_colour, level, matrices in levels
+                ]
+            )
+            for name in self.model.names
+        }
+        self.c_fine = _TransportFine(
+            nb=len(self.blocks),
+            N=self.n_place,
+            np=n_plane,
+            nl=self.join_at.size - 1,
+            njc=eq.colour_chunk.size - 1,
+            **{k: _address(v) for k, v in arrays.items()},
+        )
+        coarse = self.c_levels[self.model.names[0]]
+        args = (ctypes.byref(self.c_fine), coarse, arrays["em"], arrays["te"])
+        _check(self._call("entries", *args) == 0, "groups that meet have no link")
+
+    def _place(self, array, i):
+        """What is of block `i` in an array by place."""
+        block, start = self.blocks[i], int(self.place0[i])
+        out = array[start : start + block.size]
+        return out.reshape(block.shape, order="F")
+
+    def _read(self, name):
+        """Take the field from the blocks, and put the values of the inlets in."""
+        for i, block in enumerate(self.blocks):
+            self._place(self.field, i)[...] = block._get_data_by_keys((name,))
+        versions = [b._get_version(name) for b in self.blocks]
+        if versions != self.versions.get(name):
+            # It was set from outside, and may differ between places of a node
+            ids, n = self.equations.ids, self.equations.n
+            total = np.bincount(ids, self.field[self.to_place], n)
+            joined = self.many > 1
+            mean = total[ids[joined]] / self.many[joined]
+            self.field[self.to_place[joined]] = mean
+        for patch, place in self.inlets:
+            self.field[place] = patch.fields[name].ravel()
+
+    def _write(self, name):
+        for i, block in enumerate(self.blocks):
+            block._set_data_by_keys((name,), self._place(self.field, i))
+        self.versions[name] = [b._get_version(name) for b in self.blocks]
+
+    def _cusp_flow(self):
+        """Mass flow over the cusp into each node on one, of the mean of both sides."""
+        if not self.cusp_lane.size:
+            return
+        flux = np.empty((self.n_place, 3), "f4")
+        for i, b in enumerate(self.blocks):
+            U, r = b.conserved_nd, b.r_nd
+            turn = U[..., 3] / r - b.Omega_nd * r * U[..., 0]
+            for d, x in enumerate((U[..., 1], U[..., 2], turn)):
+                self._place(flux[:, d], i)[...] = x
+        one, two = self.cusp_ends
+        mass = 0.5 * ((flux[one] + flux[two]) * self.cusp_area).sum(1)
+        self.cusp_mass[self.cusp_lane] = mass
+
+    def _coefficients(self, block):
+        """Of each field on the cells of a block, in the units of the equations."""
+        names, cells = self.model.names, block.shape_cell
+        mass_rate = block.fluid.rhoV_ref / block.L_ref  # Per volume
+
+        def take(values, what, scale, least=None):
+            values = np.asarray(values, "f4")
+            _check_values(values, what, cells, least)
+            return np.asfortranarray(np.broadcast_to(values / scale, cells))
+
+        diffusivity = _by_name(self.model.diffusivity(block), names, "diffusivity")
+        source = _by_name(self.model.source(block), names, "source")
+        out = {}
+        for name in names:
+            mu = S = D = None
+            if name in diffusivity:
+                what = f"The diffusivity of {name!r}"
+                mu = take(diffusivity[name], what, block._mu_ref, 0)
+            if name in source:
+                S, D = source[name]
+                S = take(S, f"The source of {name!r}", mass_rate)
+                D = take(D, f"The sink rate of {name!r}", mass_rate, 0)
+            out[name] = mu, S, D
+        return out
+
+    def _assemble(self, name, coefs, first, coarse):
+        """The matrix and right-hand side of one field. The mass flows are for all.
+
+        `coarse` is whether to make the matrices of the coarse levels again too.
+        """
+        eq = self.equations
+        for i, b in enumerate(self.blocks):
+            mu, S, D = coefs[i][name]
+            at, cell = int(self.place0[i]), int(eq.cell0[i])
+            args = (*b.shape, b.conserved_nd, b.r_nd, b.dAi_nd, b.dAj_nd, b.dAk_nd)
+            args += (float(b.Omega_nd), eq.cell_shape[cell:], b.vol_nd, mu, S, D)
+            args += (_at(self.field, at), _at(self.rate, at), first, self.n_place)
+            out = (self.mass, self.diffusion, self.diag, self.rhs)
+            args += tuple(_at(x, at) for x in out)
+            self._call("block", *args, self.scratch, self.n_scratch)
+        if first:
+            args = (self.share_at.size - 1, self.share_at, self.share, self.mass)
+            self._call("share", *args)
+            self._cusp_flow()
+        n_level = len(self.levels) if coarse else 0
+        args = (ctypes.byref(self.c_fine), self.c_levels[name], n_level, self.field)
+        self._call("build", *args)
+
+    def get_monitors(self):
+        """Numbers that tell if the fields have settled, and the scale of each.
+
+        They are the mean of each field over all nodes, and over those of the outlets.
+        """
+        now, scale = [], []
+        for name in self.model.names:
+            fields = [b._get_data_by_keys((name,)) for b in self.blocks]
+            outlet = [p.block_view for b in self.blocks for p in b.patches.outlet]
+            outlet = [view._get_data_by_keys((name,)) for view in outlet]
+            size = np.sqrt(_mean([f**2 for f in fields]))
+            for x in (fields, outlet):
+                if x:
+                    now.append(_mean(x))
+                    scale.append(size)
+        return now, scale
+
+    def step(self, cfl, new_matrix):
+        """Move each field towards a steady balance with the flow as it is.
+
+        With `new_matrix` the time step and the coarse levels are made again, as is needed
+        at the first step.
+
+        Raises :class:`~ember.grid.DivergenceError` if that gives one that is not finite.
+        """
+        eq = self.equations
+        if new_matrix:
+            # The flow has a new time step only then
+            self.rate[self.to_place] = 1 / (cfl * eq.dt[self.lane] * self.many)
+        coefs = [self._coefficients(b) for b in self.blocks]
+        for i_name, name in enumerate(self.model.names):
+            self._read(name)
+            self._assemble(name, coefs, i_name == 0, new_matrix)
+            args = (ctypes.byref(self.c_fine), self.c_levels[name], len(self.levels))
+            size = self._call("step", *args, self.field)
+            if not np.isfinite(size):
+                raise DivergenceError(f"Transported field {name!r} is not finite.")
+            self._write(name)
+
+
+def _mean(arrays):
+    return sum(float(a.sum(dtype="f8")) for a in arrays) / sum(a.size for a in arrays)
+
+
+def _by_name(values, names, what):
+    """What a function of a model returned, with nothing in it that is not asked for."""
+    if not isinstance(values, dict) or not set(values) <= set(names):
+        given = list(values) if isinstance(values, dict) else type(values).__name__
+        raise ValueError(
+            f"Transport.{what} should return a dict by name, of {list(names)}, not {given}."
+        )
+    return values
+
+
+def _check_values(values, what, shape, least):
+    try:
+        np.broadcast_to(values, shape)
+    except ValueError:
+        raise ValueError(
+            f"{what} has shape {values.shape}, but the block has cells {shape}."
+        ) from None
+    # Both are false of a NaN
+    if not values.max() < np.inf or not values.min() > (
+        -np.inf if least is None else -1e-30
+    ):
+        raise ValueError(
+            f"{what} should be finite{'' if least is None else ' and not below zero'}."
+        )
