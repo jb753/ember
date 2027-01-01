@@ -68,7 +68,7 @@ def scratch_len(shape):
     return _call("force_len", *shape, lib=_lib)
 
 
-def shell(block, transport, Pr_turb, faces):
+def shell(block, transport, Pr_turb, faces, mu_turb=None):
     """Find tau and q in the cells at the ends of a block, for its neighbours.
 
     Parameters
@@ -81,9 +81,12 @@ def shell(block, transport, Pr_turb, faces):
     faces : sequence of Array or None
         As :attr:`ember.block.Block.tau_q_faces`, which this fills. None for an end
         that no neighbour needs.
+    mu_turb : Array, optional
+        Nondimensional turbulent viscosity of the cells, by default that of the mixing length.
     """
     fields = _fields(block, transport, Pr_turb)
-    _call("shell", *fields, *_halo(faces, block.shape), lib=_lib)
+    cells = tuple(n - 1 for n in block.shape)
+    _call("shell", *fields, *_halo(faces, block.shape), (mu_turb, cells), lib=_lib)
 
 
 def force(
@@ -97,6 +100,7 @@ def force(
     cusp=None,
     rows=0,
     scratch=None,
+    given=False,
 ):
     """Find the viscous force on all cells, and their turbulent viscosity.
 
@@ -110,7 +114,7 @@ def force(
     out : Array
         Force on the cells, of shape ``(ni-1, nj-1, nk-1, 4)``, written over.
     mu_turb : Array
-        Nondimensional turbulent viscosity of the cells, written over.
+        Nondimensional turbulent viscosity of the cells, written over unless it is `given`.
     law : int
         Of the wall: 0 for the curve fit and 1 for that of Reichardt.
     cusp : tuple of int, optional
@@ -119,6 +123,8 @@ def force(
         Most rows of cells in a panel, by default as many as suit the cache.
     scratch : Array, optional
         Memory of :func:`scratch_len` numbers.
+    given : bool
+        Take `mu_turb` as it is, and not the mixing length. Give it to :func:`shell` too.
     """
     cells = tuple(n - 1 for n in block.shape)
     if cusp is None:
@@ -133,6 +139,7 @@ def force(
         *cusp,
         law,
         rows,
+        int(given),
         (mu_turb, cells),
         (out, (*cells, 4)),
         *_scratch(scratch, scratch_len(block.shape)),

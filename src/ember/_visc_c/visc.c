@@ -8,7 +8,7 @@
  *   tau_xr = (mu + mu_t) (dVx/dr + dVr/dx) and so on,   q = -(kappa + mu_t cp / Pr_t) grad T
  *   mu_t = (1 - f) min(rho (0.41 d)^2 |curl V|, 3000 mu)
  *
- * with d the distance to the wall and f the laminar fraction. The normal stresses are only
+ * with d the distance to the wall and f the laminar fraction, or mu_t is given. The normal stresses are only
  * (mu + mu_t) dVx/dx, dVr/dr and dVt/(r dt): the solver has always left out their factor of
  * 2, Vr/r and -2/3 div V, which are small in a thin shear layer. A face has the mean tau and q of the cells beside it, and the flows through it are
  *
@@ -136,6 +136,7 @@ typedef struct {
     i64 law;
     float *halo[6]; /* tau and q beside the ends, (m, 9, n, 2): inside, then beyond */
     float *mut, *f;
+    i64 given; /* whether mut is, and is not to be found */
 } Block;
 
 /* p, or where n numbers from it would pass the end of an array, a copy of those there are. */
@@ -254,7 +255,8 @@ INLINE void means(const float *restrict E0, const float *restrict E1, i64 n, flo
         }
 }
 
-/* tau (xx, rr, tt, xr, xt, rt) and q of a run of cells, and their turbulent viscosity. */
+/* tau (xx, rr, tt, xr, xt, rt) and q of a run of cells, and their turbulent viscosity, which
+ * is read if it is given. */
 NOINLINE void stress(const Block *g, const float *restrict vols, i64 n, Work *restrict w, float *restrict mut)
 {
     const float len = 0.41f * 0.125f, prt = g->prt;
@@ -270,8 +272,13 @@ NOINLINE void stress(const Block *g, const float *restrict vols, i64 n, Work *re
         const v8 xr = G(VX, 1) - z * LD(w->all[VX] + i);
         const v8 w1 = G(VT, 1) - G(VR, 2), w2 = G(VX, 2) - G(VT, 0), w3 = G(VR, 0) - xr;
         const v8 curl = ivol * root(w1 * w1 + w2 * w2 + w3 * w3), d = LD(w->M[DIST] + i), mu = MEAN(MU);
-        const v8 mt = (1.0f - MEAN(LAM)) * larger(zero, lesser(MEAN(RHO) * (len * len * d * d) * curl, 3000.0f * mu));
-        put(mut + i, mt, n - i);
+        v8 mt;
+        if (g->given) {
+            mt = LD(mut + i);
+        } else {
+            mt = (1.0f - MEAN(LAM)) * larger(zero, lesser(MEAN(RHO) * (len * len * d * d) * curl, 3000.0f * mu));
+            put(mut + i, mt, n - i);
+        }
         ST(w->z + i, z);
         ST(w->visc + i, ivol * (mu + mt));
         ST(w->cond + i, -ivol * (MEAN(KAPPA) + mt * MEAN(CP) * prt));
@@ -551,11 +558,13 @@ static void walk(const Block *g, i64 j0, i64 j1, i64 k0, i64 k1, float *scr)
     float *recs = scr, *Ns = recs + row * nr, *Es = Ns + 2 * nr * nb * NNODE * WP;
     Work u, *const w = &u;
     float F[4 * WP], Fi[4 * SIDE], none[4 * WP], far[9 * WP], last[13] = {0};
-    float tv[WP], tA[3][3 * WP];
+    float tv[WP], tm[WP], tA[3][3 * WP];
 #define REC(j) (recs + row * ((j)-j0 + 1) + i0 * NREC)
 #define NODE(j, k) (Ns + NNODE * WP * (b + nb * ((j)-j0 + 1 + ((k)&1) * nr)))
 #define PAIR(j) (Es + NMEAN * WP * (b + nb * ((j)&1)))
 #define NODES(j, k) nodes(g, i0 + ni * (j) + nij * (k), n, NODE(j, k), PAIR(j))
+/* Where a run of cells has its turbulent viscosity, or is to put it if it is `own` */
+#define MUT(own) (g->given ? (float *)within(g->mut + cell, g->mut + nc, WP, tm) : (own) ? g->mut + cell : none)
 #define EACH_RUN for (i64 b = 0, i0 = 0, n; n = imin(WI, nci - i0), i0 < nci; i0 += WI, b++)
 #define AREAS(x, at, count, tmp) within(g->dA[x] + 3 * (at), g->dA[x] + 3 * (count), 3 * WP, tmp)
 #define AREA_I(j) AREAS(0, i0 + ni * ((j) + ncj * k), ni * ncj * nck, tA[0])
@@ -607,7 +616,7 @@ static void walk(const Block *g, i64 j0, i64 j1, i64 k0, i64 k1, float *scr)
                 }
                 means(PAIR(j), PAIR(j + 1), n, rec, w->M[0]);
                 gradients(N, rec, row, odd, n, w);
-                stress(g, within(g->vol + cell, g->vol + nc, WP, tv), n, w, own ? g->mut + cell : none);
+                stress(g, within(g->vol + cell, g->vol + nc, WP, tv), n, w, MUT(own));
                 if (mine && k > 0 && k >= k0)
                     near_k(w, n, rec, odd, g->om, store ? g->f + cell - nij_c : none, store ? nc : WP);
                 else
@@ -694,9 +703,9 @@ static void walk(const Block *g, i64 j0, i64 j1, i64 k0, i64 k1, float *scr)
 NOINLINE void shell_run(const Block *g, i64 i0, i64 j, i64 k, i64 n, float *out)
 {
     const i64 ni = g->ni, nci = ni - 1, ncj = g->nj - 1, nck = g->nk - 1, cell = i0 + nci * (j + ncj * k);
-    float N[4][NNODE * WP], E[4][NMEAN * WP], tA[3 * WP], tv[WP], rec[2 * WP * NREC], none[WP];
+    float N[4][NNODE * WP], E[4][NMEAN * WP], tA[3 * WP], tv[WP], tm[WP], rec[2 * WP * NREC], none[WP];
     const float *const rows[4] = {N[0], N[1], N[2], N[3]};
-    const i64 row = WP * NREC, nij_c = nci * ncj;
+    const i64 row = WP * NREC, nij_c = nci * ncj, nc = nij_c * nck;
     Work u, *const w = &u;
     for (int l = 0; l < 4; l++)
         nodes(g, i0 + ni * (j + (l & 1)) + ni * g->nj * (k + (l >> 1)), n, N[l], E[l]);
@@ -715,7 +724,7 @@ NOINLINE void shell_run(const Block *g, i64 i0, i64 j, i64 k, i64 n, float *out)
         EACH(x, 3) ST(w->A[x] + i, d[x]);
     }
     gradients(rows, rec, row, 0, n, w);
-    stress(g, within(g->vol + cell, g->vol + nij_c * nck, WP, tv), n, w, none);
+    stress(g, within(g->vol + cell, g->vol + nc, WP, tv), n, w, MUT(0));
     for (int m = 0; m < 9; m++)
         memcpy(out + m * WP, T(m), 4 * n);
 }
@@ -797,10 +806,11 @@ static void split(i64 ncj, i64 nck, i64 nt, i64 *w, i64 *np, i64 *nch)
     .solid = {si0, si1, sj0, sj1, sk0, sk1}
 
 /* tau and q in the cells at the ends of the block, to hi0 to hk1 where they are not null: the
- * cells themselves, and as beyond the block if it has no neighbour. */
-void shell(FIELDS, float *hi0, float *hi1, float *hj0, float *hj1, float *hk0, float *hk1)
+ * cells themselves, and as beyond the block if it has no neighbour. The turbulent viscosity
+ * mut(cells) is null for that of the mixing length. */
+void shell(FIELDS, float *hi0, float *hi1, float *hj0, float *hj1, float *hk0, float *hk1, float *mut)
 {
-    const Block b = {BLOCK, .halo = {hi0, hi1, hj0, hj1, hk0, hk1}}, *g = &b;
+    const Block b = {BLOCK, .halo = {hi0, hi1, hj0, hj1, hk0, hk1}, .mut = mut, .given = mut != 0}, *g = &b;
     const i64 nc[3] = {ni - 1, nj - 1, nk - 1};
     const int nt = nc[0] * nc[1] * nc[2] < OMP_MIN ? 1 : omp_get_max_threads();
 #pragma omp parallel num_threads(nt) if (nt > 1)
@@ -834,14 +844,14 @@ i64 force_len(i64 ni, i64 nj, i64 nk)
     return walk_len(ni, panel(ni, nj, 0));
 }
 
-/* The force f(cells, 4) on the cells, and their turbulent viscosity mut(cells). The tau and q
+/* The force f(cells, 4) on the cells, and their turbulent viscosity mut(cells) if not given. The tau and q
  * of the neighbours are in hi0 to hk1, null where there are none. The rows of a panel are at most `rows`, or as force_len has it for 0. */
 void force(FIELDS, const float *oi0, const float *oi1, const float *oj0, const float *oj1, const float *ok0,
            const float *ok1, float *hi0, float *hi1, float *hj0, float *hj1, float *hk0, float *hk1, i64 ic0, i64 ic1,
-           i64 jc0, i64 jc1, i64 law, i64 rows, float *mut, float *f, float *scr, float *pool, i64 lpool, i64 npool)
+           i64 jc0, i64 jc1, i64 law, i64 rows, i64 given, float *mut, float *f, float *scr, float *pool, i64 lpool, i64 npool)
 {
     const Block g = {BLOCK, .spin = {oi0, oi1, oj0, oj1, ok0, ok1}, .law = law,
-                     .halo = {hi0, hi1, hj0, hj1, hk0, hk1}, .mut = mut, .f = f};
+                     .halo = {hi0, hi1, hj0, hj1, hk0, hk1}, .mut = mut, .f = f, .given = given};
     const i64 ncj = nj - 1, nck = nk - 1, len = force_len(ni, nj, nk);
     i64 nt = imin(omp_get_max_threads(), lpool < len ? 1 : npool + 1), w = imin(panel(ni, nj, rows), panel(ni, nj, 0)), np, nch;
     if ((ni - 1) * ncj * nck < OMP_MIN)

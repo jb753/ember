@@ -500,7 +500,7 @@ class _March:
         if new_matrix:
             grid.check_nan()  # Before the time step, which needs a speed of sound
         if self._is_visc_step(i_step):
-            grid.update_sources(conf.inviscid, conf.wall_law)
+            grid.update_sources(conf.inviscid, conf.wall_law, conf.transport)
             for block, force in zip(grid, self.force):
                 force[:] = block.F_body_nd[..., 2]
         else:

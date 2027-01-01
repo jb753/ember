@@ -1,5 +1,6 @@
 /* Values and gradients at the cells of a block, from those at its nodes. Called by _cells.py
- * through ctypes. No solver uses it.
+ * through ctypes. Of the solvers only the implicit one uses it, for the model of Spalart and
+ * Allmaras at the end.
  *
  * All indices are from 0 and arrays are in Fortran order, components last, but for the areas,
  * which have them first and point up the grid lines.
@@ -17,6 +18,7 @@
  */
 #include <math.h>
 #include <stdint.h>
+#include <string.h>
 #ifdef _OPENMP
 #include <omp.h>
 #endif
@@ -222,6 +224,176 @@ void rates(i64 ni, i64 nj, i64 nk, const float *cons, const float *r, const floa
                 float *w = curl ? curl + at : none[0];
                 const i64 step = curl ? nc : RUN;
                 rates_row(n, &A, scale, low[0], high[0], low[1], high[1], w, w + step, w + 2 * step, rate ? rate + at : none[3]);
+            }
+        }
+    }
+}
+
+/* ---- The model of Spalart and Allmaras, in the units of the block. Its field N comes in others,
+ * in which one is `unit` of those here. */
+
+#define KAPPA 0.41f
+#define SIGMA (2.0f / 3.0f)
+#define CB1 0.1355f
+#define CB2 0.622f
+#define CW1 (CB1 / (KAPPA * KAPPA) + (1 + CB2) / SIGMA)
+#define CW2 0.3f
+#define CV1 7.1f
+#define CV1_3 (CV1 * CV1 * CV1)
+#define CW3_6 64.0f
+
+INLINE float fmaxi(float a, float b) { return a > b ? a : b; }
+
+/* Turbulent viscosity over that of the field, from N / nu */
+INLINE float fv1(float x) { return x * x * x / (x * x * x + CV1_3); }
+
+/* x^(-1/6) for x > 0, from a guess by its exponent and steps of Newton to rounding */
+INLINE float root6(float x)
+{
+    int32_t e;
+    memcpy(&e, &x, 4);
+    e = 1242471424 - e / 6;
+    float y;
+    memcpy(&y, &e, 4);
+#pragma GCC unroll 4
+    for (int m = 0; m < 4; m++) {
+        const float y3 = y * y * y;
+        y *= (7.0f - x * y3 * y3) * (1.0f / 6.0f);
+    }
+    return y;
+}
+
+/* Viscosity mu + rho N over sigma and turbulent viscosity, each times a scale, or left out if null */
+void spalart_visc(i64 ni, i64 nj, i64 nk, const float *rho, const float *mu, const float *lam, const float *field,
+                  float unit, float scale_G, float *G, float scale_mut, float *mut)
+{
+    const i64 nci = ni - 1, ncj = nj - 1, nck = nk - 1, nij = ni * nj;
+#pragma omp parallel for schedule(static) if (nci * ncj * nck >= OMP_MIN)
+    for (i64 k = 0; k < nck; k++)
+        for (i64 j = 0; j < ncj; j++)
+            for (i64 i0 = 0; i0 < nci; i0 += RUN) {
+                const i64 n = imin(RUN, nci - i0), at = i0 + ni * j + nij * k, cell = i0 + nci * (j + ncj * k);
+                const float *const x[4] = {rho + at, mu + at, lam + at, field + at};
+                float q[4][RUN];
+                for (int m = 0; m < 4; m++)
+                    average_row(n, x[m], x[m] + ni, x[m] + nij, x[m] + nij + ni, q[m]);
+                for (i64 i = 0; i < n; i++)
+                    q[3][i] = q[0][i] * unit * fmaxi(q[3][i], 0);
+                if (G)
+                    for (i64 i = 0; i < n; i++)
+                        G[cell + i] = scale_G / SIGMA * (q[1][i] + q[3][i]);
+                if (mut)
+                    for (i64 i = 0; i < n; i++)
+                        mut[cell + i] = scale_mut * (1 - q[2][i]) * q[3][i] * fv1(q[3][i] / q[1][i]);
+            }
+}
+
+/* What the source of a run of cells is from: means, the vorticity, the gradients of N and the
+ * density, and the friction velocity of any wall they are on */
+typedef struct {
+    float rho[RUN], mu[RUN], lam[RUN], dist[RUN], N[RUN], curl[3][RUN], rate[RUN], dN[3][RUN], drho[3][RUN], u_tau[RUN];
+} Terms;
+
+NOINLINE void spalart_row(i64 n, const Terms *R t, float scale_S, float scale_D, float *R S, float *R D)
+{
+    for (i64 i = 0; i < n; i++) {
+        const float rho = t->rho[i], nu = t->mu[i] / rho, N = fmaxi(t->N[i], 0), d = t->dist[i];
+        const float cx = t->curl[0][i], cr = t->curl[1][i], ct = t->curl[2][i];
+        const float curl = sqrtf(cx * cx + cr * cr + ct * ct), id2 = 1 / fmaxi(d * d, 1e-30f);
+        const float ikd2 = id2 / (KAPPA * KAPPA);
+
+        /* The vorticity of the model, and its rate with N. Both sides of every choice are found
+         * first, without which the loop is not vectorised */
+        const float x = N / nu, f = fv1(x), below = 1 / (1 + x * f), fv2 = 1 - x * below;
+        const float bend = 3 * x * f * (1 - f);
+        const float inner = curl + N * ikd2 * fv2, wall = t->u_tau[i] * sqrtf(ikd2), least = 0.3f * curl;
+        const float s = wall > 0 ? wall : inner;
+        const float w = s > least ? s : least;
+        const float rise = ikd2 * (fv2 - x * (1 - bend) * below * below);
+        const float off = wall > 0 ? 0 : rise, dw = s < least ? 0 : off;
+
+        /* The bound on r comes first where there is no vorticity */
+        const float r = N * ikd2 / fmaxi(w, 0.1f * N * ikd2 + 1e-30f), r3 = r * r * r, r6 = r3 * r3;
+        const float g = r + CW2 * (r6 - r), g3 = g * g * g, g6 = g3 * g3;
+        const float fw = g * root6((g6 + CW3_6) * (1 / (1 + CW3_6)));
+        /* Relative change of fw with that of N */
+        const float with = 1 - dw * N / fmaxi(w, 1e-30f), free = r < 9.99f ? with : 0;
+        const float steep = (r + CW2 * (6 * r6 - r)) / ((g6 * (1 / CW3_6) + 1) * fmaxi(g, 1e-30f)) * free;
+
+        const float gain = rho * (1 - t->lam[i]) * CB1, make = gain * w, use = rho * CW1 * fw * N * id2;
+        float same = 0, cross = 0;
+#pragma GCC unroll 3
+        for (int m = 0; m < 3; m++) {
+            same += t->dN[m][i] * t->dN[m][i];
+            cross += t->dN[m][i] * t->drho[m][i];
+        }
+        /* The last is as the diffusivity has the density in it */
+        S[i] = scale_S * ((make - use) * N + (CB2 * rho * same - (nu + N) * cross) * (1 / SIGMA));
+        D[i] = scale_D * fmaxi((2 + steep) * use - make - gain * dw * N, 0);
+    }
+}
+
+/* Friction velocity at a cell with a wall on a face of area dA, no less than what it has */
+INLINE void friction(float yplus, const float *R dA, float vol, float nu, float *R u_tau)
+{
+    const float area = sqrtf(dA[0] * dA[0] + dA[1] * dA[1] + dA[2] * dA[2]);
+    *u_tau = fmaxi(*u_tau, yplus * nu * area / vol);
+}
+
+/* Source of the field and the rate at which it falls as the field rises, each times a scale. y+ is
+ * that of the first nodes off the walls at each end along i, j and k, and zero if there is none. */
+void spalart(i64 ni, i64 nj, i64 nk, const float *cons, const float *r, const float *mu, const float *lam,
+             const float *dist, const float *field, const float *vol, const float *dAi, const float *dAj,
+             const float *dAk, const float *yi0, const float *yi1, const float *yj0, const float *yj1, const float *yk0,
+             const float *yk1, float unit, float scale_S, float scale_D, float *S, float *D)
+{
+    const i64 nci = ni - 1, ncj = nj - 1, nck = nk - 1, nij = ni * nj, nn = nij * nk, nc = nci * ncj * nck;
+#pragma omp parallel for schedule(static) if (nc >= OMP_MIN)
+    for (i64 k = 0; k < nck; k++) {
+        Row rows[2][2];
+        Terms t;
+        for (i64 i0 = 0; i0 < nci; i0 += RUN) {
+            const i64 n = imin(RUN, nci - i0);
+            LOAD(0, 0);
+            LOAD(0, 1);
+            for (i64 j = 0; j < ncj; j++) {
+                LOAD(j + 1, 0);
+                LOAD(j + 1, 1);
+                Row *low = rows[j & 1], *high = rows[!(j & 1)];
+                Faces A = faces(ni, nj, j, k, vol, dAi, dAj, dAk);
+                A.vol += i0, A.i += 3 * i0, A.j0 += 3 * i0, A.j1 += 3 * i0, A.k0 += 3 * i0, A.k1 += 3 * i0;
+                const i64 at = i0 + ni * j + nij * k, cell = i0 + nci * (j + ncj * k);
+#define CORNERS(x) (x) + at, (x) + at + ni, (x) + at + nij, (x) + at + nij + ni
+                rates_row(n, &A, 1, low[0], high[0], low[1], high[1], t.curl[0], t.curl[1], t.curl[2], t.rate);
+                average_row(n, CORNERS(cons), t.rho);
+                average_row(n, CORNERS(mu), t.mu);
+                average_row(n, CORNERS(lam), t.lam);
+                average_row(n, CORNERS(dist), t.dist);
+                average_row(n, CORNERS(field), t.N);
+                gradient_row(n, &A, unit, CORNERS(field), t.dN[0], t.dN[1], t.dN[2]);
+                gradient_row(n, &A, 1, CORNERS(cons), t.drho[0], t.drho[1], t.drho[2]);
+#undef CORNERS
+                for (i64 i = 0; i < n; i++) {
+                    t.N[i] *= unit;
+                    t.u_tau[i] = 0;
+                }
+#define WALL(i, y, dA) friction(y, dA, A.vol[i], t.mu[i] / t.rho[i], t.u_tau + (i))
+                if (i0 == 0)
+                    WALL(0, yi0[j + ncj * k], A.i);
+                if (i0 + n == nci)
+                    WALL(n - 1, yi1[j + ncj * k], A.i + 3 * n);
+                for (i64 i = 0; i < n; i++) {
+                    if (j == 0)
+                        WALL(i, yj0[i0 + i + nci * k], A.j0 + 3 * i);
+                    if (j == ncj - 1)
+                        WALL(i, yj1[i0 + i + nci * k], A.j1 + 3 * i);
+                    if (k == 0)
+                        WALL(i, yk0[i0 + i + nci * j], A.k0 + 3 * i);
+                    if (k == nck - 1)
+                        WALL(i, yk1[i0 + i + nci * j], A.k1 + 3 * i);
+                }
+#undef WALL
+                spalart_row(n, &t, scale_S, scale_D, S + cell, D + cell);
             }
         }
     }

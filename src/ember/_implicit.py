@@ -1160,10 +1160,12 @@ class TransportEquations:
             out[name] = mu, S, D
         return out
 
-    def _assemble(self, name, coefs, first, coarse):
-        """The matrix and right-hand side of one field. The mass flows are for all.
+    def _assemble(self, name, coefs, first):
+        """The matrices and right-hand side of one field. The mass flows are for all.
 
-        `coarse` is whether to make the matrices of the coarse levels again too.
+        Those of the coarse levels are made again each time too, unlike those of the flow. A
+        field can grow a hundredfold in a few steps, and its diffusivity with it, and coarse
+        levels from before that have too little, so their changes are far too large.
         """
         eq = self.equations
         for i, b in enumerate(self.blocks):
@@ -1180,8 +1182,8 @@ class TransportEquations:
             self._call("share", *args)
             self._cusp_flow()
         self.c_fine.held = _address(self.held[name])
-        n_level = len(self.levels) if coarse else 0
-        args = (ctypes.byref(self.c_fine), self.c_levels[name], n_level, self.field)
+        args = (ctypes.byref(self.c_fine), self.c_levels[name], len(self.levels))
+        args += (self.field,)
         self._call("build", *args)
 
     def get_monitors(self):
@@ -1204,8 +1206,7 @@ class TransportEquations:
     def step(self, cfl, new_matrix):
         """Move each field towards a steady balance with the flow as it is.
 
-        With `new_matrix` the time step and the coarse levels are made again, as is needed
-        at the first step.
+        With `new_matrix` the time step is made again, as is needed at the first step.
 
         Raises :class:`~ember.grid.DivergenceError` if that gives one that is not finite.
         """
@@ -1213,10 +1214,20 @@ class TransportEquations:
         if new_matrix:
             # The flow has a new time step only then
             self.rate[self.to_place] = 1 / (cfl * eq.dt[self.lane] * self.many)
-        coefs = [self._coefficients(b) for b in self.blocks]
+        try:
+            coefs = [self._coefficients(b) for b in self.blocks]
+        except ValueError:
+            # It is the model that is wrong only if what it was given is not
+            for b in self.blocks:
+                given = [b.conserved_nd, *(b.fields[x] for x in self.model.names)]
+                if not all(np.isfinite(x).all() for x in given):
+                    raise DivergenceError(
+                        "The flow or a field is not finite."
+                    ) from None
+            raise
         for i_name, name in enumerate(self.model.names):
             self._read(name)
-            self._assemble(name, coefs, i_name == 0, new_matrix)
+            self._assemble(name, coefs, i_name == 0)
             args = (ctypes.byref(self.c_fine), self.c_levels[name], len(self.levels))
             size = self._call("step", *args, _N_CYCLE, self.field)
             if not np.isfinite(size):

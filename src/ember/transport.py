@@ -30,7 +30,7 @@ flow::
     ImplicitSolver(n_step=1000, transport=Tracer()).run(grid)
     grid[0].fields["c"]
 
-The flow does not depend on the fields.
+The flow does not depend on the fields, but for a :meth:`Transport.mu_turb` that does.
 
 **Functions of a block.** They are called at each step, for each block, with the flow as it
 is then. What they return is at the cells, so read values from :attr:`Block.cells
@@ -53,8 +53,9 @@ Diffusion is between neighbours along the lines of the mesh. That leaves out par
 the lines are not at right angles, and is right near a wall, where a field changes
 mostly across it.
 
-**Turbulence.** :class:`SpalartAllmaras` is the equation of that model. So far it is solved
-for beside the flow, which takes its turbulent viscosity from a mixing length as before.
+**Turbulence.** :class:`SpalartAllmaras` is the model of that name, which then gives the flow
+its turbulent viscosity in place of the mixing length. A model of your own can do so with
+:meth:`Transport.mu_turb`.
 
 .. autosummary::
 
@@ -62,9 +63,7 @@ for beside the flow, which takes its turbulent viscosity from a mixing length as
    Transport
 """
 
-import numpy as np
-
-from ember import block_util
+from ember import _cells, _visc
 
 __all__ = ["SpalartAllmaras", "Transport"]
 
@@ -100,6 +99,20 @@ class Transport:
         del block
         return {}
 
+    def mu_turb(self, block):
+        """Turbulent viscosity that the flow is to have, at the cells of a block.
+
+        Parameters
+        ----------
+        block : Block
+
+        Returns
+        -------
+        Array or None
+            In kg/m/s, or None for that of the mixing length.
+        """
+        del block
+
     def source(self, block):
         r"""Source of each field at the cells of a block, and how fast it is used up.
 
@@ -128,12 +141,6 @@ class Transport:
         return {}
 
 
-_KAPPA, _SIGMA = 0.41, 2 / 3
-_CB1, _CB2 = 0.1355, 0.622
-_CW1 = _CB1 / _KAPPA**2 + (1 + _CB2) / _SIGMA
-_CW2, _CW3, _CV1 = 0.3, 2.0, 7.1
-
-
 class SpalartAllmaras(Transport):
     r"""The one-equation turbulence model of Spalart and Allmaras, without its trip terms.
 
@@ -147,13 +154,21 @@ class SpalartAllmaras(Transport):
 
     with the constants and functions of the `Turbulence Modeling Resource
     <https://tmbwg.github.io/turbmodels/spalart.html>`_, where it is SA-noft2. It is zero on
-    walls. An inlet with turbulent flow has three to five times :math:`\nu`::
+    walls. An inlet with turbulent flow has three to five times :math:`\nu`, which will do for a first
+    guess too::
 
         for block in grid:
             nu = block.mu / block.rho
             block.set_field("nu_sa", 3 * nu)
             for patch in block.patches.inlet:
                 patch.set_field("nu_sa", 3 * nu.mean())
+            for patch in block.patches.outlet:
+                patch.set_backflow_Po_To(P, To)  # P is the static pressure there
+
+    The last is for flow that turns back at an outlet, as it can near a wall in the first steps.
+    What comes in there depends on what is downstream, so the state is yours to choose. Fluid
+    at rest has the static pressure of the exit as its stagnation pressure. With that of the
+    main stream it is driven in as fast as the main stream goes out, and the march may fail.
 
     :math:`\tilde S` is the vorticity of the absolute velocity and a correction that makes it
     :math:`u_\tau/\kappa d` in the inner part of a boundary layer, down to the wall. In cells on a
@@ -168,71 +183,16 @@ class SpalartAllmaras(Transport):
     names = ("nu_sa",)
     at_wall = {"nu_sa": 0.0}  # noqa: RUF012
 
-    @staticmethod
-    def _get_nu_sa(cells):
-        """The field where it is above zero, as it may not be in the first steps."""
-        return np.maximum(cells.fields["nu_sa"], 0)
-
-    @staticmethod
-    def _get_strain(block, nu_sa, nu, d):
-        r"""The :math:`\tilde S` of production and destruction, and its rate with the field."""
-        curl = np.sqrt((block.vorticity**2).sum(-1))
-        x = nu_sa / nu
-        below = 1 + x * _get_fv1(x)
-        out = curl + nu_sa / (_KAPPA * d) ** 2 * (1 - x / below)
-        # The change of f_v1 with x is 3 x^2 c_v1^3 / (x^3 + c_v1^3)^2
-        bend = 3 * x**4 * _CV1**3 / (x**3 + _CV1**3) ** 2
-        rate = (1 - x / below - x * (1 - bend) / below**2) / (_KAPPA * d) ** 2
-        # By the friction velocity on walls, and in a corner that of the wall with the most
-        friction = np.zeros_like(out)
-        yplus = block_util.wall_yplus(block)
-        for axis, letter in enumerate("ijk"):
-            area = np.sqrt((getattr(block, f"dA{letter}") ** 2).sum(0))
-            for end, name in ((0, f"yplus_{letter}1"), (-1, f"yplus_n{letter}")):
-                cell = (*(slice(None),) * axis, end)
-                height = block.vol[cell] / area[cell]
-                found = yplus[name].reshape(height.shape) * nu[cell] / height
-                friction[cell] = np.maximum(friction[cell], found)
-        out = np.where(friction > 0, friction / (_KAPPA * d), out)
-        rate[(friction > 0) | (out < 0.3 * curl)] = 0
-        return np.maximum(out, 0.3 * curl), rate
-
     def diffusivity(self, block):
         """That of the laminar and turbulent flow together; see :meth:`Transport.diffusivity`."""
-        c = block.cells
-        return {"nu_sa": (c.mu + c.rho * self._get_nu_sa(c)) / _SIGMA}
+        field = block.fields["nu_sa"]
+        return {"nu_sa": _cells.spalart_visc(block, field, diffusivity=True)}
 
     def mu_turb(self, block):
-        r"""Turbulent viscosity :math:`\rho \tilde\nu f_{v1}` at the cells of a block [kg/m/s]."""
-        c = block.cells
-        nu_sa = self._get_nu_sa(c)
-        return (1 - c.fac_lam) * c.rho * nu_sa * _get_fv1(nu_sa * c.rho / c.mu)
+        r"""That of the model, :math:`\rho \tilde\nu f_{v1}`; see :meth:`Transport.mu_turb`."""
+        return _cells.spalart_visc(block, block.fields["nu_sa"])
 
     def source(self, block):
         """Production, destruction and the rest; see :meth:`Transport.source`."""
-        c = block.cells
-        rho, d, nu = c.rho, c.wdist, c.mu / c.rho
-        nu_sa = self._get_nu_sa(c)
-        S, dS = self._get_strain(block, nu_sa, nu, d)
-        # The bound on r comes first where there is no vorticity
-        r = nu_sa / np.maximum(S * (_KAPPA * d) ** 2, 0.1 * nu_sa + 1e-30)
-        g = r + _CW2 * (r**6 - r)
-        fw = g * ((1 + _CW3**6) / (g**6 + _CW3**6)) ** (1 / 6)
-        # Relative change of f_w with r, and of r with the field
-        steep = (r + _CW2 * (6 * r**6 - r)) / (g**6 / _CW3**6 + 1)
-        steep *= (
-            (1 - dS * nu_sa / np.maximum(S, 1e-30)) * (r < 9.99) / np.maximum(g, 1e-30)
-        )
-        make = rho * (1 - c.fac_lam) * _CB1 * S
-        use = rho * _CW1 * fw * nu_sa / d**2
-        grad = block.grad(block.fields["nu_sa"])
-        # The last is as the diffusivity has the density in it
-        rest = _CB2 * rho * (grad**2).sum(-1)
-        rest -= (nu + nu_sa) * (grad * block.grad(block.rho)).sum(-1)
-        turn = rho * (1 - c.fac_lam) * _CB1 * dS * nu_sa
-        D = np.maximum((2 + steep) * use - make - turn, 0)
-        return {"nu_sa": ((make - use) * nu_sa + rest / _SIGMA, D)}
-
-
-def _get_fv1(x):
-    return x**3 / (x**3 + _CV1**3)
+        yplus = _visc.yplus(block, (block.mu_nd, block.kappa_nd, block.cp_nd))
+        return {"nu_sa": _cells.spalart(block, block.fields["nu_sa"], yplus)}

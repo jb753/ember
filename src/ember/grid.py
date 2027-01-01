@@ -1578,7 +1578,7 @@ class Grid(_LabelledList):
                 )
 
     @util.profile
-    def update_sources(self, inviscid, wall_law="fit"):
+    def update_sources(self, inviscid, wall_law="fit", model=None):
         """Zero and rebuild the body force on every block of this grid level.
 
         Zeroes each ``block.F_body_nd`` and assembles into it the viscous shear
@@ -1603,6 +1603,9 @@ class Grid(_LabelledList):
         wall_law : {"fit", "reichardt"}
             Skin-friction law at no-slip walls; see
             :attr:`ember.solver.Solver.wall_law`.
+        model : ember.transport.Transport, optional
+            Gives the turbulent viscosity by its
+            :meth:`~ember.transport.Transport.mu_turb`, if that is not None.
 
         """
         # F_body_nd is a read-only cached buffer. Unlock it for the assembly below
@@ -1629,14 +1632,20 @@ class Grid(_LabelledList):
                         x if i in ends or (bid, i) in meets else None
                         for i, x in enumerate(faces)
                     ]
-                    work.append((block, transport, faces, scratch))
                     block._fill_transport_nd(*transport)
+                    found = None if model is None else model.mu_turb(block)
+                    given = found is not None
+                    mu_turb = block._mu_turb_cell_nd if given else None
+                    if given:
+                        with _unlocked(mu_turb):
+                            np.divide(found, block._mu_ref, out=mu_turb)
+                    work.append((block, transport, faces, scratch, given))
                     if any(x is not None for x in faces):
-                        _visc.shell(block, transport, _PR_TURB, faces)
+                        _visc.shell(block, transport, _PR_TURB, faces, mu_turb)
 
                 periodic.exchange_faces()
 
-                for block, transport, faces, scratch in work:
+                for block, transport, faces, scratch, given in work:
                     mu_turb = block._mu_turb_cell_nd
                     with _unlocked(mu_turb):
                         _visc.force(
@@ -1648,6 +1657,7 @@ class Grid(_LabelledList):
                             mu_turb,
                             law=law,
                             scratch=scratch,
+                            given=given,
                         )
                     block._versions["_mu_turb_cell"] += 1
 

@@ -258,7 +258,7 @@ def test_the_matrix_is_that_of_a_sum_over_cells(build):
     transport._read("c")
     transport.rate[transport.to_place] = 1 / (1e3 * eq.dt[transport.lane])
     transport.rate[transport.to_place] /= transport.many
-    transport._assemble("c", coefs, True, True)
+    transport._assemble("c", coefs, True)
     _, diag, rhs, flow = _rows(march)
 
     # What leaves a node by a link enters the other

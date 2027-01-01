@@ -1,4 +1,4 @@
-"""Tests for the equation of Spalart and Allmaras, solved for beside the flow.
+"""Tests for the model of Spalart and Allmaras.
 
 Test cases:
 - its terms cancel in a layer of constant stress, whose solution is known, down to the wall
@@ -6,13 +6,18 @@ Test cases:
 - the density in the diffusivity is allowed for
 - a developed channel is that of a solution in one dimension, in double precision and
   written apart from ember, on a mesh that resolves the walls and with a wall function
+- the field grows from next to nothing to that at a long time step, which is made only once
 - laminar regions make nothing and have no turbulent viscosity
-- a march of a duct settles with the field in bounds, and leaves the flow alone
+- the source is the same on any number of threads
+- the viscous force takes a turbulent viscosity that it is given, and the flow that of the model
+- a march of a duct settles with the field in bounds, to the same flow from two first guesses
+- a flow that is not finite is a march that has diverged, and not an error of the model
 """
 
+import ember.fortran
 import numpy as np
 import pytest
-from test_implicit import _duct
+from test_implicit import _cusped, _duct
 from test_transport import _march
 
 import ember.block
@@ -20,8 +25,9 @@ import ember.fluid
 import ember.grid
 import ember.patch
 from ember import _implicit
+from ember.cases import build_duct_grid
 from ember.implicit import ImplicitSolver
-from ember.transport import SpalartAllmaras
+from ember.transport import SpalartAllmaras, Transport
 
 pytestmark = pytest.mark.skipif(
     not _implicit.available(), reason="kernels are not built for this machine"
@@ -204,6 +210,21 @@ def test_a_channel_is_that_of_a_solution_in_one_dimension(Re, yplus, nk):
     assert error[1] < 0.16 * exact[1]
 
 
+def test_the_field_grows_from_a_low_guess_at_a_long_time_step():
+    """By a hundredfold in tens of steps, which the coarse levels have to keep up with."""
+    Re = 1000
+    grid, d = _between_walls(Re, 1.0, 65)
+    block = grid[0]
+    y, N, u = _channel(Re)
+    block.set_Vx(np.interp(d, y, u) * np.ones(block.shape))
+    transport = _march(grid, SpalartAllmaras()).transport
+    for i in range(80):
+        transport.step(1e4, i == 0)
+        field = block.fields["nu_sa"]
+        assert field.min() > -0.01 * N.max() and field.max() < 1.5 * N.max()
+    assert np.abs(field[-2, 2] - np.interp(d, y, N)).max() < 0.08 * N.max()
+
+
 def test_a_laminar_region_makes_no_turbulence():
     block = _duct()[0]
     block.set_field("nu_sa", 1e-3)
@@ -215,23 +236,91 @@ def test_a_laminar_region_makes_no_turbulence():
     assert np.all(model.source(block)["nu_sa"][0] < make)
 
 
-def test_a_march_settles_and_leaves_the_flow_alone():
+def test_threads_do_not_change_the_source():
+    pool = ember.fortran.omp_pool
+    before = int(pool.pool_nthreads())
+    block = _between_walls(5000, 30.0, 97, shape=(67, 5))[0][0]
+    block.set_Vx(50 * np.random.default_rng(0).random(block.shape))
+    found = []
+    try:
+        for n in (1, 3):
+            pool.pool_set_nthreads(n)
+            found.append(np.array(SpalartAllmaras().source(block)["nu_sa"]))
+    finally:
+        pool.pool_set_nthreads(before)
+    assert np.array_equal(*found)
+
+
+class _Given(Transport):
+    """A turbulent viscosity that is given, and no fields."""
+
+    def __init__(self, mu_turb):
+        self.given = mu_turb
+
+    def mu_turb(self, block):
+        return self.given
+
+
+@pytest.mark.parametrize("build", [_duct, _cusped, "periodic"])
+def test_the_force_takes_the_viscosity_it_is_given(build):
+    """That of the mixing length, which changes nothing, and then twice that."""
+    if build == "periodic":
+        grid = build_duct_grid(25 * 17 * 13, nj=17, nk=13, periodic_k="full")
+    else:
+        grid = build()
+    block = grid[0]
+    block.set_Vr(10 * np.random.default_rng(0).normal(size=block.shape))
+    grid.update_sources(False)
+    force = np.array(block.F_body_nd)
+    mixing = np.array(block.cells.mu_turb)
+    for model in (Transport(), _Given(mixing), _Given(2 * mixing)):
+        grid.update_sources(False, model=model)
+        error = np.abs(block.F_body_nd - force).max() / np.abs(force).max()
+        if model.mu_turb(block) is None or model.given is mixing:
+            assert error < 1e-6
+            assert np.allclose(block.cells.mu_turb, mixing)
+    assert error > 0.1
+    assert np.allclose(block.cells.mu_turb, 2 * mixing)
+
+
+def _ready(guess):
+    grid = _duct()
+    block = grid[0]
+    nu = float((block.mu / block.rho).mean())
+    block.set_field("nu_sa", guess * nu)
+    block.patches.inlet[0].set_field("nu_sa", 3 * nu)
+    return grid
+
+
+def test_a_march_settles_to_a_flow_with_the_viscosity_of_the_model():
     runs = []
-    for model in (None, SpalartAllmaras()):
-        grid = _duct()
+    for guess in (3, 100):
+        grid = _ready(guess)
         block = grid[0]
-        nu = float((block.mu / block.rho).mean())
-        block.set_field("nu_sa", 3 * nu)
-        block.patches.inlet[0].set_field("nu_sa", 3 * nu)
-        history = ImplicitSolver(n_step=60, n_levels=0, transport=model).run(grid)
-        assert not history.diverged
-        runs.append(np.array(block.conserved_nd))
-    assert np.array_equal(*runs)
-    block.set_field("nu_sa", 3 * nu)
-    solver = ImplicitSolver(n_step=2000, transport=SpalartAllmaras())
-    history = solver.run(grid)
-    field = np.array(block.fields["nu_sa"])
-    assert not history.diverged and history.i_step[-1] < 1900
-    assert field.min() > -0.01 * field.max() and field.max() < 1e3 * nu
-    solver.restart().run(grid)
-    assert np.abs(block.fields["nu_sa"] - field).max() < 0.02 * field.max()
+        solver = ImplicitSolver(
+            n_step=3000, tol_settle=1e-3, transport=SpalartAllmaras()
+        )
+        history = solver.run(grid)
+        assert not history.diverged and history.i_step[-1] < 2900
+        field = np.array(block.fields["nu_sa"])
+        assert field.min() > -0.01 * field.max()
+        runs.append((np.array(block.Vx), field))
+        grid.update_sources(False, model=SpalartAllmaras())
+        model = SpalartAllmaras().mu_turb(block)
+        assert np.allclose(block.cells.mu_turb, model)
+    (V, field), (V_other, other) = runs
+    assert np.abs(V - V_other).max() < 0.01 * V.max()
+    assert np.abs(field - other).max() < 0.02 * field.max()
+    plain = _ready(3)
+    ImplicitSolver(n_step=3000).run(plain)
+    assert np.abs(V - plain[0].Vx).max() > 0.02 * V.max()
+
+
+def test_a_flow_that_is_not_finite_is_one_that_diverged(monkeypatch):
+    grid = _ready(3)
+    transport = _march(grid, SpalartAllmaras()).transport
+    flow = np.array(grid[0].conserved_nd)
+    flow[3, 3, 3] = np.nan
+    monkeypatch.setattr(type(grid[0]), "conserved_nd", flow)
+    with pytest.raises(ember.grid.DivergenceError):
+        transport.step(1e3, True)
