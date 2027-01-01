@@ -7,6 +7,8 @@ Test cases:
 - a developed channel is that of a solution in one dimension, in double precision and
   written apart from ember, on a mesh that resolves the walls and with a wall function
 - the field grows from next to nothing to that at a long time step, which is made only once
+- the stress of cells on walls is that on the wall, whatever the flow slips by there
+- a solver with a wall function other than that of the model is an error
 - laminar regions make nothing and have no turbulent viscosity
 - the source is the same on any number of threads
 - the viscous force takes a turbulent viscosity that it is given, and the flow that of the model
@@ -24,7 +26,8 @@ import ember.block
 import ember.fluid
 import ember.grid
 import ember.patch
-from ember import _implicit
+from ember import _cells, _implicit
+from ember.block_util import wall_yplus
 from ember.cases import build_duct_grid
 from ember.implicit import ImplicitSolver
 from ember.transport import SpalartAllmaras, Transport
@@ -225,6 +228,75 @@ def test_the_field_grows_from_a_low_guess_at_a_long_time_step():
     assert np.abs(field[-2, 2] - np.interp(d, y, N)).max() < 0.08 * N.max()
 
 
+@pytest.mark.parametrize("yplus, slip", [(1.0, 0.4), (30.0, 0.8), (100.0, 0.9)])
+def test_the_stress_of_cells_on_walls_is_that_of_the_wall(yplus, slip):
+    """Only there is the viscosity not that of the field."""
+    Re = 5000
+    grid, d = _between_walls(Re, yplus, 65)
+    block = grid[0]
+    y, N, u = _channel(Re)
+    V = np.interp(d, y, u)
+    V[[0, -1]] = slip * V[1]
+    block.set_Vx(V * np.ones(block.shape))
+    block.set_field("nu_sa", np.interp(d, y, N) * np.ones(block.shape))
+    found = SpalartAllmaras().mu_turb(block)
+    plain = _cells.spalart_visc(block, block.fields["nu_sa"])
+    assert np.array_equal(found[:, :, 1:-1], plain[:, :, 1:-1])
+    both = wall_yplus(block, wall_law="spalart")
+    for k, name in ((0, "yplus_k1"), (-1, "yplus_nk")):
+        u_tau = both[name].squeeze() / Re / d[1]
+        rate = np.asarray(block.strain_rate)[:, :, k]
+        stress = (np.asarray(block.cells.mu)[:, :, k] + found[:, :, k]) * rate
+        wall = np.asarray(block.cells.rho)[:, :, k] * u_tau**2
+        assert np.allclose(stress, wall, rtol=2e-3)
+
+
+def test_every_wall_of_a_duct_sets_the_viscosity_of_its_cells():
+    """Against the same in numpy, in a flow with no symmetry. A corner takes the greater stress."""
+    grid = _duct()
+    block = grid[0]
+    rng = np.random.default_rng(0)
+    block.set_Vx(block.Vx * rng.uniform(0.5, 1.0, block.shape))
+    block.set_field("nu_sa", 1e-3)
+    block.set_fac_lam(0.3)
+    found = SpalartAllmaras().mu_turb(block)
+    both = wall_yplus(block, wall_law="spalart")
+    cells, per = block.cells, np.zeros(found.shape)
+    for axis, ends in ((1, ("j1", "nj")), (2, ("k1", "nk"))):
+        area = np.linalg.norm(getattr(block, f"dA{'ijk'[axis]}"), axis=0)
+        for end, name in enumerate(ends):
+            at = [slice(None)] * 3
+            at[axis] = -end
+            at = tuple(at)
+            y = both[f"yplus_{name}"].reshape(per[at].shape)
+            assert (y > 0).all()
+            per[at] = np.maximum(per[at], y * area[at] / np.asarray(block.vol)[at])
+    rho, mu = np.asarray(cells.rho), np.asarray(cells.mu)
+    u_tau = per * mu / rho
+    want = rho * u_tau**2 / np.asarray(block.strain_rate) - mu
+    most = 10 * (mu + KAPPA * rho * u_tau * 2 * np.asarray(cells.wdist))
+    on = per > 0
+    assert np.allclose(found[on], 0.7 * np.clip(want, 0, most)[on], rtol=1e-3)
+
+
+def test_the_viscosity_of_cells_on_walls_is_limited():
+    """Where the flow slips so far that there is no strain to give the stress of the wall."""
+    grid, _ = _between_walls(5000, 30.0, 65)
+    block = grid[0]
+    block.set_Vx(10.0)
+    block.set_field("nu_sa", 0.0)
+    found = np.asarray(SpalartAllmaras().mu_turb(block) / block.cells.mu)[:, :, 0]
+    both = wall_yplus(block, wall_law="spalart")["yplus_k1"].squeeze()
+    assert np.allclose(found, 10 * (1 + KAPPA * both), rtol=0.01)
+
+
+@pytest.mark.parametrize("law", [{}, {"wall_law": "reichardt"}])
+def test_another_wall_function_is_an_error(law):
+    with pytest.raises(ValueError, match="SpalartAllmaras needs wall_law='spalart'"):
+        ImplicitSolver(n_step=1, transport=SpalartAllmaras(), **law)
+    ImplicitSolver(n_step=1, transport=Transport(), **law)
+
+
 def test_a_laminar_region_makes_no_turbulence():
     block = _duct()[0]
     block.set_field("nu_sa", 1e-3)
@@ -245,7 +317,9 @@ def test_threads_do_not_change_the_source():
     try:
         for n in (1, 3):
             pool.pool_set_nthreads(n)
-            found.append(np.array(SpalartAllmaras().source(block)["nu_sa"]))
+            model = SpalartAllmaras()
+            terms = *model.source(block)["nu_sa"], model.mu_turb(block)
+            found.append(np.array(terms))
     finally:
         pool.pool_set_nthreads(before)
     assert np.array_equal(*found)
@@ -298,7 +372,10 @@ def test_a_march_settles_to_a_flow_with_the_viscosity_of_the_model():
         grid = _ready(guess)
         block = grid[0]
         solver = ImplicitSolver(
-            n_step=3000, tol_settle=1e-3, transport=SpalartAllmaras()
+            n_step=3000,
+            tol_settle=1e-3,
+            transport=SpalartAllmaras(),
+            wall_law="spalart",
         )
         history = solver.run(grid)
         assert not history.diverged and history.i_step[-1] < 2900

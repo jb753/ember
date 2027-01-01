@@ -333,11 +333,75 @@ NOINLINE void spalart_row(i64 n, const Terms *R t, float scale_S, float scale_D,
     }
 }
 
-/* Friction velocity at a cell with a wall on a face of area dA, no less than what it has */
-INLINE void friction(float yplus, const float *R dA, float vol, float nu, float *R u_tau)
+/* Friction velocity over nu at a cell with a wall on a face of area dA, no less than what it has */
+INLINE void friction(float yplus, const float *R dA, float vol, float *R out)
 {
     const float area = sqrtf(dA[0] * dA[0] + dA[1] * dA[1] + dA[2] * dA[2]);
-    *u_tau = fmaxi(*u_tau, yplus * nu * area / vol);
+    *out = fmaxi(*out, yplus * area / vol);
+}
+
+/* The same for a run of n cells from i0, zero for those on no wall. Returns whether any is. y is y+
+ * at the first nodes off the walls at each end along i, j and k, and zero if there is none. */
+INLINE int friction_row(i64 n, i64 i0, i64 j, i64 k, i64 nci, i64 ncj, i64 nck, const float *const *y, const Faces *A, float *R out)
+{
+    for (i64 i = 0; i < n; i++)
+        out[i] = 0;
+    if (i0 == 0)
+        friction(y[0][j + ncj * k], A->i, A->vol[0], out);
+    if (i0 + n == nci)
+        friction(y[1][j + ncj * k], A->i + 3 * n, A->vol[n - 1], out + n - 1);
+    const float *const at[4] = {j == 0 ? y[2] + i0 + nci * k : 0, j == ncj - 1 ? y[3] + i0 + nci * k : 0,
+                                k == 0 ? y[4] + i0 + nci * j : 0, k == nck - 1 ? y[5] + i0 + nci * j : 0};
+    const float *const dA[4] = {A->j0, A->j1, A->k0, A->k1};
+    for (int m = 0; m < 4; m++)
+        if (at[m])
+            for (i64 i = 0; i < n; i++)
+                friction(at[m][i], dA[m] + 3 * i, A->vol[i], out + i);
+    int any = 0;
+    for (i64 i = 0; i < n; i++)
+        any |= out[i] > 0;
+    return any;
+}
+
+/* Turbulent viscosity of cells on walls, by which their stress is that on the wall. The flow slips
+ * on wall nodes, so their strain rate is too low for the viscosity of the model. The stress on the
+ * next faces, a mean of two cells, was then right only if that of the next cells was too high. It
+ * is limited, for where the flow separates, to a part of what it has at the far side of the cell. */
+#define WALL_MOST 10.0f
+void spalart_wall(i64 ni, i64 nj, i64 nk, const float *cons, const float *r, const float *mu, const float *lam,
+                  const float *dist, const float *vol, const float *dAi, const float *dAj, const float *dAk,
+                  const float *yi0, const float *yi1, const float *yj0, const float *yj1, const float *yk0,
+                  const float *yk1, float scale_mut, float *mut)
+{
+    const i64 nci = ni - 1, ncj = nj - 1, nck = nk - 1, nij = ni * nj, nn = nij * nk;
+    const float *const y[6] = {yi0, yi1, yj0, yj1, yk0, yk1};
+#pragma omp parallel for schedule(static) if (nci * ncj * nck >= OMP_MIN)
+    for (i64 k = 0; k < nck; k++)
+        for (i64 j = 0; j < ncj; j++)
+            for (i64 i0 = 0; i0 < nci; i0 += RUN) {
+                const i64 n = imin(RUN, nci - i0), at = i0 + ni * j + nij * k, cell = i0 + nci * (j + ncj * k);
+                Faces A = faces(ni, nj, j, k, vol, dAi, dAj, dAk);
+                A.vol += i0, A.i += 3 * i0, A.j0 += 3 * i0, A.j1 += 3 * i0, A.k0 += 3 * i0, A.k1 += 3 * i0;
+                float slope[RUN], q[4][RUN], none[3][RUN], rate[RUN];
+                if (!friction_row(n, i0, j, k, nci, ncj, nck, y, &A, slope))
+                    continue;
+                const float *const x[4] = {cons + at, mu + at, lam + at, dist + at};
+                for (int m = 0; m < 4; m++)
+                    average_row(n, x[m], x[m] + ni, x[m] + nij, x[m] + nij + ni, q[m]);
+                Row rows[2][2];
+                for (int b = 0; b < 2; b++)
+                    for (int c = 0; c < 2; c++)
+                        velocity_row(n + 1, nn, cons + at + ni * b + nij * c, r + at + ni * b + nij * c, rows[b][c]);
+                rates_row(n, &A, 1, rows[0][0], rows[1][0], rows[0][1], rows[1][1], none[0], none[1], none[2], rate);
+                for (i64 i = 0; i < n; i++) {
+                    if (slope[i] <= 0)
+                        continue;
+                    const float u_tau = slope[i] * q[1][i] / q[0][i];
+                    const float most = WALL_MOST * (q[1][i] + KAPPA * q[0][i] * u_tau * 2 * q[3][i]);
+                    const float want = q[0][i] * u_tau * u_tau / fmaxi(rate[i], 1e-30f) - q[1][i];
+                    mut[cell + i] = scale_mut * (1 - q[2][i]) * fmaxi(want < most ? want : most, 0);
+                }
+            }
 }
 
 /* Source of the field and the rate at which it falls as the field rises, each times a scale. y+ is
@@ -348,6 +412,7 @@ void spalart(i64 ni, i64 nj, i64 nk, const float *cons, const float *r, const fl
              const float *yk1, float unit, float scale_S, float scale_D, float *S, float *D)
 {
     const i64 nci = ni - 1, ncj = nj - 1, nck = nk - 1, nij = ni * nj, nn = nij * nk, nc = nci * ncj * nck;
+    const float *const y[6] = {yi0, yi1, yj0, yj1, yk0, yk1};
 #pragma omp parallel for schedule(static) if (nc >= OMP_MIN)
     for (i64 k = 0; k < nck; k++) {
         Row rows[2][2];
@@ -373,26 +438,11 @@ void spalart(i64 ni, i64 nj, i64 nk, const float *cons, const float *r, const fl
                 gradient_row(n, &A, unit, CORNERS(field), t.dN[0], t.dN[1], t.dN[2]);
                 gradient_row(n, &A, 1, CORNERS(cons), t.drho[0], t.drho[1], t.drho[2]);
 #undef CORNERS
+                friction_row(n, i0, j, k, nci, ncj, nck, y, &A, t.u_tau);
                 for (i64 i = 0; i < n; i++) {
                     t.N[i] *= unit;
-                    t.u_tau[i] = 0;
+                    t.u_tau[i] *= t.mu[i] / t.rho[i];
                 }
-#define WALL(i, y, dA) friction(y, dA, A.vol[i], t.mu[i] / t.rho[i], t.u_tau + (i))
-                if (i0 == 0)
-                    WALL(0, yi0[j + ncj * k], A.i);
-                if (i0 + n == nci)
-                    WALL(n - 1, yi1[j + ncj * k], A.i + 3 * n);
-                for (i64 i = 0; i < n; i++) {
-                    if (j == 0)
-                        WALL(i, yj0[i0 + i + nci * k], A.j0 + 3 * i);
-                    if (j == ncj - 1)
-                        WALL(i, yj1[i0 + i + nci * k], A.j1 + 3 * i);
-                    if (k == 0)
-                        WALL(i, yk0[i0 + i + nci * j], A.k0 + 3 * i);
-                    if (k == nck - 1)
-                        WALL(i, yk1[i0 + i + nci * j], A.k1 + 3 * i);
-                }
-#undef WALL
                 spalart_row(n, &t, scale_S, scale_D, S + cell, D + cell);
             }
         }

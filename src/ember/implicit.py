@@ -190,7 +190,8 @@ class ImplicitSolver(BaseSolver):
     """Skip viscous terms."""
 
     wall_law: str = "fit"
-    """Wall function. As :attr:`ember.solver.Solver.wall_law`."""
+    """Wall function. As :attr:`ember.solver.Solver.wall_law`. Has to be that of
+    :attr:`transport`, if it asks for one."""
 
     dampin: float = 25.0
     """Limit on changes far above the mean; 0 for none. As
@@ -260,6 +261,12 @@ class ImplicitSolver(BaseSolver):
         if not isinstance(self.transport, Transport | None):
             raise TypeError(
                 f"transport must be an instance of Transport, got {self.transport!r}."
+            )
+        needs = None if self.transport is None else self.transport.wall_law
+        if needs is not None and self.wall_law != needs:
+            raise ValueError(
+                f"{type(self.transport).__name__} needs wall_law={needs!r}, which has the "
+                f"velocity profile of its own near a wall, got {self.wall_law!r}."
             )
         for name in ("cfl", "cfl_start"):
             if not getattr(self, name) > 0:

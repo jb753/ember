@@ -3,7 +3,7 @@
 The compiled code is a library of its own, called through ctypes. :func:`average` and
 :func:`flow` give the values of :attr:`ember.block.Block.cells`, :func:`gradient` is for
 :meth:`ember.block.Block.grad`, and :func:`rates` for the vorticity and the strain rate.
-:func:`spalart` and :func:`spalart_visc` are for :class:`ember.transport.SpalartAllmaras`.
+:func:`spalart`, :func:`spalart_visc` and :func:`spalart_wall` are for :class:`ember.transport.SpalartAllmaras`.
 
 Every function writes to an array that it is given, in single precision and Fortran order.
 What they read may be in any order, as in a view of a block, and is copied if it has to be.
@@ -27,6 +27,7 @@ for _name in (
     "rates",
     "spalart",
     "spalart_visc",
+    "spalart_wall",
 ):
     getattr(_lib, _name).restype = None
 
@@ -109,6 +110,12 @@ def _units(block):
     return 1 / unit, rate * unit, rate
 
 
+def _on_walls(shape, yplus):
+    """What is on the faces at each end, with its shape."""
+    ni, nj, nk = _cells(shape)
+    return zip(yplus, [(nj, nk)] * 2 + [(ni, nk)] * 2 + [(ni, nj)] * 2)
+
+
 def spalart(block, field, yplus):
     """Source and sink rate of the model of Spalart and Allmaras, as its class gives them.
 
@@ -120,9 +127,8 @@ def spalart(block, field, yplus):
     yplus : sequence of Array
         From :func:`ember._visc.yplus`.
     """
-    shape = ni, nj, nk = block.shape
+    shape = block.shape
     nodal = (block.r_nd, block.mu_nd, block.fac_lam, block.wdist_nd, field)
-    ends = [(nj - 1, nk - 1)] * 2 + [(ni - 1, nk - 1)] * 2 + [(ni - 1, nj - 1)] * 2
     out = [np.empty(_cells(shape), np.float32, order="F") for _ in range(2)]
     _call(
         "spalart",
@@ -130,7 +136,7 @@ def spalart(block, field, yplus):
         _nodal(block.conserved_nd, (*shape, 5)),
         *(_nodal(x, shape) for x in nodal),
         *_geometry(block),
-        *zip(yplus, ends),
+        *_on_walls(shape, yplus),
         *_units(block),
         *((x, x.shape) for x in out),
     )
@@ -156,3 +162,28 @@ def spalart_visc(block, field, diffusivity=False):
         both[1],
     )
     return out[0]
+
+
+def spalart_wall(block, yplus, mu_turb):
+    """Set the turbulent viscosity of cells on walls so that their stress is that of the wall.
+
+    Parameters
+    ----------
+    block : Block
+    yplus : sequence of Array
+        From :func:`ember._visc.yplus`.
+    mu_turb : Array
+        From :func:`spalart_visc`. Changed in place.
+    """
+    shape = block.shape
+    nodal = (block.r_nd, block.mu_nd, block.fac_lam, block.wdist_nd)
+    _call(
+        "spalart_wall",
+        shape,
+        _nodal(block.conserved_nd, (*shape, 5)),
+        *(_nodal(x, shape) for x in nodal),
+        *_geometry(block),
+        *_on_walls(shape, yplus),
+        block._mu_ref,
+        (mu_turb, mu_turb.shape),
+    )

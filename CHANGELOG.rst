@@ -19,6 +19,11 @@ public API without a deprecation period.
 * Add ``ember.transport`` and ``ImplicitSolver.transport``, to solve for fields that the
   flow carries along with it, with a diffusivity and a source of your own. Mixing planes
   are not covered yet
+* Add :class:`ember.transport.SpalartAllmaras`, the turbulence model of that name, to use in
+  ``ImplicitSolver`` in place of the mixing length. A model of your own can give the flow its
+  turbulent viscosity too
+* Add ``"spalart"`` to :attr:`ember.solver.Solver.wall_law`, the velocity profile that the model
+  of Spalart and Allmaras has near a wall. That model needs it, and is an error without
 * Add ``InletPatch.set_field`` and ``InletPatch.fields``, the values of fields at an inlet
 * Keep ``Block.cells.mu_turb`` up to date during a march
 * Make ``Block.mu_turb`` a value at the nodes after a run of either solver, zero on

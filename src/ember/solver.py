@@ -513,16 +513,19 @@ class Solver(BaseSolver):
     viscous limit to recover the inviscid stable CFL."""
 
     wall_law: str = "fit"
-    """Skin-friction law at no-slip walls, ``"fit"`` or ``"reichardt"``.
+    """Skin-friction law at no-slip walls, ``"fit"``, ``"reichardt"`` or ``"spalart"``.
 
-    Both give the wall shear stress from the Reynolds number of the
+    All give the wall shear stress from the Reynolds number of the
     wall-adjacent cell, on the velocity at the first off-wall node. ``"fit"``
     is a curve fit in ``ln(Re)``, switching to the laminar ``cf = 2/Re`` at
     ``y+ = 11.3``; it follows the log law to a few percent above ``y+ = 30``
     but reads up to 25% low in the buffer layer just above the switch.
     ``"reichardt"`` inverts Reichardt's law, one expression from the viscous
     sublayer through the buffer layer to the log layer, at the cost of two
-    Newton steps per wall face. Pass the same law to
+    Newton steps per wall face. ``"spalart"`` does so with the profile of the
+    model of Spalart and Allmaras in a layer of constant stress. It is for
+    :class:`ember.transport.SpalartAllmaras`, and has 4 to 6% more friction
+    than the others in the log layer. Pass the same law to
     :func:`ember.block_util.wall_yplus` for consistent y+."""
 
     sf_resid: float = 1.0

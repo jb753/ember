@@ -119,7 +119,10 @@ def _box(
 
 def _march(grid, model):
     """A march that has the matrix of the flow as it is."""
-    march = implicit._March(grid, ImplicitSolver(n_step=1, transport=model))
+    march = implicit._March(
+        grid,
+        ImplicitSolver(n_step=1, transport=model, wall_law=model.wall_law or "fit"),
+    )
     grid.update_sources(False)
     grid.update_timestep(rf=1.0, add_sources=True)
     march.equations.update_timestep()

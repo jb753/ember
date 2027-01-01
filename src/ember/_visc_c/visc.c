@@ -394,8 +394,8 @@ NOINLINE void near_i(const Work *restrict w, i64 n, float om, float *restrict ou
 
 /* ---- The wall function. The friction factor is that at the Reynolds number rho V d / mu,
  * with V the slip at the first nodes off the wall, d the thickness of the cell, from the
- * fit of Multall or the law of Reichardt. Both are at least 0, which the fit would pass at
- * a Reynolds number of e^24, as a face of no area has. */
+ * fit of Multall, the law of Reichardt or that of Spalart and Allmaras. All are at least 0,
+ * which the fit would pass at a Reynolds number of e^24, as a face of no area has. */
 
 INLINE float friction_fit(float Re)
 {
@@ -419,9 +419,33 @@ INLINE float friction_reichardt(float Re)
     return 2.0f * (s / Re) * (s / Re);
 }
 
+/* The integral of du+/dy+ = 1 / (1 + x fv1), with x = 0.41 y+ and fv1 = x^3 / (x^3 + 7.1^3), in
+ * the closed form of Allmaras, Johnson and Spalart (2012). Solved as the law above is, but for
+ * three steps, which leave 3e-6 of it. Below Re = 1 it is u+ = y+ to 2e-5, and its terms cancel. */
+INLINE float friction_spalart(float Re)
+{
+    const float a1 = 8.1482216f, a2 = -6.9287094f, b1 = 7.4600876f, b2 = 7.4681458f;
+    const float c1 = 2.5496774f, c2 = 1.3301652f, c3 = 3.5994591f, c4 = 3.6397532f;
+    const float cf = friction_fit(Re);
+    float s = Re * sqrtf(0.5f * (cf > 2e-4f ? cf : 2e-4f));
+    for (int n = 0; n < 3; n++) {
+        const float p = s + a1, q = s + a2, P = 1.0f / (p * p + b1 * b1), Q = 1.0f / (q * q + b2 * b2);
+        const float turn = c3 * atanf(b1 / p) + c4 * (1.57079633f - atanf(q / b2));
+        const float u = 5.0333909f - c1 * logf(P) + c2 * logf(Q) - turn;
+        const float du = (2.0f * c1 * p + c3 * b1) * P - (2.0f * c2 * q - c4 * b2) * Q;
+        s -= (s * u - Re) / (u + s * du);
+    }
+    return Re < 1.0f ? 2.0f / Re : 2.0f * (s / Re) * (s / Re);
+}
+
+enum { FIT, REICHARDT, SPALART };
+
 void friction(i64 law, i64 n, const float *restrict Re, float *restrict cf)
 {
-    if (law)
+    if (law == SPALART)
+        for (i64 t = 0; t < n; t++)
+            cf[t] = friction_spalart(Re[t]);
+    else if (law == REICHARDT)
         for (i64 t = 0; t < n; t++)
             cf[t] = friction_reichardt(Re[t]);
     else

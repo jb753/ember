@@ -299,7 +299,7 @@ def test_laminar_wall_drag_is_the_discrete_no_slip_stress():
 # count has converged.
 # --------------------------------------------------------------------------
 
-LAW_REICHARDT = 1
+LAW_REICHARDT, LAW_SPALART = 1, 2
 
 
 def _uplus_reichardt(s):
@@ -333,7 +333,18 @@ def test_reichardt_sublayer_is_near_no_slip_stress():
     np.testing.assert_allclose(_visc.friction(1.0, LAW_REICHARDT), 2.0, rtol=0.02)
 
 
-@pytest.mark.parametrize("law", [0, LAW_REICHARDT])
+def test_spalart_is_the_profile_of_the_model():
+    """Of a layer of constant stress, integrated here, at any Reynolds number."""
+    yplus = np.r_[0, np.geomspace(1e-4, 3e5, 400_001)]
+    x = 0.41 * yplus
+    slope = 1 / (1 + x**4 / (x**3 + 7.1**3))
+    uplus = np.r_[0, np.cumsum(0.5 * (slope[1:] + slope[:-1]) * np.diff(yplus))]
+    Re = np.geomspace(0.01, 1e7, 400)
+    found = np.sqrt(2.0 / _visc.friction(Re, LAW_SPALART).astype(np.float64))
+    np.testing.assert_allclose(found, np.interp(Re / found, yplus, uplus), rtol=5e-5)
+
+
+@pytest.mark.parametrize("law", [0, LAW_REICHARDT, LAW_SPALART])
 def test_friction_is_finite_at_any_reynolds_number(law):
     """A face of no area has ``Re ~ 1e21``, past the fit's zero at ``ln(Re) = 24``.
 
@@ -344,14 +355,15 @@ def test_friction_is_finite_at_any_reynolds_number(law):
     assert np.all(np.isfinite(cf)) and np.all(cf >= 0.0)
 
 
-def test_reichardt_reaches_the_march():
+@pytest.mark.parametrize("other", ["reichardt", "spalart"])
+def test_the_law_reaches_the_march(other):
     """``Solver.wall_law`` changes the marched solution, and stays finite.
 
     A short viscous march of a small duct under each law: the two must both
     stay finite and must differ, or the option is not reaching the kernel.
     """
     cons = {}
-    for law in ("fit", "reichardt"):
+    for law in ("fit", other):
         grid = build_duct_grid(8000, nj=17, nk=17)
         hist = ember.solver.Solver(
             n_step=6, n_step_log=6, n_levels=0, fac_mgrid=0.0, wall_law=law
@@ -359,4 +371,4 @@ def test_reichardt_reaches_the_march():
         assert not hist.diverged
         cons[law] = np.array(grid[0].conserved_nd)
         assert np.all(np.isfinite(cons[law]))
-    assert not np.array_equal(cons["fit"], cons["reichardt"])
+    assert not np.array_equal(cons["fit"], cons[other])

@@ -63,7 +63,7 @@ its turbulent viscosity in place of the mixing length. A model of your own can d
    Transport
 """
 
-from ember import _cells, _visc
+from ember import _cells, _visc, block_util
 
 __all__ = ["SpalartAllmaras", "Transport"]
 
@@ -82,6 +82,10 @@ class Transport:
     at_wall = {}  # noqa: RUF012
     """Values to hold fields at on walls that the flow sticks to, by name. Nothing of any
     other field crosses a wall."""
+
+    wall_law = None
+    """The :attr:`ImplicitSolver.wall_law <ember.implicit.ImplicitSolver.wall_law>` that the
+    equations go with, or None for any. A solver with another one raises an error."""
 
     def diffusivity(self, block):
         r"""Diffusivity :math:`\Gamma` of each field at the cells of a block.
@@ -165,7 +169,10 @@ class SpalartAllmaras(Transport):
             for patch in block.patches.outlet:
                 patch.set_backflow_Po_To(P, To)  # P is the static pressure there
 
-    The last is for flow that turns back at an outlet, as it can near a wall in the first steps.
+        solver = ImplicitSolver(n_step=1000, transport=SpalartAllmaras(), wall_law="spalart")
+        solver.run(grid)
+
+    The backflow state is for flow that turns back at an outlet, as it can near a wall in the first steps.
     What comes in there depends on what is downstream, so the state is yours to choose. Fluid
     at rest has the static pressure of the exit as its stagnation pressure. With that of the
     main stream it is driven in as fast as the main stream goes out, and the march may fail.
@@ -173,7 +180,11 @@ class SpalartAllmaras(Transport):
     :math:`\tilde S` is the vorticity of the absolute velocity and a correction that makes it
     :math:`u_\tau/\kappa d` in the inner part of a boundary layer, down to the wall. In cells on a
     wall it is set to that, with the friction velocity of the wall function: the flow slips on
-    wall nodes, and so its velocity does not give the gradient there.
+    wall nodes, and so its velocity does not give the gradient there. For the same reason, these
+    cells have the turbulent viscosity by which their stress is that on the wall.
+
+    The wall function has to be ``"spalart"``, which is the profile that the model has itself near
+    a wall. With another one the friction is about 5% too low.
 
     :math:`d` is :attr:`~ember.block.Block.wdist`. It should have no limit, which
     :meth:`Grid.calculate_wdist <ember.grid.Grid.calculate_wdist>` can put on it for a mixing length.
@@ -182,6 +193,11 @@ class SpalartAllmaras(Transport):
 
     names = ("nu_sa",)
     at_wall = {"nu_sa": 0.0}  # noqa: RUF012
+    wall_law = "spalart"
+
+    def _yplus(self, block):
+        transport = (block.mu_nd, block.kappa_nd, block.cp_nd)
+        return _visc.yplus(block, transport, block_util._wall_law_code(self.wall_law))
 
     def diffusivity(self, block):
         """That of the laminar and turbulent flow together; see :meth:`Transport.diffusivity`."""
@@ -189,10 +205,16 @@ class SpalartAllmaras(Transport):
         return {"nu_sa": _cells.spalart_visc(block, field, diffusivity=True)}
 
     def mu_turb(self, block):
-        r"""That of the model, :math:`\rho \tilde\nu f_{v1}`; see :meth:`Transport.mu_turb`."""
-        return _cells.spalart_visc(block, block.fields["nu_sa"])
+        r"""That of the model, :math:`\rho \tilde\nu f_{v1}`, but in cells on walls.
+
+        See :meth:`Transport.mu_turb`.
+        """
+        mu_turb = _cells.spalart_visc(block, block.fields["nu_sa"])
+        _cells.spalart_wall(block, self._yplus(block), mu_turb)
+        return mu_turb
 
     def source(self, block):
         """Production, destruction and the rest; see :meth:`Transport.source`."""
-        yplus = _visc.yplus(block, (block.mu_nd, block.kappa_nd, block.cp_nd))
-        return {"nu_sa": _cells.spalart(block, block.fields["nu_sa"], yplus)}
+        return {
+            "nu_sa": _cells.spalart(block, block.fields["nu_sa"], self._yplus(block))
+        }
