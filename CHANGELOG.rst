@@ -45,6 +45,8 @@ public API without a deprecation period.
 * Bring backflow into the duct of ``ember.cases.build_duct_grid`` with the static pressure of
   the exit for its stagnation pressure, as from fluid at rest, and not that of the inlet
 * Fix ``ImplicitSolver`` raising an error if ``tol_settle`` is 0 and not 0.0
+* Fix ``ImplicitSolver`` raising an error if ``inviscid`` and started from a coarser grid, as by
+  default, on a grid with no ``mu_turb`` set
 * Correct the documentation of the mixing length, which uses the vorticity in the frame
   of the block and not the absolute one
 

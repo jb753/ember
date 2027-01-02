@@ -42,7 +42,8 @@ def _make_state_block(shape, P=101325.0, T=300.0, Vx=50.0, mu_turb=1e-4):
     block.set_Vx(Vx)
     block.set_Vr(0.0)
     block.set_Vt(0.0)
-    block.set_mu_turb(mu_turb * np.ones(shape))
+    if mu_turb is not None:
+        block.set_mu_turb(mu_turb * np.ones(shape))
     return block
 
 
@@ -721,6 +722,19 @@ def test_a_vector_resamples_as_a_block_edge_does():
     x_vec = util.resample_factor(x, 2.0)
 
     np.testing.assert_allclose(fine.x[:, 0, 0], x_vec, rtol=0, atol=2e-7)
+
+
+@pytest.mark.parametrize("shape", [(5, 5, 5), (9, 5, 7)])
+def test_a_turbulent_viscosity_that_is_not_set_is_not_interpolated(shape):
+    """As on a grid that has only had an inviscid march."""
+    src = _make_state_block((5, 5, 5), T=350.0, mu_turb=None)
+    tgt, bare = _make_state_block(shape), _make_state_block(shape, mu_turb=None)
+    Grid([tgt, bare]).interp_from_grid(Grid([src, src.copy()]))
+    for block in (tgt, bare):
+        np.testing.assert_allclose(block.T, 350.0, rtol=1e-4)
+    np.testing.assert_allclose(tgt.mu_turb, 1e-4, rtol=1e-5)
+    with pytest.raises(ValueError, match="mu_turb"):
+        _ = bare.mu_turb
 
 
 class TestInterpFromArrays:

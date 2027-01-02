@@ -726,6 +726,15 @@ def test_the_cfl_number_rises_and_then_holds():
     assert dataclasses.replace(again, mixing_length_start=True, **start) == conf
 
 
+def test_an_inviscid_march_starts_on_a_coarser_grid():
+    """From blocks that have never had a turbulent viscosity."""
+    grid = _duct()
+    history = ImplicitSolver(n_step=400, inviscid=True).run(grid)
+    assert not history.diverged and len(history.i_step)
+    with pytest.raises(ValueError, match="mu_turb"):
+        _ = grid[0].mu_turb
+
+
 def test_a_soft_start_is_gentler_and_as_long_as_asked():
     conf = ImplicitSolver(n_step=100, inviscid=True)
     soft = conf.soft(n_step=30)

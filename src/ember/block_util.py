@@ -576,7 +576,8 @@ def interp_from_arrays(block, arrays, crit=None):
         Target block to receive the field.
     arrays : sequence of Array
         One array per entry of :data:`STATE`, in that order, all of the same
-        shape and all dimensional. They need not match ``block``'s shape.
+        shape and all dimensional. They need not match ``block``'s shape. Without
+        the last, the turbulent viscosity of ``block`` is left as it is.
     crit : list of tuple, optional
         One ``(src, block)`` pair of critical index arrays per dimension,
         locations to be held fixed through the mapping. None for a bare
@@ -594,7 +595,8 @@ def interp_from_arrays(block, arrays, crit=None):
     block.set_Vx(data_out[..., 2])
     block.set_Vr(data_out[..., 3])
     block.set_Vt(data_out[..., 4])
-    block.set_mu_turb(data_out[..., 5])
+    if len(arrays) == len(STATE):
+        block.set_mu_turb(data_out[..., 5])
 
     assert np.all(np.isfinite(block.T)) and np.all(block.T > 0), (
         "Target block has non-finite or non-positive temperatures after interpolation"
@@ -641,13 +643,15 @@ def interp_from_grid(block, src, fields=True):
     block : Block
         Target block to receive the interpolated solution.
     src : Block
-        Source block providing the solution.
+        Source block providing the solution. Its turbulent viscosity may be unset, as
+        after an inviscid march, and that of ``block`` is then left as it is.
     fields : bool or sequence of str, optional
         Whether to interpolate the named fields of ``src`` too, and set them on ``block``,
         or the names of those to.
     """
     crit = _patch_crit(block, src)
-    interp_from_arrays(block, [getattr(src, name) for name in STATE], crit=crit)
+    state = STATE if src._get_version("mu_turb") else STATE[:-1]
+    interp_from_arrays(block, [getattr(src, name) for name in state], crit=crit)
     names = list(src.fields) if fields is True else list(fields or ())
     if names:
         data = _interp([src.fields[name] for name in names], block.shape, crit)

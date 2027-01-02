@@ -179,7 +179,6 @@ class Own(Transport):
 def test_the_model_is_marched_on_coarser_grids_if_not(levels, case):
     model = {"tracer": Tracer(), "inviscid": Own()}.get(case, SpalartAllmaras())
     grid = _ready(model)
-    grid[0].set_mu_turb(0.0)  # A march with no viscous terms does not
     short = {"n_step": 10, "tol_settle": 0.0}
     solver = _solver(model, **short, inviscid=case == "inviscid")
     if case == "off":
