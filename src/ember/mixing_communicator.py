@@ -533,6 +533,40 @@ class MixingCommunicator:
         for (bid, pid), (_, flip) in self.pairs.items():
             self._exchange_pair(bid, pid, flip)
 
+    def exchange_fields(self, names, weights):
+        """What the flow carries into each side of every plane, of transported fields.
+
+        A field only goes the way of the flow, so the side that the flow enters takes the mean
+        from across the plane. The side that it leaves needs that mean only at nodes where some
+        of it comes back. The direction at each span station is that of the last
+        :meth:`exchange_step`, which has to come first.
+
+        Parameters
+        ----------
+        names : sequence of str
+        weights : dict
+            As for :meth:`~ember.patch.MixingPatch.get_field_avg`.
+
+        Returns
+        -------
+        dict
+            From the block and patch indices of each side to whether the flow enters at each
+            node, of shape ``(nspan, npitch)``, and the values that it has there, of shape
+            ``(nspan, len(names))``.
+        """
+        out = {}
+        for key, (key2, flip) in self.pairs.items():
+            patch1, patch2 = self._get_pair(*key)
+            # Each has a flag of its own, and near no flow at all both may be set
+            enters = patch1._entering_shared
+            turn = slice(None, None, -1 if flip else None)
+            mean1, back1 = patch1.get_field_avg(names, weights)
+            mean2, back2 = patch2.get_field_avg(names, weights)
+            value = np.where(enters[:, None], mean2[turn], mean1)
+            out[key] = enters[:, None] | back1, value
+            out[key2] = ~enters[turn, None] | back2, value[turn]
+        return out
+
     def exchange_step(self, fresh=True):
         """Give every side the change of its own mean that would balance the fluxes.
 

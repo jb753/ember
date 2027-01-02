@@ -559,13 +559,6 @@ def test_fields_that_are_not_set_are_refused():
         solver.run(grid)
 
 
-def test_a_mixing_plane_is_refused():
-    grid = _ready()
-    grid[0].patches.append(ember.patch.MixingPatch(i=-1))
-    with pytest.raises(NotImplementedError, match="mixing"):
-        implicit._validate_transport(grid, Tracer())
-
-
 @pytest.mark.parametrize(
     "terms, match",
     [

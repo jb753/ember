@@ -18,7 +18,7 @@ public API without a deprecation period.
   ``Grid.interp_from_grid``
 * Add ``ember.transport`` and ``ImplicitSolver.transport``, to solve for fields that the
   flow carries along with it, with a diffusivity and a source of your own. Mixing planes
-  are not covered yet
+  pass on the mean over the pitch, by mass flow
 * Add :class:`ember.transport.SpalartAllmaras`, the turbulence model of that name, to use in
   ``ImplicitSolver`` in place of the mixing length. A model of your own can give the flow its
   turbulent viscosity too

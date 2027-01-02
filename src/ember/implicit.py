@@ -684,8 +684,6 @@ def _validate_transport(grid, transport):
         raise TypeError(
             f"Transport.names should be a tuple, as in ({transport.names!r},), not a string."
         )
-    if grid.patches.mixing:
-        raise NotImplementedError("Transport equations do not cover mixing planes yet.")
     for i, block in enumerate(grid):
         for name in transport.names:
             if name not in block.fields:

@@ -2132,6 +2132,10 @@ class GridConnectivity:
         """Exchange in/out flux state across mixing-plane patches."""
         return self._get_communicator().exchange()
 
+    def exchange_fields(self, names, weights):
+        """Exchange transported fields across mixing planes."""
+        return self._get_communicator().exchange_fields(names, weights)
+
     def exchange_step(self, fresh=True):
         """Exchange across mixing planes how far each side is to go."""
         return self._get_communicator().exchange_step(fresh)

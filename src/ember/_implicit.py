@@ -893,7 +893,8 @@ class TransportEquations:
             Those of the flow on `grid`. Its time step is read at each step.
         model : Transport
         """
-        self.blocks, self.model, self.equations = list(grid), model, equations
+        self.grid, self.blocks = grid, list(grid)
+        self.model, self.equations = model, equations
         eq = equations
         shape = np.array([b.shape for b in self.blocks], "i8")
 
@@ -973,7 +974,7 @@ class TransportEquations:
         return _call(name, *args, lib=_transport_lib)
 
     def _set_up_held(self, grid):
-        """Find the nodes of inlets and walls, and which each field is held at."""
+        """Find the nodes of inlets, walls and mixing planes, and where each field is held."""
         eq = self.equations
         self.inlets = []
         at_inlet, at_wall = (np.zeros(eq.n, bool) for _ in range(2))
@@ -993,6 +994,60 @@ class TransportEquations:
             hold = at_inlet | at_wall if name in self.at_wall else at_inlet
             held[self.to_place] = hold[eq.ids]
             self.held[name] = held
+        self._set_up_mixing()
+
+    def _set_up_mixing(self):
+        """Find the nodes of mixing planes, all of them held only when the flow enters there."""
+        names, eq = self.model.names, self.equations
+        what = "mix_weights"
+        self.mix_weights = _by_name(self.model.mix_weights, names, what)
+        for name in self.mix_weights.values():
+            if name not in names:
+                raise ValueError(
+                    f"Transport.{what} has {name!r}, not one of {list(names)}."
+                )
+        self.mix_node = {}  # Of each side, by span and pitch
+        for i, i_patch in self.grid.connectivity.mixing.pair():
+            block = self.blocks[i]
+            patch = block.patches[i_patch]
+            ijk = np.moveaxis(patch.get_ijk_node(), -1, 0)
+            place = np.ravel_multi_index(ijk, block.shape, order="F")
+            dims = patch.span_dim, patch.pitch_dim
+            place = np.moveaxis(place, dims, (0, 1))[..., 0]
+            self.mix_node[i, i_patch] = eq.ids[eq.node0[i] + place]
+        if not self.mix_node:
+            return
+        # Every place of those nodes, which may be in blocks that only touch the plane
+        nodes = np.unique(np.concatenate([x.ravel() for x in self.mix_node.values()]))
+        self.mix_node = {k: np.searchsorted(nodes, x) for k, x in self.mix_node.items()}
+        to_mix = np.full(eq.n, -1, "i4")
+        to_mix[nodes] = np.arange(nodes.size)
+        to_mix = to_mix[eq.ids]
+        self.mix_place, self.mix_of = self.to_place[to_mix >= 0], to_mix[to_mix >= 0]
+        self.n_mix = nodes.size
+        self.mix_held = {name: self.held[name][self.mix_place] for name in names}
+        # Nothing enters before the first step
+        self.mix_enters = np.zeros(self.mix_place.size, bool)
+        self.mix_value = np.zeros((self.mix_place.size, len(names)), "f4")
+
+    def _mix(self):
+        """Take what the flow carries over the mixing planes, and hold it where it enters."""
+        if not self.mix_node:
+            return
+        names = self.model.names
+        sides = self.grid.connectivity.mixing.exchange_fields(names, self.mix_weights)
+        count = np.zeros(self.n_mix)
+        total = np.zeros((self.n_mix, len(names)))
+        for key, (enters, value) in sides.items():
+            node = self.mix_node[key][enters]
+            np.add.at(count, node, 1)
+            np.add.at(total, node, value[np.nonzero(enters)[0]])
+        # A node on two planes has the mean
+        value = total / np.maximum(count, 1)[:, None]
+        self.mix_enters[:] = count[self.mix_of] > 0
+        self.mix_value[:] = value[self.mix_of]
+        for name in names:
+            self.held[name][self.mix_place] = self.mix_held[name] | self.mix_enters
 
     def _set_up_cusps(self, grid, eq, own):
         """For each lane off the lines the place over a cusp from it, and the area."""
@@ -1113,6 +1168,9 @@ class TransportEquations:
             self.field[self.to_place[joined]] = mean
         for patch, place in self.inlets:
             self.field[place] = patch.fields[name].ravel()
+        if self.mix_node:
+            i, here = self.model.names.index(name), self.mix_enters
+            self.field[self.mix_place[here]] = self.mix_value[here, i]
         if name in self.at_wall:
             self.field[self.walls] = self.at_wall[name]
 
@@ -1208,6 +1266,7 @@ class TransportEquations:
                         "The flow or a field is not finite."
                     ) from None
             raise
+        self._mix()
         for i_name, name in enumerate(self.model.names):
             self._read(name)
             self._assemble(name, coefs, i_name == 0)

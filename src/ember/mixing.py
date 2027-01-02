@@ -335,6 +335,51 @@ class MixingPatch(NonReflectingPatch):
             self._target_set[:] = True
         self._step = None
 
+    def get_field_avg(self, names, weights):
+        """Pitchwise means of transported fields, by the mass flow that leaves here.
+
+        Nodes where the flow comes back have no part, so a mean is never beyond the values
+        on the face. They are to have the mean themselves, as what comes back is mixed out. The
+        net flux of a field is then that of the mean with the net mass flow, which is what
+        goes on from the other side.
+
+        Parameters
+        ----------
+        names : sequence of str
+            Of :attr:`Block.fields <ember.block.Block.fields>`.
+        weights : dict
+            From a name to another field that its mean is weighted by as well.
+
+        Returns
+        -------
+        mean : array
+            Shape ``(nspan, len(names))``. Stations with nothing to weight by, such as those on a
+            wall that the flow sticks to, have the plain mean over the pitch.
+        back : array
+            Whether the flow comes into the block at each node, of shape ``(nspan, npitch)``.
+        """
+        block, rot = self.block_view, self._rot_to
+        cons = block.conserved_nd
+        into = rot[..., 0, 0] * cons[..., 1] + rot[..., 0, 1] * cons[..., 2]
+        by_pitch = self._weight_pitch_face
+        into = self._sign_interior * into
+        by_mass = by_pitch * np.maximum(-into, 0.0)
+        out = util.empty((block.shape[self.span_dim], len(names)))
+        for i, name in enumerate(names):
+            field, tries = block.fields[name], [by_mass, by_pitch]
+            if name in weights:
+                by_both = by_mass * np.maximum(block.fields[weights[name]], 0.0)
+                tries.insert(0, by_both)
+            todo = np.ones(len(out), bool)
+            for weight in tries:
+                total = weight.sum(axis=self.pitch_dim).ravel()
+                mean = (weight * field).sum(axis=self.pitch_dim).ravel()
+                here = todo & (total > 0.0)
+                out[here, i] = mean[here] / total[here]
+                todo &= ~here
+        dims = self.span_dim, self.pitch_dim
+        return out, np.moveaxis(into > 0.0, dims, (0, 1))[..., 0]
+
     def get_target(self):
         """Return the exchanged target, a nondimensional ``(nspan, 5)`` array.
 

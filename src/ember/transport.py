@@ -41,8 +41,13 @@ while ``block.mu_turb`` is only set at the end. They should not alter the block.
 
 **Boundaries.** An inlet holds each node at the value from :meth:`InletPatch.set_field
 <ember.patch.InletPatch.set_field>`. Nothing crosses a wall, unless :attr:`Transport.at_wall` has
-a value for the field there, and at an outlet the field leaves with the flow. Mixing planes are
-not covered yet.
+a value for the field there, and at an outlet the field leaves with the flow.
+
+At a mixing plane the flow takes the mean over the pitch with it, by mass flow, into the next row,
+where it is the same over the pitch. So a wake is mixed out there, and the flux of the field is the
+same on both sides. :attr:`Transport.mix_weights` is for fields that are better weighted by another
+one too. Where the flow is reversed at part of the span, the mean goes the other way, and where
+only some of it over the pitch comes back, it has the mean too.
 
 **Accuracy.** The fields are carried upwind to first order along the lines of the mesh. So a
 field that has settled does not go beyond the values that come in and what the source
@@ -93,6 +98,10 @@ class Transport:
     at_wall = {}  # noqa: RUF012
     """Values to hold fields at on walls that the flow sticks to, by name. Nothing of any
     other field crosses a wall."""
+
+    mix_weights = {}  # noqa: RUF012
+    """Fields to weight the mean of another by at a mixing plane, as well as by mass flow, from the
+    name of the one to that of its weight. That keeps the flux of their product."""
 
     wall_law = None
     """The :attr:`ImplicitSolver.wall_law <ember.implicit.ImplicitSolver.wall_law>` that the
@@ -273,12 +282,19 @@ class MenterSST(Transport):
     much higher one :math:`k` may never settle at the edge of a boundary layer, and the friction is
     then a few percent low.
 
+    At a mixing plane :math:`\tau` is weighted by :math:`k`, so that the mean of :math:`k / \omega` is
+    the same on both sides. By mass flow alone it would be mostly that of the stream between the
+    wakes, where there is little turbulence, and too much viscosity would enter the next row, by up
+    to a third in a turbine.
+    The energy of the wakes that are mixed out there is not put into :math:`k`.
+
     The distance from a wall is :attr:`~ember.block.Block.wdist`, which should have no limit.
     Nothing is produced where :attr:`~ember.block.Block.fac_lam` is one.
     """
 
     names = ("tke", "omega_inv")
     at_wall = {"omega_inv": 0.0}  # noqa: RUF012
+    mix_weights = {"omega_inv": "tke"}  # noqa: RUF012
     wall_law = "sst"
 
     def _terms(self, block, *names):
