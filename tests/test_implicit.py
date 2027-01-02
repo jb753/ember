@@ -721,9 +721,9 @@ def test_the_cfl_number_rises_and_then_holds():
     assert cfl[40:] == pytest.approx([conf.cfl] * 20)
     again = conf.restart()
     assert again._get_cfl(0) == (conf.cfl, True)
-    assert (
-        dataclasses.replace(again, n_step_ramp=40, n_step_both=50, n_levels=1) == conf
-    )
+    assert not again.mixing_length_start
+    start = {"n_step_ramp": 40, "n_step_both": 50, "n_levels": 1}
+    assert dataclasses.replace(again, mixing_length_start=True, **start) == conf
 
 
 def test_a_soft_start_is_gentler_and_as_long_as_asked():

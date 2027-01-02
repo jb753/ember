@@ -62,6 +62,12 @@ mostly across it.
 the flow its turbulent viscosity in place of the mixing length. A model of your own can do so
 with :meth:`Transport.mu_turb`.
 
+Any march of a coarser grid for the solver to start from has the mixing length, and the fields of
+these models start from its turbulent viscosity. So the first guess set on the blocks is not used,
+but by a march with no coarser grid. See :attr:`ImplicitSolver.mixing_length_start
+<ember.implicit.ImplicitSolver.mixing_length_start>`, and :meth:`Transport.from_mu_turb` for a model
+of your own.
+
 **Settling.** The march stops when the mass flow, work and loss have settled, and the mass average
 of each field at the exit. A field may still be changing then where little flow goes, as in
 a separation. To march every step, set :attr:`~ember.implicit.ImplicitSolver.tol_settle` to 0.
@@ -73,7 +79,9 @@ a separation. To march every step, set :attr:`~ember.implicit.ImplicitSolver.tol
    Transport
 """
 
-from ember import _cells, _visc, block_util
+import numpy as np
+
+from ember import _cells, _visc, block_util, util
 
 __all__ = ["MenterSST", "SpalartAllmaras", "Transport"]
 
@@ -122,6 +130,27 @@ class Transport:
         """
         del block
         return {}
+
+    def from_mu_turb(self, block, inlet):
+        """First guess of the fields, at the nodes of a block that has a turbulent viscosity.
+
+        With one, coarser grids that the solver starts on are marched with the mixing length,
+        and not with this model. The guess is made on the last of them, and put onto the grid given.
+
+        Parameters
+        ----------
+        block : Block
+            With the flow and the :attr:`~ember.block.Block.mu_turb` of the mixing length.
+        inlet : dict
+            From each name to the mean of what the inlets have.
+
+        Returns
+        -------
+        dict or None
+            From name to values at the nodes. Any field left out keeps the first guess that
+            was set. None if there is no such guess, as here.
+        """
+        del block, inlet
 
     def mu_turb(self, block):
         """Turbulent viscosity that the flow is to have, at the cells of a block.
@@ -220,6 +249,21 @@ class SpalartAllmaras(Transport):
         field = block.fields["nu_sa"]
         return {"nu_sa": _cells.spalart_visc(block, field, diffusivity=True)}
 
+    def from_mu_turb(self, block, inlet):
+        r"""The :math:`\tilde\nu` that gives the viscosity, and no less than comes in.
+
+        See :meth:`Transport.from_mu_turb`.
+        """
+        nu = np.asarray(block.mu / block.rho, "f8")
+        ratio = np.asarray(block.mu_turb / block.mu, "f8")
+        # Newton's method for x^4 = ratio (x^3 + cv1^3), down from a bound on the root
+        least = ratio * 7.1**3
+        x = ratio + least**0.25
+        for _ in range(8):
+            slope = (4 * x - 3 * ratio) * x**2
+            x -= (x**3 * (x - ratio) - least) / np.where(slope > 0, slope, 1)
+        return {"nu_sa": np.maximum(x * nu, inlet["nu_sa"])}
+
     def mu_turb(self, block):
         r"""That of the model, :math:`\rho \tilde\nu f_{v1}`, but in cells on walls.
 
@@ -305,6 +349,18 @@ class MenterSST(Transport):
         """Those of the laminar and turbulent flow together; see :meth:`Transport.diffusivity`."""
         tke, omega_inv = self._terms(block, "diff_k", "diff_t")
         return {"tke": tke, "omega_inv": omega_inv}
+
+    def from_mu_turb(self, block, inlet):
+        r"""Fields that give the viscosity, and no less of either it or :math:`k` than comes in.
+
+        The energy is that by which the stress is :math:`\rho a_1 k`, as in a boundary layer.
+        See :meth:`Transport.from_mu_turb`.
+        """
+        nu_turb = np.asarray(block.mu_turb / block.rho)
+        strain_rate = util.cell_to_node(block.strain_rate)
+        tke = np.maximum(nu_turb * strain_rate / 0.31, inlet["tke"])
+        nu_turb = np.maximum(nu_turb, inlet["tke"] * inlet["omega_inv"])
+        return {"tke": tke, "omega_inv": nu_turb / tke}
 
     def mu_turb(self, block):
         r"""That of the model, :math:`\rho a_1 k / \max(a_1 \omega, S F_2)`, but in cells on walls.

@@ -376,6 +376,7 @@ def test_a_march_settles_to_a_flow_with_the_viscosity_of_the_model():
             tol_settle=1e-3,
             transport=SpalartAllmaras(),
             wall_law="spalart",
+            mixing_length_start=False,  # Which would have no use for the guess
         )
         history = solver.run(grid)
         assert not history.diverged and history.i_step[-1] < 2900

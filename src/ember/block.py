@@ -1471,18 +1471,7 @@ class Block(ember._struct.StructuredData):
 
         A node takes the mean of the cells of this block that touch it.
         """
-        nodes = self._mu_turb_cell_nd
-        for axis in range(3):
-            # Along one axis at a time, each time to one more: half the sum of the two
-            # beside, and at the ends the one there is
-            first, last = (
-                nodes.take([i], axis=axis) for i in (0, nodes.shape[axis] - 1)
-            )
-            nodes = np.concatenate([first, nodes, last], axis=axis)
-            n = nodes.shape[axis]
-            below = nodes[(slice(None),) * axis + (slice(0, n - 1),)]
-            above = nodes[(slice(None),) * axis + (slice(1, n),)]
-            nodes = 0.5 * (below + above)
+        nodes = util.cell_to_node(self._mu_turb_cell_nd)
         ends = ((axis, end) for axis in range(3) for end in (0, -1))
         for (axis, end), wall in zip(ends, self.ijk_wall_visc.values()):
             # Each face at an end of the block, to its four nodes

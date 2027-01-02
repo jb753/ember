@@ -524,6 +524,30 @@ def bounding_box(xyz):
     return vertices
 
 
+def cell_to_node(cells):
+    """Mean at each node of a block of the cells of it that touch the node.
+
+    Parameters
+    ----------
+    cells : array, shape (ni-1, nj-1, nk-1)
+
+    Returns
+    -------
+    array, shape (ni, nj, nk)
+    """
+    nodes = cells
+    for axis in range(3):
+        # Along one axis at a time, each time to one more: half the sum of the two
+        # beside, and at the ends the one there is
+        first, last = (nodes.take([i], axis=axis) for i in (0, nodes.shape[axis] - 1))
+        nodes = np.concatenate([first, nodes, last], axis=axis)
+        n = nodes.shape[axis]
+        below = nodes[(slice(None),) * axis + (slice(0, n - 1),)]
+        above = nodes[(slice(None),) * axis + (slice(1, n),)]
+        nodes = 0.5 * (below + above)
+    return nodes
+
+
 def cumsum0(x, axis=None):
     """Cumulative sum of `x`, starting from an explicit zero.
 

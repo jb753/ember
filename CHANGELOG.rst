@@ -26,6 +26,9 @@ public API without a deprecation period.
   of Spalart and Allmaras has near a wall. That model needs it, and is an error without
 * Add :class:`ember.transport.MenterSST`, the k-omega SST turbulence model of Menter, and the
   ``"sst"`` wall law that goes with it
+* Start these models from a march of the coarser grid with the mixing length, and not from the
+  first guess of their fields, which they could fail from. It is not for a restart, and
+  ``ImplicitSolver.mixing_length_start`` turns it off
 * Add ``InletPatch.set_field`` and ``InletPatch.fields``, the values of fields at an inlet
 * Keep ``Block.cells.mu_turb`` up to date during a march
 * Make ``Block.mu_turb`` a value at the nodes after a run of either solver, zero on

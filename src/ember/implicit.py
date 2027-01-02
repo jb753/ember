@@ -63,7 +63,8 @@ grid is where the full one begins, and a flow off its target is not settled.
 solved for too; see :mod:`ember.transport`. Each time that the viscous terms are updated, and
 so the turbulent viscosity, each field takes a step of its own, from linear equations on the
 same nodes, by two cycles of both sweeps and the same multigrid.
-They start on the coarser grid as the flow does, and the march goes on until they have
+They start on the coarser grid as the flow does, but for those of a turbulence model, for
+which see :attr:`~ImplicitSolver.mixing_length_start`. The march goes on until they have
 settled at the exit as well: the mass average of each over the outlets is held to
 :attr:`~ImplicitSolver.tol_settle` of its root mean square there.
 
@@ -105,7 +106,7 @@ import ember.average
 import ember.block_util
 from ember import _implicit
 from ember.convergence_history import ConvergenceHistory
-from ember.grid import DivergenceError
+from ember.grid import DivergenceError, _limit_wdist
 from ember.patch import CoolingPatch, NonMatchPatch
 from ember.solver import BaseSolver, _apply_bcond_relaxation, _validate_throttle
 from ember.transport import Transport
@@ -126,6 +127,7 @@ _MULT_COARSE = _MIN_NODES - 1  # Cells in each segment of a coarse grid go by th
 # and times in a row that they are to agree
 _SETTLE = (2, 4, 1)
 _SETTLE_COARSE = (1, 1, 2)
+_LIMIT_PITCH = 0.1  # Cap on the wall distance for the mixing length on coarse grids
 _N_ADJUST = 10  # Steps between calls to alter the boundary conditions
 _N_THROTTLE = 25  # Steps between corrections, in which mass flow answers the last
 _N_THROTTLE_MEAN = 5  # And at the end of them to average over
@@ -215,6 +217,13 @@ class ImplicitSolver(BaseSolver):
     transport: Transport | None = None
     """Fields to solve for along with the flow, if any."""
 
+    mixing_length_start: bool = True
+    """March coarser grids with the mixing length in place of a turbulence model in
+    :attr:`transport`, and start the fields of the model from its viscosity, and not from
+    what the blocks have. The model may fail from a poor first guess, where the mixing
+    length needs none. On those grids the wall distance is no more than 10% of the pitch.
+    It is for models with a :meth:`~ember.transport.Transport.from_mu_turb`."""
+
     n_step_matrix: int = 40
     """Steps between builds of the matrix."""
 
@@ -282,6 +291,16 @@ class ImplicitSolver(BaseSolver):
         new = i_step in _FIRST_MATRICES or i_step % self.n_step_matrix == 0
         return self.cfl, new
 
+    def _has_mixing_length_start(self, grid):
+        """Whether coarser grids are marched with the mixing length, for the model to start from."""
+        return bool(
+            self.mixing_length_start
+            and not self.inviscid
+            and self.transport is not None
+            and type(self.transport).from_mu_turb is not Transport.from_mu_turb
+            and grid.patches.inlet
+        )
+
     def _run_level(self, grid, adjust=None, coarse=False):
         """March one grid until it settles; return the history."""
         _apply_bcond_relaxation(grid, self)
@@ -344,8 +363,15 @@ class ImplicitSolver(BaseSolver):
         """Return a copy to go on from a solution.
 
         It has no coarser grids, no rise in CFL number and no steps that sweep both ways.
+        A turbulence model goes on from its own fields, and so would it with coarser grids.
         """
-        return replace(self, n_levels=0, n_step_ramp=0, n_step_both=0)
+        return replace(
+            self,
+            n_levels=0,
+            n_step_ramp=0,
+            n_step_both=0,
+            mixing_length_start=False,
+        )
 
     def run(self, grid, workdir=None, adjust=None):
         """March `grid` in place until it settles; return the history.
@@ -373,10 +399,17 @@ class ImplicitSolver(BaseSolver):
 
         n_coarse = _N_COARSE if self.tol_settle else _N_COARSE_UNTESTED
         start = replace(self, n_step=n_coarse, n_step_both=n_coarse)
+        mixing_length = self._has_mixing_length_start(grid)
+        if mixing_length:
+            start, names = replace(start, transport=None), ()
         coarser = None
         while chain:
             level = chain.pop()
+            if mixing_length and chain:
+                _limit_wdist(level, _LIMIT_PITCH)
             if coarser is not None:
+                if mixing_length and not chain:
+                    names = _guess_fields(coarser, self.transport)
                 level.interp_from_grid(coarser, fields=names)
                 _carry_throttle(coarser, level)
             if self.n_levels:
@@ -646,6 +679,20 @@ def _at_exit(grid, names):
         total += dm @ fields
         square += np.abs(dm) @ fields**2
     return total / flow, np.sqrt(square / np.abs(flow))
+
+
+def _guess_fields(grid, transport):
+    """Set the fields of a model from the viscosity of the mixing length; return their names."""
+    inlet = {
+        name: float(np.mean([p.fields[name].mean() for p in grid.patches.inlet]))
+        for name in transport.names
+    }
+    for block in grid:
+        guess = transport.from_mu_turb(block, inlet) or {}
+        _implicit._by_name(guess, transport.names, "from_mu_turb")
+        for name, value in guess.items():
+            block.set_field(name, value)
+    return tuple(guess)
 
 
 def _carry_throttle(coarse, fine):

@@ -339,7 +339,11 @@ def test_a_march_settles_to_the_same_flow_from_two_first_guesses():
     for guess in ((10.0, 0.02), (300.0, 0.1)):
         grid = _ready(*guess)
         solver = ImplicitSolver(
-            n_step=3000, tol_settle=1e-3, transport=MenterSST(), wall_law="sst"
+            n_step=3000,
+            tol_settle=1e-3,
+            transport=MenterSST(),
+            wall_law="sst",
+            mixing_length_start=False,  # Which would have no use for the guess
         )
         history = solver.run(grid)
         assert not history.diverged and history.i_step[-1] < 2900

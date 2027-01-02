@@ -2287,6 +2287,22 @@ def _resample_crit(grid):
     ]
 
 
+def _ref_pitch_nd(grid):
+    """Blade pitch of a single blade row at its mean radius, over the reference length."""
+    r_ref_nd = np.mean(
+        [np.min(block.r_nd) for block in grid] + [np.max(block.r_nd) for block in grid]
+    )
+    return 2.0 * np.pi * r_ref_nd / grid[0].Nb
+
+
+def _limit_wdist(grid, limit_pitch):
+    """Cap the wall distance that is set, as :meth:`Grid.calculate_wdist` can."""
+    for row in grid.rows:
+        cap = limit_pitch * _ref_pitch_nd(row)
+        for block in row:
+            block.set_wdist(np.minimum(block.wdist, cap * block.L_ref))
+
+
 def _calculate_wdist_row(grid, limit_pitch=np.inf, ignore_inviscid=False):
     """Perform wall distance calc for a single blade row grid.
 
@@ -2296,12 +2312,7 @@ def _calculate_wdist_row(grid, limit_pitch=np.inf, ignore_inviscid=False):
     sides of a cusp always are.
     """
 
-    # Reference pitch for this row, nondimensionalised by L_ref (shared per row)
-    r_ref_nd = np.mean(
-        [np.min(block.r_nd) for block in grid] + [np.max(block.r_nd) for block in grid]
-    )
-    pitch_ref_nd = 2.0 * np.pi * r_ref_nd / grid[0].Nb
-    wdist_cap = limit_pitch * pitch_ref_nd
+    wdist_cap = limit_pitch * _ref_pitch_nd(grid)
 
     # The nodes on wall faces, and the faces as four nodes in order round each
     xyz = [_cartesian(block) for block in grid]
