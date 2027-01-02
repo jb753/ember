@@ -1,6 +1,6 @@
 /* Values and gradients at the cells of a block, from those at its nodes. Called by _cells.py
- * through ctypes. Of the solvers only the implicit one uses it, for the model of Spalart and
- * Allmaras at the end.
+ * through ctypes. Of the solvers only the implicit one uses it, for the turbulence models at the
+ * end.
  *
  * All indices are from 0 and arrays are in Fortran order, components last, but for the areas,
  * which have them first and point up the grid lines.
@@ -368,7 +368,7 @@ INLINE int friction_row(i64 n, i64 i0, i64 j, i64 k, i64 nci, i64 ncj, i64 nck, 
  * next faces, a mean of two cells, was then right only if that of the next cells was too high. It
  * is limited, for where the flow separates, to a part of what it has at the far side of the cell. */
 #define WALL_MOST 10.0f
-void spalart_wall(i64 ni, i64 nj, i64 nk, const float *cons, const float *r, const float *mu, const float *lam,
+void wall_visc(i64 ni, i64 nj, i64 nk, const float *cons, const float *r, const float *mu, const float *lam,
                   const float *dist, const float *vol, const float *dAi, const float *dAj, const float *dAk,
                   const float *yi0, const float *yi1, const float *yj0, const float *yj1, const float *yk0,
                   const float *yk1, float scale_mut, float *mut)
@@ -444,6 +444,214 @@ void spalart(i64 ni, i64 nj, i64 nk, const float *cons, const float *r, const fl
                     t.u_tau[i] *= t.mu[i] / t.rho[i];
                 }
                 spalart_row(n, &t, scale_S, scale_D, S + cell, D + cell);
+            }
+        }
+    }
+}
+
+/* ---- The model of Menter, SST-2003m, in the units of the block. It is for k and T = 1 / omega,
+ * whose equation is that of omega times -T^2. T is zero at a wall and linear in the log layer, where
+ * omega is so steep that the sinks of nodes, each from the mean of its cells, would spread it. */
+
+#define BETA_STAR 0.09f
+#define A1 0.31f
+#define TINY 1e-20f
+/* How much faster than its own decay T is held in cells on walls */
+#define STIFF 1e3f
+
+/* A layer of constant stress in wall units, from the solution in tests/test_menter_sst.py: the
+ * logarithms of k and of omega y^2, by ln y in equal steps from y of 0.1 to 1e6 */
+#define LAYER_N 128
+#define LAYER_LOW -2.30258509f
+#define LAYER_STEP 0.12691414f
+static const float LAYER_K[LAYER_N] = {
+    -13.164912f, -12.755048f, -12.345184f, -11.935318f, -11.525453f, -11.115586f, -10.705720f, -10.295853f, -9.885986f, -9.476119f,
+    -9.066252f, -8.656386f, -8.246521f, -7.836658f, -7.426799f, -7.016947f, -6.607107f, -6.197286f, -5.787498f, -5.377767f,
+    -4.968131f, -4.558658f, -4.149466f, -3.740754f, -3.332866f, -2.926401f, -2.522365f, -2.122456f, -1.729450f, -1.347581f,
+    -0.982918f, -0.642993f, -0.335479f, -0.066376f, 0.162056f, 0.351349f, 0.505634f, 0.631051f, 0.732563f, 0.814219f,
+    0.879787f, 0.932496f, 0.975223f, 1.010413f, 1.039550f, 1.063800f, 1.084083f, 1.101116f, 1.115490f, 1.127669f,
+    1.138023f, 1.146860f, 1.154424f, 1.160916f, 1.166505f, 1.171326f, 1.175494f, 1.179105f, 1.182237f, 1.184959f,
+    1.187329f, 1.189393f, 1.191194f, 1.192766f, 1.194141f, 1.195343f, 1.196395f, 1.197317f, 1.198125f, 1.198833f,
+    1.199455f, 1.200001f, 1.200479f, 1.200900f, 1.201270f, 1.201595f, 1.201880f, 1.202131f, 1.202352f, 1.202546f,
+    1.202717f, 1.202867f, 1.203000f, 1.203116f, 1.203218f, 1.203309f, 1.203388f, 1.203458f, 1.203519f, 1.203573f,
+    1.203621f, 1.203663f, 1.203700f, 1.203733f, 1.203761f, 1.203786f, 1.203809f, 1.203828f, 1.203846f, 1.203861f,
+    1.203874f, 1.203886f, 1.203896f, 1.203905f, 1.203913f, 1.203920f, 1.203927f, 1.203932f, 1.203937f, 1.203941f,
+    1.203945f, 1.203948f, 1.203951f, 1.203954f, 1.203956f, 1.203958f, 1.203960f, 1.203961f, 1.203963f, 1.203964f,
+    1.203965f, 1.203966f, 1.203967f, 1.203967f, 1.203968f, 1.203969f, 1.203969f, 1.203970f};
+static const float LAYER_W[LAYER_N] = {
+    4.382059f, 4.382063f, 4.382067f, 4.382070f, 4.382073f, 4.382075f, 4.382078f, 4.382081f, 4.382084f, 4.382088f,
+    4.382094f, 4.382102f, 4.382115f, 4.382136f, 4.382169f, 4.382224f, 4.382314f, 4.382463f, 4.382706f, 4.383104f,
+    4.383755f, 4.384814f, 4.386529f, 4.389282f, 4.393659f, 4.400542f, 4.411163f, 4.427189f, 4.450665f, 4.483709f,
+    4.528049f, 4.584268f, 4.651356f, 4.726994f, 4.808348f, 4.893106f, 4.979970f, 5.067642f, 5.155030f, 5.242118f,
+    5.329457f, 5.418045f, 5.509118f, 5.602529f, 5.698233f, 5.796227f, 5.896465f, 5.998874f, 6.103342f, 6.209752f,
+    6.317981f, 6.427894f, 6.539365f, 6.652272f, 6.766491f, 6.881915f, 6.998436f, 7.115955f, 7.234386f, 7.353641f,
+    7.473645f, 7.594329f, 7.715628f, 7.837482f, 7.959840f, 8.082653f, 8.205876f, 8.329471f, 8.453399f, 8.577630f,
+    8.702132f, 8.826880f, 8.951849f, 9.077016f, 9.202362f, 9.327869f, 9.453522f, 9.579304f, 9.705204f, 9.831208f,
+    9.957307f, 10.083492f, 10.209752f, 10.336080f, 10.462470f, 10.588915f, 10.715410f, 10.841949f, 10.968527f, 11.095141f,
+    11.221786f, 11.348460f, 11.475160f, 11.601883f, 11.728625f, 11.855387f, 11.982164f, 12.108957f, 12.235762f, 12.362579f,
+    12.489406f, 12.616243f, 12.743088f, 12.869941f, 12.996800f, 13.123665f, 13.250536f, 13.377411f, 13.504290f, 13.631174f,
+    13.758060f, 13.884950f, 14.011842f, 14.138737f, 14.265634f, 14.392532f, 14.519433f, 14.646335f, 14.773238f, 14.900142f,
+    15.027048f, 15.153954f, 15.280862f, 15.407770f, 15.534679f, 15.661588f, 15.788498f, 15.915408f};
+
+INLINE float fmini(float a, float b) { return a < b ? a : b; }
+
+/* tanh for x >= 0, to rounding of one. From exp(-2x), by a power of two and a polynomial */
+INLINE float tanh_pos(float x)
+{
+    const float y = -2.88539008f * fmini(x, 20.0f);
+    const int32_t n = (int32_t)(y - 0.5f);
+    const float f = (y - (float)n) * 0.693147181f;
+    const float p = 1 + f * (1 + f * (0.5f + f * (1.6666667e-1f + f * (4.1666667e-2f + f * (8.3333333e-3f + f * 1.3888889e-3f)))));
+    const int32_t bits = (n + 127) << 23;
+    float e;
+    memcpy(&e, &bits, 4);
+    e *= p;
+    return (1 - e) / (1 + e);
+}
+
+/* Of a run of cells: means, rates, the gradients of k, T and sqrt(T), and omega and k by any wall */
+typedef struct {
+    float rho[RUN], mu[RUN], lam[RUN], dist[RUN], k[RUN], T[RUN], curl[3][RUN], rate[RUN], dk[3][RUN], dT[3][RUN], dq[3][RUN];
+    float wall_w[RUN], wall_k[RUN];
+} SstTerms;
+
+/* k, omega at the first nodes off a wall, in the layer of constant stress that the model has itself */
+INLINE void wall_state(float yplus, const float *R dA, float vol, float nu, float *R w, float *R k)
+{
+    if (yplus <= 0)
+        return;
+    const float per = sqrtf(dA[0] * dA[0] + dA[1] * dA[1] + dA[2] * dA[2]) / vol, u = yplus * per * nu;
+    const float x = fmaxi((logf(yplus) - LAYER_LOW) * (1 / LAYER_STEP), 0), top = fmini(x, LAYER_N - 1.001f);
+    const int i = (int)top;
+    const float f = top - i, now = nu * per * per * expf(LAYER_W[i] + f * (LAYER_W[i + 1] - LAYER_W[i]));
+    if (now > *w) {
+        *w = now;
+        *k = u * u * expf(LAYER_K[i] + f * (LAYER_K[i + 1] - LAYER_K[i]));
+    }
+}
+
+/* As friction_row */
+INLINE int wall_row(i64 n, i64 i0, i64 j, i64 k, i64 nci, i64 ncj, i64 nck, const float *const *y, const Faces *A, SstTerms *R t)
+{
+    for (i64 i = 0; i < n; i++)
+        t->wall_w[i] = t->wall_k[i] = 0;
+#define STATE(y, dA, i) wall_state(y, dA, A->vol[i], t->mu[i] / t->rho[i], t->wall_w + (i), t->wall_k + (i))
+    if (i0 == 0)
+        STATE(y[0][j + ncj * k], A->i, 0);
+    if (i0 + n == nci)
+        STATE(y[1][j + ncj * k], A->i + 3 * n, n - 1);
+    const float *const at[4] = {j == 0 ? y[2] + i0 + nci * k : 0, j == ncj - 1 ? y[3] + i0 + nci * k : 0,
+                                k == 0 ? y[4] + i0 + nci * j : 0, k == nck - 1 ? y[5] + i0 + nci * j : 0};
+    const float *const dA[4] = {A->j0, A->j1, A->k0, A->k1};
+    for (int m = 0; m < 4; m++)
+        if (at[m])
+            for (i64 i = 0; i < n; i++)
+                STATE(at[m][i], dA[m] + 3 * i, i);
+#undef STATE
+    int any = 0;
+    for (i64 i = 0; i < n; i++)
+        any |= t->wall_w[i] > 0;
+    return any;
+}
+
+NOINLINE void sst_row(i64 n, const SstTerms *R t, float out[7][RUN])
+{
+    float *R Gk = out[0], *R GT = out[1], *R mut = out[2], *R Sk = out[3], *R Dk = out[4], *R ST = out[5], *R DT = out[6];
+    for (i64 i = 0; i < n; i++) {
+        const float rho = t->rho[i], mu = t->mu[i], k = fmaxi(t->k[i], TINY), T = fmaxi(t->T[i], TINY), S = t->rate[i];
+        const float id2 = 1 / fmaxi(t->dist[i] * t->dist[i], 1e-30f), on = 1 - t->lam[i];
+        const float visc = 500 * mu / rho * T * id2, turb = sqrtf(k * id2) * T * (1 / BETA_STAR);
+        const float a2 = fmini(fmaxi(2 * turb, visc), 10), F2 = tanh_pos(a2 * a2);
+        const float held = fmaxi(A1, S * T * F2), nut = A1 * k * T / held * on, m = rho * nut;
+        float dots = 0, steep = 0;
+#pragma GCC unroll 3
+        for (int x = 0; x < 3; x++) {
+            dots += t->dk[x][i] * t->dT[x][i];
+            steep += t->dq[x][i] * t->dq[x][i];
+        }
+        const float cross = -2 * 0.856f * rho * dots / T;
+        const float a1 = fmini(fmini(fmaxi(turb, visc), 4 * 0.856f * rho * k * id2 / fmaxi(cross, TINY)), 10), b1 = a1 * a1;
+        const float F1 = tanh_pos(b1 * b1), F = 1 - F1;
+        const float beta = F1 * 0.075f + F * 0.0828f, gam = F1 * (5.0f / 9.0f) + F * 0.44f;
+        const float gk = mu + (F1 * 0.85f + F) * m, gT = mu + (F1 * 0.5f + F * 0.856f) * m;
+        const float use = BETA_STAR * rho / T, most = 10 * use * k;
+        /* P / nu_t is rho S^2 with the limit on P over nu_t, in which k cancels. Here nu_t is
+         * that of turbulent flow, so none is made in a laminar region. */
+        const float gain = gam * rho * fmini(on * S * S, 10 * BETA_STAR / A1 * held / (T * T)) * T;
+        const float fall = 8 * gT * steep / T, mix = 2 * F * 0.856f * rho * dots;
+        Gk[i] = gk, GT[i] = gT, mut[i] = m;
+        Sk[i] = fmini(m * S * S, most) - use * k, Dk[i] = use;
+        ST[i] = beta * rho - (gain + fall - mix) * T;
+        DT[i] = 2 * gain + fall + fmaxi(-mix, 0);
+    }
+}
+
+/* Diffusivities of k and T, turbulent viscosity, and source and sink rate of k and of T. Any may be
+ * null, and each is times the scale of its kind. Cells on walls are held to the layer there: omega
+ * firmly, and k at the rate that it decays, which is the usual wall function at a large y+. */
+void sst(i64 ni, i64 nj, i64 nk, const float *cons, const float *r, const float *mu, const float *lam, const float *dist,
+         const float *fk, const float *fT, const float *vol, const float *dAi, const float *dAj, const float *dAk,
+         const float *yi0, const float *yi1, const float *yj0, const float *yj1, const float *yk0, const float *yk1,
+         float unit_k, float unit_T, float scale_mu, float scale_Sk, float scale_ST, float scale_D, float *Gk, float *GT,
+         float *mut, float *Sk, float *Dk, float *ST, float *DT)
+{
+    const i64 nci = ni - 1, ncj = nj - 1, nck = nk - 1, nij = ni * nj, nn = nij * nk, nc = nci * ncj * nck;
+    const float *const y[6] = {yi0, yi1, yj0, yj1, yk0, yk1};
+    float *const to[7] = {Gk, GT, mut, Sk, Dk, ST, DT};
+    const float scale[7] = {scale_mu, scale_mu, scale_mu, scale_Sk, scale_D, scale_ST, scale_D};
+    const float root = sqrtf(unit_T);
+#pragma omp parallel for schedule(static) if (nc >= OMP_MIN)
+    for (i64 k = 0; k < nck; k++) {
+        Row rows[2][2];
+        SstTerms t;
+        float out[7][RUN], q[2][2][RUN + 1];
+        for (i64 i0 = 0; i0 < nci; i0 += RUN) {
+            const i64 n = imin(RUN, nci - i0);
+#define ROOT(j, l)                                                                                                     \
+    for (i64 i = 0; i <= n; i++)                                                                                       \
+        q[(j) & 1][l][i] = sqrtf(fmaxi(fT[i0 + ni * (j) + nij * (k + (l)) + i], 0))
+            LOAD(0, 0);
+            LOAD(0, 1);
+            ROOT(0, 0);
+            ROOT(0, 1);
+            for (i64 j = 0; j < ncj; j++) {
+                LOAD(j + 1, 0);
+                LOAD(j + 1, 1);
+                ROOT(j + 1, 0);
+                ROOT(j + 1, 1);
+                const int lo = j & 1, hi = !lo;
+                Faces A = faces(ni, nj, j, k, vol, dAi, dAj, dAk);
+                A.vol += i0, A.i += 3 * i0, A.j0 += 3 * i0, A.j1 += 3 * i0, A.k0 += 3 * i0, A.k1 += 3 * i0;
+                const i64 at = i0 + ni * j + nij * k, cell = i0 + nci * (j + ncj * k);
+#define CORNERS(x) (x) + at, (x) + at + ni, (x) + at + nij, (x) + at + nij + ni
+                rates_row(n, &A, 1, rows[lo][0], rows[hi][0], rows[lo][1], rows[hi][1], t.curl[0], t.curl[1], t.curl[2], t.rate);
+                average_row(n, CORNERS(cons), t.rho);
+                average_row(n, CORNERS(mu), t.mu);
+                average_row(n, CORNERS(lam), t.lam);
+                average_row(n, CORNERS(dist), t.dist);
+                average_row(n, CORNERS(fk), t.k);
+                average_row(n, CORNERS(fT), t.T);
+                gradient_row(n, &A, unit_k, CORNERS(fk), t.dk[0], t.dk[1], t.dk[2]);
+                gradient_row(n, &A, unit_T, CORNERS(fT), t.dT[0], t.dT[1], t.dT[2]);
+                gradient_row(n, &A, root, q[lo][0], q[hi][0], q[lo][1], q[hi][1], t.dq[0], t.dq[1], t.dq[2]);
+#undef CORNERS
+                for (i64 i = 0; i < n; i++) {
+                    t.k[i] *= unit_k;
+                    t.T[i] *= unit_T;
+                }
+                sst_row(n, &t, out);
+                if (Sk && wall_row(n, i0, j, k, nci, ncj, nck, y, &A, &t))
+                    for (i64 i = 0; i < n; i++) {
+                        const float w = t.wall_w[i], D = BETA_STAR * t.rho[i] * w, E = STIFF * 0.075f * t.rho[i] * w;
+                        if (w <= 0)
+                            continue;
+                        out[3][i] = D * (t.wall_k[i] - t.k[i]), out[4][i] = D;
+                        out[5][i] = E * (1 / w - t.T[i]), out[6][i] = E;
+                    }
+                for (int m = 0; m < 7; m++)
+                    if (to[m])
+                        for (i64 i = 0; i < n; i++)
+                            to[m][cell + i] = scale[m] * out[m][i];
             }
         }
     }

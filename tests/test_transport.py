@@ -10,6 +10,7 @@ Test cases:
 - a uniform field stays so, and one that is carried stays in bounds
 - several fields, each with terms of its own, or none
 - the field of a march settles, starts on half the grid, and leaves the flow alone
+- a march goes on until the mass average of its field at the exit has settled
 - the turbulent viscosity of the cells is up to date as a solver marches
 - values at an inlet: shapes, copies, files and other grids
 - what is missing, wrong or not covered is refused
@@ -28,6 +29,7 @@ import ember.fluid
 import ember.grid
 import ember.patch
 from ember import _implicit, implicit
+from ember.average import mass_average
 from ember.cases import build_duct_grid
 from ember.implicit import ImplicitSolver
 from ember.transport import Transport
@@ -382,7 +384,7 @@ def _step_profile(block):
     return np.arange(block.nj) >= block.nj // 2
 
 
-def test_a_march_settles_with_its_field_in_bounds(monkeypatch):
+def test_a_march_keeps_its_field_in_bounds(monkeypatch):
     """From a start on half the grid, which the field takes part in."""
     shapes = []
     step = _implicit.TransportEquations.step
@@ -407,7 +409,7 @@ def test_a_march_settles_with_its_field_in_bounds(monkeypatch):
     assert shapes[0] == (13, 9, 9) and shapes[-1] == block.shape
     assert np.array_equal(block.fields["other"], other)
 
-    # It is settled: more steps make little difference
+    # More steps make little difference
     solver.restart().run(grid)
     assert np.abs(block.fields["c"] - c).max() < 0.02
 
@@ -421,6 +423,23 @@ def test_a_march_settles_with_its_field_in_bounds(monkeypatch):
         ImplicitSolver(n_step=30, n_levels=0, transport=model).run(grid)
         runs.append(np.array(grid[0].conserved_nd))
     assert np.array_equal(*runs)
+
+
+def test_a_march_waits_for_its_field_at_the_exit():
+    """A slow sink in a flow that has settled, where only the field has any way to go."""
+    grid = _duct()
+    ImplicitSolver(n_step=2000).run(grid)
+    grid[0].set_field("c", 0.0)
+    grid[0].patches.inlet[0].set_field("c", 1.0)
+    runs = []
+    for transport in (None, Tracer(1e-4)):
+        conf = ImplicitSolver(n_step=2000, cfl=3.0, transport=transport).restart()
+        runs.append(conf.run(grid).i_step[-1])
+    assert runs[0] < runs[1] < 1900
+    block = grid[0].patches.outlet[0].block_view.squeeze()
+    mean = mass_average(block.fields["c"], block)
+    found, size = implicit._at_exit(grid, ("c",))
+    assert np.allclose([found[0], size[0]], mean, rtol=0.02) and mean > 0.97
 
 
 def test_a_field_of_zeros_settles():

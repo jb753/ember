@@ -484,7 +484,7 @@ def test_a_slope_over_four_chunks_tells_if_it_has_settled():
     turn = 1 - 0.001 * (np.arange(-6.0, 2.0)) ** 2
     assert not any(settles(turn)) and any(settles(turn, coarse=True))
     assert not any(settles([1.0] * 4 + [1.02] * 3))
-    never = _chunks(implicit._Settling(grid, 0.0), [1.0] * 8)
+    never = _chunks(implicit._Settling(grid, 0), [1.0] * 8)
     assert never == [False] * 8
 
 
@@ -494,7 +494,7 @@ def test_one_quiet_chunk_of_a_coarse_grid_is_not_settled():
     swing = [1.0, 1.1, 1.101, 1.05, 1.0, 1.001, 1.0, 1.0]
     said = _chunks(implicit._Settling(grid, 0.005, True), swing)
     assert said == [False] * 6 + [True] * 2
-    never = _chunks(implicit._Settling(grid, 0.0, True), [1.0] * 5)
+    never = _chunks(implicit._Settling(grid, 0, True), [1.0] * 5)
     assert never == [False] * 5
 
 

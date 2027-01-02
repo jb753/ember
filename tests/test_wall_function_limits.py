@@ -299,7 +299,7 @@ def test_laminar_wall_drag_is_the_discrete_no_slip_stress():
 # count has converged.
 # --------------------------------------------------------------------------
 
-LAW_REICHARDT, LAW_SPALART = 1, 2
+LAW_REICHARDT, LAW_SPALART, LAW_SST = 1, 2, 3
 
 
 def _uplus_reichardt(s):
@@ -344,7 +344,7 @@ def test_spalart_is_the_profile_of_the_model():
     np.testing.assert_allclose(found, np.interp(Re / found, yplus, uplus), rtol=5e-5)
 
 
-@pytest.mark.parametrize("law", [0, LAW_REICHARDT, LAW_SPALART])
+@pytest.mark.parametrize("law", [0, LAW_REICHARDT, LAW_SPALART, LAW_SST])
 def test_friction_is_finite_at_any_reynolds_number(law):
     """A face of no area has ``Re ~ 1e21``, past the fit's zero at ``ln(Re) = 24``.
 
@@ -355,7 +355,7 @@ def test_friction_is_finite_at_any_reynolds_number(law):
     assert np.all(np.isfinite(cf)) and np.all(cf >= 0.0)
 
 
-@pytest.mark.parametrize("other", ["reichardt", "spalart"])
+@pytest.mark.parametrize("other", ["reichardt", "spalart", "sst"])
 def test_the_law_reaches_the_march(other):
     """``Solver.wall_law`` changes the marched solution, and stays finite.
 

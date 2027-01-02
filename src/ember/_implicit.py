@@ -1186,23 +1186,6 @@ class TransportEquations:
         args += (self.field,)
         self._call("build", *args)
 
-    def get_monitors(self):
-        """Numbers that tell if the fields have settled, and the scale of each.
-
-        They are the mean of each field over all nodes, and over those of the outlets.
-        """
-        now, scale = [], []
-        for name in self.model.names:
-            fields = [b._get_data_by_keys((name,)) for b in self.blocks]
-            outlet = [p.block_view for b in self.blocks for p in b.patches.outlet]
-            outlet = [view._get_data_by_keys((name,)) for view in outlet]
-            size = np.sqrt(_mean([f**2 for f in fields]))
-            for x in (fields, outlet):
-                if x:
-                    now.append(_mean(x))
-                    scale.append(size)
-        return now, scale
-
     def step(self, cfl, new_matrix):
         """Move each field towards a steady balance with the flow as it is.
 
@@ -1259,10 +1242,6 @@ def _drop_empty(rows, finest, rev):
             row["em"] = row["em"][used]
             finest = [row["em"]]
     return rev
-
-
-def _mean(arrays):
-    return sum(float(a.sum(dtype="f8")) for a in arrays) / sum(a.size for a in arrays)
 
 
 def _wall_nodes(block):

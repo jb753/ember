@@ -24,6 +24,8 @@ public API without a deprecation period.
   turbulent viscosity too
 * Add ``"spalart"`` to :attr:`ember.solver.Solver.wall_law`, the velocity profile that the model
   of Spalart and Allmaras has near a wall. That model needs it, and is an error without
+* Add :class:`ember.transport.MenterSST`, the k-omega SST turbulence model of Menter, and the
+  ``"sst"`` wall law that goes with it
 * Add ``InletPatch.set_field`` and ``InletPatch.fields``, the values of fields at an inlet
 * Keep ``Block.cells.mu_turb`` up to date during a march
 * Make ``Block.mu_turb`` a value at the nodes after a run of either solver, zero on
@@ -39,6 +41,7 @@ public API without a deprecation period.
   stagnation state set, with the one that is assumed
 * Bring backflow into the duct of ``ember.cases.build_duct_grid`` with the static pressure of
   the exit for its stagnation pressure, as from fluid at rest, and not that of the inlet
+* Fix ``ImplicitSolver`` raising an error if ``tol_settle`` is 0 and not 0.0
 * Correct the documentation of the mixing length, which uses the vorticity in the frame
   of the block and not the absolute one
 

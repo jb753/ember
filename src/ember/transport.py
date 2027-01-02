@@ -53,19 +53,30 @@ Diffusion is between neighbours along the lines of the mesh. That leaves out par
 the lines are not at right angles, and is right near a wall, where a field changes
 mostly across it.
 
-**Turbulence.** :class:`SpalartAllmaras` is the model of that name, which then gives the flow
-its turbulent viscosity in place of the mixing length. A model of your own can do so with
-:meth:`Transport.mu_turb`.
+**Turbulence.** :class:`SpalartAllmaras` and :class:`MenterSST` are turbulence models, which give
+the flow its turbulent viscosity in place of the mixing length. A model of your own can do so
+with :meth:`Transport.mu_turb`.
+
+**Settling.** The march stops when the mass flow, work and loss have settled, and the mass average
+of each field at the exit. A field may still be changing then where little flow goes, as in
+a separation. To march every step, set :attr:`~ember.implicit.ImplicitSolver.tol_settle` to 0.
 
 .. autosummary::
 
+   MenterSST
    SpalartAllmaras
    Transport
 """
 
 from ember import _cells, _visc, block_util
 
-__all__ = ["SpalartAllmaras", "Transport"]
+__all__ = ["MenterSST", "SpalartAllmaras", "Transport"]
+
+
+def _yplus(block, wall_law):
+    """y+ of the first nodes off each wall, by the wall function that the solver has."""
+    transport = (block.mu_nd, block.kappa_nd, block.cp_nd)
+    return _visc.yplus(block, transport, block_util._wall_law_code(wall_law))
 
 
 class Transport:
@@ -195,10 +206,6 @@ class SpalartAllmaras(Transport):
     at_wall = {"nu_sa": 0.0}  # noqa: RUF012
     wall_law = "spalart"
 
-    def _yplus(self, block):
-        transport = (block.mu_nd, block.kappa_nd, block.cp_nd)
-        return _visc.yplus(block, transport, block_util._wall_law_code(self.wall_law))
-
     def diffusivity(self, block):
         """That of the laminar and turbulent flow together; see :meth:`Transport.diffusivity`."""
         field = block.fields["nu_sa"]
@@ -210,11 +217,90 @@ class SpalartAllmaras(Transport):
         See :meth:`Transport.mu_turb`.
         """
         mu_turb = _cells.spalart_visc(block, block.fields["nu_sa"])
-        _cells.spalart_wall(block, self._yplus(block), mu_turb)
+        _cells.wall_visc(block, _yplus(block, self.wall_law), mu_turb)
         return mu_turb
 
     def source(self, block):
         """Production, destruction and the rest; see :meth:`Transport.source`."""
-        return {
-            "nu_sa": _cells.spalart(block, block.fields["nu_sa"], self._yplus(block))
-        }
+        yplus = _yplus(block, self.wall_law)
+        return {"nu_sa": _cells.spalart(block, block.fields["nu_sa"], yplus)}
+
+
+class MenterSST(Transport):
+    r"""The k-omega turbulence model of Menter with shear stress transport.
+
+    It is that of 2003, which is SST-2003m in the `Turbulence Modeling Resource
+    <https://tmbwg.github.io/turbmodels/sst.html#sst-2003>`_, with the constants and functions
+    there. The turbulent kinetic energy is not in the pressure or the energy of the flow.
+
+    The fields are ``tke``, the turbulent kinetic energy :math:`k` [m\ :sup:`2`/s\ :sup:`2`], and
+    ``omega_inv``, which is :math:`\tau = 1/\omega` [s]. In place of the equation of
+    :math:`\omega`, the model has the same one for :math:`\tau`,
+
+    .. math::
+        \rho \frac{D \tau}{D t} = \beta \rho - \frac{\gamma P}{\nu_t} \tau^2
+        + \nabla \cdot \left( (\mu + \sigma_\omega \mu_t) \nabla \tau \right)
+        - 8 (\mu + \sigma_\omega \mu_t) |\nabla \sqrt\tau|^2
+        + 2 (1 - F_1) \rho \sigma_{\omega 2} \tau \nabla k \cdot \nabla \tau
+
+    as :math:`\omega` is without limit at a wall, where :math:`\tau` is zero.
+
+    What an inlet has follows from the intensity of its turbulence, over the velocity
+    :math:`V`, and its ratio of viscosities :math:`\mu_t/\mu`. They will do for a first guess too::
+
+        tke = 1.5 * (0.01 * V) ** 2  # For an intensity of 1%
+        omega_inv = 10 * nu / tke  # For a ratio of 10, with nu the kinematic viscosity
+        for block in grid:
+            block.set_field("tke", tke)
+            block.set_field("omega_inv", omega_inv)
+            for patch in block.patches.inlet:
+                patch.set_field("tke", tke)
+                patch.set_field("omega_inv", omega_inv)
+            for patch in block.patches.outlet:
+                patch.set_backflow_Po_To(P, To)  # P is the static pressure there
+
+        solver = ImplicitSolver(n_step=1000, transport=MenterSST(), wall_law="sst")
+        solver.run(grid)
+
+    For the backflow state, see :class:`SpalartAllmaras`.
+
+    The wall function has to be ``"sst"``, the profile that the model has itself near a wall. With
+    that of :class:`SpalartAllmaras` the friction is up to 5% lower where :math:`y^+` is from 10 to 30.
+    In cells on a wall, :math:`k` and :math:`\omega` are those of the same profile at the first node
+    off the wall, and the turbulent viscosity is that by which their stress is that on the wall.
+
+    Keep to the :attr:`~ember.implicit.ImplicitSolver.cfl` of 1000 that is the default. With a
+    much higher one :math:`k` may never settle at the edge of a boundary layer, and the friction is
+    then a few percent low.
+
+    The distance from a wall is :attr:`~ember.block.Block.wdist`, which should have no limit.
+    Nothing is produced where :attr:`~ember.block.Block.fac_lam` is one.
+    """
+
+    names = ("tke", "omega_inv")
+    at_wall = {"omega_inv": 0.0}  # noqa: RUF012
+    wall_law = "sst"
+
+    def _terms(self, block, *names):
+        fields = [block.fields[name] for name in self.names]
+        return _cells.sst(block, fields, _yplus(block, self.wall_law), names)
+
+    def diffusivity(self, block):
+        """Those of the laminar and turbulent flow together; see :meth:`Transport.diffusivity`."""
+        tke, omega_inv = self._terms(block, "diff_k", "diff_t")
+        return {"tke": tke, "omega_inv": omega_inv}
+
+    def mu_turb(self, block):
+        r"""That of the model, :math:`\rho a_1 k / \max(a_1 \omega, S F_2)`, but in cells on walls.
+
+        See :meth:`Transport.mu_turb`.
+        """
+        (mu_turb,) = self._terms(block, "mu_turb")
+        _cells.wall_visc(block, _yplus(block, self.wall_law), mu_turb)
+        return mu_turb
+
+    def source(self, block):
+        """Production, destruction and the rest; see :meth:`Transport.source`."""
+        names = ("source_k", "sink_k", "source_t", "sink_t")
+        source_k, sink_k, source_t, sink_t = self._terms(block, *names)
+        return {"tke": (source_k, sink_k), "omega_inv": (source_t, sink_t)}

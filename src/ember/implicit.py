@@ -64,8 +64,8 @@ solved for too; see :mod:`ember.transport`. Each time that the viscous terms are
 so the turbulent viscosity, each field takes a step of its own, from linear equations on the
 same nodes, by two cycles of both sweeps and the same multigrid.
 They start on the coarser grid as the flow does, and the march goes on until they have
-settled as well: the mean of each over the grid, and over the outlets, is held to a fifth of
-:attr:`~ImplicitSolver.tol_settle` of its root mean square.
+settled at the exit as well: the mass average of each over the outlets is held to
+:attr:`~ImplicitSolver.tol_settle` of its root mean square there.
 
 **End.** The march of the grid given stops when it has settled, or after
 :attr:`~ImplicitSolver.n_step` steps. It has settled when the mass flow, the work and
@@ -101,6 +101,7 @@ from dataclasses import dataclass, replace
 
 import numpy as np
 
+import ember.average
 import ember.block_util
 from ember import _implicit
 from ember.convergence_history import ConvergenceHistory
@@ -320,7 +321,8 @@ class ImplicitSolver(BaseSolver):
                 break
 
             if sample:
-                settling.add(conv, march.transport and march.transport.get_monitors())
+                names = self.transport.names if self.transport else ()
+                settling.add(conv, *_at_exit(grid, names))
             throttle.step(i_step)
             if (i_step + 1) % self.n_step_settle == 0:
                 on_target = throttle.on_target() and adjusted
@@ -603,11 +605,11 @@ class _Settling:
         self.scale = ()
         self.n_quiet = 0
 
-    def add(self, conv, fields=None):
-        """Take in the monitors of one step, and those of fields with the scale of each."""
+    def add(self, conv, fields=(), scale=()):
+        """Take in the monitors of one step, and the mean of any fields with their scales."""
         rise = conv.s[1::2] - conv.s[::2]
         work = [conv.ho[-1] - conv.ho[0]] if self.turns else []
-        fields, self.scale = fields or ((), ())
+        self.scale = scale
         self.samples.append(np.concatenate(([np.mean(conv.mdot)], work, rise, fields)))
 
     def end_chunk(self):
@@ -619,16 +621,31 @@ class _Settling:
             return False
         was = np.mean(used[: self.n_mean], axis=0)
         now = np.mean(used[-self.n_mean :], axis=0)
-        tol = np.full(now.size, self.tol)
+        tol = np.full(now.size, self.tol, dtype=float)
         tol[: 1 + self.turns] *= _FAC_TOL_FLOW
-        limit = tol * np.abs(was)
+        size = np.abs(was)
         if len(self.scale):
             # A field may have a mean of zero, or be zero throughout
-            tol_field = _FAC_TOL_FLOW * self.tol
-            limit[-len(self.scale) :] = tol_field * np.array(self.scale) + 1e-30
-        quiet = (np.abs(now - was) < limit).all()
+            size[-len(self.scale) :] = np.add(self.scale, 1e-30)
+        quiet = (np.abs(now - was) < tol * size).all()
         self.n_quiet = self.n_quiet + 1 if quiet else 0
         return self.n_quiet >= self.n_times
+
+
+def _at_exit(grid, names):
+    """Mass averages of fields over all the outlets, and their root mean squares."""
+    if not names:
+        return (), ()
+    flow, total, square = 0.0, 0.0, 0.0
+    for patch in grid.patches.outlet:
+        cut = patch.block_view.squeeze()
+        dm = ember.average._face_mass_flow(cut).ravel() * patch.block.Nb
+        fields = np.stack([cut.fields[name] for name in names], axis=-1)
+        fields = ember.average._node_to_face(fields, cut).reshape(-1, len(names))
+        flow += np.sum(dm)
+        total += dm @ fields
+        square += np.abs(dm) @ fields**2
+    return total / flow, np.sqrt(square / np.abs(flow))
 
 
 def _carry_throttle(coarse, fine):

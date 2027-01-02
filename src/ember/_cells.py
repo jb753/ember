@@ -3,7 +3,8 @@
 The compiled code is a library of its own, called through ctypes. :func:`average` and
 :func:`flow` give the values of :attr:`ember.block.Block.cells`, :func:`gradient` is for
 :meth:`ember.block.Block.grad`, and :func:`rates` for the vorticity and the strain rate.
-:func:`spalart`, :func:`spalart_visc` and :func:`spalart_wall` are for :class:`ember.transport.SpalartAllmaras`.
+:func:`spalart` and :func:`spalart_visc` are for :class:`ember.transport.SpalartAllmaras`,
+:func:`sst` for :class:`ember.transport.MenterSST`, and :func:`wall_visc` for both.
 
 Every function writes to an array that it is given, in single precision and Fortran order.
 What they read may be in any order, as in a view of a block, and is copied if it has to be.
@@ -27,7 +28,8 @@ for _name in (
     "rates",
     "spalart",
     "spalart_visc",
-    "spalart_wall",
+    "sst",
+    "wall_visc",
 ):
     getattr(_lib, _name).restype = None
 
@@ -164,7 +166,49 @@ def spalart_visc(block, field, diffusivity=False):
     return out[0]
 
 
-def spalart_wall(block, yplus, mu_turb):
+def sst(block, fields, yplus, names):
+    """Terms of the SST model of Menter, as its class gives them.
+
+    Parameters
+    ----------
+    block : Block
+    fields : sequence of Array
+        Kinetic energy of turbulence [m^2/s^2] and one over omega [s], at the nodes.
+    yplus : sequence of Array
+        From :func:`ember._visc.yplus`.
+    names : sequence of str
+        Which to return, of ``"diff_k"``, ``"diff_t"``, ``"mu_turb"``, ``"source_k"``,
+        ``"sink_k"``, ``"source_t"`` and ``"sink_t"``, where t is one over omega.
+
+    Returns
+    -------
+    list of Array
+    """
+    shape, cells = block.shape, _cells(block.shape)
+    nodal = (block.r_nd, block.mu_nd, block.fac_lam, block.wdist_nd, *fields)
+    out = {name: np.empty(cells, np.float32, order="F") for name in names}
+    V, time = block.fluid.V_ref, block.L_ref / block.fluid.V_ref
+    rate = block.fluid.rhoV_ref / block.L_ref
+    every = ("diff_k", "diff_t", "mu_turb", "source_k", "sink_k", "source_t", "sink_t")
+    _call(
+        "sst",
+        shape,
+        _nodal(block.conserved_nd, (*shape, 5)),
+        *(_nodal(x, shape) for x in nodal),
+        *_geometry(block),
+        *_on_walls(shape, yplus),
+        1 / V**2,
+        1 / time,
+        block._mu_ref,
+        rate * V**2,
+        rate * time,
+        rate,
+        *((out.get(name), cells) for name in every),
+    )
+    return [out[name] for name in names]
+
+
+def wall_visc(block, yplus, mu_turb):
     """Set the turbulent viscosity of cells on walls so that their stress is that of the wall.
 
     Parameters
@@ -173,12 +217,12 @@ def spalart_wall(block, yplus, mu_turb):
     yplus : sequence of Array
         From :func:`ember._visc.yplus`.
     mu_turb : Array
-        From :func:`spalart_visc`. Changed in place.
+        From :func:`spalart_visc` or :func:`sst`. Changed in place.
     """
     shape = block.shape
     nodal = (block.r_nd, block.mu_nd, block.fac_lam, block.wdist_nd)
     _call(
-        "spalart_wall",
+        "wall_visc",
         shape,
         _nodal(block.conserved_nd, (*shape, 5)),
         *(_nodal(x, shape) for x in nodal),

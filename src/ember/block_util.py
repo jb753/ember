@@ -61,7 +61,7 @@ from ember.unstructured import UnstructuredBlock
 logger = logging.getLogger(__name__)
 
 # Wall law names to the integer codes that ember._visc takes.
-_WALL_LAW = {"fit": 0, "reichardt": 1, "spalart": 2}
+_WALL_LAW = {"fit": 0, "reichardt": 1, "spalart": 2, "sst": 3}
 
 
 def _wall_law_code(wall_law):
@@ -727,7 +727,7 @@ def wall_yplus(block, wall_law="fit"):
     Parameters
     ----------
     block : Block
-    wall_law : {"fit", "reichardt", "spalart"}
+    wall_law : {"fit", "reichardt", "spalart", "sst"}
         Wall law to evaluate y+ under, as :attr:`ember.solver.Solver.wall_law`.
         The y+ at a face depends on the law's skin friction, so pass the law
         the solution was marched with.

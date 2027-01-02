@@ -1600,7 +1600,7 @@ class Grid(_LabelledList):
         inviscid : bool
             Skip the viscous shear-stress/heat-flux terms when True, leaving
             ``F_body_nd`` zeroed.
-        wall_law : {"fit", "reichardt", "spalart"}
+        wall_law : {"fit", "reichardt", "spalart", "sst"}
             Skin-friction law at no-slip walls; see
             :attr:`ember.solver.Solver.wall_law`.
         model : ember.transport.Transport, optional
